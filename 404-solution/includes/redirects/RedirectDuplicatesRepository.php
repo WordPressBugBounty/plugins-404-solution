@@ -149,6 +149,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
      */
     private function readCandidateRange(array $scan, array $limits): ?array {
         $deadline = abj_clock()->nowFloat() + ($limits['timeout'] ?? 5);
+        $urlIndexHint = $this->urlProbeIndexHint();
         for ($range = 0; $range < self::MAX_SCAN_RANGES_PER_SLICE; $range++) {
             $ids = $this->scanIds($scan['after_id'], $scan['max_id']);
             if ($ids === null) { return null; }
@@ -158,7 +159,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             $lastId = $ids[count($ids) - 1];
             $candidates = $this->duplicateCandidates([
                 'after_id' => $scan['after_id'], 'last_id' => $lastId, 'batch_size' => $limits['batch_size'],
-            ]);
+            ], $urlIndexHint);
             if ($candidates === null) { return null; }
             $result = ['scan' => $scan, 'last_id' => $lastId, 'candidates' => $candidates];
             if (count($candidates) > 0 || $lastId >= $scan['max_id']
@@ -168,6 +169,21 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             $scan['after_id'] = $lastId;
         }
         return $result;
+    }
+
+    /** Prefer the known URL index despite stale statistics; unreadable metadata stays optional. */
+    private function urlProbeIndexHint(): string {
+        $definitions = $this->querySession->readIndexDefinitions('{wp_abj404_redirects}');
+        $url = $definitions['url'] ?? array();
+        $firstColumn = $url['columns'][0] ?? array();
+        $prefix = $firstColumn['prefix'] ?? null;
+        if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($url)
+                || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($url)
+                || strtolower($firstColumn['column'] ?? '') !== 'url'
+                || ($prefix !== null && $prefix < 190)) {
+            return '';
+        }
+        return ' FORCE INDEX (url)';
     }
 
     /**
@@ -305,7 +321,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
      * @param array{after_id:int,last_id:int,batch_size:int} $range
      * @return list<DuplicateCandidate>|null
      */
-    private function duplicateCandidates(array $range): ?array {
+    private function duplicateCandidates(array $range, string $urlIndexHint): ?array {
         // A scalar subquery keeps the URL probe dependent on this bounded PK
         // range. EXISTS can become a hash semijoin that scans the whole inner
         // table before returning even one candidate.
@@ -314,7 +330,8 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             'SELECT r.id, r.url FROM {wp_abj404_redirects} r '
             . 'FORCE INDEX (PRIMARY) '
             . 'WHERE r.id > %d AND r.id <= %d '
-            . 'AND (SELECT duplicate.id FROM {wp_abj404_redirects} duplicate WHERE duplicate.url = r.url AND duplicate.id <> r.id LIMIT 1) IS NOT NULL '
+            . 'AND (SELECT duplicate.id FROM {wp_abj404_redirects} duplicate' . $urlIndexHint
+            . ' WHERE duplicate.url = r.url AND duplicate.id <> r.id LIMIT 1) IS NOT NULL '
             . 'ORDER BY r.id ASC LIMIT %d',
             array('query_params' => array($range['after_id'], $range['last_id'], $range['batch_size'])),
             'duplicate scan candidate range'

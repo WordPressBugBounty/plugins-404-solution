@@ -71,7 +71,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
      *
      * Once the backlog is fully cleared (no rows where canonical_url IS NULL),
      * sets the abj404_logsv2_canonical_url_backfill_complete option so reads
-     * can drop the COALESCE fallback in getRedirectsForViewTempTable.sql and
+     * can drop the COALESCE fallback in getRedirectsForViewTempTableWithinSnapshot.sql and
      * use the no-COALESCE form (logsv2.canonical_url = redirects.canonical_url).
      *
      * Skips silently when:
@@ -88,6 +88,13 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
      */
     public function backfillLogsv2CanonicalUrl(?float $timeBudgetSec = null): int {
         return $this->runCanonicalUrlBackfill('logsv2', $timeBudgetSec)['updated'];
+    }
+
+    /** Return the existing drain outcome to the daily maintenance pass.
+     * @return array{updated:int,state:'failed'|'pending'|'complete'}
+     */
+    public function runMaintenanceCanonicalUrlBackfill(string $targetName, float $timeBudgetSec): array {
+        return $this->runCanonicalUrlBackfill($targetName, $timeBudgetSec);
     }
 
     /** Drain redirects first, then logsv2, under one fifteen-second deadline. */

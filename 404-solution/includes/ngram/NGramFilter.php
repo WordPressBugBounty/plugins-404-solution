@@ -444,19 +444,21 @@ class ABJ_404_Solution_NGramFilter {
 
     /**
      * @param int $batchSize
-     * @param int $offset
-     * @return array{processed: int, success: int, failed: int}
+     * @param int $lastId
+     * @return array{processed: int, success: int, failed: int, last_id: int}
      */
-    public function rebuildCache($batchSize = 100, $offset = 0) {
-        return $this->rebuilder()->rebuildCache($batchSize, $offset);
+    public function rebuildCache($batchSize = 100, $lastId = 0) {
+        return $this->rebuilder()->rebuildCache($batchSize, $lastId);
     }
 
     /**
      * @param array<int, int> $pageIds
      * @return array{processed: int, success: int, failed: int}
      */
-    public function updateNGramsForPages($pageIds) {
-        return $this->rebuilder()->updateNGramsForPages($pageIds);
+    public function updateNGramsForPages($pageIds, ?float $deadline = null) {
+        return $deadline === null
+            ? $this->rebuilder()->updateNGramsForPages($pageIds)
+            : $this->rebuilder()->updateNGramsForPages($pageIds, $deadline);
     }
 
     /** @return array<string, mixed> */

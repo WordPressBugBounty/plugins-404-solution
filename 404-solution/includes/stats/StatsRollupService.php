@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 /**
  * Bounded incremental statistics producer on the logs-hits lease/budget/watchdog.
  *
- * @phpstan-type State array{version:2,kind:'stats_rollup',generation:string,data_generation:string,data_created_at:int,created_at:int,updated_at:int,phase:string,step:int,cursor:int,high_water:int,min_id:int,oldest:int,oldest_count:int,audit_after:int,chunk_size:int,window_end:int,window_seconds?:float,thresholds:array<string,int>,timezone:string,data:array{periods:array<string,array<string,int>>,redirects?:array<string,int>,captured?:array<string,int>,confidence?:mixed}}
+ * @phpstan-type State array{version:2,kind:'stats_rollup',generation:string,data_generation:string,data_created_at:int,created_at:int,updated_at:int,phase:string,step:int,cursor:int,high_water:int,min_id:int,oldest:int,oldest_count:int,audit_after:int,chunk_size:int,window_end:int,window_seconds?:float,thresholds:array<string,int>,timezone:string,redirect_scan?:array{cursor:int,chunk_size:int,sums:array<string,int>},data:array{periods:array<string,array<string,int>>,redirects?:array<string,int>,captured?:array<string,int>,confidence?:mixed}}
  *
  * Publications cover IDs through high_water. Later appends wait for the next
  * generation. Window audits detect cardinality loss; same-count SQL updates
@@ -111,10 +111,15 @@ class ABJ_404_Solution_StatsRollupService {
 
     /** @param State|null $state */
     private function backOffFailedWindow(?array $state): void {
-        if ($state === null || $state['phase'] !== 'append' || $state['chunk_size'] <= 100) { return; }
-        $state['chunk_size'] = max(100, (int)floor($state['chunk_size'] / 2));
-        $state['window_end'] = min($state['high_water'], $state['cursor'] + $state['chunk_size']);
-        $state['step'] = 0;
+        if ($state === null) { return; }
+        if ($state['phase'] === 'append' && $state['chunk_size'] > 100) {
+            $state['chunk_size'] = max(100, (int)floor($state['chunk_size'] / 2));
+            $state['window_end'] = min($state['high_water'], $state['cursor'] + $state['chunk_size']);
+            $state['step'] = 0;
+        } elseif ($state['phase'] === 'redirects' && $this->redirectScan($state)['chunk_size'] > 100) {
+            $state['redirect_scan'] = $this->redirectScan($state);
+            $state['redirect_scan']['chunk_size'] = max(100, (int)floor($state['redirect_scan']['chunk_size'] / 2));
+        } else { return; }
         try { $this->renew(); $this->progress->writeRecord($state); }
         catch (Throwable $checkpointError) { $this->logger->warnCaught('Statistics retry checkpoint failed.', $checkpointError); }
     }
@@ -235,14 +240,41 @@ class ABJ_404_Solution_StatsRollupService {
     }
 
     /**
+     * Redirect totals, one window of rows per unit: a table too large to read
+     * inside one statement's time limit still finishes, and an interrupted
+     * window costs only itself and is retried smaller (KD-276). Windows are
+     * counted in rows, in id order, so gaps in the ids cost nothing.
+     *
      * @param State $state
      * @return State
      */
     private function redirects(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
-        $aggregate = $this->reads->readDashboardRedirectAggregate($this->db->doTableNameReplacements('{wp_abj404_redirects}'), $budget->timeoutSeconds());
-        $state['data'] = array_merge($state['data'], $aggregate);
+        $scan = $this->redirectScan($state);
+        $started = abj_clock()->nowFloat();
+        $window = $this->reads->readDashboardRedirectWindow($this->db->doTableNameReplacements('{wp_abj404_redirects}'),
+            array('after_id' => $scan['cursor'], 'rows' => $scan['chunk_size'], 'timeout' => $budget->timeoutSeconds()));
+        foreach ($window['sums'] as $key => $sum) { $scan['sums'][$key] = ($scan['sums'][$key] ?? 0) + $sum; }
+        if ($window['rows'] >= $scan['chunk_size']) {
+            $scan['cursor'] = $window['last_id'];
+            $scan['chunk_size'] = $budget->nextLogChunkSize($scan['chunk_size'], abj_clock()->nowFloat() - $started);
+            $state['redirect_scan'] = $scan;
+            return $state;
+        }
+        // A window that came back short was the last one.
+        $state['data'] = array_merge($state['data'], $this->reads->dashboardRedirectAggregateFromSums($scan['sums']));
+        unset($state['redirect_scan']);
         $state['phase'] = 'publish';
         return $state;
+    }
+
+    /**
+     * Where the redirect totals stand: the id the next window starts after, its size in rows, and the totals so far.
+     * @param State $state
+     * @return array{cursor:int,chunk_size:int,sums:array<string,int>}
+     */
+    private function redirectScan(array $state): array {
+        return $state['redirect_scan'] ?? array('cursor' => 0, 'sums' => array(),
+            'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE);
     }
 
     /**
@@ -303,7 +335,21 @@ class ABJ_404_Solution_StatsRollupService {
      */
     public function validState(array $state): bool {
         return $this->validIdentity($state) && $this->validPeriods($state)
-            && $this->validStoredCounts($state) && $this->validCursors($state);
+            && $this->validStoredCounts($state) && $this->validCursors($state) && $this->validRedirectScan($state);
+    }
+
+    /** @param array<string,mixed> $state */
+    private function validRedirectScan(array $state): bool {
+        if (!array_key_exists('redirect_scan', $state)) { return true; }
+        $scan = $state['redirect_scan'];
+        if (!is_array($scan) || !is_array($scan['sums'] ?? null)) { return false; }
+        foreach (array('cursor', 'chunk_size') as $key) {
+            if (!is_int($scan[$key] ?? null) || $scan[$key] < 0) { return false; }
+        }
+        foreach ($scan['sums'] as $key => $sum) {
+            if (!is_string($key) || !is_int($sum) || $sum < 0) { return false; }
+        }
+        return $scan['chunk_size'] >= 100 && $scan['chunk_size'] <= 100000;
     }
 
     /** @param array<string,mixed> $state */

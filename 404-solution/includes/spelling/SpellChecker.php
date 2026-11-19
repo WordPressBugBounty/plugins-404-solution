@@ -394,7 +394,7 @@ class ABJ_404_Solution_SpellChecker {
             // Negative-result memoization. A repeated 404 to a URL with no
             // spelling match would otherwise re-run the full Levenshtein scan
             // on every hit: captured rows are excluded from the pre-match
-            // redirect lookup (status/type filter in getPermalinkFromURL.sql),
+            // redirect lookup (status/type filter in getPermalinkFromURLExactMatch.sql),
             // so an already-seen no-match URL never short-circuits before this
             // point. We short-circuit ONLY on a cached no-match (an empty
             // permalink list). The outcome is identical to recomputing a

@@ -42,6 +42,7 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
             '{redirectPageTitle}' => esc_attr($pageTitle),
             '{pageIDAndType}' => esc_attr($pageIDAndType),
             '{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+            '{required_attribute}' => 'required',
         ));
     }
 

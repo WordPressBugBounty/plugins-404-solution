@@ -44,6 +44,9 @@ final class ABJ_404_Solution_RedirectEditWriter {
     /** @var callable(): bool Whether the live redirects table has the query_mode column. */
     private $hasQueryModeColumn;
 
+    /** @var callable(): bool Whether the live redirects table has the canonical_url column an edit keeps in step with url. */
+    private $hasCanonicalUrlColumn;
+
     /** @var callable(): string SQL predicate proving the caller still owns the graph lock. */
     private $ownershipPredicate;
 
@@ -59,7 +62,7 @@ final class ABJ_404_Solution_RedirectEditWriter {
      *   counts: ABJ_404_Solution_StatusCountsMutationSync,
      *   lifecycle: ABJ_404_Solution_RedirectLifecycleService,
      *   urlNormalization: callable(): ABJ_404_Solution_PluginLogicUrlNormalization,
-     *   hasQueryModeColumn: callable(): bool, ownershipPredicate: callable(): string,
+     *   hasQueryModeColumn: callable(): bool, hasCanonicalUrlColumn: callable(): bool, ownershipPredicate: callable(): string,
      *   isOwned: callable(): bool, recordFailure: callable(string): string} $dependencies
      */
     public function __construct(array $dependencies) {
@@ -70,6 +73,7 @@ final class ABJ_404_Solution_RedirectEditWriter {
         $this->lifecycle = $dependencies['lifecycle'];
         $this->urlNormalization = $dependencies['urlNormalization'];
         $this->hasQueryModeColumn = $dependencies['hasQueryModeColumn'];
+        $this->hasCanonicalUrlColumn = $dependencies['hasCanonicalUrlColumn'];
         $this->ownershipPredicate = $dependencies['ownershipPredicate'];
         $this->isOwned = $dependencies['isOwned'];
         $this->recordFailure = $dependencies['recordFailure'];
@@ -131,6 +135,7 @@ final class ABJ_404_Solution_RedirectEditWriter {
                 'sourceURL' => $prepared['sourceURL'],
                 'table' => $redirectsTable,
                 'changes' => $prepared['changes'],
+                'canonicalUrl' => $this->canonicalUrlForLiveSchema($prepared['sourceURL']),
             )
         );
         $updateResult = $this->core->queryAndGetResults($statement->sql() . ' AND ' . ($this->ownershipPredicate)(), array('query_params' => $statement->params()));
@@ -162,6 +167,14 @@ final class ABJ_404_Solution_RedirectEditWriter {
             'status' => $statusType,
             'ownership' => ($this->ownershipPredicate)(),
         ));
+    }
+
+    /**
+     * The canonical form of an edited source, or null when the live table has no canonical_url column
+     * to keep in step with it (a schema-drifted install must still store the edit).
+     */
+    private function canonicalUrlForLiveSchema(string $sourceURL): ?string {
+        return ($this->hasCanonicalUrlColumn)() ? ABJ_404_Solution_RedirectCanonicalUrl::compute($sourceURL) : null;
     }
 
     /**

@@ -45,9 +45,9 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
      *
      * Always serialized on the `create_db_tables` lock. There is deliberately
      * no `$force` / bypass parameter: this entry point runs the FULL bootstrap
-     * (schema-wide collation sweep, engine conversion, index pass, canonical_url
-     * and denorm backfills, orphan adoption, permalink-cache rebuild, one-time
-     * URL migration), which is unbounded on a large site, so N callers running
+     * (schema-wide collation sweep, engine conversion, the first canonical_url
+     * chunk, orphan adoption, permalink-cache rebuild, one-time URL migration),
+     * which is unbounded on a large site, so N callers running
      * it concurrently is never correct. The one caller that used to bypass the
      * lock -- the per-query missing-table auto-repair -- now calls
      * repairMissingTables() instead, whose work is bounded by construction and
@@ -163,7 +163,6 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             $this->runInitialCreateTables();
             $this->upgrades()->collationDriftUpgrade()->correctCollations();
             $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
-            $this->upgrades()->indexesUpgrade()->createIndexes();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -184,7 +183,6 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             $this->runInitialCreateTables();
             $this->upgrades()->collationDriftUpgrade()->correctCollations();
             $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
-            $this->upgrades()->indexesUpgrade()->createIndexes();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -203,7 +201,6 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             $this->runInitialCreateTables();
             $this->upgrades()->collationDriftUpgrade()->correctCollations();
             $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
-            $this->upgrades()->indexesUpgrade()->createIndexes();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -220,9 +217,18 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
         // converges on such a table the admin read falls back to the wide source
         // column (correct order, filesort bounded to the Page Redirects minority).
         $this->upgrades()->redirectsSortKeyBackfillUpgrade()->refreshSortKeyBackfillLatches();
-        // URL sorting on existing Logs rows converges out of band. The indexed
-        // NULL probe also catches restored data without retaining a stale latch.
-        if (!(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()) {
+        // Index builds and URL sorting on existing Logs rows converge out of
+        // band. An ALTER ... ADD INDEX scans the whole table, so on a large
+        // site it is tens of seconds of synchronous DDL: run here, it would
+        // hold the request that performs the upgrade (the first admin page
+        // after an update) past the client's budget before WordPress renders.
+        // The queued repair owns createIndexes(); every reader already
+        // tolerates a missing index (Logs through LogsUrlSortRepository's
+        // readiness, the redirects list through its denorm schema readiness).
+        // The indexed NULL probe also catches restored data without retaining
+        // a stale latch.
+        if ($this->upgrades()->indexesUpgrade()->hasPendingIndexWork()
+                || !(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()) {
             ABJ_404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();
         }
 

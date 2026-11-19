@@ -170,6 +170,37 @@ class ABJ_404_Solution_ScheduledEventInspector {
     }
 
     /**
+     * Earliest occurrence including its stored arguments, for cursor-bearing jobs.
+     * Unlike a no-args nextScheduled probe, this sees every link of a changing chain.
+     * @return array{timestamp:int,args:list<string|int>}|null
+     */
+    public function nextEventWithArgs(string $hook): ?array {
+        if (!function_exists('_get_cron_array')) { return null; }
+        $cron = _get_cron_array();
+        if (!is_array($cron)) { throw new UnexpectedValueException('WordPress returned a malformed cron array for hook ' . $hook); }
+        $next = null;
+        foreach ($cron as $timestamp => $hooks) {
+            if (!is_numeric($timestamp) || !is_array($hooks) || !isset($hooks[$hook])) { continue; }
+            if (!is_array($hooks[$hook])) { throw new UnexpectedValueException('Malformed cron events for hook ' . $hook); }
+            foreach ($hooks[$hook] as $event) {
+                if (!is_array($event) || !is_array($event['args'] ?? null)) {
+                    throw new UnexpectedValueException('Malformed cron arguments for hook ' . $hook);
+                }
+                $args = array_values($event['args']);
+                foreach ($args as $argument) {
+                    if (!is_string($argument) && !is_int($argument)) {
+                        throw new UnexpectedValueException('Unsupported cron argument type for hook ' . $hook);
+                    }
+                }
+                if ($next === null || (int)$timestamp < $next['timestamp']) {
+                    $next = ['timestamp' => (int)$timestamp, 'args' => $args];
+                }
+            }
+        }
+        return $next;
+    }
+
+    /**
      * Answer whether the cron store already holds an event that was just
      * requested, after a write WordPress reported as failed.
      *

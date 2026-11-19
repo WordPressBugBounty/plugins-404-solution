@@ -34,103 +34,169 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
     }
 
     /**
+     * Whether the shipped definitions still want an index this install lacks,
+     * answered from the index metadata alone: it writes nothing and rebuilds
+     * nothing, so a foreground request may ask it where it may not build.
+     *
+     * Counts exactly what createIndexes() would act on: an index missing under
+     * its name, or one proven drifted whose rebuild is neither cooling down nor
+     * already attempted this month. An index whose columns the table does not
+     * carry yet, and an index the engine reports in a form this version cannot
+     * compare, are not work this pass could do and are not counted, so a
+     * repair queued on this answer always has something it can finish.
+     *
+     * @return bool
+     */
+    function hasPendingIndexWork(): bool {
+        foreach ($this->upgrades()->bootstrapUpgrade()->discoverPermanentDDLFiles() as $ddlEntry) {
+            $tableName = $this->dbCore->doTableNameReplacements($ddlEntry['placeholder']);
+            $plan = $this->planIndexRepair($tableName, $this->dbCore->doTableNameReplacements($ddlEntry['ddlContent']));
+            if ($plan === null) {
+                continue;
+            }
+            foreach ($plan['missing'] as $indexName) {
+                $spec = $plan['goal'][$indexName] ?? null;
+                if (!empty($spec) && $this->missingIndexColumns($spec, $plan['columns']) === array()) {
+                    return true;
+                }
+            }
+            foreach ($plan['drifted'] as $indexName) {
+                $spec = $plan['goal'][$indexName] ?? null;
+                if (!empty($spec) && $this->missingIndexColumns($spec, $plan['columns']) === array()
+                        && !$this->rebuildIsBlocked($tableName, $spec)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * @param string $tableName
      * @param string $createTableStatementGoal
      * @return void
      */
     function verifyIndexes($tableName, $createTableStatementGoal) {
+        $plan = $this->planIndexRepair($tableName, $createTableStatementGoal);
+        if ($plan === null) {
+            return;
+        }
+        $goalSpecsByName = $plan['goal'];
 
-		// get the indexes.
-		// Pattern matches lines starting with "KEY" / "UNIQUE KEY" - handles composite indexes with commas inside parens
-		// Indexes: treat the CREATE TABLE SQL as source of truth, and treat the database as truth
-		// for what exists (SHOW INDEX). Avoid parsing SHOW CREATE TABLE output, which is vendor/format dependent.
-		$goalSpecsByName = ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql($createTableStatementGoal);
-		if (empty($goalSpecsByName)) {
-			return;
-		}
+        if (count($plan['missing']) > 0) {
+            $this->logger->infoMessage($this->getUpgradeRuntimeId() . ": On {$tableName} I'm adding missing indexes: " . implode(', ', $plan['missing']));
+        }
 
-		// An index is verified by its DEFINITION, never by its name alone. An
-		// index can exist under exactly the right name and still be the wrong
-		// index: MySQL and MariaDB silently strip a dropped column out of every
-		// index that named it and keep the rest, so a table that once ran a
-		// build whose DDL predated a column comes back with, say,
-		// idx_status_disabled_logshits_id defined as (status, disabled, id).
-		// A name-only check called that present and left the admin sort it was
-		// built for filesorting the whole table on every load, forever.
-		$definitions = new ABJ_404_Solution_TableIndexDefinitions($this->dbCore);
-		$liveDefinitions = $definitions->readLive($tableName);
-		if ($liveDefinitions === null) {
-			// Could not read the schema (missing table, denied permission, dead
-			// connection). Never treat that as "no indexes exist" -- that would
-			// issue DDL against a table we cannot even introspect.
-			$this->logger->debugMessage("Skipping the index check on {$tableName}: its index metadata could not be read.");
-			return;
-		}
+        $missingSpecs = array();
+        foreach ($plan['missing'] as $indexName) {
+            $spec = $goalSpecsByName[$indexName] ?? null;
+            if (empty($spec) || !$this->indexColumnsAllExist($tableName, $spec, $plan['columns'])) {
+                continue;
+            }
+            $this->deleteSpellingCacheBeforeUniqueIndex($tableName, $spec);
+            $missingSpecs[] = $spec;
+        }
 
-		// Read the columns next to the indexes, not between deciding and acting:
-		// both loops below need it, and a table whose schema cannot be read is
-		// not a table to issue ALTERs against for any reason.
-		$existingColumns = $this->readExistingColumnNames($tableName);
-		if ($existingColumns === null) {
-			$this->logger->debugMessage("Skipping the index check on {$tableName}: its column metadata could not be read.");
-			return;
-		}
+        $driftedSpecs = array();
+        foreach ($plan['drifted'] as $indexName) {
+            $spec = $goalSpecsByName[$indexName] ?? null;
+            if (empty($spec) || !$this->indexColumnsAllExist($tableName, $spec, $plan['columns'])) {
+                continue;
+            }
+            $driftedSpecs[] = $spec;
+        }
+        $this->repairIndexBatch($tableName, $missingSpecs, $driftedSpecs, $plan['live']);
+    }
 
-		$missingIndexNames = [];
-		$driftedIndexNames = [];
-		foreach ($goalSpecsByName as $indexName => $spec) {
-			$live = $liveDefinitions[strtolower((string)$indexName)] ?? null;
-			if (ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
-				// Our OWN SQL template did not parse into a column list this
-				// time -- a create*Table.sql truncated mid-write on a host that
-				// hit its disk quota, say. There is no goal to compare against
-				// and nothing safe to build: adding it would issue an ALTER
-				// carrying whatever fragment failed to parse, and rebuilding to
-				// it would drop a real index for one.
-				$this->logger->debugMessage("Skipping index {$indexName} on {$tableName}: its shipped "
-					. "definition could not be read out of the plugin's own SQL.");
-			} else if ($live === null) {
-				$missingIndexNames[] = $indexName;
-			} else if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($live)) {
-				// The index is present but the engine described it in a form we
-				// cannot compare (a functional index reports no Column_name; a
-				// driver that never reported Non_unique says nothing about its
-				// uniqueness). Neither missing nor drifted: creating it would
-				// collide with the name that already exists, and rebuilding it
-				// would rewrite the table on a difference we never established.
-				$this->logger->debugMessage("Leaving index {$indexName} on {$tableName} alone: "
-					. "the engine reports it in a form this version cannot describe.");
-			} else if (ABJ_404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
-				$driftedIndexNames[] = $indexName;
-			}
-		}
-		$missingIndexNames = $this->prioritizeMissingIndexNames($missingIndexNames);
-		$driftedIndexNames = $this->prioritizeMissingIndexNames($driftedIndexNames);
+    /**
+     * Compare one table's live indexes with the shipped definition. Read-only:
+     * the one classification both the repair and the pending-work question
+     * share, so they cannot disagree about what is missing.
+     *
+     * @param string $tableName
+     * @param string $createTableStatementGoal
+     * @return array{
+     *     goal: array<string, array{name: string, columns: string, unique: bool}>,
+     *     missing: list<string>,
+     *     drifted: list<string>,
+     *     live: array<string, array{columns: array<int, array{column: string, prefix: int|null}>, unique: bool}>,
+     *     columns: array<int, string>
+     * }|null Null when there is nothing to compare or the schema cannot be read.
+     */
+    private function planIndexRepair($tableName, $createTableStatementGoal): ?array {
 
-		if (count($missingIndexNames) > 0) {
-			$this->logger->infoMessage($this->getUpgradeRuntimeId() . ": On {$tableName} I'm adding missing indexes: " . implode(', ', $missingIndexNames));
-		}
+        // get the indexes.
+        // Pattern matches lines starting with "KEY" / "UNIQUE KEY" - handles composite indexes with commas inside parens
+        // Indexes: treat the CREATE TABLE SQL as source of truth, and treat the database as truth
+        // for what exists (SHOW INDEX). Avoid parsing SHOW CREATE TABLE output, which is vendor/format dependent.
+        $goalSpecsByName = ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql($createTableStatementGoal);
+        if (empty($goalSpecsByName)) {
+            return null;
+        }
 
-		$missingSpecs = array();
-		foreach ($missingIndexNames as $indexName) {
-			$spec = $goalSpecsByName[$indexName] ?? null;
-			if (empty($spec) || !$this->indexColumnsAllExist($tableName, $spec, $existingColumns)) {
-				continue;
-			}
-			$this->deleteSpellingCacheBeforeUniqueIndex($tableName, $spec);
-			$missingSpecs[] = $spec;
-		}
+        // An index is verified by its DEFINITION, never by its name alone. An
+        // index can exist under exactly the right name and still be the wrong
+        // index: MySQL and MariaDB silently strip a dropped column out of every
+        // index that named it and keep the rest, so a table that once ran a
+        // build whose DDL predated a column comes back with, say,
+        // idx_status_disabled_logshits_id defined as (status, disabled, id).
+        // A name-only check called that present and left the admin sort it was
+        // built for filesorting the whole table on every load, forever.
+        $definitions = new ABJ_404_Solution_TableIndexDefinitions($this->dbCore);
+        $liveDefinitions = $definitions->readLive($tableName);
+        if ($liveDefinitions === null) {
+            // Could not read the schema (missing table, denied permission, dead
+            // connection). Never treat that as "no indexes exist" -- that would
+            // issue DDL against a table we cannot even introspect.
+            $this->logger->debugMessage("Skipping the index check on {$tableName}: its index metadata could not be read.");
+            return null;
+        }
 
-		$driftedSpecs = array();
-		foreach ($driftedIndexNames as $indexName) {
-			$spec = $goalSpecsByName[$indexName] ?? null;
-			if (empty($spec) || !$this->indexColumnsAllExist($tableName, $spec, $existingColumns)) {
-				continue;
-			}
-			$driftedSpecs[] = $spec;
-		}
-		$this->repairIndexBatch($tableName, $missingSpecs, $driftedSpecs, $liveDefinitions);
-	    }
+        // Read the columns next to the indexes, not between deciding and acting:
+        // both callers need it, and a table whose schema cannot be read is
+        // not a table to issue ALTERs against for any reason.
+        $existingColumns = $this->readExistingColumnNames($tableName);
+        if ($existingColumns === null) {
+            $this->logger->debugMessage("Skipping the index check on {$tableName}: its column metadata could not be read.");
+            return null;
+        }
+
+        $missingIndexNames = [];
+        $driftedIndexNames = [];
+        foreach ($goalSpecsByName as $indexName => $spec) {
+            $live = $liveDefinitions[strtolower((string)$indexName)] ?? null;
+            if (ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
+                // Our OWN SQL template did not parse into a column list this
+                // time -- a create*Table.sql truncated mid-write on a host that
+                // hit its disk quota, say. There is no goal to compare against
+                // and nothing safe to build: adding it would issue an ALTER
+                // carrying whatever fragment failed to parse, and rebuilding to
+                // it would drop a real index for one.
+                $this->logger->debugMessage("Skipping index {$indexName} on {$tableName}: its shipped "
+                    . "definition could not be read out of the plugin's own SQL.");
+            } else if ($live === null) {
+                $missingIndexNames[] = $indexName;
+            } else if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($live)) {
+                // The index is present but the engine described it in a form we
+                // cannot compare (a functional index reports no Column_name; a
+                // driver that never reported Non_unique says nothing about its
+                // uniqueness). Neither missing nor drifted: creating it would
+                // collide with the name that already exists, and rebuilding it
+                // would rewrite the table on a difference we never established.
+                $this->logger->debugMessage("Leaving index {$indexName} on {$tableName} alone: "
+                    . "the engine reports it in a form this version cannot describe.");
+            } else if (ABJ_404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
+                $driftedIndexNames[] = $indexName;
+            }
+        }
+        return array(
+            'goal' => $goalSpecsByName,
+            'missing' => $this->prioritizeMissingIndexNames($missingIndexNames),
+            'drifted' => $this->prioritizeMissingIndexNames($driftedIndexNames),
+            'live' => $liveDefinitions,
+            'columns' => $existingColumns,
+        );
+    }
 
 	    /**
 	     * Repair missing and drifted indexes together so a cold upgrade scans the table once.
@@ -183,8 +249,7 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	                // "drop the real index first" that is safe without one.
 	                continue;
 	            }
-	            $guardName = self::REBUILD_GUARD_PREFIX . md5(strtolower($tableName) . '|' .
-	                strtolower((string)$spec['name']) . '|' . $goalSignature);
+	            $guardName = $this->rebuildGuardName($tableName, $spec, $goalSignature);
 	            if (function_exists('get_transient') && get_transient($guardName) !== false) {
 	                continue;
 	            }
@@ -291,19 +356,62 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	     * @param array<int, string> $existingColumns
 	     * @return bool
 	     */
-	    private function indexColumnsAllExist($tableName, array $spec, array $existingColumns): bool {
-	        $indexColNames = [];
-	        foreach (ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']) as $column) {
-	            $indexColNames[] = $column['column'];
-	        }
-	        $missingCols = array_diff($indexColNames, $existingColumns);
-	        if (empty($missingCols)) {
-	            return true;
-	        }
-	        $this->logger->warn("Skipping index {$spec['name']} on {$tableName}: " .
-	            "column(s) " . implode(', ', $missingCols) . " do not exist in the table.");
-	        return false;
-	    }
+    private function indexColumnsAllExist($tableName, array $spec, array $existingColumns): bool {
+        $missingCols = $this->missingIndexColumns($spec, $existingColumns);
+        if (empty($missingCols)) {
+            return true;
+        }
+        $this->logger->warn("Skipping index {$spec['name']} on {$tableName}: " .
+            "column(s) " . implode(', ', $missingCols) . " do not exist in the table.");
+        return false;
+    }
+
+    /**
+     * The columns an index spec names that the table does not have. Pure: the
+     * quiet half of indexColumnsAllExist(), so the read-only pending-work
+     * question and the repair apply the same test without the repair's warning.
+     *
+     * @param array{name: string, columns: string, unique: bool} $spec
+     * @param array<int, string> $existingColumns
+     * @return array<int, string>
+     */
+    private function missingIndexColumns(array $spec, array $existingColumns): array {
+        $indexColNames = [];
+        foreach (ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']) as $column) {
+            $indexColNames[] = $column['column'];
+        }
+        return array_values(array_diff($indexColNames, $existingColumns));
+    }
+
+    /**
+     * The per-(table, index, goal) marker that keeps one rebuild attempt per
+     * month. Changing the shipped DDL changes the goal signature, which re-arms it.
+     *
+     * @param array{name: string, columns: string, unique: bool} $spec
+     */
+    private function rebuildGuardName(string $tableName, array $spec, string $goalSignature): string {
+        return self::REBUILD_GUARD_PREFIX . md5(strtolower($tableName) . '|' .
+            strtolower((string)$spec['name']) . '|' . $goalSignature);
+    }
+
+    /**
+     * Whether repairIndexBatch() would decline to rebuild this drifted index
+     * right now: the host is in its non-essential-write cooldown, the shipped
+     * goal could not be read, or this exact rebuild was already attempted.
+     *
+     * @param array{name: string, columns: string, unique: bool} $spec
+     */
+    private function rebuildIsBlocked(string $tableName, array $spec): bool {
+        if ($this->dbCore->noticeState()->shouldSkipNonEssentialDbWrites()) {
+            return true;
+        }
+        $goalSignature = ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
+        if ($goalSignature === null) {
+            return true;
+        }
+        return function_exists('get_transient')
+            && get_transient($this->rebuildGuardName($tableName, $spec, $goalSignature)) !== false;
+    }
 
 	    /**
 	     * Adding (or rebuilding) the spelling cache's UNIQUE index fails if the
@@ -325,8 +433,8 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	     * Put redirect admin-view performance goals first in each missing-index
 	     * batch. Stable order also prioritizes any single-index race fallbacks.
 	     *
-	     * @param array<int, string> $missingIndexNames
-	     * @return array<int, string>
+	     * @param list<string> $missingIndexNames
+	     * @return list<string>
 	     */
 	    private function prioritizeMissingIndexNames(array $missingIndexNames): array {
 	        if (count($missingIndexNames) < 2) {

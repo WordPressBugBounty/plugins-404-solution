@@ -72,6 +72,47 @@ class ABJ_404_Solution_ShowIndexRowReader {
     }
 
     /**
+     * Whether the optimizer may use the index, or null when a reported flag is unreadable.
+     *
+     * Older engines report neither optional field and retain ordinary index
+     * behavior. When either field is present, accept only its YES/NO domain;
+     * malformed metadata must not authorize a FORCE INDEX hint.
+     *
+     * @param array<string, mixed> $fields Lowercased-key SHOW INDEX row.
+     * @return bool|null
+     */
+    public static function readOptimizerUsableFlag(array $fields): ?bool {
+        $hasIgnored = array_key_exists('ignored', $fields);
+        $hasVisible = array_key_exists('visible', $fields);
+        if (!$hasIgnored && !$hasVisible) {
+            return true;
+        }
+
+        $ignored = $hasIgnored ? self::readYesNoFlag($fields['ignored']) : null;
+        $visible = $hasVisible ? self::readYesNoFlag($fields['visible']) : null;
+        if (($hasIgnored && $ignored === null) || ($hasVisible && $visible === null)) {
+            return null;
+        }
+
+        return (!$hasIgnored || $ignored === false) && (!$hasVisible || $visible === true);
+    }
+
+    /** @param mixed $value @return bool|null YES=true, NO=false, anything else=unreadable */
+    private static function readYesNoFlag($value): ?bool {
+        if (!is_scalar($value) || is_bool($value)) {
+            return null;
+        }
+        $normalized = strtoupper(trim((string)$value));
+        if ($normalized === 'YES') {
+            return true;
+        }
+        if ($normalized === 'NO') {
+            return false;
+        }
+        return null;
+    }
+
+    /**
      * Where one SHOW INDEX row places its column, or NULL when this version
      * cannot read the placement.
      *

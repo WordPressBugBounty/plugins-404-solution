@@ -307,7 +307,6 @@ class ABJ_404_Solution_ReviewFeedback {
 
         $installedTime = $repo->getInstalledTime();
         if ($installedTime <= 0) {
-            $repo->setInstalledTime(abj_clock()->now());
             return;
         }
 

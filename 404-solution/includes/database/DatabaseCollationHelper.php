@@ -4,6 +4,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/DatabaseQueryTimeoutException.php';
+
 /**
  * Resolves and reconciles MySQL collation for plugin tables and columns.
  *
@@ -207,16 +209,44 @@ class ABJ_404_Solution_DatabaseCollationHelper {
     }
 
     /**
+     * Fill the {CHARSET} / {COLLATION} pair of a DDL template from the one
+     * collation the table must honour.
+     *
+     * A staging table's JOIN column has to carry the collation of the column it
+     * is probed against, or the index cannot serve the probe. The charset
+     * therefore cannot be chosen independently: a template that hard-codes
+     * CHARACTER SET utf8mb4 beside a latin1 column collation is rejected by the
+     * engine ("COLLATION 'latin1_swedish_ci' is not valid for CHARACTER SET
+     * 'utf8mb4'", errno 1253). Both halves come from {@see charsetCollationPair}.
+     *
+     * @param string $ddl Template containing the {CHARSET} and {COLLATION} placeholders.
+     * @param mixed $rawCollation Collation to honour (a column's own, as read from the database).
+     * @return string DDL with a self-consistent charset/collation pair.
+     */
+    public static function fillCharsetCollationPair(string $ddl, $rawCollation): string {
+        $pair = self::charsetCollationPair($rawCollation);
+        return str_replace(array('{CHARSET}', '{COLLATION}'), array($pair['charset'], $pair['collation']), $ddl);
+    }
+
+    /**
      * Get the table-level default collation for a given table.
      *
      * Queries SHOW CREATE TABLE for the COLLATE clause; falls back to
      * information_schema.TABLES.TABLE_COLLATION; then to utf8mb4_unicode_ci.
      * Result is validated through sanitizeCollationIdentifier().
      *
+     * A caller that supplies a query-options factory runs under a per-query
+     * budget and can try again later, so a lookup that TIMED OUT throws
+     * {@see ABJ_404_Solution_DatabaseQueryTimeoutException} instead of being read
+     * as "no row" (a timeout answers nothing, and a guessed collation would stage a
+     * table whose join cannot use the index). A caller without a factory cannot
+     * yield and keeps the fallback.
+     *
      * @param string $tableName Fully-qualified table name (including prefix).
      * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function getTableCollationString(string $tableName, ?callable $queryOptionsFactory = null): string {
         $fallback = 'utf8mb4_unicode_ci';
@@ -252,6 +282,9 @@ class ABJ_404_Solution_DatabaseCollationHelper {
             . "LIMIT 1",
             $queryOptions
         );
+        if ($queryOptionsFactory !== null) {
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The table collation lookup');
+        }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         if (!empty($rows) && is_array($rows[0])) {
             $row = array_change_key_case($rows[0]);
@@ -268,15 +301,19 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      * Get the column-level collation for a specific column in a table.
      *
      * Queries information_schema.COLUMNS for the COLLATION_NAME. Falls back
-     * to getTableCollationString() if the column query fails, then ultimately
+     * to getTableCollationString() if the column has no row, then ultimately
      * to utf8mb4_unicode_ci. Result is validated through
-     * sanitizeCollationIdentifier().
+     * sanitizeCollationIdentifier(). A budgeted caller (one that supplies a
+     * factory) gets {@see ABJ_404_Solution_DatabaseQueryTimeoutException} when a
+     * lookup timed out, because a timeout is not "no row"; see
+     * {@see getTableCollationString}.
      *
      * @param string $tableName  Fully-qualified table name (including prefix).
      * @param string $columnName Column name to look up.
      * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function getColumnCollationString(string $tableName, string $columnName,
         ?callable $queryOptionsFactory = null): string {
@@ -294,6 +331,9 @@ class ABJ_404_Solution_DatabaseCollationHelper {
             . "LIMIT 1",
             $queryOptions
         );
+        if ($queryOptionsFactory !== null) {
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The column collation lookup');
+        }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         if (empty($rows) || !is_array($rows[0])) {
             return $this->getTableCollationString($tableName, $queryOptionsFactory);

@@ -228,6 +228,22 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
     }
 
     /**
+     * The identity a statement declares for itself with a `/* abj404:src=ID *\/` comment.
+     *
+     * Pure: no backtrace fallback, so callers that need "is this statement tagged?"
+     * (the notice recovery policy compares operations by it) can ask without side effects.
+     *
+     * @param string $query
+     * @return string|null The tag's ID, or null when the statement carries none.
+     */
+    public static function sourceTag(string $query): ?string {
+        if (preg_match('/\/\*\s*abj404:src=([A-Za-z0-9_:#.\\\\\-]+)\s*\*\//i', $query, $m) === 1) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    /**
      * Resolve a stable source identifier for safe logging.
      *
      * @param string $query
@@ -235,8 +251,9 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      */
     public function extractSqlFilename($query) {
         if (is_string($query) && $query !== '') {
-            if (preg_match('/\/\*\s*abj404:src=([A-Za-z0-9_:#.\\\\\-]+)\s*\*\//i', $query, $m)) {
-                return $m[1];
+            $tag = self::sourceTag($query);
+            if ($tag !== null) {
+                return $tag;
             }
             if (preg_match('/\/\*\s*-+\s*(.+?\.sql)\s+BEGIN\s*-+\s*\*\//i', $query, $m)) {
                 return basename($m[1]);

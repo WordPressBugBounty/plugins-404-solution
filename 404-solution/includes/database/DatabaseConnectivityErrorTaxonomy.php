@@ -29,12 +29,16 @@ class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
         '(2014)',
     );
 
-    /** @var array<int, string> */
-    private const DEADLOCK_OR_LOCK_TIMEOUT_MARKERS = array(
+    /** @var array<int, string> The engine killed this statement to break a lock cycle (1213). */
+    private const DEADLOCK_MARKERS = array(
         'deadlock found',
-        'lock wait timeout exceeded',
         'lock deadlock; retry transaction',
         'error 1213',
+    );
+
+    /** @var array<int, string> The statement waited too long for a lock another session held (1205). */
+    private const LOCK_WAIT_TIMEOUT_MARKERS = array(
+        'lock wait timeout exceeded',
         'error 1205',
     );
 
@@ -103,13 +107,34 @@ class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
             $this->f->strpos($lower, '1153') !== false);
     }
 
-    /** @param string $errorText @return bool */
+    /** @param string $errorText @return bool Deadlock (1213) or lock wait timeout (1205). */
     public function isDeadlockOrLockTimeoutError(string $errorText): bool {
+        return $this->containsAnyMarker($errorText, self::DEADLOCK_MARKERS)
+            || $this->containsAnyMarker($errorText, self::LOCK_WAIT_TIMEOUT_MARKERS);
+    }
+
+    /**
+     * A deadlock is a cycle the engine broke by killing this statement, so running it
+     * again normally succeeds; a lock wait timeout means another session held the lock.
+     * The two have different causes and remedies, so a message names the one that happened.
+     *
+     * @param string $errorText @return bool
+     */
+    public function isDeadlockError(string $errorText): bool {
+        return $this->containsAnyMarker($errorText, self::DEADLOCK_MARKERS);
+    }
+
+    /**
+     * @param string $errorText
+     * @param array<int, string> $markers Lower-case fragments.
+     * @return bool
+     */
+    private function containsAnyMarker(string $errorText, array $markers): bool {
         if ($errorText === '') {
             return false;
         }
         $lower = strtolower($errorText);
-        foreach (self::DEADLOCK_OR_LOCK_TIMEOUT_MARKERS as $marker) {
+        foreach ($markers as $marker) {
             if ($this->f->strpos($lower, $marker) !== false) {
                 return true;
             }

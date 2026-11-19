@@ -31,6 +31,10 @@ class ABJ_404_Solution_RedirectsRetentionService {
     /** @var ABJ_404_Solution_RedirectsCleanupRepository */
     private $cleanupRepository;
 
+    private ABJ_404_Solution_TableStorageRepository $tableStorage;
+
+    private ABJ_404_Solution_TableSpaceReclaimer $spaceReclaimer;
+
     /**
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo
@@ -49,6 +53,10 @@ class ABJ_404_Solution_RedirectsRetentionService {
     ) {
         $this->f = $functions !== null ? $functions : abj_service('functions');
         $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->tableStorage = new ABJ_404_Solution_TableStorageRepository($dbCore);
+        $this->spaceReclaimer = new ABJ_404_Solution_TableSpaceReclaimer(
+            $this->tableStorage, $this->logger, abj_clock()
+        );
         $this->retentionPolicy = $retentionPolicy !== null
             ? $retentionPolicy
             : new ABJ_404_Solution_RedirectsRetentionPolicy();
@@ -95,6 +103,17 @@ class ABJ_404_Solution_RedirectsRetentionService {
      */
     function deleteOldRedirectsCron($passId = null): string {
         $pass = abj_service('maintenance_drain')->tick($passId, ['manual' => $this->isManualMaintenanceRun()]);
+        return $this->reportMaintenancePass($pass);
+    }
+
+    /** @param mixed $passId @return string Progress from a bounded scheduled drain. */
+    public function runScheduledMaintenance($passId = null): string {
+        $pass = abj_service('maintenance_drain')->runScheduled($passId);
+        return $this->reportMaintenancePass($pass);
+    }
+
+    /** @param MaintenancePass|null $pass */
+    private function reportMaintenancePass(?array $pass): string {
         if ($pass === null) { return ''; }
         $viewRead = abj_service('view_read_service');
         $manually_fired = $pass['manual'];
@@ -131,19 +150,37 @@ class ABJ_404_Solution_RedirectsRetentionService {
                 abj_service('database_upgrades')->components()->bootstrapUpgrade()->repairMissingTables();
                 return ['complete' => true];
             },
-            'logs_age' => function () use ($limits, $counted): array {
+            'logs_age' => function (array $pass) use ($limits, $counted): array {
+                $logLimits = array_replace($limits, ['batch_size' => $pass['log_batch_size'] ?? 1000, 'timeout' => 20]);
                 $days = $this->retentionPolicy->daysFromOptions($this->currentMaintenanceOptions(), 'capture_deletion');
-                return $counted($this->cleanupRepository->deleteOldLogsByAge($days, abj_clock()->now(), $limits));
+                $outcome = $counted($this->cleanupRepository->deleteOldLogsByAge($days, abj_clock()->now(), $logLimits), $logLimits['batch_size']);
+                $outcome['timed_out'] = $this->cleanupRepository->lastCleanupTimedOut();
+                return $outcome;
             },
             'logs_size' => function (array $pass) use ($limits): array {
+                $logLimits = array_replace($limits, ['batch_size' => $pass['log_batch_size'] ?? 1000, 'timeout' => 20]);
                 $plan = $pass['log_plan'];
-                if ($plan === null) { return ['complete' => true]; }
-                $current = $this->currentMaintenanceOptions();
-                if (($current['maximum_log_disk_usage'] ?? null) !== $plan['cap_raw']) {
-                    return ['complete' => false];
+                if ($plan === null) {
+                    $outcome = ['complete' => true];
+                } else {
+                    $current = $this->currentMaintenanceOptions();
+                    if (($current['maximum_log_disk_usage'] ?? null) !== $plan['cap_raw']) {
+                        return ['complete' => false];
+                    }
+                    $outcome = $this->cleanupRepository->trimOldestLogsToCount($plan['target_keep'], $logLimits);
+                    $outcome['timed_out'] = $this->cleanupRepository->lastCleanupTimedOut();
+                    $outcome['failure'] = $this->cleanupRepository->lastCleanupFailure();
                 }
-                $outcome = $this->cleanupRepository->trimOldestLogsToCount($plan['target_keep'], $limits);
-                $outcome['failure'] = $this->cleanupRepository->lastCleanupFailure();
+                if (($outcome['complete'] ?? false) !== true || !empty($outcome['failure'])) { return $outcome; }
+                $options = $this->currentMaintenanceOptions();
+                $cap = $this->retentionPolicy->logCapBytes($options);
+                if ($cap !== null && ($plan === null || ($options['maximum_log_disk_usage'] ?? null) === $plan['cap_raw'])) {
+                    // Include this unit's deletions: the pass is checkpointed after the stage returns.
+                    $trimmed = ($pass['removed']['logs_size'] ?? 0) + ($pass['removed']['logs_age'] ?? 0)
+                        + ($outcome['removed'] ?? 0) > 0
+                        || ($plan !== null && $plan['source_rows'] > $plan['target_keep']);
+                    $this->spaceReclaimer->run('logsv2', ['cap_bytes' => $cap, 'trimmed' => $trimmed]);
+                }
                 return $outcome;
             },
             'captured' => fn() => $this->redirectRetentionSlice(['key' => 'capture_deletion',
@@ -161,12 +198,15 @@ class ABJ_404_Solution_RedirectsRetentionService {
             ]),
             'auto_expiration' => function () use ($counted): array {
                 $days = $this->retentionPolicy->daysFromOptions($this->currentMaintenanceOptions(), 'auto_302_expiration_days');
-                return $counted($this->cleanupRepository->expireOldAutoRedirects($days, abj_clock()->now(),
+                $outcome = $counted($this->cleanupRepository->expireOldAutoRedirects($days, abj_clock()->now(),
                     ['batch_size' => 100, 'max_batches' => 1, 'timeout' => 5]), 100);
+                if ($outcome['complete'] && empty($outcome['failure'])) { $this->spaceReclaimer->run('redirects'); }
+                return $outcome;
             },
             'files' => function (): array {
                 $this->deleteTempExportFile(abj_service('plugin_logic'));
                 $this->limitDebugFileSize();
+                $this->spaceReclaimer->run('spelling_cache');
                 return ['complete' => true];
             },
             'notifications' => function (array $pass): array {
@@ -175,11 +215,12 @@ class ABJ_404_Solution_RedirectsRetentionService {
                 $this->logger->infoMessage($this->appendDeveloperLogMessage($message, $options));
                 return ['complete' => true];
             },
-            'permalinks' => static function (): array {
-                $cron = abj_cron_scheduler();
-                $hook = ABJ_404_Solution_CronScheduler::HOOK_UPDATE_PERMALINK_CACHE;
-                $ok = $cron->hasAnyScheduledEvent($hook) || $cron->scheduleSingleIfMissing($hook, 10, [1, 1]);
-                return ['complete' => $ok, 'failure' => $ok ? '' : $cron->lastFailureDetail()];
+            'permalinks' => function (array $pass, float $deadline): array {
+                $outcome = abj_service('permalink_cache')->runMaintenanceSlice($deadline);
+                if (($outcome['complete'] ?? false) === true && empty($outcome['failure'])) {
+                    $this->spaceReclaimer->run('permalink_cache');
+                }
+                return $outcome;
             },
             'updates' => static function (): array {
                 abj_service('database_upgrades')->components()->pluginUpdateUpgrade()->updatePluginCheck();
@@ -194,11 +235,33 @@ class ABJ_404_Solution_RedirectsRetentionService {
      * @return MaintenancePass
      */
     public function prepareMaintenanceStage(string $phase, array $pass): array {
-        if ($phase !== 'logs_size') { return $pass; }
+        if ($phase !== 'logs_size' || $pass['log_plan'] === null) { return $pass; }
+        $pass['log_plan'] = $this->retentionPolicy->retargetSizePlan(
+            $this->currentMaintenanceOptions(), $pass['log_plan'],
+            abj_service('view_read_service')->getLogsCount(0, ['_abj404_throw_on_view_query_error' => 1]), $pass['removed']);
+        return $pass;
+    }
+
+    /** Capture the size baseline after schema insurance and before age deletion.
+     * @param MaintenancePass $pass
+     * @return MaintenancePass
+     */
+    public function captureLogSizeBaseline(array $pass): array {
         $options = $this->currentMaintenanceOptions();
         $view = abj_service('view_read_service');
+        $metadata = null;
+        $size = -1;
+        try {
+            $metadata = $this->tableStorage->metadata('logsv2');
+            $size = $metadata === null ? 0 : $metadata['allocated_bytes'];
+        } catch (Throwable $failure) {
+            $this->logger->warnCaught('Log table allocation could not be read; size-based retention was skipped.', $failure);
+        }
+        if ($metadata !== null && function_exists('apply_filters')) {
+            $size = (int)apply_filters('abj404_log_disk_usage', $size);
+        }
         $pass['log_plan'] = $this->retentionPolicy->sizeRetentionPlan($options, $pass['log_plan'],
-            $view->getLogDiskUsage(), static function () use ($view): int { return $view->getLogsCount(0); });
+            $size, static function () use ($view): int { return $view->getLogsCount(0, ['_abj404_throw_on_view_query_error' => 1]); });
         return $pass;
     }
 

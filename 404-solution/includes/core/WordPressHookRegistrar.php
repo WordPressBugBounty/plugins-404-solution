@@ -19,7 +19,7 @@ class ABJ_404_Solution_WordPressHookRegistrar {
         // in every context (wp-cron.php is not an admin request).
         add_action('init', array('ABJ_404_Solution_CronDispatchStallEvidence', 'observeRequest'), 0, 0);
         self::registerAdminHooks($callbacks);
-        self::registerAsyncSuggestionHooks($callbacks);
+        self::registerPublicAjaxHooks($callbacks);
         ABJ_404_Solution_PluginLogicLifecycle::doRegisterCrons();
     }
 
@@ -116,6 +116,12 @@ class ABJ_404_Solution_WordPressHookRegistrar {
         add_action('admin_init', array(__CLASS__, 'armLegacyPageRecoveryCronFallback'), PHP_INT_MAX);
         add_action('admin_init', array(__CLASS__, 'armCollationRepairCronFallback'), PHP_INT_MAX);
         add_action('admin_init', array(__CLASS__, 'armStatusCountsCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armMaintenanceCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armPermalinkCacheCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armNightlyReconcileCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armGscCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armNetworkCronFallback'), PHP_INT_MAX);
+        add_action('admin_init', array(__CLASS__, 'armQueuedReportCronFallback'), PHP_INT_MAX);
         add_action('admin_menu',
             self::callback($callbacks, 'settings_page'));
         add_action('admin_enqueue_scripts',
@@ -215,11 +221,118 @@ class ABJ_404_Solution_WordPressHookRegistrar {
         }
     }
 
+    /** Register the public overdue-maintenance backstop for this page. */
+    public static function armPublicMaintenanceFallback(): void {
+        try {
+            abj_service('maintenance_drain')->armPublicContinuation();
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Public maintenance fallback admission failed', $error);
+        }
+    }
+
+    /** Start the automatic worker without keeping the visitor's connection open. */
+    public static function dispatchPublicMaintenance(): void {
+        $timestamp = (string)abj_clock()->now();
+        $result = wp_remote_post(admin_url('admin-ajax.php'), array(
+            'timeout' => 0.5,
+            'blocking' => false,
+            'body' => array('action' => 'abj404_public_maintenance',
+                'timestamp' => $timestamp, 'signature' => self::publicMaintenanceSignature($timestamp)),
+        ));
+        if (is_wp_error($result)) {
+            abj_service('logging')->warn('Public maintenance dispatch failed: ' . $result->get_error_code()
+                . ': ' . $result->get_error_message());
+        }
+    }
+
+    /** The automatic worker reads its authority exclusively from the saved pass. */
+    public static function runPublicMaintenanceWorker(): void {
+        if (self::validPublicMaintenanceDispatch($_POST)) {
+            ignore_user_abort(true);
+            abj_service('maintenance_drain')->runPublicWorker();
+            wp_send_json_success();
+        } else {
+            wp_send_json_error(null, 403);
+        }
+    }
+
+    /** Sign the fixed action and site-bound dispatch time with the existing site secret. */
+    private static function publicMaintenanceSignature(string $timestamp): string {
+        return hash_hmac('sha256', 'abj404_public_maintenance|' . get_current_blog_id() . '|' . $timestamp, wp_salt('nonce'));
+    }
+
+    /** @param array<array-key,mixed> $request */
+    private static function validPublicMaintenanceDispatch(array $request): bool {
+        $action = $request['action'] ?? null;
+        $timestamp = $request['timestamp'] ?? null;
+        $signature = $request['signature'] ?? null;
+        if ($action !== 'abj404_public_maintenance' || !is_string($timestamp)
+            || preg_match('/\A[1-9][0-9]{0,18}\z/D', $timestamp) !== 1
+            || (string)(int)$timestamp !== $timestamp || !is_string($signature)
+            || preg_match('/\A[0-9a-f]{64}\z/D', $signature) !== 1) { return false; }
+        if (abs(abj_clock()->now() - (int)$timestamp) > 300) { return false; }
+        return hash_equals(self::publicMaintenanceSignature($timestamp), $signature);
+    }
+
+    /** Independent admission: daily retention and its exact persisted pass continuation. */
+    public static function armMaintenanceCronFallback(): void {
+        try {
+            abj_service('maintenance_drain')->armAdminContinuation();
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Admin maintenance fallback admission failed', $error);
+        }
+    }
+
+    /** Independent admission: a permalink-cache link whose budget/cursor arguments vary. */
+    public static function armPermalinkCacheCronFallback(): void {
+        try {
+            abj_service('permalink_cache')->armAdminContinuation();
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Admin permalink cache fallback admission failed', $error);
+        }
+    }
+
+    /** Independent admission: a nightly reconcile may outlive its originating daily pass. */
+    public static function armNightlyReconcileCronFallback(): void {
+        try {
+            abj_service('database_upgrades')->components()->dailyMaintenanceUpgrade()->armNightlyReconcileAdminContinuation();
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Admin nightly reconcile fallback admission failed', $error);
+        }
+    }
+
+    /** Independent admission: optional GSC fetches retain their existing renewable fetch lease. */
+    public static function armGscCronFallback(): void {
+        try {
+            (new ABJ_404_Solution_GoogleSearchConsole(abj_service('logging')))->searchAnalytics()->armAdminContinuations();
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Admin GSC fallback admission failed', $error);
+        }
+    }
+
+    /** Existing network setup is admitted only for a network super admin. */
+    public static function armNetworkCronFallback(): void {
+        try { (new ABJ_404_Solution_NetworkMaintenanceContinuation())->arm(); }
+        catch (Throwable $error) { abj404_logRuntimeWarning('Admin network maintenance fallback admission failed', $error); }
+    }
+
+    /** Existing consented report envelopes retain their original transport policy. */
+    public static function armQueuedReportCronFallback(): void {
+        try { ABJ_404_Solution_FeedbackTransport::armAdminContinuation(); }
+        catch (Throwable $error) { abj404_logRuntimeWarning('Admin queued-report fallback admission failed', $error); }
+    }
+
     /**
      * @param array<string, callable-string> $callbacks
      * @return void
      */
-    private static function registerAsyncSuggestionHooks(array $callbacks): void {
+    private static function registerPublicAjaxHooks(array $callbacks): void {
+        ABJ_404_Solution_WPUtils::safeAddAction(
+            ABJ_404_Solution_PluginAjaxActions::hook('abj404_public_maintenance'),
+            array(__CLASS__, 'runPublicMaintenanceWorker'));
+        ABJ_404_Solution_WPUtils::safeAddAction(
+            ABJ_404_Solution_PluginAjaxActions::noprivHook('abj404_public_maintenance'),
+            array(__CLASS__, 'runPublicMaintenanceWorker'));
         ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_poll_suggestions'), self::callback($callbacks, 'ajax_poll_suggestions'));
         ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::noprivHook('abj404_poll_suggestions'), self::callback($callbacks, 'ajax_poll_suggestions'));
     }

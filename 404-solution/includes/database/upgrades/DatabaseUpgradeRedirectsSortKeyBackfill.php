@@ -93,6 +93,17 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
         return $this->drainNarrowSortKey('url_sort_key', 'url', true, $deadlineFloat);
     }
 
+    /** Advance one target using its existing completion latch.
+     * @return array{complete:bool,progressed:bool,failure?:string}
+     */
+    public function runMaintenanceSortKey(string $target, float $deadline): array {
+        $sources = ['dest_sort_key' => 'dest_for_view', 'url_sort_key' => 'url'];
+        if (!isset($sources[$target])) { throw new InvalidArgumentException('Unknown sort key'); }
+        $outcome = ['complete' => false, 'progressed' => false];
+        $this->drainNarrowSortKey($target, $sources[$target], true, $deadline, $outcome);
+        return $outcome ?? ['complete' => false, 'progressed' => false];
+    }
+
     /**
      * Run the deferred narrow sort-key backfill pass (dest_sort_key +
      * url_sort_key) under ONE shared time budget. Sibling of
@@ -133,9 +144,10 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
      * @param string $sourceColumn The wide source column it is LEFT(...)-copied from.
      * @param bool   $guardSourceNotNull Whether to skip rows whose source is NULL.
      * @param ?float  $deadlineFloat Shared deadline (see backfillRedirectsDenormColumns).
+     * @param array{complete:bool,progressed:bool,failure?:string}|null $maintenanceOutcome
      * @return int Number of rows populated.
      */
-    private function drainNarrowSortKey(string $targetColumn, string $sourceColumn, bool $guardSourceNotNull, ?float $deadlineFloat = null): int {
+    private function drainNarrowSortKey(string $targetColumn, string $sourceColumn, bool $guardSourceNotNull, ?float $deadlineFloat = null, ?array &$maintenanceOutcome = null): int {
         global $wpdb;
         if (!isset($wpdb)) {
             return 0;
@@ -148,32 +160,18 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
         // by the Step 3d reconcile, which repopulates every row's sort key).
         $latchOption = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($targetColumn);
         if ($latchOption !== '' && ABJ_404_Solution_OptionShapeRead::scalar($latchOption) === '1') {
+            if ($maintenanceOutcome !== null) { $maintenanceOutcome['complete'] = true; }
             return 0;
         }
 
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
 
-        // SHOW TABLES existence probe, same shape as the main backfill: routing
-        // through queryAndGetResults would log a benign "table doesn't exist"
-        // error on a freshly-installed site before create-tables ran.
-        // DAO-bypass-approved: schema existence probe, see comment above.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($redirectsTable) . "'");
-        if ($found !== $redirectsTable) {
-            return 0;
-        }
-        // Both columns must exist: source is read, target is written. Either
-        // missing means the column-add ALTER has not completed, so there is
-        // nothing to drain yet (schema-drift tolerance).
-        if ($this->columnExists($redirectsTable, $sourceColumn) !== true
-            || $this->columnExists($redirectsTable, $targetColumn) !== true) {
+        if (!$this->sortKeySchemaAvailable($redirectsTable, $sourceColumn, $targetColumn)) {
             return 0;
         }
 
         $sourceGuard = $guardSourceNotNull ? (' AND ' . $sourceColumn . ' IS NOT NULL') : '';
-        $chunkSize = (int)$this->getRedirectsDenormBackfillChunkSize();
-        if ($chunkSize < 1) {
-            $chunkSize = 1;
-        }
+        $chunkSize = max(1, (int)$this->getRedirectsDenormBackfillChunkSize());
         $start = abj_clock()->nowFloat();
         $deadline = $deadlineFloat ?? ($start + (float)$this->getRedirectsDenormBackfillTimeBudgetSec());
         $totalRepaired = 0;
@@ -181,6 +179,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
         while (abj_clock()->nowFloat() < $deadline) {
             $ids = $this->fetchNextSortKeyChunkIds($redirectsTable, $targetColumn, $sourceGuard, $chunkSize);
             if ($ids === null) {
+                if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Sort key chunk read failed'; }
                 // Read error already warned about; stop so we don't spin.
                 return $totalRepaired;
             }
@@ -190,6 +189,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
             if (!ABJ_404_Solution_RedirectsSortKeyChunkStore::populateForIds(
                 $this->dbCore, $this->logger, $redirectsTable, $targetColumn, $sourceColumn, $sourceGuard, $ids
             )) {
+                if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Sort key chunk write failed'; }
                 return $totalRepaired;
             }
             $this->writeCursorOption(
@@ -214,9 +214,25 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
         // Reaching here means the loop exited cleanly (drained to empty or hit the
         // time budget), not via an early read/write-error return. Set the latch
         // only if no NULL key remains, which opens the read gate.
-        $this->markSortKeyLatchIfComplete($redirectsTable, $targetColumn);
+        $latchProbeOk = $this->markSortKeyLatchIfComplete($redirectsTable, $targetColumn);
+        if ($maintenanceOutcome !== null) {
+            $maintenanceOutcome = [
+                'complete' => $latchOption !== '' && ABJ_404_Solution_OptionShapeRead::scalar($latchOption) === '1',
+                'progressed' => $latchProbeOk && $totalRepaired > 0,
+            ];
+            if (!$latchProbeOk) { $maintenanceOutcome['failure'] = 'Sort key completion probe failed'; }
+        }
 
         return $totalRepaired;
+    }
+
+    /** Check the table and both columns before reading a narrow sort key. */
+    private function sortKeySchemaAvailable(string $table, string $source, string $target): bool {
+        global $wpdb;
+        // DAO-bypass-approved: tolerate a genuinely absent table during schema repair.
+        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($table) . "'");
+        return $found === $table && $this->columnExists($table, $source) === true
+            && $this->columnExists($table, $target) === true;
     }
 
     /**
@@ -235,13 +251,12 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
      * @param string $redirectsTable
      * @param string $targetColumn Class-internal literal column name.
      * @param bool $revalidate Recheck retained readiness at the upgrade boundary.
-     * @return void
+     * @return bool Whether the latch probe was readable.
      */
-    private function markSortKeyLatchIfComplete(string $redirectsTable, string $targetColumn, bool $revalidate = false): void {
+    private function markSortKeyLatchIfComplete(string $redirectsTable, string $targetColumn, bool $revalidate = false): bool {
         $latchOption = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($targetColumn);
-        if ($latchOption === '' || (!$revalidate && ABJ_404_Solution_OptionShapeRead::scalar($latchOption) === '1')) {
-            return;
-        }
+        if ($latchOption === '') { return false; }
+        if (!$revalidate && ABJ_404_Solution_OptionShapeRead::scalar($latchOption) === '1') { return true; }
         $result = $this->dbCore->queryAndGetResults(
             "SELECT id FROM " . $redirectsTable . " WHERE " . $targetColumn . " IS NULL LIMIT 1"
         );
@@ -253,7 +268,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
             if ($revalidate) {
                 delete_option($latchOption);
             }
-            return;
+            return false;
         }
         $rows = $result['rows'];
         if (empty($rows)) {
@@ -264,6 +279,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
         } elseif ($revalidate) {
             delete_option($latchOption);
         }
+        return true;
     }
 
     /**

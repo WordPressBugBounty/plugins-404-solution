@@ -40,7 +40,7 @@ class ABJ_404_Solution_LogsRepository implements ABJ_404_Solution_LogsRepository
     // ABJ_404_Solution_LogsRepository::CONST_NAME. Authoritative copies
     // live on ABJ_404_Solution_LogsHitsRollupService.
     const UPDATE_LOGS_HITS_TABLE_HOOK = ABJ_404_Solution_LogsHitsRollupService::UPDATE_LOGS_HITS_TABLE_HOOK;
-    const HITS_TABLE_MAX_AGE_SECONDS = ABJ_404_Solution_LogsHitsRollupService::HITS_TABLE_MAX_AGE_SECONDS;
+    const HITS_TABLE_RECONCILE_SECONDS = ABJ_404_Solution_LogsHitsRollupService::HITS_TABLE_RECONCILE_SECONDS;
     const HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS = ABJ_404_Solution_LogsHitsRollupService::HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS;
     const HITS_TABLE_REBUILD_LOCK_TTL_SECONDS = ABJ_404_Solution_LogsHitsRollupService::HITS_TABLE_REBUILD_LOCK_TTL_SECONDS;
     const HITS_TABLE_PREAGG_CHUNK_SIZE = ABJ_404_Solution_LogsHitsRollupService::HITS_TABLE_PREAGG_CHUNK_SIZE;

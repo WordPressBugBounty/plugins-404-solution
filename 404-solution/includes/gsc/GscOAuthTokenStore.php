@@ -221,6 +221,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         delete_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY);
         delete_option(ABJ_404_Solution_GscConfig::OPTION_KEY);
         delete_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY);
+        delete_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
         $this->clearLastOAuthError();
     }
 

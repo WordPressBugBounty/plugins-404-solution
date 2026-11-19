@@ -54,7 +54,8 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
         if (!$columnPresent) { return false; }
         $indexes = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($this->table);
         $index = $indexes[self::INDEX_NAME] ?? null;
-        if (!is_array($index) || !ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)) {
+        if (!is_array($index) || !ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
+                || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)) {
             return false;
         }
         $this->schemaAvailable = $index['columns'] === array(
@@ -103,9 +104,12 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
 
     /** @return array<int,int>|null An unreadable chunk is never an empty backlog. */
     private function missingIds(int $limit): ?array {
+        // Every selected URL key is NULL. Including that constant in ORDER BY
+        // makes MySQL sort the whole NULL segment before LIMIT; the index's
+        // second key already supplies the required ascending ID order.
         $result = $this->dbCore->queryAndGetResults(
             'SELECT id FROM ' . $this->tableSql . ' FORCE INDEX (' . self::INDEX_NAME . ')'
-            . ' WHERE url_sort_key IS NULL ORDER BY url_sort_key ASC, id ASC LIMIT ' . $limit,
+            . ' WHERE url_sort_key IS NULL ORDER BY id ASC LIMIT ' . $limit,
             array('timeout' => 1));
         if (!$this->healthy($result) || !is_array($result['rows'] ?? null)) { return null; }
         $ids = array();

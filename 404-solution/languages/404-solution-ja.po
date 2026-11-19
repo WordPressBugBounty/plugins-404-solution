@@ -4027,6 +4027,9 @@ msgstr "ご利用のホスティング業者にお問い合わせください。
 msgid "A database lock wait timeout occurred. If this persists, contact your host - another process may be holding a long-running lock."
 msgstr "データベースのロック待機がタイムアウトしました。この状態が続く場合はホスティング業者にお問い合わせください。別のプロセスが長時間ロックを保持している可能性があります。"
 
+msgid "A database deadlock occurred: the database stopped one of two competing operations. If this keeps happening, contact your host."
+msgstr "データベースでデッドロックが発生しました。データベースが、競合する2つの処理のうち一方を停止しました。この状態が続く場合はホスティング業者にお問い合わせください。"
+
 msgid "404 Solution cannot function correctly: the database table %s is missing, and the plugin tried to recreate it but the CREATE TABLE statement could not be executed. This almost always means the WordPress database user does not have permission to run CREATE TABLE (and likely ALTER TABLE / CREATE INDEX) on this database. Until this is fixed, the plugin cannot record 404s, serve redirects, or generate suggestions. To fix it: ask your hosting provider or database administrator to grant CREATE, ALTER, and INDEX privileges to the WordPress database user for this site, then reload this page. Alternatively, restore the missing table from a recent database backup."
 msgstr "404 Solution は正しく機能できません。データベーステーブル %s が存在せず、プラグインが再作成を試みましたが、CREATE TABLE 文を実行できませんでした。これはほぼ確実に、WordPress のデータベースユーザーがこのデータベースで CREATE TABLE（およびおそらく ALTER TABLE / CREATE INDEX）を実行する権限を持っていないことを意味します。これが解決されるまで、プラグインは404を記録したり、リダイレクトを提供したり、候補を生成したりできません。解決するには、ホスティング業者またはデータベース管理者に依頼し、このサイトの WordPress データベースユーザーに対して CREATE、ALTER、INDEX の権限を付与してもらってから、このページを再読み込みしてください。あるいは、最近のデータベースバックアップから不足しているテーブルを復元してください。"
 

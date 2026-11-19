@@ -60,6 +60,7 @@ class ABJ_404_Solution_LockOwnerStore {
 	/** A prefix for keys used for synchronization methods.
 	 * @var string */
 	const SYNC_KEY_PREFIX = 'SYNC_';
+	const NETWORK_MAINTENANCE_KEY = 'network_maintenance';
 	const NETWORK_ATOMIC_READY_OPTION = 'abj404_network_lock_atomic_ready_at';
 	const NETWORK_ATOMIC_MIGRATION_DELAY = 86400;
 
@@ -212,6 +213,13 @@ class ABJ_404_Solution_LockOwnerStore {
      * @return bool true only if this call created the owner record.
      */
     function claimOwner(array $claim) {
+        return $this->withNetworkMaintenanceStorage($claim['key'], function () use ($claim) {
+            return $this->claimOwnerInCurrentBlog($claim);
+        }, false);
+    }
+
+    /** @param array{key: string, owner: string} $claim */
+    private function claimOwnerInCurrentBlog(array $claim): bool {
 		$key = $claim['key'];
 		$uniqueID = $claim['owner'];
 		if (!$this->networkAtomicStorageReady($key, true)) {
@@ -240,6 +248,13 @@ class ABJ_404_Solution_LockOwnerStore {
      * @return string
      */
     function readOwner($key) {
+        return $this->withNetworkMaintenanceStorage($key, function () use ($key) {
+            return $this->readOwnerInCurrentBlog($key);
+        }, '');
+    }
+
+    /** @param string $key */
+    private function readOwnerInCurrentBlog($key): string {
 		if (!$this->networkAtomicStorageReady($key, false)) {
 			return '';
 		}
@@ -287,6 +302,13 @@ class ABJ_404_Solution_LockOwnerStore {
      * @return bool true if the record named by $owner was removed.
      */
     function deleteOwner(array $release) {
+        return $this->withNetworkMaintenanceStorage($release['key'], function () use ($release) {
+            return $this->deleteOwnerInCurrentBlog($release);
+        }, false);
+    }
+
+    /** @param array{key: string, owner: string} $release */
+    private function deleteOwnerInCurrentBlog(array $release): bool {
 		$key = $release['key'];
 		$owner = $release['owner'];
 		if (!$this->networkAtomicStorageReady($key, false)) {
@@ -298,6 +320,51 @@ class ABJ_404_Solution_LockOwnerStore {
     	}
 
 		return $this->optionRowFor($key)->releaseIfValueIs(array('optionName' => $key, 'value' => $owner));
+    }
+
+    /** Run the new network maintenance lock's storage operations on one site.
+     * The file-mode latch and uploads directory are blog-specific as well as
+     * the options table, so the entire operation must use the main site.
+     * @param string $key Internal lock key.
+     * @template T
+     * @param callable(): T $operation Storage operation.
+     * @param T $unavailable Fail-closed result.
+     * @return T
+     */
+    private function withNetworkMaintenanceStorage($key, callable $operation, $unavailable) {
+        if ($key !== $this->createInternalKey(self::NETWORK_MAINTENANCE_KEY)) {
+            return $operation();
+        }
+        if (!function_exists('is_multisite')) {
+            $this->logStorageFailure('resolve network maintenance lock scope', new RuntimeException('is_multisite API unavailable'));
+            return $unavailable;
+        }
+        if (!is_multisite()) {
+            return $operation();
+        }
+        foreach (['get_main_site_id', 'get_current_blog_id', 'switch_to_blog', 'restore_current_blog'] as $api) {
+            if (!function_exists($api)) {
+                $this->logStorageFailure('resolve network maintenance lock scope', new RuntimeException($api . ' API unavailable'));
+                return $unavailable;
+            }
+        }
+        $mainSiteId = ABJ_404_Solution_ExactInteger::read(get_main_site_id(), 1);
+        if ($mainSiteId === null) {
+            $this->logStorageFailure('resolve network maintenance lock scope', new RuntimeException('Invalid main site ID'));
+            return $unavailable;
+        }
+        if ((int)get_current_blog_id() === $mainSiteId) {
+            return $operation();
+        }
+        if (!switch_to_blog($mainSiteId)) {
+            $this->logStorageFailure('resolve network maintenance lock scope', new RuntimeException('Could not switch to main site'));
+            return $unavailable;
+        }
+        try {
+            return $operation();
+        } finally {
+            restore_current_blog();
+        }
     }
 
     /** The owner value recorded in the options table.

@@ -210,11 +210,11 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
 
         try {
             $query = ABJ_404_Solution_FileSystemService::readFileContents(
-                __DIR__ . "/../../sql/logsSetMinLogID.sql"
+                __DIR__ . "/../../sql/logsSetMinLogIDFromMarkers.sql"
             );
         } catch (Exception $e) {
             $this->logger->errorMessage(
-                'Could not read logsSetMinLogID.sql backfill file for ' . $tableName
+                'Could not read logsSetMinLogIDFromMarkers.sql backfill file for ' . $tableName
                 . ': ' . $e->getMessage() . '. Skipping min_log_id backfill and composite '
                 . 'index creation this run; will retry on the next upgrade check.'
             );

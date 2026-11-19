@@ -53,6 +53,13 @@ class ABJ_404_Solution_TableViewOptionsResolver {
      * @var array<int, string> */
     private static $allowedOrderValues = ['ASC', 'DESC'];
 
+    /** Settings keys holding each sortable page's remembered sort.
+     * @var array<string, array{orderby:string, order:string}> */
+    private static $sortPreferenceKeys = [
+        'abj404_redirects' => ['orderby' => 'page_redirects_order_by', 'order' => 'page_redirects_order'],
+        'abj404_captured' => ['orderby' => 'captured_order_by', 'order' => 'captured_order'],
+    ];
+
     /**
      * @param callable|null $sanitizer Optional fn(array): array used to sanitize
      *                                 the resolved tableOptions. If null, falls
@@ -121,9 +128,9 @@ class ABJ_404_Solution_TableViewOptionsResolver {
                         $orderInput, $tableOptions['orderby'], $pageBeingViewed, $options)
                 );
                 $sortPreferenceWrite = function () use (
-                    $orderbyInput, $orderInput, $pageBeingViewed, $options
+                    $orderbyInput, $orderInput, $pageBeingViewed
                 ): void {
-                    $this->rememberSortPreference($orderbyInput, $orderInput, $pageBeingViewed, $options);
+                    $this->rememberSortPreference($orderbyInput, $orderInput, $pageBeingViewed);
                 };
                 $this->tracePrelude(
                     $preludeTracer,
@@ -182,34 +189,24 @@ class ABJ_404_Solution_TableViewOptionsResolver {
      * @param string $orderbyInput Raw orderby from the request.
      * @param string $orderInput Raw order from the request (already uppercased).
      * @param string $pageBeingViewed Admin page slug.
-     * @param array<string, mixed> $options Current options snapshot to mutate / save.
      * @return void
      */
-    public function rememberSortPreference(string $orderbyInput, string $orderInput, string $pageBeingViewed, array $options): void {
-        $changed = false;
-
+    public function rememberSortPreference(string $orderbyInput, string $orderInput, string $pageBeingViewed): void {
+        if (!isset(self::$sortPreferenceKeys[$pageBeingViewed])) {
+            return;
+        }
+        $keys = self::$sortPreferenceKeys[$pageBeingViewed];
+        $changes = array();
         if ($orderbyInput !== '' && in_array($orderbyInput, self::$allowedOrderbyColumns, true)) {
-            if ($pageBeingViewed === 'abj404_redirects') {
-                $options['page_redirects_order_by'] = $orderbyInput;
-                $changed = true;
-            } else if ($pageBeingViewed === 'abj404_captured') {
-                $options['captured_order_by'] = $orderbyInput;
-                $changed = true;
-            }
+            $changes[$keys['orderby']] = $orderbyInput;
         }
-
         if ($orderInput !== '' && in_array($orderInput, self::$allowedOrderValues, true)) {
-            if ($pageBeingViewed === 'abj404_redirects') {
-                $options['page_redirects_order'] = $orderInput;
-                $changed = true;
-            } else if ($pageBeingViewed === 'abj404_captured') {
-                $options['captured_order'] = $orderInput;
-                $changed = true;
-            }
+            $changes[$keys['order']] = $orderInput;
         }
 
-        if ($changed) {
-            abj_service('options_repository')->updateOptions($options);
+        if ($changes !== array()) {
+            // Only the sort keys: the stored row keeps whatever another request saved.
+            abj_service('options_repository')->updateStoredOptions($changes);
         }
     }
 

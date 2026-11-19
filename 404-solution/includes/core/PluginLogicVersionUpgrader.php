@@ -236,6 +236,13 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
                     . ($reason !== '' ? $reason : 'reason not reported') . ').');
                 return $currentOptions;
             }
+            $installedTime = ABJ_404_Solution_ExactInteger::read(
+                ABJ_404_Solution_OptionShapeRead::scalar('abj404_installed_time', null),
+                1
+            );
+            if ($installedTime === null) {
+                update_option('abj404_installed_time', abj_clock()->now());
+            }
             ABJ_404_Solution_SchemaHighWaterMark::raiseTo(ABJ404_VERSION);
             return $options;
         } finally {

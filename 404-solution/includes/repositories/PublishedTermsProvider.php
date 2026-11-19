@@ -30,6 +30,10 @@ require_once __DIR__ . '/TermUrlEnricher.php';
  * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
  */
 class ABJ_404_Solution_PublishedTermsProvider {
+    private bool $lastTermReadSucceeded = true;
+
+    public function lastTermReadSucceeded(): bool { return $this->lastTermReadSucceeded; }
+
 
     /** Term type for category archives. */
     const TYPE_CATEGORY = 'category';
@@ -104,6 +108,67 @@ class ABJ_404_Solution_PublishedTermsProvider {
         $query = strtr($query, array('{taxonomyFilter}' => $taxonomyFilter, '{termIds}' => $idList));
 
         return $this->readTermRows(array('sql' => $query, 'params' => array()));
+    }
+
+    /** Read a bounded, ID-ordered published-term page without enriching URLs yet.
+     * @param array{type:string,after_id:int,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermPage(array $request): array {
+        $type = $request['type']; $afterId = $request['after_id']; $limit = $request['limit'];
+        $source = $this->maintenanceTermSource($type);
+        if ($source === null) { return ['state' => 'failed', 'rows' => []]; }
+        $result = $this->dbCore->queryAndGetResults(
+            'SELECT t.term_id, t.name, t.slug, MIN(tt.taxonomy) AS taxonomy ' . $source['sql'] .
+            ' AND t.term_id > %d GROUP BY t.term_id, t.name, t.slug ORDER BY t.term_id ASC LIMIT %d',
+            ['result_type' => OBJECT, 'query_params' => array_merge($source['params'], [$afterId, $limit])]);
+        return $this->confirmedMaintenanceRows($result);
+    }
+
+    /** Select bounded orphan IDs only when a published source is positively readable.
+     * @param array{type:string,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermOrphans(array $request): array {
+        $type = $request['type']; $limit = $request['limit'];
+        $source = $this->maintenanceTermSource($type);
+        if ($source === null) { return ['state' => 'failed', 'rows' => []]; }
+        $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+        $sql = "SELECT n.id FROM {$ngram} n WHERE n.type = %s AND EXISTS (SELECT 1 " . $source['sql'] .
+            ') AND NOT EXISTS (SELECT 1 ' . $source['sql'] . ' AND t.term_id = n.id) ORDER BY n.id LIMIT %d';
+        $result = $this->dbCore->queryAndGetResults($sql, ['result_type' => OBJECT,
+            'query_params' => array_merge([$type], $source['params'], $source['params'], [$limit])]);
+        return $this->confirmedMaintenanceRows($result);
+    }
+
+    /** @return array{sql:string,params:array<int,mixed>}|null */
+    private function maintenanceTermSource(string $type): ?array {
+        $terms = $this->dbCore->doTableNameReplacements('{wp_terms}');
+        $taxonomy = $this->dbCore->doTableNameReplacements('{wp_term_taxonomy}');
+        $base = "FROM {$terms} t JOIN {$taxonomy} tt ON t.term_id = tt.term_id WHERE tt.count >= 1 AND ";
+        if ($type === 'tag') { return ['sql' => $base . "tt.taxonomy = 'post_tag'", 'params' => []]; }
+        if ($type !== 'category') { return null; }
+        $recognized = $this->recognizedCategoriesFragment();
+        return ['sql' => $base . "(tt.taxonomy IN ('category','product_cat') OR LOWER(t.name) IN (" .
+            $recognized['sql'] . ') OR LOWER(tt.taxonomy) IN (' . $recognized['sql'] . '))',
+            'params' => array_merge($recognized['params'], $recognized['params'])];
+    }
+
+    /**
+     * @param array<string,mixed> $result
+     * @return array{state:string,rows:array<int,object>}
+     */
+    private function confirmedMaintenanceRows(array $result): array {
+        if (($result['query_succeeded'] ?? null) !== true || !empty($result['last_error'])
+            || !empty($result['timed_out']) || !is_array($result['rows'] ?? null)) {
+            return ['state' => 'failed', 'rows' => []];
+        }
+        $rows = [];
+        foreach ($result['rows'] as $row) {
+            if (!is_object($row)) { return ['state' => 'failed', 'rows' => []]; }
+            $rows[] = $row;
+        }
+        return ['state' => 'read', 'rows' => $rows];
     }
 
     /**
@@ -289,6 +354,17 @@ class ABJ_404_Solution_PublishedTermsProvider {
             $fragment['sql'],
             array('result_type' => OBJECT, 'query_params' => $fragment['params'])
         );
+        $rows = $result['rows'] ?? null;
+        $this->lastTermReadSucceeded = ($result['query_succeeded'] ?? null) === true
+            && empty($result['last_error']) && empty($result['timed_out']) && is_array($rows);
+        if (is_array($rows) && $this->lastTermReadSucceeded) {
+            foreach ($rows as $row) {
+                if (!is_object($row) || ABJ_404_Solution_ExactInteger::read($row->term_id ?? null, 1) === null) {
+                    $this->lastTermReadSucceeded = false;
+                    break;
+                }
+            }
+        }
         $queryError = is_string($result['last_error'] ?? '') ? ($result['last_error'] ?? '') : '';
         if ($queryError !== '' && !$this->errorClassifier->classifyAndHandleInfrastructureError($queryError)) {
             $this->logger->errorMessage("Error executing query. Err: " . $queryError . ", Query: " . $fragment['sql']);

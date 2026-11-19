@@ -172,26 +172,27 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
      * @return array{processed:int, success:int, failed:int}
      */
     private function runBatchedRebuild(int $batchSize, int $totalPages): array {
-        $offset = 0;
+        $cursor = 0;
         $totalStats = ['processed' => 0, 'success' => 0, 'failed' => 0];
 
-        while ($offset < $totalPages) {
+        while (true) {
             try {
-                $stats = $this->runRebuildBatch($batchSize, $offset);
-
+                $stats = $this->runRebuildBatch($batchSize, $cursor);
                 $totalStats['processed'] += $stats['processed'];
                 $totalStats['success'] += $stats['success'];
                 $totalStats['failed'] += $stats['failed'];
-
-                $offset += $batchSize;
-
-                if ($stats['processed'] < $batchSize) {
+                if ($stats['failed'] > 0) {
                     break;
                 }
-            } catch (Exception $e) {
-                $this->logger->errorMessage("Error during N-gram cache rebuild at offset {$offset}: " . $e->getMessage());
+                $cursor = $stats['last_id'] ?? ($cursor + $batchSize);
+                if ($stats['processed'] < $batchSize
+                    || (!isset($stats['last_id']) && $totalStats['processed'] >= $totalPages)) {
+                    break;
+                }
+            } catch (Throwable $e) {
+                $this->logger->errorMessage("Error during N-gram cache rebuild after ID {$cursor}: " . $e->getMessage());
                 $totalStats['failed'] += $batchSize;
-                $offset += $batchSize;
+                break;
             }
         }
 
@@ -210,7 +211,7 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
     /**
      * @param int $batchSize
      * @param int $offset
-     * @return array{processed: int, success: int, failed: int}
+     * @return array{processed: int, success: int, failed: int, last_id?: int}
      */
     private function runRebuildBatch(int $batchSize, int $offset): array {
         $rebuilder = $this->rebuilder;
@@ -218,10 +219,9 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
             throw new RuntimeException('NGramCacheSyncRebuilder requires a rebuilder with rebuildCache().');
         }
         $stats = $rebuilder->rebuildCache($batchSize, $offset);
-        return [
-            'processed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['processed'] ?? null, 0, 0) : 0,
-            'success' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0) : 0,
-            'failed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['failed'] ?? null, 0, 0) : 0,
-        ];
+        return ABJ_404_Solution_NGramRebuildBatchResult::normalize($stats, array(
+            'size' => $batchSize,
+            'afterId' => $offset,
+        ));
     }
 }

@@ -95,7 +95,7 @@ class ABJ_404_Solution_PermalinkResolver {
         }
         if ($type === ABJ404_TYPE_POST) {
             // A cached URL is not evidence that the destination is still live.
-            // Match getPermalinkFromURL.sql before trusting either URL source.
+            // Match getPermalinkFromURLExactMatch.sql before trusting either URL source.
             if (!in_array(get_post_status($idInt), array('publish', 'published'), true)) {
                 return '';
             }

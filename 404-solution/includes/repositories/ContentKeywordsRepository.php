@@ -23,6 +23,9 @@ class ABJ_404_Solution_ContentKeywordsRepository {
     private $functions;
     /** @var ABJ_404_Solution_Logging */
     private $logger;
+    private bool $lastOperationSucceeded = true;
+
+    public function lastKeywordOperationSucceeded(): bool { return $this->lastOperationSucceeded; }
 
     /**
      * @param ABJ_404_Solution_DatabaseCore $dbCore
@@ -54,6 +57,8 @@ class ABJ_404_Solution_ContentKeywordsRepository {
             'log_errors' => false,
         ));
 
+        $this->lastOperationSucceeded = ($result['query_succeeded'] ?? null) === true
+            && empty($result['last_error']) && empty($result['timed_out']) && is_array($result['rows'] ?? null);
         $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
         if ($lastError !== '') {
             if (stripos($lastError, 'unknown column') !== false) {
@@ -67,9 +72,12 @@ class ABJ_404_Solution_ContentKeywordsRepository {
         $rawRows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : array();
         $rows = array();
         foreach ($rawRows as $row) {
-            if (is_object($row)) {
-                $rows[] = $row;
+            if (!is_object($row) || ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) === null
+                || !isset($row->post_content) || !is_string($row->post_content)) {
+                $this->lastOperationSucceeded = false;
+                continue;
             }
+            $rows[] = $row;
         }
         return $rows;
     }
@@ -103,6 +111,8 @@ class ABJ_404_Solution_ContentKeywordsRepository {
 
         $result = $this->dbCore->queryAndGetResults($sql, array('query_params' => $allParams));
 
+        $this->lastOperationSucceeded = ($result['query_succeeded'] ?? null) === true
+            && empty($result['last_error']) && empty($result['timed_out']);
         $lastErrorRaw = $result['last_error'] ?? '';
         $lastError = is_string($lastErrorRaw) ? $lastErrorRaw : '';
         if ($lastError !== '' && stripos($lastError, 'unknown column') !== false) {

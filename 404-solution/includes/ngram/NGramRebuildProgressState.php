@@ -40,6 +40,8 @@ class ABJ_404_Solution_NGramRebuildProgressState {
     const OPTION_TOTAL_SITES = 'abj404_ngram_total_sites';
     const OPTION_CURRENT_SITE_OFFSET = 'abj404_ngram_current_site_offset';
     const OPTION_REBUILD_OFFSET = 'abj404_ngram_rebuild_offset';
+    const OPTION_REBUILD_PAGE_ID = 'abj404_ngram_rebuild_page_id';
+    const OPTION_CURRENT_SITE_PAGE_ID = 'abj404_ngram_current_site_page_id';
     const OPTION_CACHE_INITIALIZED = 'abj404_ngram_cache_initialized';
     const OPTION_CONSECUTIVE_FAILURES = 'abj404_ngram_consecutive_failures';
 
@@ -100,9 +102,17 @@ class ABJ_404_Solution_NGramRebuildProgressState {
         $this->networkMode = false;
     }
 
+    /** Old scalar counts cannot identify a page; restart an unconverted walk. */
+    public function migratePageCursor(): void {
+        $key = $this->networkMode ? self::OPTION_CURRENT_SITE_PAGE_ID : self::OPTION_REBUILD_PAGE_ID;
+        if ($this->optionStore->getOption($key, null) === null) {
+            $this->setProcessedCount(0);
+        }
+    }
+
     /** @return int The active cursor. */
     public function cursor(): int {
-        return $this->networkMode ? $this->currentSiteOffset() : $this->singleSiteOffset();
+        return max(0, $this->readInt($this->networkMode ? self::OPTION_CURRENT_SITE_PAGE_ID : self::OPTION_REBUILD_PAGE_ID));
     }
 
     /**
@@ -110,11 +120,21 @@ class ABJ_404_Solution_NGramRebuildProgressState {
      * @return void
      */
     public function setCursor(int $offset): void {
+        $key = $this->networkMode ? self::OPTION_CURRENT_SITE_PAGE_ID : self::OPTION_REBUILD_PAGE_ID;
+        $this->optionStore->updateOption($key, max(0, $offset));
+    }
+
+    /** Row count is only for progress reporting, never a page ID. */
+    public function processedCount(): int {
+        return $this->networkMode ? $this->currentSiteOffset() : $this->singleSiteOffset();
+    }
+
+    public function setProcessedCount(int $count): void {
         if ($this->networkMode) {
-            $this->setCurrentSiteOffset($offset);
-            return;
+            $this->setCurrentSiteOffset($count);
+        } else {
+            $this->setSingleSiteOffset($count);
         }
-        $this->setSingleSiteOffset($offset);
     }
 
     /** @return int Cursor for the single-site rebuild. */
@@ -127,6 +147,9 @@ class ABJ_404_Solution_NGramRebuildProgressState {
      * @return void
      */
     public function setSingleSiteOffset(int $offset): void {
+        if ($offset === 0) {
+            $this->optionStore->updateOption(self::OPTION_REBUILD_PAGE_ID, 0);
+        }
         $this->optionStore->updateOption(self::OPTION_REBUILD_OFFSET, $offset);
     }
 
@@ -140,6 +163,9 @@ class ABJ_404_Solution_NGramRebuildProgressState {
      * @return void
      */
     public function setCurrentSiteOffset(int $offset): void {
+        if ($offset === 0) {
+            $this->optionStore->updateOption(self::OPTION_CURRENT_SITE_PAGE_ID, 0);
+        }
         $this->optionStore->updateOption(self::OPTION_CURRENT_SITE_OFFSET, $offset);
     }
 
@@ -309,6 +335,7 @@ class ABJ_404_Solution_NGramRebuildProgressState {
         $this->optionStore->updateOption(self::OPTION_LAST_SITE_ID, null);
         $this->optionStore->updateOption(self::OPTION_TOTAL_SITES, null);
         $this->optionStore->updateOption(self::OPTION_CURRENT_SITE_OFFSET, null);
+        $this->optionStore->updateOption(self::OPTION_CURRENT_SITE_PAGE_ID, null);
         $this->clearFailures();
         $this->optionStore->updateOption(self::OPTION_CACHE_INITIALIZED, '1');
     }

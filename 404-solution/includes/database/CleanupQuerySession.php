@@ -17,6 +17,7 @@ class ABJ_404_Solution_CleanupQuerySession {
 
     /** @var int|null */
     private $timeout = null;
+    private bool $timedOut = false;
 
     /** @var string */
     private $failure = '';
@@ -34,6 +35,7 @@ class ABJ_404_Solution_CleanupQuerySession {
     public function begin(array $limits): array {
         $this->failure = '';
         $this->timeout = null;
+        $this->timedOut = false;
         $normalized = array(
             'batch_size' => 1000,
             'max_batches' => 1000,
@@ -56,6 +58,18 @@ class ABJ_404_Solution_CleanupQuerySession {
     }
 
     /**
+     * Optional index metadata shares the query budget, but cannot fail cleanup.
+     *
+     * @return array<string, array{name:string,columns:array<int,array{column:string,prefix:int|null}>,unique:bool,describable:bool}>|null
+     */
+    public function readIndexDefinitions(string $tableName): ?array {
+        $options = $this->timeout === null ? array() : array('timeout' => $this->timeout);
+        return (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive(
+            $this->dbCore->doTableNameReplacements($tableName), $options
+        );
+    }
+
+    /**
      * Execute one cleanup query with the active timeout and retain its first failure.
      *
      * @param array<string, mixed> $options
@@ -67,6 +81,7 @@ class ABJ_404_Solution_CleanupQuerySession {
             $options['timeout'] = $this->timeout;
         }
         $result = $this->dbCore->queryAndGetResults($sql, $options);
+        $this->timedOut = ($result['timed_out'] ?? false) === true;
         // A native mutation can return false while leaving wpdb->last_error
         // empty.  A valid affected-row count is therefore not an
         // acknowledgement that this statement ran.  Keep the first native
@@ -220,6 +235,11 @@ class ABJ_404_Solution_CleanupQuerySession {
         if ($this->failure === '') {
             $this->failure = $message !== '' ? $message : 'cleanup query returned an unreadable result';
         }
+    }
+
+    /** Whether the last cleanup query was classified as timed out. */
+    public function timedOut(): bool {
+        return $this->timedOut;
     }
 
     /** Return the first failure from the current cleanup invocation, if any. */

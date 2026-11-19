@@ -102,9 +102,29 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
         return $this->publishedContentRepository->getPublishedPagesAndPostsIDs($criteria);
     }
 
+    public function lastTermReadSucceeded(): bool {
+        return $this->publishedTermsProvider->lastTermReadSucceeded();
+    }
+
     /** @inheritDoc */
     public function getPublishedTags($slug = null, $limit = null) {
         return $this->publishedTermsProvider->getPublishedTags($slug, $limit);
+    }
+
+    /**
+     * @param array{type:string,after_id:int,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermPage(array $request): array {
+        return $this->publishedTermsProvider->readMaintenanceTermPage($request);
+    }
+
+    /**
+     * @param array{type:string,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermOrphans(array $request): array {
+        return $this->publishedTermsProvider->readMaintenanceTermOrphans($request);
     }
 
     /** @inheritDoc */

@@ -1,3 +1,10 @@
+/* Frozen contract for the release already loaded in memory while the plugin
+   updates itself: plugin 4.3.6 reads this file after the new release replaced
+   its directory, fills only the canonical-URL join operand marker below,
+   expands the table names and runs the result, so it must stay a statement
+   that release can run. The current release reads
+   getRedirectsForViewTempTableWithinSnapshot.sql instead.
+   See tests/PreviousReleaseSqlTemplateContractTest.php. */
 
 /* Pre-aggregate logsv2 hits by canonical requested_url so URL variants
    (e.g. '/foo', 'foo', '/foo/') collapse into a single rollup row. The
@@ -33,12 +40,10 @@ SELECT  COALESCE({wp_abj404_logsv2}.canonical_url,
 
 FROM    {wp_abj404_logsv2}
 
-WHERE   {wp_abj404_logsv2}.id >= {snapshot_min_log_id}
-        AND {wp_abj404_logsv2}.id <= {snapshot_max_log_id}
-        AND EXISTS (SELECT 1 FROM {wp_abj404_redirects}
-        WHERE COALESCE({wp_abj404_logsv2}.canonical_url,
+        INNER JOIN {wp_abj404_redirects}
+        ON COALESCE({wp_abj404_logsv2}.canonical_url,
                     CONCAT('/', TRIM(BOTH '/' FROM {wp_abj404_logsv2}.requested_url))) =
-           {redirects_canonical_url_join_rhs})
+           {redirects_canonical_url_join_rhs}
 
 GROUP BY COALESCE({wp_abj404_logsv2}.canonical_url,
                   CONCAT('/', TRIM(BOTH '/' FROM {wp_abj404_logsv2}.requested_url)))

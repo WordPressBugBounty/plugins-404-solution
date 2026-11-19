@@ -55,7 +55,7 @@ class ABJ_404_Solution_RedirectLookupRepository {
         $url2 = (substr($path, -1) === '/' ? rtrim($path, '/') : $path . '/') . $suffix;
 
         $query = $this->expandExactUrlMatches(
-            ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURL.sql"));
+            ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURLExactMatch.sql"));
 
         if ($degradedMode && $this->redirectsTableMissingScheduledColumns()) {
             $query = $this->stripScheduledRedirectPredicates($query);

@@ -95,6 +95,11 @@ class ABJ_404_Solution_LogsReadQueries {
         $recentLogWindow = max(1, min(self::MAX_RECENT_LOG_WINDOW, $recentLogWindow));
         $distinctUrlCap = max(1, min(self::MAX_DISTINCT_URL_CAP, $distinctUrlCap));
         $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getDistinctLoggedUrls.sql");
+        if (!$this->timestampIndexReady()) {
+            // Keep the released SQL template valid for older in-flight callers;
+            // this caller only removes its hint when the live index is unusable.
+            $query = $this->f->str_replace(' FORCE INDEX (`timestamp`)', '', $query);
+        }
         $query = $this->f->str_replace('{recent_window}', (string)$recentLogWindow, $query);
         $query = $this->f->str_replace('{distinct_cap}', (string)$distinctUrlCap, $query);
         $rows = $this->readLogRows($query, array('operation' => 'getDistinctLoggedUrls'));
@@ -213,6 +218,7 @@ class ABJ_404_Solution_LogsReadQueries {
         $indexes = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($table);
         $index = $indexes['timestamp'] ?? null;
         return is_array($index) && ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
+            && ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
             && $index['columns'] === array(array('column' => 'timestamp', 'prefix' => null));
     }
 
@@ -266,7 +272,10 @@ class ABJ_404_Solution_LogsReadQueries {
         // `timestamp` and `idx_url_sort_id` indexes end in the id, so they still serve both
         // directions without a filesort.
         $tieOrder = $orderbyExpression === '{wp_abj404_logsv2}.id' ? '' : ', {wp_abj404_logsv2}.id ' . $order;
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogRecords.sql");
+        // getLogRecords.sql is the statement release 4.3.6 reads and fills without {log_records_source}
+        // or {tie_order}; a plugin update can leave that release running this file, so this template
+        // lives under its own name (see PreviousReleaseSqlTemplateContractTest).
+        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogRecordsFromSource.sql");
         $query = $this->f->str_replace('{log_records_source}', $source, $query);
         $query = $this->f->str_replace('{logsid_included}', $logsid_included, $query);
         $query = $this->f->str_replace('{logsid}', $logsid, $query);

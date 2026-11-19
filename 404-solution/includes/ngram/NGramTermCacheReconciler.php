@@ -84,11 +84,19 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
         foreach ($terms as $term) {
             /** @var object{term_id: int, url: string} $term */
             $termId = (int)$term->term_id;
-            $exists = $this->dbCore->queryScalarInt(
+            $result = $this->dbCore->queryAndGetResults(
                 "SELECT COUNT(*) AS c FROM {$ngramTable} WHERE id = %d AND type = %s",
                 ['query_params' => [$termId, $type]]
             );
-            if ($exists == 0) {
+            $rows = $result['rows'] ?? null;
+            $row = is_array($rows) ? ($rows[0] ?? null) : null;
+            $exists = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['c'] ?? null, 0) : null;
+            if (($result['query_succeeded'] ?? null) !== true || !empty($result['last_error'])
+                || !empty($result['timed_out']) || $exists === null) {
+                $stats['failed']++;
+                continue;
+            }
+            if ($exists === 0) {
                 $missing[] = $term;
             }
         }
@@ -127,6 +135,88 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
         }
 
         return $stats;
+    }
+
+    /** Advance one bounded page; the caller checkpoints only successful prefixes.
+     * @param array{table:string,type:string,terms:array<int,object>,after_id:int,deadline:float} $request
+     * @param callable(array<int,object>):array<int,object> $enrich
+     * @return array{after_id:int,added:int,failed:int,processed:int}
+     */
+    public function syncMaintenanceTerms(array $request, callable $enrich): array {
+        $terms = array_values($request['terms']);
+        $result = ['after_id' => $request['after_id'], 'added' => 0, 'failed' => 0, 'processed' => 0];
+        if ($terms === []) { return $result; }
+        $ids = $this->maintenanceTermIds($terms, $request['after_id']);
+        if ($ids === null) { $result['failed']++; return $result; }
+        $present = $this->readCachedMaintenanceIds(['table' => $request['table'], 'type' => $request['type'], 'ids' => $ids]);
+        if ($present === null) { $result['failed']++; return $result; }
+        foreach ($ids as $index => $id) {
+            if ($result['processed'] > 0 && abj_clock()->nowFloat() >= $request['deadline']) { break; }
+            if (!isset($present[$id])) {
+                $outcome = $this->writeMaintenanceTerm(['term' => $terms[$index], 'id' => $id, 'type' => $request['type']], $enrich);
+                if ($outcome === 'failed') { $result['failed']++; return $result; }
+                if ($outcome === 'added') { $result['added']++; }
+            }
+            $result['after_id'] = $id;
+            $result['processed']++;
+        }
+        return $result;
+    }
+
+    /**
+     * @param array<int,object> $terms
+     * @return array<int,int>|null
+     */
+    private function maintenanceTermIds(array $terms, int $afterId): ?array {
+        $ids = [];
+        foreach ($terms as $term) {
+            $id = ABJ_404_Solution_ExactInteger::read($term->term_id ?? null, 1);
+            if ($id === null || $id <= $afterId) { return null; }
+            $ids[] = $id;
+            $afterId = $id;
+        }
+        return $ids;
+    }
+
+    /**
+     * @param array{table:string,type:string,ids:array<int,int>} $request
+     * @return array<int,bool>|null
+     */
+    private function readCachedMaintenanceIds(array $request): ?array {
+        $placeholders = implode(',', array_fill(0, count($request['ids']), '%d'));
+        $cached = $this->dbCore->queryAndGetResults(
+            "SELECT DISTINCT id FROM {$request['table']} WHERE type = %s AND id IN ({$placeholders})",
+            ['query_params' => array_merge([$request['type']], $request['ids'])]);
+        if (($cached['query_succeeded'] ?? null) !== true || !empty($cached['last_error'])
+            || !empty($cached['timed_out']) || !is_array($cached['rows'] ?? null)) { return null; }
+        $present = [];
+        foreach ($cached['rows'] as $row) {
+            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            if ($id === null) { return null; }
+            $present[$id] = true;
+        }
+        return $present;
+    }
+
+    /** @param array{term:object,id:int,type:string} $request
+     * @param callable(array<int,object>):array<int,object> $enrich
+     * @return string
+     */
+    private function writeMaintenanceTerm(array $request, callable $enrich): string {
+        try {
+            $rows = $enrich([$request['term']]);
+            if (count($rows) !== 1 || !is_object($rows[0] ?? null) || !is_string($rows[0]->url ?? null)) {
+                throw new UnexpectedValueException('Published term URL enrichment failed');
+            }
+            $url = $rows[0]->url;
+            if ($url === '' || $url === 'in code') { return 'skipped'; }
+            $normalized = $this->f->strtolower(trim($url));
+            return $this->storeNGrams($request['id'], $url, $normalized, $this->extractNGrams($normalized), $request['type'])
+                ? 'added' : 'failed';
+        } catch (Throwable $error) {
+            $this->logger->errorMessage('Ngram term maintenance failed: ' . $error->getMessage());
+            return 'failed';
+        }
     }
 
     /**

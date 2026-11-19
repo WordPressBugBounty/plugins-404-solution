@@ -352,10 +352,15 @@ final class ABJ_404_Solution_RedirectLifecycleService {
      * gracefully on a schema-drifted / read-only host, so no extra guard is
      * needed here.
      *
+     * A new or re-pointed redirect also gets the hits its URL already has from the logs_hits rollup
+     * ($seedHits), so it does not read 0 until the next full rollup pass. The high-frequency captured-404
+     * insert opts out: its URL was just first requested, so the rollup's own tail pass counts it.
+     *
      * @param array<int, int> $ids
+     * @param bool $seedHits Whether to show the redirects the hits their URL already has.
      * @return void
      */
-    public function recomputeDenormColumns(array $ids): void {
+    public function recomputeDenormColumns(array $ids, bool $seedHits = true): void {
         if ($this->denormMaintenance === null) {
             $this->denormMaintenance = new ABJ_404_Solution_RedirectsDenormMaintenanceService(
                 $this->core,
@@ -363,6 +368,9 @@ final class ABJ_404_Solution_RedirectLifecycleService {
             );
         }
         $this->denormMaintenance->recomputeByRedirectIds($ids);
+        if ($seedHits) {
+            $this->denormMaintenance->seedHitsForRedirectIds($ids);
+        }
     }
 
     /** Invalidate shared redirect mutation caches after a row changes. */

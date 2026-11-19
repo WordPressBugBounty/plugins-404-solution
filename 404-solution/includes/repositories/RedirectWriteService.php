@@ -206,7 +206,7 @@ class ABJ_404_Solution_RedirectWriteService {
             // Step 3c: keep the new row's denorm display columns (dest_for_view
             // / published_status) current so an off-page sort/filter sees fresh
             // values immediately, not only after the nightly reconcile.
-            if ($insertId > 0) { $completion['denorm-recompute'] = function () use ($insertId): void { $this->lifecycleService()->recomputeDenormColumns(array($insertId)); }; }
+            if ($insertId > 0) { $completion['denorm-recompute'] = function () use ($insertId, $statusAsInt): void { $this->lifecycleService()->recomputeDenormColumns(array($insertId), $statusAsInt !== ABJ404_STATUS_CAPTURED); }; }
             $this->dbCore->transactionExecutor()->afterCommit(static function () use ($completion): void {
                 ABJ_404_Solution_RedirectMutationCompletion::complete($completion);
             });
@@ -411,6 +411,7 @@ class ABJ_404_Solution_RedirectWriteService {
             'lifecycle' => $this->lifecycleService(),
             'urlNormalization' => function () { return $this->urlNormalization(); },
             'hasQueryModeColumn' => function (): bool { return $this->liveColumns()->has('query_mode'); },
+            'hasCanonicalUrlColumn' => function (): bool { return $this->liveColumns()->has('canonical_url'); },
             'ownershipPredicate' => function (): string { return $this->graphOwnershipPredicate(); },
             'isOwned' => function (): bool { return $this->graphMutationStillOwned(); },
             'recordFailure' => function (string $message): string { return $this->recordWriteFailure($message); },

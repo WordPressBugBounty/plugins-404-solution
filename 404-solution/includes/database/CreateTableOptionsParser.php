@@ -173,6 +173,29 @@ class ABJ_404_Solution_CreateTableOptionsParser {
     }
 
     /**
+     * Read the table's tablespace assignment, including executable version
+     * comments and quoted identifiers. Column/table comments are not options.
+     * @param string $createTableSql Native SHOW CREATE TABLE statement.
+     * @return array{name:string|null}|null Null means an unreadable statement.
+     */
+    public static function tableTablespace(string $createTableSql): ?array {
+        $section = self::tableOptionsSection($createTableSql);
+        if ($section === null) { return null; }
+        // The splitter blanks tokens in place, preserving the tail's offset.
+        $tail = substr($createTableSql, strlen($createTableSql) - strlen($section));
+        $pattern = <<<'REGEX'
+~'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|/\*(?!\!)[\s\S]*?\*/|--\s[^\r\n]*|\#[^\r\n]*|\bTABLESPACE\s*(?:=\s*)?(?:`((?:``|[^`])+)`|"((?:""|[^"])+)"|([A-Za-z0-9_$]+))~i
+REGEX;
+        $matches = [];
+        if (preg_match_all($pattern, $tail, $matches, PREG_SET_ORDER) === false) { return null; }
+        foreach ($matches as $match) {
+            $name = ($match[1] ?? '') !== '' ? $match[1] : (($match[2] ?? '') !== '' ? $match[2] : ($match[3] ?? ''));
+            if ($name !== '') { return ['name' => str_replace(['``', '""'], ['`', '"'], $name)]; }
+        }
+        return ['name' => null];
+    }
+
+    /**
      * The storage engine the statement declares, or null when it declares none
      * (or the statement has no readable table-options section).
      *

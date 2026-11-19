@@ -62,6 +62,8 @@ class ABJ_404_Solution_StatsRollupRepository {
         $end = (int)$state['window_end'];
         $step = (int)$state['step'];
         $range = 'id > %d AND id <= %d';
+        // The ID predicate alone can still choose a whole-log scan. Match the
+        // window-sizing probe's primary-key access so work follows the batch.
         // created_at is a Unix epoch (bigint), like every hot-path time column.
         $now = abj_clock()->now();
         if ($step < 3) {
@@ -73,7 +75,7 @@ class ABJ_404_Solution_StatsRollupRepository {
             $sql = "INSERT INTO {wp_abj404_stats_dimensions} (generation, dimension_id, value_key, latest_404, latest_redirect, created_at)
                 SELECT %s, %d, {$key}, MAX(CASE WHEN dest_url = '404' THEN timestamp END),
                     MAX(CASE WHEN dest_url <> '404' THEN timestamp END), %d
-                FROM {wp_abj404_logsv2} WHERE {$range} AND {$column} IS NOT NULL
+                FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE {$range} AND {$column} IS NOT NULL
                 GROUP BY {$key} ORDER BY {$key}
                 ON DUPLICATE KEY UPDATE
                     latest_404 = GREATEST(COALESCE(latest_404, VALUES(latest_404)), COALESCE(VALUES(latest_404), latest_404)),
@@ -87,7 +89,7 @@ class ABJ_404_Solution_StatsRollupRepository {
                 (generation, window_start, window_end, timestamp, hit_404, hit_redirect, source_count, created_at)
                 SELECT %s, %d, %d, timestamp, COUNT(CASE WHEN dest_url = '404' THEN 1 END),
                     COUNT(CASE WHEN dest_url <> '404' THEN 1 END), COUNT(*), %d
-                FROM {wp_abj404_logsv2} WHERE {$range} AND timestamp >= 0 GROUP BY timestamp
+                FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE {$range} AND timestamp >= 0 GROUP BY timestamp
                 ON DUPLICATE KEY UPDATE hit_404 = VALUES(hit_404), hit_redirect = VALUES(hit_redirect), source_count = VALUES(source_count)";
             $params = array($generation, $cursor, $end, $now, $cursor, $end);
         } else {
@@ -153,7 +155,7 @@ class ABJ_404_Solution_StatsRollupRepository {
         $actual = $this->query('SELECT
                 COALESCE(SUM(CASE WHEN timestamp > %d THEN 1 ELSE 0 END), 0) AS above_n,
                 COALESCE(SUM(CASE WHEN timestamp = %d THEN 1 ELSE 0 END), 0) AS boundary_n
-            FROM {wp_abj404_logsv2} WHERE id > %d AND id <= %d AND timestamp >= %d', $budget,
+            FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id > %d AND id <= %d AND timestamp >= %d', $budget,
             array($state['oldest'], $state['oldest'], $window['window_start'], $window['window_end'], $state['oldest']))['rows'];
         $expected = $this->query('SELECT
                 COALESCE(SUM(CASE WHEN timestamp > %d THEN source_count ELSE 0 END), 0) AS above_n,
@@ -184,7 +186,7 @@ class ABJ_404_Solution_StatsRollupRepository {
             (generation, window_start, window_end, timestamp, hit_404, hit_redirect, source_count, created_at)
             SELECT %s, %d, %d, timestamp, COUNT(CASE WHEN dest_url = \'404\' THEN 1 END),
                 COUNT(CASE WHEN dest_url <> \'404\' THEN 1 END), COUNT(*), %d
-            FROM {wp_abj404_logsv2} WHERE id > %d AND id <= %d AND timestamp >= 0 GROUP BY timestamp
+            FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id > %d AND id <= %d AND timestamp >= 0 GROUP BY timestamp
             ON DUPLICATE KEY UPDATE hit_404 = VALUES(hit_404), hit_redirect = VALUES(hit_redirect), source_count = VALUES(source_count)',
             $budget, array($state['data_generation'], $start, $end, abj_clock()->now(), $start, $end));
     }

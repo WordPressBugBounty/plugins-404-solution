@@ -10,9 +10,9 @@ if (!defined('ABSPATH')) {
  *
  * Three answers are needed and they are not interchangeable: cron runs its own
  * work inline, an AJAX request must never be made to hold a PHP worker open,
- * and only an admin page render is a request whose user is an administrator
- * who can afford (and is served by) work after the page is delivered. A
- * front-end request is a visitor's, and post-response work never belongs on it.
+ * and an admin page render identifies an administrator's page request.
+ * Front-end requests are visitors' page requests; callers choose separately
+ * whether their own bounded after-response work is appropriate there.
  *
  * AJAX detection is layered on purpose: wp_doing_ajax() is unset before
  * WordPress core defines DOING_AJAX on some entry points, so the script name

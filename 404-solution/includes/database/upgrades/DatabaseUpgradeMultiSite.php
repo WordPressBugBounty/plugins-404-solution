@@ -16,9 +16,20 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      * @return void
      */
     private function scheduleBackgroundMultisiteBatch(string $optionPrefix, string $hookName, string $label, int $alreadyProcessedBlogId): void {
-        update_site_option($optionPrefix . '_processed_blogs', array($alreadyProcessedBlogId));
-        update_site_option($optionPrefix . '_in_progress', true);
-
+        $key = ABJ_404_Solution_LockOwnerStore::NETWORK_MAINTENANCE_KEY;
+        $lock = $this->syncUtils->synchronizerAcquireLockTry($key);
+        if ($lock !== '') {
+            try {
+                if (!ABJ_404_Solution_OptionShapeRead::networkScalar($optionPrefix . '_in_progress', false)) {
+                    update_site_option($optionPrefix . '_processed_blogs', array($alreadyProcessedBlogId));
+                    update_site_option($optionPrefix . '_in_progress', true);
+                }
+            } finally {
+                $this->syncUtils->synchronizerReleaseLock($lock, $key);
+            }
+        }
+        // When another network worker owns the lock, the event itself retains
+        // the request. That worker or a later dispatch initializes it safely.
         if (abj_cron_scheduler()->nextScheduled($hookName)) {
             $this->logger->debugMessage("Background multisite $label already scheduled.");
             return;
@@ -42,7 +53,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      * @param callable $perSiteAction Called for each site (receives int $siteId).
      * @return bool True if all sites are done, false if more batches needed.
      */
-    public function processMultisiteBatch(string $optionPrefix, string $hookName, string $label, callable $perSiteAction): bool {
+    public function processMultisiteBatch(string $optionPrefix, string $hookName, string $label, callable $perSiteAction, ?float $deadline = null): bool {
         $processedBlogs = ABJ_404_Solution_OptionShapeRead::networkArrayValue($optionPrefix . '_processed_blogs', array());
         if (!is_array($processedBlogs)) {
             $processedBlogs = array();
@@ -83,7 +94,9 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
             count($remainingSites)
         ));
 
+        $processedThisRun = 0;
         foreach ($sitesToProcess as $siteId) {
+            if ($deadline !== null && abj_clock()->nowFloat() >= $deadline) { break; }
             try {
                 switch_to_blog($siteId);
                 $this->logger->debugMessage(sprintf("Processing $label for site ID %d...", $siteId));
@@ -105,9 +118,10 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
             } finally {
                 restore_current_blog();
             }
+            $processedThisRun++;
         }
 
-        $stillRemaining = count($remainingSites) - count($sitesToProcess);
+        $stillRemaining = count($remainingSites) - $processedThisRun;
         if ($stillRemaining > 0) {
             $this->logger->infoMessage(sprintf(
                 "Batch complete. Rescheduling for %d remaining sites.",
@@ -148,7 +162,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      *
      * @return bool True if all sites processed, false if more remain
      */
-    public function processMultisiteActivationBatch(): bool {
+    public function processMultisiteActivationBatch(?float $deadline = null): bool {
         return $this->processMultisiteBatch(
             'abj404_activation',
             ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND,
@@ -169,7 +183,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 $this->logic->registerCrons();
 
                 abj_service('version_upgrade')->stampDbVersion();
-            }
+            }, $deadline
         );
     }
 
@@ -198,7 +212,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      *
      * @return bool True if all sites processed, false if more remain.
      */
-    public function processMultisiteUpgradeBatch(): bool {
+    public function processMultisiteUpgradeBatch(?float $deadline = null): bool {
         return $this->processMultisiteBatch(
             'abj404_upgrade',
             ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND,
@@ -222,7 +236,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 $this->upgrades()->selfHealUpgrade()->runSelfHealPrologue();
 
                 abj_service('version_upgrade')->stampDbVersion();
-            }
+            }, $deadline
         );
     }
 

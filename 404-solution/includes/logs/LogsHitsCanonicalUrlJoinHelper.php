@@ -52,8 +52,57 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      */
     private $logsv2CanonicalBackfillCompleteCache = null;
 
+    /**
+     * Column collations already looked up in the current rebuild slice, keyed by
+     * "table.column". Only a lookup that ANSWERED is stored: a timed-out lookup
+     * throws before anything lands here, so a failure is never remembered.
+     *
+     * @var array<string,string>
+     */
+    private $columnCollationsThisSlice = array();
+
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
+    }
+
+    /**
+     * Start a new rebuild slice: discard every column collation remembered by the
+     * previous one. A collation can change between slices (an ALTER, a
+     * collation-drift repair), so an answer is only trusted within the slice
+     * that asked.
+     *
+     * @return void
+     */
+    public function forgetCollationLookups(): void {
+        $this->columnCollationsThisSlice = array();
+    }
+
+    /**
+     * The collation of one canonical_url column, asked of the database once per slice.
+     *
+     * The phase-2 merge assembles its JOIN once per redirect-id unit, and each
+     * assembly needs the same two collations, so a slice of N units used to run
+     * the same information_schema lookup about 3N times. A call WITH a
+     * query-options factory is a budgeted rebuild-slice call and is remembered
+     * until {@see forgetCollationLookups}; a call without one is not part of a
+     * slice and always asks the database.
+     *
+     * @param string $table Fully-qualified table name.
+     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @return string Sanitized collation identifier.
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
+     */
+    private function canonicalUrlCollation(string $table, ?callable $queryOptionsFactory): string {
+        $collationHelper = $this->dbCore->collationHelper();
+        if ($queryOptionsFactory === null) {
+            return $collationHelper->getColumnCollationString($table, 'canonical_url', $queryOptionsFactory);
+        }
+        $key = $table . '.canonical_url';
+        if (!isset($this->columnCollationsThisSlice[$key])) {
+            $this->columnCollationsThisSlice[$key] =
+                $collationHelper->getColumnCollationString($table, 'canonical_url', $queryOptionsFactory);
+        }
+        return $this->columnCollationsThisSlice[$key];
     }
 
     /**
@@ -62,12 +111,11 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      *
      * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
      * @return string Sanitized collation identifier.
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function resolveHitsJoinCollation(?callable $queryOptionsFactory = null): string {
-        $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        return $this->dbCore->collationHelper()->getColumnCollationString(
-            $redirectsTable, 'canonical_url', $queryOptionsFactory
-        );
+        return $this->canonicalUrlCollation(
+            $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $queryOptionsFactory);
     }
 
     /**
@@ -271,10 +319,10 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
         if ($resolvedCollation === '') {
             return false;
         }
-        $logsv2Table = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        $logsv2Collation = $this->dbCore->collationHelper()->getColumnCollationString($logsv2Table, 'canonical_url', $queryOptionsFactory);
-        $redirectsCollation = $this->dbCore->collationHelper()->getColumnCollationString($redirectsTable, 'canonical_url', $queryOptionsFactory);
+        $logsv2Collation = $this->canonicalUrlCollation(
+            $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}'), $queryOptionsFactory);
+        $redirectsCollation = $this->canonicalUrlCollation(
+            $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $queryOptionsFactory);
         return $logsv2Collation === $resolvedCollation && $redirectsCollation === $resolvedCollation;
     }
 }

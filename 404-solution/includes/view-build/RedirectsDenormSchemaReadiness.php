@@ -242,7 +242,11 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
         $present = $this->redirectsIndexSet();
         foreach ($candidates as $name => $columns) {
             $definition = $present[$name] ?? null;
-            if (!is_array($definition)) { continue; }
+            if (!is_array($definition)
+                    || !ABJ_404_Solution_TableIndexDefinitions::isDescribable($definition)
+                    || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($definition)) {
+                continue;
+            }
             $expected = array_map(static fn(string $column): array => array('column' => $column, 'prefix' => null), $columns);
             if (array_slice($definition['columns'], 0, count($columns)) === $expected) { return $name; }
         }

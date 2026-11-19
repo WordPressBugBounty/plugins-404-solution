@@ -52,23 +52,23 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
      */
     public function sizeRetentionPlan(array $options, $previous, int $bytes, callable $countRows): ?array {
         $raw = $options['maximum_log_disk_usage'] ?? 100;
-        $cap = ABJ_404_Solution_ExactInteger::read($raw, 1);
-        if ($cap === null || $cap > intdiv(PHP_INT_MAX, 1024 * 1000)) { return null; }
+        $maximum = $this->logCapBytes($options);
+        if ($maximum === null) { return null; }
+        if ($bytes <= $maximum) { return null; }
         $average = null;
         $count = 0;
         if ($previous !== null) {
             if (!self::storedSizePlanIsValid($previous)) {
                 throw new UnexpectedValueException('Saved log-retention plan is invalid; preserving logs.');
             }
-            // Reuse across daily passes while allocation is unchanged. Otherwise
-            // deleting yesterday's surplus makes today's average spuriously grow.
+            // Reuse while the table remains over cap and its population has not grown.
+            // Freed allocation alone cannot justify a denser estimate after deletion.
             $count = $countRows();
-            if ($count <= $previous['source_rows'] && $bytes >= $previous['source_bytes']) {
+            if ($count > 0 && $count <= $previous['source_rows']) {
                 if ($raw === $previous['cap_raw']) { return $previous; }
                 $average = (float)$previous['bytes_per_row'];
             }
         }
-        $maximum = $cap * 1024 * 1000;
         if ($average === null) {
             if ($bytes <= $maximum) { return null; }
             $count = $previous === null ? $countRows() : $count;
@@ -80,6 +80,39 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
         return ['cap_raw' => $raw, 'bytes_per_row' => $average, 'target_keep' => max(1, (int)$keep),
             'source_rows' => $previous !== null && $average === (float)$previous['bytes_per_row'] ? $previous['source_rows'] : $count,
             'source_bytes' => $previous !== null && $average === (float)$previous['bytes_per_row'] ? $previous['source_bytes'] : $bytes];
+    }
+
+    /** Retarget a saved estimate without deriving density from post-deletion allocation.
+     * @param array<string,mixed> $options
+     * @param array<string,mixed> $plan
+     * @param array<string,mixed> $removed
+     * @return LogRetentionPlan|null
+     */
+    public function retargetSizePlan(array $options, array $plan, int $liveCount, array $removed): ?array {
+        if (!self::storedSizePlanIsValid($plan) || $liveCount < 0) { return null; }
+        $cap = $this->logCapBytes($options);
+        if ($cap === null) { return null; }
+        $population = $liveCount;
+        foreach (['logs_age', 'logs_size'] as $key) {
+            $count = $removed[$key] ?? 0;
+            if (!is_int($count) || $count < 0 || $population > PHP_INT_MAX - $count) { return null; }
+            $population += $count;
+        }
+        if ($population > $plan['source_rows']) {
+            $plan['bytes_per_row'] = min((float)$plan['bytes_per_row'], $plan['source_bytes'] / $population);
+            $plan['source_rows'] = $population;
+        }
+        $keep = ceil($cap / $plan['bytes_per_row']);
+        if (!is_finite($keep) || $keep > PHP_INT_MAX) { return null; }
+        $plan['cap_raw'] = $options['maximum_log_disk_usage'] ?? 100;
+        $plan['target_keep'] = max(1, (int)$keep);
+        return $plan;
+    }
+
+    /** @param array<string,mixed> $options @return int|null Invalid settings disable destructive size work. */
+    public function logCapBytes(array $options): ?int {
+        $cap = ABJ_404_Solution_ExactInteger::read($options['maximum_log_disk_usage'] ?? 100, 1);
+        return $cap === null || $cap > intdiv(PHP_INT_MAX, 1024 * 1000) ? null : $cap * 1024 * 1000;
     }
 
     /**

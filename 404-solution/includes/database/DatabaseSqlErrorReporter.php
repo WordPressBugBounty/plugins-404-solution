@@ -185,6 +185,9 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
      * @return void
      */
     public function logSqlThrowable(string $query, Throwable $e, array $options, bool $producesRows): void {
+        if (array_key_exists('log_errors', $options) && !$options['log_errors']) {
+            return;
+        }
         $sqlInfo = $this->core->queryDiagnostics()->sqlForErrorLog($query);
         $logErrors = !array_key_exists('log_errors', $options) || (bool)$options['log_errors'];
         $message = 'SQL query threw exception: ' . $e->getMessage()

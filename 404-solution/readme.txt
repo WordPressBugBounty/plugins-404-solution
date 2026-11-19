@@ -5,7 +5,7 @@ Tags: 404, redirect, 404 redirect, 301 redirect, spell check
 Requires at least: 5.0
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 4.4.1
+Stable tag: 4.4.2
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -211,6 +211,32 @@ Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools 
 6. **Email Digest** — Weekly HTML email summarizing captured 404s, resolution rate, and a ranked table of top 404 URLs with color-coded hit badges.
 
 == Changelog ==
+
+= Version 4.4.2 (November 19, 2026) =
+
+**Bug Fixes**
+
+* Fixed overdue daily maintenance staying stalled when scheduled jobs did not run. Cleanup can resume from plugin admin pages. Public visits can start background recovery after 48 hours without a completed run and continue unfinished maintenance on later visits.
+* Fixed log cleanup leaving excessive database disk usage after deleting old entries. Cleanup now uses current allocation data, avoids unnecessary deletion of recent entries, and retries failed table rebuilds.
+* Prevented repeated failed maintenance attempts from running on every page visit when reducing the batch cannot resolve the failure.
+* Prevented maintenance from processing large category, tag, rate-limit and internal-link collections in a single request.
+* Prevented malformed cached settings from interrupting maintenance.
+* Fixed 404 requests not being logged when automatic redirect creation was disabled.
+* Corrected redirect hit counts after URL changes and while log summaries rebuild during ongoing traffic.
+* Fixed errors when requests from an older plugin version were still running during an update, including non-ASCII redirect lookups on legacy database connections.
+* Prevented suggestion-index rebuilds from skipping remaining content when posts are deleted during a rebuild.
+* Fixed large settings saves being rejected, which could leave upgrade steps unfinished.
+* Kept redirect and log queries working when database indexes are disabled.
+* Prevented concurrent multisite activation and upgrade jobs from overwriting their progress.
+* Fixed weekly diagnostic reports not starting on some installations.
+* Fixed the Save button on the Options page doing nothing when the hidden custom 404 page picker was empty, for example after the selected page was deleted.
+* Fixed table sort and rows-per-page changes, and automatic corrections after the plugin's 404 page is deleted or recreated, overwriting settings saved at the same moment in another tab or by another administrator.
+
+**Improvements**
+
+* Maintenance now catches up sooner by completing several steps per run and resuming pending cache updates without cron.
+* Improved large-site cleanup and statistics updates, including smaller deletion batches after database timeouts and recovery from lock conflicts.
+* Added maintenance progress and table-rebuild outcomes to support reports.
 
 = Version 4.4.1 (November 8, 2026) =
 

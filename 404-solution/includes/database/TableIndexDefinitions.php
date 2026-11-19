@@ -87,9 +87,10 @@ class ABJ_404_Solution_TableIndexDefinitions {
      * DDL against it. Callers must handle null explicitly.
      *
      * @param string $tableName Fully-qualified table name.
-     * @return array<string, array{name: string, columns: array<int, array{column: string, prefix: int|null}>, unique: bool}>|null
+     * @param array<string, mixed> $options Query options, including the caller's active timeout.
+     * @return array<string, array{name: string, columns: array<int, array{column: string, prefix: int|null}>, unique: bool, describable: bool, optimizer_usable: bool}>|null
      */
-    public function readLive(string $tableName) {
+    public function readLive(string $tableName, array $options = array()) {
         $quotedTableName = self::quoteIdentifier($tableName);
         if ($quotedTableName === null) {
             // Not a name we can safely put in a statement. Report it the same
@@ -98,8 +99,8 @@ class ABJ_404_Solution_TableIndexDefinitions {
             // rebuilt.
             return null;
         }
-        $showIndexResult = $this->dbCore->queryAndGetResults("SHOW INDEX FROM " . $quotedTableName,
-            array('log_errors' => false));
+        $options['log_errors'] = false;
+        $showIndexResult = $this->dbCore->queryAndGetResults("SHOW INDEX FROM " . $quotedTableName, $options);
         $lastError = isset($showIndexResult['last_error']) && is_scalar($showIndexResult['last_error'])
             ? (string)$showIndexResult['last_error'] : '';
         if ($lastError !== '' || !is_array($showIndexResult['rows'] ?? null)) {
@@ -168,6 +169,20 @@ class ABJ_404_Solution_TableIndexDefinitions {
     }
 
     /**
+     * Whether a reported index is safe to name in an optimizer hint.
+     *
+     * Unlike describability, this is only an optimizer property. An ignored or
+     * invisible index remains present and comparable for schema repair. Missing
+     * metadata is unknown and therefore does not authorize a forced hint.
+     *
+     * @param array{optimizer_usable?: bool} $definition
+     */
+    public static function isOptimizerUsable(array $definition): bool {
+        return array_key_exists('optimizer_usable', $definition)
+            && $definition['optimizer_usable'] === true;
+    }
+
+    /**
      * Assemble SHOW INDEX rows into per-index definitions.
      *
      * Split from readLive() so the assembly is exercisable against captured
@@ -182,12 +197,13 @@ class ABJ_404_Solution_TableIndexDefinitions {
      * contract readLive() carries, for the same reason.
      *
      * @param array<int, mixed> $rows Raw SHOW INDEX rows, associative.
-     * @return array<string, array{name: string, columns: array<int, array{column: string, prefix: int|null}>, unique: bool, describable: bool}>|null
+     * @return array<string, array{name: string, columns: array<int, array{column: string, prefix: int|null}>, unique: bool, describable: bool, optimizer_usable: bool}>|null
      */
     public static function fromShowIndexRows(array $rows) {
         $names = array();
         $unique = array();
         $uniqueReported = array();
+        $optimizerUsable = array();
         $bySeq = array();
         $opaque = array();
         foreach ($rows as $row) {
@@ -218,6 +234,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
                 // set, and the block immediately below is what decides whether
                 // it ever becomes meaningful.
                 $unique[$key] = false;
+                $optimizerUsable[$key] = true;
             }
             // Uniqueness is part of an index's identity exactly as its column
             // order and prefix lengths are, so it gets the same treatment they
@@ -235,6 +252,9 @@ class ABJ_404_Solution_TableIndexDefinitions {
             } else {
                 $uniqueReported[$key] = $reportedUnique;
                 $unique[$key] = $reportedUnique;
+            }
+            if (ABJ_404_Solution_ShowIndexRowReader::readOptimizerUsableFlag($fields) !== true) {
+                $optimizerUsable[$key] = false;
             }
             if ($column === '') {
                 // A MariaDB/MySQL functional index reports a NULL Column_name and
@@ -289,6 +309,9 @@ class ABJ_404_Solution_TableIndexDefinitions {
                 'name' => $names[$key],
                 'columns' => array_values($columns),
                 'unique' => $unique[$key],
+                // Optimizer availability is independent from the definition:
+                // schema repair must still see ignored/invisible indexes.
+                'optimizer_usable' => $optimizerUsable[$key],
                 // One undescribable row is enough to make the whole index
                 // unsafe to compare: with a row missing, the remaining column
                 // ORDER is not the index's real order, and a wrong order

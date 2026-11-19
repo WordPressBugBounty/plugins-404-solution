@@ -10,9 +10,15 @@ if (!defined('ABSPATH')) {
  *
  * Both callers run under budgets: the write-back supplies a lease-renewing
  * beforeQuery callback, the chunk resolver supplies none. Every probe takes
- * that callback, reports failures through an out parameter instead of
+ * that callback. Required table and column probes report failures through an
+ * out parameter instead of
  * throwing, and turns "query did not succeed" into an explicit error so a
  * malformed or timed-out result is never read as "column or table absent".
+ * The one exception to "instead of throwing": a probe that times out under a
+ * budget raises {@see ABJ_404_Solution_DatabaseQueryTimeoutException}, so the
+ * resumable caller yields and retries the unit rather than abandoning it.
+ * Optional index metadata only decides whether to emit a performance hint;
+ * unreadable metadata keeps the rollup join available without that hint.
  *
  * Stateless: nothing is memoized here. A caller that wants a stable view
  * across one pass keeps the returned set itself, so a later request
@@ -53,6 +59,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
             $queryOptions = array('log_errors' => false);
         }
         $result = $dbCore->queryAndGetResults('SHOW COLUMNS FROM ' . $redirectsTable, $queryOptions);
+        self::yieldOnBudgetedTimeout($result, $beforeQuery, 'The redirects column probe');
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
         if ($lastError !== '') {
@@ -68,6 +75,54 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
             return array();
         }
         return self::columnSetFromResult($result);
+    }
+
+    /**
+     * Whether the optional requested_url performance hint names a usable index.
+     * Unreadable metadata or invalid callback output simply omits the hint; the
+     * rollup join itself remains available. A supplied callback runs immediately
+     * before the metadata query, and any callback exception keeps its caller's
+     * normal lease and budget behavior.
+     *
+     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param string $logsHitsTable Fully-qualified logs_hits table name.
+     * @param callable():array<string,mixed>|null $beforeQuery
+     */
+    public static function requestedUrlIndexIsOptimizerUsable(
+        ABJ_404_Solution_DatabaseCore $dbCore,
+        string $logsHitsTable,
+        ?callable $beforeQuery = null
+    ): bool {
+        $queryOptions = array();
+        if ($beforeQuery !== null) {
+            $queryOptions = $beforeQuery();
+            if (!is_array($queryOptions)) {
+                return false;
+            }
+        }
+        $indexes = (new ABJ_404_Solution_TableIndexDefinitions($dbCore))->readLive($logsHitsTable, $queryOptions);
+        $index = $indexes['requested_url'] ?? null;
+        $firstColumn = $index['columns'][0] ?? array();
+        return is_array($index)
+            && ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
+            && ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
+            && strtolower($firstColumn['column'] ?? '') === 'requested_url';
+    }
+
+    /**
+     * A probe that ran out of time says nothing about the schema. Under a
+     * budget (the caller supplied a beforeQuery callback) the caller is a
+     * resumable unit, so the timeout is raised as a typed exception it can
+     * yield on; an unbudgeted caller keeps the out-parameter error path.
+     *
+     * @param array<string,mixed> $result A queryAndGetResults() result.
+     * @param callable():array<string,mixed>|null $beforeQuery
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When budgeted and timed out.
+     */
+    private static function yieldOnBudgetedTimeout(array $result, ?callable $beforeQuery, string $operation): void {
+        if ($beforeQuery !== null) {
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, $operation);
+        }
     }
 
     /**
@@ -119,6 +174,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
             $queryOptions,
             array('query_params' => array($table))
         ));
+        self::yieldOnBudgetedTimeout($result, $beforeQuery, 'The table existence probe');
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
         if ($lastError !== '') {

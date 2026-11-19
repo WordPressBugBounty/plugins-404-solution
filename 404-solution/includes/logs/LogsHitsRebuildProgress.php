@@ -14,7 +14,17 @@ require_once dirname(__DIR__) . '/core/ExclusiveOptionRow.php';
  * Cross-file coverage is exercised through the public admin/cron lifecycle in
  * tests/LogsHitsRebuildBudgetTest.php and tests/LogsHitsRebuildProgressTest.php.
  *
- * @phpstan-type State array{version:1,kind:'logs_hits_rebuild',generation:string,created_at:int,updated_at:int,status:'ready'|'running',phase:'prepare'|'direct'|'preaggregate'|'merge'|'publish'|'denormalize'|'cleanup'|'complete',min_log_id:int,max_log_id:int,next_log_id:int,merge_after_id:int,denorm_after_id:int,chunk_size:int,elapsed_time:int|float,step_seconds:int|float,cleanup_index:int,deleted_at:null}
+ * @phpstan-type State array{version:1,kind:'logs_hits_rebuild',generation:string,created_at:int,updated_at:int,status:'ready'|'running',phase:'prepare'|'direct'|'preaggregate'|'merge'|'publish'|'denormalize'|'cleanup'|'tail_fold'|'tail_stamp'|'complete',min_log_id:int,max_log_id:int,next_log_id:int,merge_after_id:int,denorm_after_id:int,chunk_size:int,elapsed_time:int|float,step_seconds:int|float,cleanup_index:int,deleted_at:null,timeout_streak?:int,merge_chunk_size?:int}
+ *
+ * The two optional keys exist only while a unit is being retried after a database
+ * timeout: `timeout_streak` counts consecutive timeouts of the unit the cursor
+ * points at, and `merge_chunk_size` is the redirect-id window of the next merge
+ * unit. A checkpoint written before they existed has neither and stays valid.
+ *
+ * A tail pass (see ABJ_404_Solution_LogsHitsLiveRollup) reuses the same record: its
+ * phases are `tail_fold` then `tail_stamp`, `min_log_id` is the published table's
+ * watermark plus one, and `max_log_id` is the newest log id it folds. A release that
+ * predates the tail phases rejects such a record as malformed and runs its own full pass.
  */
 class ABJ_404_Solution_LogsHitsRebuildProgress {
 
@@ -83,7 +93,8 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
     /**
      * Build an initial state without persisting it.
      *
-     * @param array{min_log_id:int,max_log_id:int,chunk_size:int} $snapshot
+     * @param array{min_log_id:int,max_log_id:int,chunk_size:int,phase?:'tail_fold'} $snapshot
+     *        `phase` starts a tail pass; without it the state starts a full pass at `prepare`.
      * @return State
      */
     public function start(array $snapshot): array {
@@ -103,7 +114,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             'created_at' => $now,
             'updated_at' => $now,
             'status' => 'ready',
-            'phase' => 'prepare',
+            'phase' => ($snapshot['phase'] ?? 'prepare') === 'tail_fold' ? 'tail_fold' : 'prepare',
             'min_log_id' => $min,
             'max_log_id' => $max,
             'next_log_id' => $min,
@@ -282,7 +293,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
         return in_array($state['status'], array('ready', 'running'), true)
             && in_array($state['phase'], array(
                 'prepare', 'direct', 'preaggregate', 'merge', 'publish',
-                'denormalize', 'cleanup', 'complete',
+                'denormalize', 'cleanup', 'tail_fold', 'tail_stamp', 'complete',
             ), true);
     }
 
@@ -303,7 +314,21 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             return false;
         }
 
-        return true;
+        return $this->hasValidOptionalRetryFields($state);
+    }
+
+    /**
+     * The optional timeout-retry fields are bounded like every cursor field when present.
+     * @param array<string,mixed> $state
+     */
+    private function hasValidOptionalRetryFields(array $state): bool {
+        if (array_key_exists('timeout_streak', $state)
+            && (!is_int($state['timeout_streak']) || $state['timeout_streak'] < 0)) {
+            return false;
+        }
+        return !array_key_exists('merge_chunk_size', $state)
+            || (is_int($state['merge_chunk_size'])
+                && $state['merge_chunk_size'] >= 1 && $state['merge_chunk_size'] <= 100000);
     }
 
     /** @param array<string,mixed> $state */

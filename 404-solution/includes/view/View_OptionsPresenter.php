@@ -137,6 +137,12 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 			'{redirectPageTitle}' => esc_attr($pageTitle),
 			'{pageIDAndType}' => esc_attr($userSelectedDefault404Page),
 			'{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+			// The picker is shown only for the "Custom page" behavior. Hidden, it must not be
+			// required: a required field that is hidden and empty (the stored destination has no
+			// title, for example a deleted page) makes the browser refuse to submit the whole
+			// Options form without showing any message. behaviorTiles.js keeps this in step when
+			// a tile is clicked.
+			'{required_attribute}' => $behavior === 'custom' ? 'required' : '',
 		));
 
 		$tileVars = array(

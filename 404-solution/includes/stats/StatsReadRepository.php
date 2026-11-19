@@ -228,6 +228,38 @@ class ABJ_404_Solution_StatsReadRepository {
 
     /** @return array{redirects:array<string,int>,captured:array<string,int>,confidence:array{high:int,medium:int,low:int,manual:int,avg:float|null,total:int}} */
     public function readDashboardRedirectAggregate(string $redirectsTable, int $timeout = 4): array {
+        return $this->dashboardRedirectAggregateFromSums($this->dashboardRedirectSums($redirectsTable, array(), $timeout));
+    }
+
+    /**
+     * One window of the dashboard's redirect totals: the next rows in id order
+     * after an id. A table too large to read inside one statement's time limit
+     * is read one window at a time, and the totals of the windows add up to the
+     * totals of the table (KD-276). A window with fewer rows than asked for is the last.
+     *
+     * @param array{after_id:int,rows:int,timeout:int} $window
+     * @return array{sums:array<string,int>,rows:int,last_id:int} The totals, how many rows the window held, and its highest id.
+     */
+    public function readDashboardRedirectWindow(string $redirectsTable, array $window): array {
+        $sums = $this->dashboardRedirectSums(
+            "(SELECT id, disabled, code, status, score FROM {$redirectsTable} WHERE id > %d ORDER BY id LIMIT %d) redirect_window",
+            array($window['after_id'], $window['rows']), $window['timeout']);
+        $read = array('rows' => $sums['window_rows'] ?? 0, 'last_id' => $sums['last_id'] ?? 0);
+        unset($sums['window_rows'], $sums['last_id']);
+        return array('sums' => $sums) + $read;
+    }
+
+    /**
+     * The dashboard's redirect totals over a set of redirect rows, as whole
+     * numbers so they can be added up. The average score travels as the sum of
+     * the scores in hundredths (score is decimal(5,2)); the scored rows are the
+     * high, medium and low bands.
+     *
+     * @param string $source The redirects table, or a derived table of its rows.
+     * @param array<int,int> $sourceParams Values for the placeholders in $source.
+     * @return array<string,int>
+     */
+    private function dashboardRedirectSums(string $source, array $sourceParams, int $timeout): array {
         $high = ABJ_404_Solution_ScoreThresholds::HIGH;
         $medium = ABJ_404_Solution_ScoreThresholds::MEDIUM;
         $sql = "SELECT
@@ -243,21 +275,46 @@ class ABJ_404_Solution_StatsReadRepository {
                 SUM(CASE WHEN disabled = 0 AND status != %d AND score >= {$high} THEN 1 ELSE 0 END) AS high_count,
                 SUM(CASE WHEN disabled = 0 AND status != %d AND score >= {$medium} AND score < {$high} THEN 1 ELSE 0 END) AS medium_count,
                 SUM(CASE WHEN disabled = 0 AND status != %d AND score IS NOT NULL AND score < {$medium} THEN 1 ELSE 0 END) AS low_count,
-                AVG(CASE WHEN disabled = 0 AND status != %d THEN score ELSE NULL END) AS avg_score FROM {$redirectsTable}";
-        $result = $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout, 'query_params' => array(
+                SUM(CASE WHEN disabled = 0 AND status != %d AND score IS NOT NULL THEN ROUND(score * 100) ELSE 0 END) AS score_hundredths,
+                COUNT(*) AS window_rows, MAX(id) AS last_id FROM {$source}";
+        $rows = $this->dashboardRedirectRows($sql, array_merge(array(
             ABJ404_STATUS_AUTO, ABJ404_STATUS_AUTO, ABJ404_STATUS_MANUAL, ABJ404_STATUS_MANUAL,
             ABJ404_STATUS_AUTO, ABJ404_STATUS_MANUAL, ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED,
             ABJ404_STATUS_LATER, ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED, ABJ404_STATUS_LATER, 0, 0, 0, 0, 0,
-        )));
+        ), $sourceParams), $timeout);
+        if (!is_array($rows[0] ?? null)) {
+            throw new UnexpectedValueException('Dashboard redirect aggregate returned no row.', 502);
+        }
+        $sums = array();
+        // A set with no rows sums to NULL, which counts as zero.
+        foreach ($rows[0] as $key => $sum) { $sums[(string)$key] = max(0, $this->toInt($sum, 0)); }
+        return $sums;
+    }
+
+    /**
+     * @param string $sql
+     * @param array<int,int> $params
+     * @return array<int,mixed>
+     */
+    private function dashboardRedirectRows(string $sql, array $params, int $timeout): array {
+        $result = $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout, 'query_params' => $params));
         if (!empty($result['timed_out']) || (isset($result['last_error']) && $result['last_error'] != '')) {
             throw new RuntimeException('Dashboard redirect aggregate failed: '
                 . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
         }
-        $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
-        if (empty($rows) || !is_array($rows[0] ?? null)) {
-            throw new UnexpectedValueException('Dashboard redirect aggregate returned no row.', 502);
-        }
-        $row = $rows[0];
+        return is_array($result['rows'] ?? null) ? array_values($result['rows']) : array();
+    }
+
+    /**
+     * The dashboard's redirect cards from the totals of the table, read at once or added up over its windows.
+     *
+     * @param array<string,int> $sums Totals from readDashboardRedirectWindow(), added up.
+     * @return array{redirects:array<string,int>,captured:array<string,int>,confidence:array{high:int,medium:int,low:int,manual:int,avg:float|null,total:int}}
+     */
+    public function dashboardRedirectAggregateFromSums(array $sums): array {
+        $scored = ($sums['high_count'] ?? 0) + ($sums['medium_count'] ?? 0) + ($sums['low_count'] ?? 0);
+        $row = $sums;
+        $row['avg_score'] = $scored > 0 ? ($sums['score_hundredths'] ?? 0) / 100 / $scored : null;
         return array('redirects' => array(
             'auto301' => $this->toInt($row['auto301_count'] ?? 0, 0),
             'auto302' => $this->toInt($row['auto302_count'] ?? 0, 0),

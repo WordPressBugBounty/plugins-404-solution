@@ -4,6 +4,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once dirname(__DIR__) . '/database/DatabaseQueryTimeoutException.php';
+
 /**
  * Database metadata for the published logs-hits table.
  *
@@ -106,16 +108,21 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
 
     /**
      * Read an exact table's status, propagating storage failures to publishers.
+     * A status query that ran out of time throws
+     * {@see ABJ_404_Solution_DatabaseQueryTimeoutException}: a timeout says nothing
+     * about the table, and the publisher retries it later.
      * @param array<string,mixed> $options Optional bounded query execution policy.
      * @return array<string,mixed>
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When the status query timed out.
      */
     public function statusRow(array $options = array()): array {
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
         $result = $this->dbCore->queryAndGetResults('SHOW TABLE STATUS WHERE Name = %s',
             array_merge(array('log_errors' => false), $options, array('query_params' => array($table))));
+        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The logs-hits table status query');
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
-        if ($error !== '' || !empty($result['timed_out'])) {
-            throw new RuntimeException($error !== '' ? $error : 'Logs-hits table status query timed out.');
+        if ($error !== '') {
+            throw new RuntimeException($error);
         }
         $rows = $result['rows'] ?? null;
         if (!is_array($rows)) { throw new UnexpectedValueException('Malformed logs-hits table status result.'); }
@@ -152,6 +159,15 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
 
     /** The second comment component remains the backward-compatible watermark. */
     public function storedMaxLogId(): int {
+        $parts = explode('|', $this->tableComment());
+        return count($parts) >= 2 ? (int)$parts[1] : 0;
+    }
+
+    /**
+     * The published table's COMMENT, which carries the pass stamp; '' when there is no table.
+     * Decode it with {@see ABJ_404_Solution_LogsHitsTableStamp::decode()}.
+     */
+    public function tableComment(): string {
         $query = "SELECT table_comment FROM information_schema.tables WHERE table_name = '{wp_abj404_logs_hits}' AND table_schema = DATABASE()";
         $result = $this->schemaQuery($query);
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
@@ -162,8 +178,16 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
             $row = is_array($rows[0] ?? null) ? array_change_key_case($rows[0]) : array();
             $comment = $row['table_comment'] ?? '';
         }
-        $parts = explode('|', is_string($comment) ? $comment : '');
-        return count($parts) >= 2 ? (int)$parts[1] : 0;
+        return is_string($comment) ? $comment : '';
+    }
+
+    /**
+     * Whether the published table has the per-row `last_logid` fold guard. A table
+     * made by an older release does not, and is then rebuilt rather than folded.
+     */
+    public function hasLastLogIdColumn(): bool {
+        $query = "SELECT 1 FROM information_schema.columns WHERE table_name = '{wp_abj404_logs_hits}' AND table_schema = DATABASE() AND column_name = 'last_logid' LIMIT 1";
+        return !empty($this->schemaQuery($query)['rows']);
     }
 
     /**

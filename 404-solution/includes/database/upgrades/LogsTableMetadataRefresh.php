@@ -42,7 +42,7 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
     /**
      * Refresh the logs table metadata if its row estimate is unknown.
      *
-     * @return array{complete: bool}
+     * @return array{complete: bool, failure?: string}
      */
     public function run(): array {
         $estimateResult = $this->query(
@@ -53,7 +53,7 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
         if ($estimate === null) {
             $this->logger->warn('logsv2 metadata estimate could not be read: '
                 . $this->estimateFailureDetail($estimateResult) . '; holding schema insurance.');
-            return array('complete' => false);
+            return array('complete' => false, 'failure' => 'Logs metadata estimate could not be read');
         }
         if ($estimate > 0) {
             return array('complete' => true);
@@ -64,7 +64,7 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
             return array('complete' => true);
         }
         $this->logger->warn('logsv2 ANALYZE TABLE metadata refresh failed: ' . $failure);
-        return array('complete' => false);
+        return array('complete' => false, 'failure' => 'Logs metadata ANALYZE failed: ' . $failure);
     }
 
     /**

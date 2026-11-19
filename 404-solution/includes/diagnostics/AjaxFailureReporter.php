@@ -121,12 +121,22 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                 ABJ_404_Solution_SameSiteRequestCensus::PHASES, 'unrecorded');
             $age = ABJ_404_Solution_ExactInteger::readOr($event['age_ms'] ?? null, 0, 0);
             $normalized = array('kind' => $kind, 'action' => $action, 'phase' => $phase, 'age_ms' => $age);
+            // A strand is developer-actionable only when the plugin owed
+            // something: the action is one the plugin owns and the request had
+            // not already produced its response (the caller proves that from
+            // the request's own persisted failure frame). Everything else is
+            // still logged once as a WARN, but it must not reach the heartbeat
+            // total that the developer-report server turns into an ERROR.
+            $answered = $kind === 'stranded' && ($event['answered'] ?? false) === true;
+            $actionable = $action !== 'other' && !$answered;
             // The heartbeat wire keeps its three fixed buckets (report.schema.json):
             // HeartbeatFailureCounts folds every other owned action into `other`.
-            if (class_exists('ABJ_404_Solution_HeartbeatWindowAggregate')) {
+            if ($actionable && class_exists('ABJ_404_Solution_HeartbeatWindowAggregate')) {
                 ABJ_404_Solution_HeartbeatWindowAggregate::record($normalized);
             }
-            if (!self::claimHourlySlot($action, $phase)) {
+            // An answered strand has its own hourly slot so that it can never
+            // use up the slot of the same action and phase for a real failure.
+            if (!self::claimHourlySlot($action, $answered ? $phase . ':answered' : $phase)) {
                 return;
             }
             $rid = ABJ_404_Solution_AjaxRequestLedger::normalizeId($event['request_id'] ?? '', 'unknown00');
@@ -136,13 +146,16 @@ final class ABJ_404_Solution_AjaxFailureReporter {
             $message = 'AJAX failure kind=' . $kind . ' action=' . $action
                 . ' subpage=' . $subpage . ' phase=' . $phase . ' age_ms=' . $age
                 . ' request_id=' . $rid . ' retry_count=' . $retry;
-            if ($action === 'other') {
+            if (!$actionable) {
                 // An action the plugin does not own is, in practice, a host
                 // killing another plugin's worker (Action Scheduler, a page
-                // builder, a backup job). The plugin's pages keep working,
-                // so it is a WARN (defensive rule 8): durable, counted above,
-                // but never an ERROR or evidence in the developer report.
-                abj_service('logging')->warn($message);
+                // builder, a backup job). A request whose frame proves it
+                // already answered the browser is the same loss after the fact,
+                // and its age_ms is the time since start at reap, not how long
+                // it ran. The plugin's pages keep working, so both are a WARN
+                // (defensive rule 8): durable in the log and in the stranded
+                // ledger, but never an ERROR, evidence or a heartbeat count.
+                abj_service('logging')->warn($answered ? $message . ' answered=1' : $message);
                 return;
             }
             abj_service('logging')->errorMessage($message);

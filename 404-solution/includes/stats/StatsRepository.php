@@ -192,6 +192,10 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
         return $this->contentKeywordsRepository->getPostsNeedingContentKeywords($limit);
     }
 
+    public function lastKeywordOperationSucceeded(): bool {
+        return $this->contentKeywordsRepository->lastKeywordOperationSucceeded();
+    }
+
     /** @inheritDoc */
     function bulkUpdateContentKeywords(array $idToKeywords): void {
         $this->contentKeywordsRepository->bulkUpdateContentKeywords($idToKeywords);

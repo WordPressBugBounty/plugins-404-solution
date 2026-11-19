@@ -1,3 +1,10 @@
+/* Frozen contract for the release already loaded in memory while the plugin
+   updates itself: plugin 4.3.6 reads this file after the new release replaced
+   its directory, fills only the log id, order, offset and page-size markers
+   below, and runs the result, so it must stay a statement that release can run.
+   The current release reads getLogRecordsFromSource.sql instead.
+   See tests/PreviousReleaseSqlTemplateContractTest.php. */
+
 
 select {wp_abj404_logsv2}.id as log_id,
        {wp_abj404_logsv2}.timestamp,
@@ -6,13 +13,14 @@ select {wp_abj404_logsv2}.id as log_id,
        {wp_abj404_logsv2}.dest_url as action,
        {wp_abj404_logsv2}.requested_url as url,
        COALESCE({wp_abj404_logsv2}.requested_url_detail, '') AS url_detail,
-       (select usernameLookup.lkup_value from {wp_abj404_lookup} usernameLookup
-        where usernameLookup.id = {wp_abj404_logsv2}.username) as username,
+       usernameLookup.lkup_value as username,
        COALESCE({wp_abj404_logsv2}.engine, '') AS engine,
        {wp_abj404_logsv2}.pipeline_trace as pipeline_trace
 
-from {log_records_source}
+from {wp_abj404_logsv2}
 
+     left outer join {wp_abj404_lookup} usernameLookup
+     on {wp_abj404_logsv2}.username = usernameLookup.id
 
 where 1
 
@@ -21,5 +29,6 @@ where 1
                                             where innerid.id = {logsid} )
 /* */
 
-order by {orderby} {order}{tie_order}
+order by {orderby} {order}, 
+         {wp_abj404_logsv2}.timestamp desc
 limit {start}, {perpage}

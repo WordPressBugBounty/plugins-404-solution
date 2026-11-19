@@ -308,7 +308,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
             }
 
             $this->logger->infoMessage(sprintf(
-                "Processing N-gram cache for site %d (site %d of ~%d): Offset %d of %d pages",
+                "Processing N-gram cache for site %d (site %d of ~%d): after page ID %d, %d pages",
                 $currentSiteId, $completedSites + 1, $totalSites,
                 $this->progress->cursor(), $sitePages
             ));
@@ -356,7 +356,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
             $failure = 'N-gram cache rebuild could not count permalink-cache rows: '
                 . $count['error'] . '; holding the rebuild cursor.';
             $this->recordBatchFailure($failure);
-            $this->rearmer->rearm($failure, [$this->progress->cursor()], 0.0);
+            $this->rearmer->rearm($failure, [$this->progress->processedCount()], 0.0);
             return;
         }
         $totalPages = $count['count'];
@@ -368,7 +368,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         }
 
         $this->logger->infoMessage(sprintf(
-            "Async N-gram rebuild: Processing batch at offset %d of %d total pages",
+            "Async N-gram rebuild: Processing after page ID %d, %d total pages",
             $this->progress->cursor(), $totalPages
         ));
 

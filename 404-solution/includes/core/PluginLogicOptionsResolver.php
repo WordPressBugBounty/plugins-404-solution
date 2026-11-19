@@ -26,6 +26,13 @@ require_once __DIR__ . '/StoredSettingsReconciler.php';
  */
 class ABJ_404_Solution_PluginLogicOptionsResolver {
 
+    /** updateStoredOptions() result: the change is stored. */
+    const STORED_UPDATE_WRITTEN = 'written';
+    /** updateStoredOptions() result: nothing to write (already stored, or its condition no longer holds). */
+    const STORED_UPDATE_UNCHANGED = 'unchanged';
+    /** updateStoredOptions() result: the write could not be made; the stored row is as it was. */
+    const STORED_UPDATE_REFUSED = 'refused';
+
     /** @var array<string, mixed>|null */
     private $rawCache = null;
 
@@ -295,6 +302,77 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
                 $lock->release();
             }
         }
+    }
+
+    /**
+     * Change a few stored settings, keeping every other setting exactly as the
+     * database holds it at the moment of the write.
+     *
+     * A request must not write back the settings array it read earlier. All
+     * settings share one stored row, so an earlier copy with one key changed
+     * also restores the earlier value of every other key, silently undoing
+     * whatever another request saved in between. This reads the stored row
+     * inside the settings lock, applies only $changes to it and writes that.
+     * It never creates an absent settings row; the initializer is the sole creator.
+     *
+     * @param array<string,mixed> $changes Keys to set, with their new values.
+     * @param array<string,mixed> $onlyWhile Stored values the change depends on.
+     *        When the stored row no longer holds every one of them, nothing is written.
+     * @return string One of the STORED_UPDATE_* constants.
+     */
+    public function updateStoredOptions(array $changes, array $onlyWhile = array()): string {
+        $lock = null;
+        $lockHeld = false;
+        try {
+            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
+            if (!$lock->acquire()) {
+                return $this->storedUpdateRefused('deferred because the initialization lock was unavailable.');
+            }
+            $lockHeld = true;
+            $expected = ABJ_404_Solution_OptionPersistenceTracer::traceCurrent(
+                'options_read',
+                function (): array {
+                    return $this->getRawSettingsSnapshot();
+                }
+            );
+            $stored = ABJ_404_Solution_StoredSettingsReconciler::servedFormOfSnapshot($expected);
+            if ($stored === null) {
+                return $this->storedUpdateRefused('refused because no readable settings row is stored.');
+            }
+            foreach ($onlyWhile as $key => $value) {
+                if (!array_key_exists($key, $stored) || $stored[$key] !== $value) {
+                    $this->clearCache();
+                    return self::STORED_UPDATE_UNCHANGED;
+                }
+            }
+            $merged = array_merge($stored, $changes);
+            if ($merged === $stored) {
+                $this->clearCache();
+                return self::STORED_UPDATE_UNCHANGED;
+            }
+            if (!$this->updateOptionsChecked($merged, $expected, $lock)) {
+                return $this->storedUpdateRefused('refused by the checked writer (' . $this->lastRefusal . ').');
+            }
+            return self::STORED_UPDATE_WRITTEN;
+        } catch (Throwable $e) {
+            $this->clearCache();
+            $this->warn('Settings change failed before confirmation: ' . $e->getMessage());
+            throw $e;
+        } finally {
+            if ($lockHeld && $lock !== null) {
+                $lock->release();
+            }
+        }
+    }
+
+    /**
+     * @param string $why Ends the warning sentence "Settings change ...".
+     * @return string Always STORED_UPDATE_REFUSED.
+     */
+    private function storedUpdateRefused(string $why): string {
+        $this->clearCache();
+        $this->warn('Settings change ' . $why);
+        return self::STORED_UPDATE_REFUSED;
     }
 
     /**

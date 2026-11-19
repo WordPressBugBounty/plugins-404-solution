@@ -12,11 +12,12 @@ require_once __DIR__ . '/NGramRebuildProgressState.php';
  *
  *   THE CURSOR NEVER MOVES PAST ROWS THAT DID NOT REBUILD.
  *
- * Nothing ever revisits an offset the cursor has already passed, so any row the
+ * Nothing ever revisits an ID the cursor has already passed, so any row the
  * cursor skips is skipped for the life of that rebuild. Every defect this class
  * was extracted from was a variation on breaking that one rule: advancing past a
- * batch that threw, advancing past a batch that RETURNED failed rows, and
- * advancing on a batch whose result could not be read at all.
+ * batch that threw, or advancing past a batch that returned failed rows. The
+ * shared result policy validates each batch before this class reads its counts
+ * or advances the cursor.
  *
  * Why it is its own module rather than two private methods on the runner: the
  * multisite and single-site cron paths both drain, and while the algorithm
@@ -80,22 +81,12 @@ class ABJ_404_Solution_NGramRebuildDrain {
      *
      * @param int $totalRows Rows in the set being rebuilt.
      * @param string $context Human-readable subject, for the failure message.
-     * @return array{offset:int, threw:bool, processed:int, success:int, rowsFailed:int, percent:float, failureContext:string|null}
+     * @return array{offset:int, complete:bool, threw:bool, processed:int, success:int, rowsFailed:int, percent:float, failureContext:string|null}
      */
     public function drain(int $totalRows, string $context): array {
-        $offset = $this->progress->cursor();
-        if ($offset < 0 || ($totalRows > 0 && $offset >= $totalRows)) {
-            // A cursor at or past the end of the CURRENT set at the start of a
-            // tick was never earned by this walk: the tick that reaches the end
-            // publishes completion and resets the cursor in the same call. It
-            // is left over from a different, larger set (an older release, a
-            // truncated permalink cache, a restored options table), so it says
-            // nothing about which rows are built. Trusting it published a
-            // half-built cache as complete with zero rows rebuilt; restart the
-            // walk instead, which is idempotent for rows already built.
-            $offset = 0;
-            $this->progress->setCursor($offset);
-        }
+        $this->progress->migratePageCursor();
+        $cursor = $this->progress->cursor();
+        $offset = $this->progress->processedCount();
         $batchesProcessed = 0;
         $processed = 0;
         $success = 0;
@@ -103,15 +94,16 @@ class ABJ_404_Solution_NGramRebuildDrain {
         $threw = false;
         $failureContext = null;
 
-        while ($batchesProcessed < self::MAX_BATCHES_PER_RUN && $offset < $totalRows) {
+        $complete = false;
+        while ($batchesProcessed < self::MAX_BATCHES_PER_RUN) {
             try {
-                $stats = $this->runRebuildBatch($offset);
+                $stats = $this->runRebuildBatch($cursor);
             } catch (Throwable $e) {
                 // Do NOT advance the cursor. The rows in this batch were not
                 // rebuilt, and an advanced cursor is never revisited -- that is
                 // what silently skipped them and then let the caller declare the
                 // cache complete without them.
-                $failureContext = "Error during N-gram rebuild for {$context} at offset {$offset}: "
+                $failureContext = "Error during N-gram rebuild for {$context} after ID {$cursor}: "
                     . $e->getMessage();
                 $threw = true;
                 break;
@@ -130,22 +122,31 @@ class ABJ_404_Solution_NGramRebuildDrain {
                 $failureContext = sprintf(
                     'N-gram rebuild reported %d failed row(s) for %s at offset %d; holding the cursor '
                     . 'so the next tick retries them.',
-                    $stats['failed'], $context, $offset
+                    $stats['failed'], $context, $cursor
                 );
                 break;
             }
 
-            $offset += self::BATCH_SIZE;
+            // Older duck-typed collaborators only report counts. Production
+            // returns last_id; keep their positional protocol for compatibility.
+            $keyset = array_key_exists('last_id', $stats);
+            $cursor = $keyset ? $stats['last_id'] : $cursor + self::BATCH_SIZE;
+            $offset += $stats['processed'];
             $batchesProcessed++;
-            $this->progress->setCursor($offset);
+            $this->progress->setCursor($cursor);
+            if ($offset > 0) {
+                $this->progress->setProcessedCount($offset);
+            }
 
-            if ($stats['processed'] < self::BATCH_SIZE) {
+            if ($stats['processed'] < self::BATCH_SIZE || (!$keyset && $offset >= $totalRows)) {
+                $complete = true;
                 break;
             }
         }
 
         return array(
             'offset' => $offset,
+            'complete' => $complete,
             'threw' => $threw,
             'processed' => $processed,
             'success' => $success,
@@ -159,9 +160,8 @@ class ABJ_404_Solution_NGramRebuildDrain {
     /**
      * Whether a drain covered its whole set with nothing left behind.
      *
-     * Reaching the end of the set is not sufficient. Retiring on offset alone is
-     * how a partial cache gets published as complete, which is the same defect
-     * as advancing past a thrown batch, one level down.
+     * The end-of-data result is required in addition to a failure-free drain.
+     * A row count is only a progress estimate and cannot prove completion.
      *
      * The loop already holds the cursor in front of any batch that reported
      * failed rows, so today a drain cannot both carry failures and reach the
@@ -177,7 +177,7 @@ class ABJ_404_Solution_NGramRebuildDrain {
     public static function isClean(array $outcome, int $totalRows): bool {
         return !$outcome['threw']
             && $outcome['rowsFailed'] === 0
-            && $outcome['offset'] >= $totalRows;
+            && ($outcome['complete'] ?? ($outcome['offset'] >= $totalRows));
     }
 
     /**
@@ -219,65 +219,20 @@ class ABJ_404_Solution_NGramRebuildDrain {
     }
 
     /**
-     * Rebuild one batch and return its stats.
+     * Rebuild one batch and normalize its reported stats.
      *
-     * A rebuilder that does not report a processed count is a broken
-     * collaborator, and this method says so instead of substituting 0.
-     * Substituting 0 was indistinguishable from "this batch found no more
-     * rows", which is the loop's end-of-data signal -- so a rebuilder returning
-     * junk read as a finished rebuild and the cache was marked complete.
-     *
-     * Takes only the offset: the batch size is a class constant, so there is no
+     * Takes only the cursor: the batch size is a class constant, so there is no
      * pair of adjacent ints a caller can transpose.
      *
      * @param int $offset
-     * @return array{processed: int, success: int, failed: int}
+     * @return array{processed: int, success: int, failed: int, last_id?: int}
      * @throws RuntimeException When the rebuilder's result cannot be read.
      */
     private function runRebuildBatch(int $offset): array {
         $stats = ($this->rebuildCache)(self::BATCH_SIZE, $offset);
-
-        if (!is_array($stats) || !isset($stats['processed']) || !is_numeric($stats['processed'])) {
-            throw new RuntimeException(
-                'N-gram rebuilder returned no readable processed count at offset ' . $offset .
-                ' (got ' . gettype($stats) . '); refusing to read that as end-of-data.'
-            );
-        }
-
-        // Range-check, not just presence-check. A negative count would walk the
-        // cursor BACKWARDS into an endless loop, and a count larger than the
-        // batch we asked for means the collaborator did something other than
-        // what was requested -- in both cases the number is not a description of
-        // this batch, and letting it advance the cursor publishes a cache whose
-        // coverage nobody can account for.
-        $processed = (int)$stats['processed'];
-        if ($processed < 0 || $processed > self::BATCH_SIZE) {
-            throw new RuntimeException(
-                'N-gram rebuilder reported ' . $processed . ' rows processed for a batch of '
-                . self::BATCH_SIZE . ' at offset ' . $offset . '; refusing to advance on a count '
-                . 'that cannot describe this batch.'
-            );
-        }
-
-        // The failed count is REQUIRED, not defaulted. Defaulting it to 0 makes
-        // an unreadable result look like a clean batch, and a clean batch is
-        // what lets isClean() publish the cache as complete.
-        if (!isset($stats['failed']) || !is_numeric($stats['failed'])) {
-            throw new RuntimeException(
-                'N-gram rebuilder returned no readable failed count at offset ' . $offset
-                . '; refusing to read an unreadable batch as a clean one.'
-            );
-        }
-        $success = ABJ_404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0);
-        $failed = (int)$stats['failed'];
-
-        return [
-            'processed' => $processed,
-            // Clamped rather than trusted: these two only drive reporting and
-            // the completion guard, so an out-of-range value must not be able to
-            // make a run look cleaner than it was.
-            'success' => max(0, min($success, $processed)),
-            'failed' => max(0, min($failed, $processed)),
-        ];
+        return ABJ_404_Solution_NGramRebuildBatchResult::normalize($stats, array(
+            'size' => self::BATCH_SIZE,
+            'afterId' => $offset,
+        ));
     }
 }

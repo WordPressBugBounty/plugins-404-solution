@@ -111,6 +111,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             $this->logger->infoMessage(
                 "N-gram cache rebuild stalled at offset {$currentOffset} of {$totalPages} with no queued event. Resuming.");
         } else {
+            $this->optionStore->updateOption(ABJ_404_Solution_NGramRebuildProgressState::OPTION_REBUILD_PAGE_ID, 0);
             $this->optionStore->updateOption('abj404_ngram_rebuild_offset', 0);
         }
 

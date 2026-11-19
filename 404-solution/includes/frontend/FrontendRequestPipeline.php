@@ -228,12 +228,6 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             if ($autoRedirectsAreOn) {
                 $this->autoRedirectHandler->promoteAndRedirectIfMatched($requestedURL, $urlSlugOnly, $options, $this->trace);
             }
-
-            if (!$autoRedirectsAreOn) {
-                $this->telemetry->emitBenchmarkHeadersIfEnabled();
-                $this->notFoundResponse->sendTo404Page($requestedURL, 'Do not create redirects per the options.', true, $options);
-                return;
-            }
         } else {
             $redirect = $this->existingRedirectLookup->lookupForEmptyUrl($requestedURL, $options, $degradedMode);
             $this->dispatcher->handleEmptyUrlSinglePageRedirect($requestedURL, $redirect, $options, $this->trace);
@@ -242,10 +236,22 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         ABJ_404_Solution_RequestPhaseTimeline::stamp('abj404:after_match');
         $this->wpGuessFallback->tryFallback($autoRedirectsAreOn, $requestedURL, $options, $this->trace);
 
-        $this->requestIgnoreNormalizer->tryNormalPostQuery($options);
+        // tryNormalPostQuery() creates an AUTO redirect for a ?p=N request, so it
+        // belongs to the same option as the other redirect-creating steps above.
+        if ($autoRedirectsAreOn) {
+            $this->requestIgnoreNormalizer->tryNormalPostQuery($options);
+        }
         $this->trace->add('Result', 'No redirect - showed 404 page');
+        // Recording the hit is independent of auto_redirects: the option only
+        // decides whether the plugin may create redirects. Every plain 404
+        // therefore reaches the Logs tab through this one call.
         $this->hitRecorder->record($requestedURL, '404', 'gave up.', null, $this->trace->getSteps());
         $this->telemetry->emitBenchmarkHeadersIfEnabled();
-        $this->notFoundResponse->sendTo404Page($requestedURL, '', true, $options);
+        $this->notFoundResponse->sendTo404Page(
+            $requestedURL,
+            $autoRedirectsAreOn ? '' : 'Do not create redirects per the options.',
+            true,
+            $options
+        );
     }
 }

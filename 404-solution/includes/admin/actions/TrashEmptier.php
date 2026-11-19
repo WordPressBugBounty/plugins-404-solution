@@ -101,7 +101,18 @@ class ABJ_404_Solution_TrashEmptier {
                 $countsSync->syncRemoved($emptied);
             },
             'optimize' => function (): void {
-                $this->dbCore->queryAndGetResults("optimize table {wp_abj404_redirects}");
+                // Share daily maintenance ownership and its durable per-table
+                // cooldown, including failed or interrupted rebuild attempts.
+                $sync = abj_service('sync_utils');
+                $lock = $sync->synchronizerAcquireLockTry('maintenance_pass');
+                if (empty($lock)) { return; }
+                try {
+                    (new ABJ_404_Solution_TableSpaceReclaimer(
+                        new ABJ_404_Solution_TableStorageRepository($this->dbCore), $this->logger, abj_clock()
+                    ))->run('redirects');
+                } finally {
+                    $sync->synchronizerReleaseLock($lock, 'maintenance_pass');
+                }
             },
         ));
     }

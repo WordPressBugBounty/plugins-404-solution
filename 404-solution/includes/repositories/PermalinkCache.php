@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/PermalinkCacheScheduleLock.php';
+require_once __DIR__ . '/../spelling/ContentKeywordExtractor.php';
 
 /* Functions in this class should only be for plugging into WordPress listeners (filters, actions, etc).  */
 
@@ -16,6 +17,8 @@ class ABJ_404_Solution_PermalinkCache {
 
     /** The maximum number of times in a row to run the hook. */
     const MAX_EXECUTIONS = 15;
+    private const UPDATE_LOCK = 'permalink_cache_update';
+    private ?ABJ_404_Solution_QueuedCronEventAdminContinuation $adminContinuation = null;
 
     /** @var self|null */
     private static $instance = null;
@@ -166,7 +169,68 @@ class ABJ_404_Solution_PermalinkCache {
         $budgetSeconds = ABJ_404_Solution_ExactInteger::readOr($maxExecutionTime, 1, 1);
         $executionCount = ABJ_404_Solution_ExactInteger::readOr($executionCount, 1, 1);
         $deadline = abj_clock()->nowFloat() + $budgetSeconds;
+        $sync = abj_service('sync_utils');
+        $lock = $sync->synchronizerAcquireLockTry(self::UPDATE_LOCK);
+        if (empty($lock)) {
+            $this->scheduleToRunAgain($executionCount);
+            return 0;
+        }
+        try {
+            $outcome = $this->runRebuildSlice($deadline, false);
+            if (!$outcome['complete'] && $executionCount < self::MAX_EXECUTIONS) {
+                $this->scheduleToRunAgain($executionCount + 1);
+            }
+            return $outcome['inserted'];
+        } finally {
+            $sync->synchronizerReleaseLock($lock, self::UPDATE_LOCK);
+        }
+    }
 
+    /** Admit the exact cursor-bearing event; the shared consumer owns refusal cooldowns. */
+    public function armAdminContinuation(): bool {
+        if ($this->adminContinuation !== null || !ABJ_404_Solution_RequestKind::isAdminPageRender()
+            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return false; }
+        $cron = abj_cron_scheduler();
+        $cron->refreshStoredEventReads();
+        $event = (new ABJ_404_Solution_ScheduledEventInspector())->nextEventWithArgs(self::UPDATE_PERMALINK_CACHE_HOOK);
+        if ($event === null || $event['timestamp'] > $cron->now()) { return false; }
+        $args = $event['args'];
+        if (count($args) < 1 || count($args) > 2
+            || ABJ_404_Solution_ExactInteger::read($args[0], 1) === null
+            || (isset($args[1]) && ABJ_404_Solution_ExactInteger::read($args[1], 1) === null)) { return false; }
+        $this->adminContinuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
+            'hook' => self::UPDATE_PERMALINK_CACHE_HOOK, 'args' => $args,
+            'lockKey' => self::UPDATE_LOCK, 'label' => 'permalink cache',
+            'sync' => abj_service('sync_utils'), 'clock' => abj_clock(), 'cron' => $cron, 'logger' => $this->logger,
+            'pending' => static fn(): bool => true,
+            'slice' => fn(float $deadline): array => $this->runRebuildSlice($deadline),
+        ]);
+        return $this->adminContinuation->arm();
+    }
+
+    /** Advance the existing rebuild under the same lock used by cron.
+     * @return array{complete:bool,progressed:bool,inserted:int,failure?:string}
+     */
+    public function runMaintenanceSlice(float $deadline): array {
+        if (!is_object($this->statsRepository)
+            || !method_exists($this->statsRepository, 'lastKeywordOperationSucceeded')) {
+            return ['complete' => false, 'progressed' => false, 'inserted' => 0];
+        }
+        $sync = abj_service('sync_utils');
+        $owner = $sync->synchronizerAcquireLockTry(self::UPDATE_LOCK);
+        if (empty($owner)) { return ['complete' => false, 'progressed' => false, 'inserted' => 0]; }
+        try {
+            return $this->runRebuildSlice($deadline);
+        } finally {
+            $sync->synchronizerReleaseLock($owner, self::UPDATE_LOCK);
+        }
+    }
+
+    /**
+     * One rebuild under UPDATE_LOCK, without scheduling or consuming its event.
+     * @return array{complete:bool,progressed:bool,inserted:int,failure?:string}
+     */
+    private function runRebuildSlice(float $deadline, bool $observeProgress = true): array {
     	// check to see if we need to upgrade the database.
         // we must pass "true" here to avoid an infinite loop when updating the database.
         abj_service('options_repository')->getOptions(true);
@@ -174,6 +238,9 @@ class ABJ_404_Solution_PermalinkCache {
         // insert the new rows.
         $results = $this->contentRepository->updatePermalinkCache();
         $rowsInserted = (is_array($results) && isset($results['rows_affected']) && is_int($results['rows_affected'])) ? $results['rows_affected'] : 0;
+        if (!$this->cacheMutationSucceeded($results)) {
+            return ['complete' => false, 'progressed' => false, 'inserted' => 0, 'failure' => 'Permalink cache insert failed'];
+        }
 
         // Invalidate coverage ratio if rows were inserted (new permalinks may lack N-grams)
         if ($rowsInserted > 0) {
@@ -185,17 +252,30 @@ class ABJ_404_Solution_PermalinkCache {
         // part of the URL.
         // wherever the post_parent != 0, prepend the parent ID URL onto the current URL
         // and update the post_parent to be the parent ID of the parent.
-        $this->contentRepository->updatePermalinkCacheParentPages();
+        $parents = $this->contentRepository->updatePermalinkCacheParentPages();
+        if (!$this->cacheMutationSucceeded($parents)) {
+            return ['complete' => false, 'progressed' => $rowsInserted > 0, 'inserted' => $rowsInserted, 'failure' => 'Permalink parent update failed'];
+        }
 
+        // Only the stalled-cron consumer needs a live progress witness. Foreground
+        // rebuilds retain the single one-row probe when their budget is exhausted.
+        $beforeId = $observeProgress ? $this->firstPendingKeywordId() : null;
+        if ($observeProgress && !$this->keywordOperationSucceeded()) {
+            return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
+        }
         $keywordWorkRemains = $this->populateContentKeywordsWithinBudget($deadline);
+        if ($keywordWorkRemains === null) {
+            return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
+        }
+        $afterId = $observeProgress ? $this->firstPendingKeywordId() : null;
+        if ($observeProgress && !$this->keywordOperationSucceeded()) {
+            return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
+        }
 
         $this->checkPermalinkCacheStaleness();
 
-        if ($keywordWorkRemains && $executionCount < self::MAX_EXECUTIONS) {
-            $this->scheduleToRunAgain($executionCount + 1);
-        }
-
-        return $rowsInserted;
+        return ['complete' => !$keywordWorkRemains, 'progressed' => $rowsInserted > 0
+            || $beforeId !== $afterId, 'inserted' => $rowsInserted];
     }
 
     /**
@@ -227,22 +307,31 @@ class ABJ_404_Solution_PermalinkCache {
      *
      * @param float $deadline Epoch seconds (microsecond precision) after which
      *   no further batch may start.
-     * @return bool True when keyword work is genuinely still pending, so the
-     *   caller should reschedule. False when the corpus has converged.
+     * @return bool|null True when work remains, false when converged, null on a failed read or write.
      */
-    private function populateContentKeywordsWithinBudget(float $deadline): bool {
+    private function populateContentKeywordsWithinBudget(float $deadline): ?bool {
         $clock = abj_clock();
         for ($batch = 0; $batch < self::MAX_KEYWORD_BATCHES_PER_RUN; $batch++) {
             if ($clock->nowFloat() >= $deadline) {
-                return $this->keywordWorkRemains();
+                $remaining = $this->keywordWorkRemains();
+                return $this->keywordOperationSucceeded() ? $remaining : null;
             }
-            if ($this->populateContentKeywords() === 0) {
+            $updated = $this->populateContentKeywords();
+            if (!$this->keywordOperationSucceeded()) { return null; }
+            if ($updated === 0) {
                 // Nothing left needing keywords: the corpus is converged, so
                 // there is nothing to reschedule.
                 return false;
             }
         }
-        return $this->keywordWorkRemains();
+        $remaining = $this->keywordWorkRemains();
+        return $this->keywordOperationSucceeded() ? $remaining : null;
+    }
+
+    private function keywordOperationSucceeded(): bool {
+        return is_object($this->statsRepository)
+            && method_exists($this->statsRepository, 'lastKeywordOperationSucceeded')
+            && $this->statsRepository->lastKeywordOperationSucceeded() === true;
     }
 
     /**
@@ -254,12 +343,9 @@ class ABJ_404_Solution_PermalinkCache {
      * question would turn the deadline back into the decorative hint that
      * bounding this pass exists to prevent.
      *
-     * A repository that cannot answer -- the content_keywords column is still
-     * missing mid-migration, or the query failed -- returns no rows and is read
-     * as "nothing to do". That is the same answer the batch path already gives
-     * for the same condition (populateContentKeywords() returns 0), and it is
-     * the safe one: the alternative queues a cron pass that runs the identical
-     * failing query and re-arms itself forever.
+     * The caller checks the repository's operation outcome separately so an
+     * unreadable query cannot be mistaken for a completed rebuild.
+     * @phpstan-impure
      */
     private function keywordWorkRemains(): bool {
         return $this->getPostsNeedingContentKeywords(1) !== array();
@@ -355,10 +441,10 @@ class ABJ_404_Solution_PermalinkCache {
     }
 
     /** Maximum unique keywords to store per post. */
-    const MAX_CONTENT_KEYWORDS = 30;
+    const MAX_CONTENT_KEYWORDS = ABJ_404_Solution_ContentKeywordExtractor::MAX_CONTENT_KEYWORDS;
 
     /** Minimum word length to keep during keyword extraction. */
-    const MIN_KEYWORD_LENGTH = 3;
+    const MIN_KEYWORD_LENGTH = ABJ_404_Solution_ContentKeywordExtractor::MIN_KEYWORD_LENGTH;
 
     /**
      * Populate content_keywords for permalink cache rows that have NULL.
@@ -369,11 +455,12 @@ class ABJ_404_Solution_PermalinkCache {
      *
      * @param int $batchSize Maximum posts to process per call.
      * @return int Number of rows updated.
+     * @phpstan-impure
      */
     function populateContentKeywords(int $batchSize = 500): int {
         $rows = $this->getPostsNeedingContentKeywords($batchSize);
 
-        if (empty($rows)) {
+        if (!$this->keywordOperationSucceeded() || empty($rows)) {
             return 0;
         }
 
@@ -411,6 +498,19 @@ class ABJ_404_Solution_PermalinkCache {
         return is_array($rows) ? $rows : array();
     }
 
+    /** @param mixed $result Whether the cache write reported a usable mutation receipt. */
+    private function cacheMutationSucceeded($result): bool {
+        return is_array($result) && empty($result['last_error']) && empty($result['timed_out'])
+            && ($result['query_succeeded'] ?? null) === true;
+    }
+
+    /** One-row progress witness used only by the post-response consumer. */
+    private function firstPendingKeywordId(): ?int {
+        $rows = $this->getPostsNeedingContentKeywords(1);
+        $row = $rows[0] ?? null;
+        return is_object($row) ? ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
+    }
+
     /**
      * @param array<int, string> $idToKeywords
      * @return void
@@ -422,77 +522,9 @@ class ABJ_404_Solution_PermalinkCache {
         call_user_func(array($this->statsRepository, 'bulkUpdateContentKeywords'), $idToKeywords);
     }
 
-    /**
-     * Extract significant keywords from HTML post content.
-     *
-     * 1. Strip shortcodes ([shortcode attr=val]...[/shortcode] and [self-closing])
-     * 2. Strip HTML tags
-     * 3. Decode HTML entities
-     * 4. Split on whitespace, lowercase, strip non-alpha
-     * 5. Filter: length < MIN_KEYWORD_LENGTH, stop words
-     * 6. Count frequency, take top MAX_CONTENT_KEYWORDS unique words
-     * 7. Return space-joined string
-     *
-     * @param string $htmlContent Raw post_content (may contain HTML and shortcodes).
-     * @return string Space-separated lowercase keywords.
-     */
+    /** Preserve the existing public text API; extraction is independent of cache work. */
     public static function extractContentKeywords(string $htmlContent): string {
-        if (trim($htmlContent) === '') {
-            return '';
-        }
-
-        // Strip shortcodes: [tag attr="val"]content[/tag] and [self-closing /]
-        $text = preg_replace('/\[\/?\w+[^\]]*\]/', '', $htmlContent);
-        if (!is_string($text)) {
-            $text = $htmlContent;
-        }
-
-        // Strip HTML tags
-        $text = strip_tags($text);
-
-        // Decode HTML entities
-        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        // Locale-independent ASCII folding preserves the decoded UTF-8 bytes.
-        $text = strtr($text, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
-        // Replace non-alpha characters with spaces (keeps Unicode letters via \p{L})
-        $text = preg_replace('/[^\p{L}]+/u', ' ', $text);
-        if (!is_string($text)) {
-            return '';
-        }
-
-        // Split on whitespace
-        $words = preg_split('/\s+/', trim($text));
-        if (!is_array($words)) {
-            return '';
-        }
-
-        $stopLookup = array_flip(ABJ_404_Solution_StopWords::$common);
-        $freq = [];
-
-        foreach ($words as $word) {
-            if (!is_string($word) || strlen($word) < self::MIN_KEYWORD_LENGTH) {
-                continue;
-            }
-            if (isset($stopLookup[$word])) {
-                continue;
-            }
-            if (!isset($freq[$word])) {
-                $freq[$word] = 0;
-            }
-            $freq[$word]++;
-        }
-
-        if (empty($freq)) {
-            return '';
-        }
-
-        // Sort by frequency descending
-        arsort($freq);
-
-        // Take top N unique words
-        $top = array_slice(array_keys($freq), 0, self::MAX_CONTENT_KEYWORDS);
-
-        return implode(' ', $top);
+        return ABJ_404_Solution_ContentKeywordExtractor::extract($htmlContent);
     }
 
 }

@@ -17,7 +17,9 @@ final class ABJ_404_Solution_MaintenancePassRepository {
     /** The original storage error or conditional-write outcome from the last attempt. */
     public function lastFailureDetail(): string { return $this->lastFailure; }
 
-    /** @return array<array-key,mixed>|null Null only when the row is absent. */
+    /** @phpstan-impure
+     * @return array<array-key,mixed>|null Null only when the row is absent.
+     */
     public function read(): ?array {
         $this->lastFailure = '';
         $stored = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION, $this->failureObserver());

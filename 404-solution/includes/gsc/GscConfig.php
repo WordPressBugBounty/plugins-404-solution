@@ -27,6 +27,7 @@ class ABJ_404_Solution_GscConfig {
     const ATOMIC_LOCK_MIGRATION_DELAY = 86400;
     const LAST_FETCH_OPTION_KEY   = 'abj404_gsc_last_fetch_time';
     const STALE_THRESHOLD         = 72000;
+    const FETCH_PROGRESS_TRANSIENT = 'abj404_gsc_fetch_progress';
 
     const OAUTH_AUTH_URL  = 'https://accounts.google.com/o/oauth2/v2/auth';
     const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';

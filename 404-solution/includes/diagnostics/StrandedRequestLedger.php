@@ -368,6 +368,11 @@ final class ABJ_404_Solution_StrandedRequestLedger {
                 'kind' => 'stranded',
                 'action' => $account['action'],
                 'phase' => $account['phase'],
+                // A row left at detach whose own frame proves the response was
+                // produced owes the browser nothing. A row left in shutdown is
+                // a different failure (a worker holding a slot), so it is not.
+                'answered' => $account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH
+                    && ABJ_404_Solution_RequestFailureFrame::provesAnswered($timeline['failure_frame'] ?? null),
                 'age_ms' => $account['age_ms_at_reap'],
                 'subpage' => $timeline['subpage'] ?? '',
                 'request_id' => $timeline['rid'] ?? '',

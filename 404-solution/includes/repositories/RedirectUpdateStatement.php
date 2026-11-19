@@ -26,7 +26,9 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
     }
 
     /**
-     * @param array{sourceURL: string, table: string, changes: array<string, string|null>} $context
+     * @param array{sourceURL: string, table: string, changes: array<string, string|null>, canonicalUrl?: string|null} $context
+     *   canonicalUrl is the canonical form of sourceURL (the rollup join key); null or absent when the
+     *   live table has no canonical_url column, so the column is only written where it exists.
      */
     public static function fromUpdate(ABJ_404_Solution_RedirectUpdate $update, array $context): self {
         $sourceURL = $context['sourceURL'];
@@ -43,6 +45,12 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
         );
         $updateFormats = array('%s', '%d', '%d', '%s', '%d');
 
+        // canonical_url is derived from url: it must follow every edit of url, or the rollup join
+        // (which matches log rows on canonical_url) keeps attributing the OLD url's hits to this redirect.
+        if (isset($context['canonicalUrl'])) {
+            $updateData['canonical_url'] = $context['canonicalUrl'];
+            $updateFormats[] = '%s';
+        }
         if ($startTs !== null) {
             $updateData['start_ts'] = (int)$startTs;
             $updateFormats[] = '%d';

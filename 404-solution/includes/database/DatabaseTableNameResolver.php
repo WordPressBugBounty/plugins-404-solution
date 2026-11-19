@@ -211,6 +211,8 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
      * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
      *        options supplied immediately before this metadata query.
      * @return string
+     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup (one that
+     *         supplies a factory) timed out: a timeout is not an empty answer.
      * @phpstan-impure Reads current database schema, which can change after DDL.
      */
     public function getCreateTableDDL($tableName, ?callable $queryOptionsFactory = null): string {
@@ -220,6 +222,9 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
             $queryOptions = array_merge($queryOptions, $queryOptionsFactory());
         }
         $result = ($this->queryRunner)($query, $queryOptions);
+        if ($queryOptionsFactory !== null) {
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The SHOW CREATE TABLE lookup');
+        }
         $rows = $result['rows'];
         if (!is_array($rows) || empty($rows) || !isset($rows[0]) || !is_array($rows[0])) {
             return '';

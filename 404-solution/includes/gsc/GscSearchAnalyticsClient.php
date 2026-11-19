@@ -30,6 +30,8 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
 
     /** @var ABJ_404_Solution_GscFetchLock */
     private $fetchLock;
+    /** @var array<string,ABJ_404_Solution_QueuedCronEventAdminContinuation> */
+    private array $adminContinuations = [];
 
     /** @param ABJ_404_Solution_Logging $logger */
     public function __construct($logger, ABJ_404_Solution_GscOAuthTokenStore $oauthStore) {
@@ -70,26 +72,62 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @return void
      */
     public function fetchAndCacheGscData(): void {
+        $this->runFetchSlice(null);
+    }
+
+    /** @return array{complete:bool,progressed:bool} The shared renewable lease owns each slice. */
+    private function runFetchSlice(?float $deadline): array {
         if (!$this->oauthStore->isAuthorized()) {
-            return;
+            return ['complete' => true, 'progressed' => false];
         }
 
         if (!$this->fetchLock->claim()) {
-            return;
+            return ['complete' => false, 'progressed' => false];
         }
 
         try {
+            $before = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
             $urls = $this->getUrlsToQuery();
-            $fetchResult = $this->doFetchFromApi($urls);
+            $fetchResult = $this->doFetchFromApi($urls, 90, $deadline, true);
             if (!$fetchResult['completed']) {
-                return;
+                $after = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+                $beforeOffset = is_array($before) ? ABJ_404_Solution_ExactInteger::readOr($before['offset'] ?? null, 0, 0) : 0;
+                $afterOffset = is_array($after) ? ABJ_404_Solution_ExactInteger::readOr($after['offset'] ?? null, 0, 0) : 0;
+                return ['complete' => false, 'progressed' => $afterOffset > $beforeOffset];
             }
             $allRows = $fetchResult['rows'];
-            // allow-cache-empty: empty GSC result sets are valid recent fetches and drive the explicit no-data UI state.
-            set_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ_404_Solution_GscConfig::TRANSIENT_TTL);
+            // Empty GSC results remain a valid completed no-data cache.
+            if (!ABJ_404_Solution_TransientStore::store(ABJ_404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ_404_Solution_GscConfig::TRANSIENT_TTL)) {
+                $this->logger->warn('GSC completed data cache could not be persisted; keeping the fetch queued.');
+                return ['complete' => false, 'progressed' => false];
+            }
             update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, abj_clock()->now(), false);
+            delete_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+            return ['complete' => true, 'progressed' => true];
         } finally {
             $this->fetchLock->release();
+        }
+    }
+
+    /** Admit the optional integration's existing daily and on-demand queued work. */
+    public function armAdminContinuations(): void {
+        if (!ABJ_404_Solution_RequestKind::isAdminPageRender()
+            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return; }
+        $cron = abj_cron_scheduler();
+        $cron->refreshStoredEventReads();
+        foreach ([ABJ_404_Solution_GscConfig::CRON_HOOK, ABJ_404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK] as $hook) {
+            if (isset($this->adminContinuations[$hook])) { continue; }
+            $due = $cron->nextScheduled($hook);
+            if (!is_int($due) || $due > $cron->now()) { continue; }
+            $continuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
+                'hook' => $hook, 'lockKey' => 'maintenance_pass', 'label' => 'GSC refresh',
+                'daily' => $hook === ABJ_404_Solution_GscConfig::CRON_HOOK,
+                'sync' => abj_service('sync_utils'), 'clock' => abj_clock(), 'cron' => $cron, 'logger' => $this->logger,
+                'pending' => static fn(): bool => true,
+                'slice' => fn(float $deadline): array => $this->runFetchSlice($deadline),
+            ]);
+            $this->adminContinuations[$hook] = $continuation;
+            $continuation->arm();
         }
     }
 
@@ -166,7 +204,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @param int $days Number of days to look back.
      * @return array{rows: array<int, array<string, mixed>>, completed: bool}
      */
-    private function doFetchFromApi(array $urls, int $days = 90): array {
+    private function doFetchFromApi(array $urls, int $days = 90, ?float $deadline = null, bool $resumeProgress = false): array {
         $s = $this->oauthStore->getSettings();
         $token = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, false);
         $accessToken = $this->tokenAccessToken($token);
@@ -183,8 +221,30 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
 
         $urls = array_slice($urls, 0, 500);
         $allRows = array();
+        $offset = 0;
+        // Property IDs: https://developers.google.com/webmaster-tools/v1/searchanalytics/query.
+        // allow-url-key: Preserve exact GSC property IDs (including sc-domain:) and days in the resume scope.
+        $scope = hash('sha256', $siteUrl . ':' . $days);
+        $progress = $resumeProgress ? $this->readFetchProgress($scope) : null;
+        if ($progress !== null) {
+            $urls = $progress['urls'];
+            $allRows = $progress['rows'];
+            $offset = $progress['offset'];
+            $startDate = $progress['start_date'];
+            $endDate = $progress['end_date'];
+        }
 
-        foreach ($urls as $url) {
+        foreach (array_slice($urls, $offset) as $url) {
+            if ($deadline !== null && abj_clock()->nowFloat() >= $deadline) {
+                $saved = ABJ_404_Solution_TransientStore::store(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT, [
+                    'version' => 1, 'type' => 'gsc_fetch', 'scope' => $scope, 'deleted_at' => null,
+                    'created_at' => $progress['created_at'] ?? $now, 'updated_at' => abj_clock()->now(),
+                    'urls' => $urls, 'rows' => $allRows, 'offset' => $offset,
+                    'start_date' => $startDate, 'end_date' => $endDate,
+                ], ABJ_404_Solution_GscConfig::TRANSIENT_TTL);
+                if (!$saved) { $this->logger->warn('GSC fetch progress could not be persisted; keeping the event queued.'); }
+                return ['rows' => $allRows, 'completed' => false];
+            }
             if (!$this->fetchLock->renewIfDue()) {
                 return array('rows' => $allRows, 'completed' => false);
             }
@@ -232,6 +292,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
             }
 
             $data = json_decode(wp_remote_retrieve_body($response), true);
+            $offset++;
             if (!is_array($data) || empty($data['rows']) || !is_array($data['rows'])) {
                 continue;
             }
@@ -249,6 +310,54 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         });
 
         return array('rows' => $allRows, 'completed' => true);
+    }
+
+    /**
+     * Pin the URL list and date range so incoming hits cannot restart each slice.
+     * @return array{urls:list<string>,rows:list<array{url:string,clicks:int,impressions:int,position:float}>,offset:int,start_date:string,end_date:string,created_at:int}|null
+     */
+    private function readFetchProgress(string $scope): ?array {
+        $raw = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+        if (!is_array($raw) || ($raw['version'] ?? null) !== 1 || ($raw['scope'] ?? null) !== $scope
+            || !is_string($raw['start_date'] ?? null) || !is_string($raw['end_date'] ?? null)) { return null; }
+        $urls = $this->readProgressUrls($raw['urls'] ?? null);
+        $offset = ABJ_404_Solution_ExactInteger::read($raw['offset'] ?? null, 0);
+        $createdAt = ABJ_404_Solution_ExactInteger::read($raw['created_at'] ?? null, 0);
+        $rows = $this->readProgressRows($raw['rows'] ?? null);
+        if ($urls === null || $rows === null || $offset === null || $createdAt === null || $offset > count($urls)) { return null; }
+        return ['urls' => $urls, 'rows' => $rows, 'offset' => $offset,
+            'start_date' => $raw['start_date'], 'end_date' => $raw['end_date'], 'created_at' => $createdAt];
+    }
+
+    /**
+     * @param mixed $raw
+     * @return list<string>|null
+     */
+    private function readProgressUrls($raw): ?array {
+        if (!is_array($raw) || count($raw) > 500) { return null; }
+        $urls = [];
+        foreach ($raw as $url) {
+            if (!is_string($url)) { return null; }
+            $urls[] = $url;
+        }
+        return $urls;
+    }
+
+    /**
+     * @param mixed $raw
+     * @return list<array{url:string,clicks:int,impressions:int,position:float}>|null
+     */
+    private function readProgressRows($raw): ?array {
+        if (!is_array($raw)) { return null; }
+        $rows = [];
+        foreach ($raw as $row) {
+            if (!is_array($row) || !is_string($row['url'] ?? null)
+                || !is_int($row['clicks'] ?? null) || !is_int($row['impressions'] ?? null)
+                || (!is_float($row['position'] ?? null) && !is_int($row['position'] ?? null))) { return null; }
+            $rows[] = ['url' => $row['url'], 'clicks' => $row['clicks'],
+                'impressions' => $row['impressions'], 'position' => (float)$row['position']];
+        }
+        return $rows;
     }
 
     /**

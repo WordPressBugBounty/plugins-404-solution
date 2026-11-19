@@ -363,7 +363,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      *
      * @return bool
      */
-    private static function isRequestForPluginAdminPage(): bool {
+    public static function isRequestForPluginAdminPage(): bool {
         if (self::currentAdminPageQueryVar() !== ABJ404_PP) {
             return false;
         }

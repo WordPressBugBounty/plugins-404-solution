@@ -26,6 +26,7 @@ interface ABJ_404_Solution_PublishedContentLookupInterface {
     /**
      * @param string|null $slug
      * @param int|null $limit
+     * @phpstan-impure
      * @return array<int, object>
      */
     public function getPublishedTags($slug = null, $limit = null);
@@ -40,6 +41,7 @@ interface ABJ_404_Solution_PublishedContentLookupInterface {
      * @param int|null $term_id
      * @param string|null $slug
      * @param int|null $limit
+     * @phpstan-impure
      * @return array<int, object>
      */
     public function getPublishedCategories($term_id = null, $slug = null, $limit = null);

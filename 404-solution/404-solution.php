@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 	Author:      Aaron J
 	Author URI:  https://www.ajexperience.com/404-solution/
 
-	Version: 4.4.1
+	Version: 4.4.2
 	Requires at least: 5.0
 	Requires PHP: 7.4
 
@@ -49,7 +49,7 @@ if (!defined('ABJ404_PATH')) {
 // Content-addressed release marker compiled into the earliest boot file.
 // DiagnosticModuleManifestTest recomputes it from every covered PHP module.
 if (!defined('ABJ404_DIAGNOSTIC_BUILD_ID')) {
-define('ABJ404_DIAGNOSTIC_BUILD_ID', '847ee320f84d1daee385b9ceb583dd196aeaa8cc');
+define('ABJ404_DIAGNOSTIC_BUILD_ID', '4106780e5e7e697237be71763f5b883cfcf62c2b');
 }
 
 // The plugin version is read from this file's own header (single source of
@@ -417,6 +417,9 @@ $GLOBALS['abj404_frontend_runtime_flags'] = array(
 );
 $__abj404_lang_override = isset($__abj404_options['plugin_language_override']) && is_string($__abj404_options['plugin_language_override']) ? $__abj404_options['plugin_language_override'] : '';
 $GLOBALS['abj404_plugin_language_override'] = $__abj404_lang_override;
+
+// Arm before the configurable redirect listener, including when its priority is zero.
+add_action('template_redirect', array('ABJ_404_Solution_WordPressHookRegistrar', 'armPublicMaintenanceFallback'), -1, 0);
 
 // abj404_404listener is defined in includes/root-boot/Frontend404Listener.php.
 add_action('template_redirect', 'abj404_404listener', $__abj404_template_redirect_priority);

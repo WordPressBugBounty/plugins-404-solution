@@ -236,6 +236,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
                 array('skip_repair' => true)
             );
             delete_option('abj404_ngram_cache_initialized');
+            delete_option(ABJ_404_Solution_NGramRebuildProgressState::OPTION_REBUILD_PAGE_ID);
             delete_option('abj404_ngram_rebuild_offset');
             $flushed[] = 'ngram';
         }

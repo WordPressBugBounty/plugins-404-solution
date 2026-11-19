@@ -11,9 +11,13 @@ if (!defined('ABSPATH')) {
  * queryAndGetResults() inherits a fail-fast deadline before the host's silent
  * connection-drop kicks in:
  *
- *   - MySQL 5.7.8+ pure SELECT: MAX_EXECUTION_TIME(ms) optimizer hint.
- *   - MySQL non-SELECT: no SQL-level mechanism (left unchanged).
- *   - MariaDB 10.1+ any DML/DDL: SET STATEMENT max_statement_time=N FOR ...
+ *   - MySQL 5.7.8+ top-level SELECT: MAX_EXECUTION_TIME(ms) optimizer hint.
+ *   - MySQL everything else, INSERT ... SELECT included: no SQL-level mechanism
+ *     (left unchanged). The server enforces the hint on a top-level SELECT only
+ *     and ignores it inside any other statement (observed on MySQL 5.7.44, 8.0.46
+ *     and 26.10.0), so a hint injected there would claim a deadline that does not
+ *     exist. Work that must stay bounded on MySQL is bounded by its own size.
+ *   - MariaDB 10.1+ any statement: SET STATEMENT max_statement_time=N FOR ...
  *
  * Also provides query-shape probes used by the routing layer in
  * queryAndGetResults() to decide between $wpdb->get_results() vs
@@ -109,11 +113,12 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * Apply a DB-level timeout to any query type.
      *
      * Dispatches to the appropriate engine-specific mechanism:
-     * - Pure SELECT: MySQL optimizer hint or MariaDB SET STATEMENT
-     * - INSERT...SELECT (or any non-leading SELECT): MariaDB SET STATEMENT
-     *   or MySQL hint injected into the embedded SELECT
-     * - Other DML/DDL: MariaDB SET STATEMENT (MySQL has no mechanism for
-     *   non-SELECT timeouts; these queries are typically fast)
+     * - Top-level SELECT: MySQL optimizer hint or MariaDB SET STATEMENT
+     * - Every other statement (INSERT ... SELECT, CREATE TABLE ... SELECT, DML
+     *   with a subselect, plain DML, DDL): MariaDB SET STATEMENT. MySQL has no
+     *   mechanism for them and enforces its hint on a top-level SELECT only, so the
+     *   statement is returned unchanged rather than carrying a hint the server
+     *   ignores (or, worse, rewriting a string literal that contains "SELECT ").
      *
      * Skips queries that already carry a timeout hint to prevent double-wrapping
      * (e.g. callers that used to apply timeouts manually before this was centralized).
@@ -135,11 +140,8 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
         if ($this->queryStartsWithSelect($query)) {
             return $this->applySelectTimeout($query, $timeoutSeconds, $preflight);
         }
-        if (preg_match('/SELECT\s/i', $query)) {
-            // INSERT...SELECT, CREATE TABLE...SELECT, etc.
-            return $this->applyNonLeadingSelectTimeout($query, $timeoutSeconds, $preflight);
-        }
-        // Plain INSERT, UPDATE, DELETE, DDL: only MariaDB has a timeout mechanism.
+        // INSERT...SELECT, CREATE TABLE...SELECT, plain INSERT, UPDATE, DELETE, DDL:
+        // only MariaDB has a timeout mechanism for a statement that is not a SELECT.
         return $this->applyStatementTimeout($query, $timeoutSeconds, $preflight);
     }
 
@@ -235,39 +237,12 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
     }
 
     /**
-     * Apply timeout to a query containing a non-leading SELECT (INSERT...SELECT, etc.).
+     * Apply timeout to a statement that is not a top-level SELECT (INSERT, INSERT ... SELECT,
+     * UPDATE, DELETE, DDL).
      *
-     * MariaDB 10.1+: SET STATEMENT max_statement_time=N FOR ... (wraps entire statement).
-     * MySQL 5.7.8+: MAX_EXECUTION_TIME(ms) hint injected into the first SELECT keyword.
-     *
-     * @param string $query An INSERT...SELECT or similar query
-     * @param int $timeoutSeconds Maximum execution time in seconds
-     * @return string The query with timeout applied
-     */
-    public function applyNonLeadingSelectTimeout(
-        string $query,
-        int $timeoutSeconds,
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
-    ): string {
-        if ($this->isMariaDB($preflight)
-                && !$this->isSetStatementWrapperUnsupported($preflight)) {
-            return "SET STATEMENT max_statement_time=" . $timeoutSeconds . " FOR " . $query;
-        }
-        $timeoutMs = $timeoutSeconds * 1000;
-        $timedQuery = preg_replace(
-            '/(SELECT\s)/i',
-            'SELECT /*+ MAX_EXECUTION_TIME(' . $timeoutMs . ') */ ',
-            $query,
-            1
-        );
-        return ($timedQuery !== null) ? $timedQuery : $query;
-    }
-
-    /**
-     * Apply timeout to a non-SELECT statement (INSERT, UPDATE, DELETE, DDL).
-     *
-     * MariaDB 10.1+: SET STATEMENT max_statement_time=N FOR ... works on all DML.
-     * MySQL: has no SQL-level timeout mechanism for non-SELECT queries.
+     * MariaDB 10.1+: SET STATEMENT max_statement_time=N FOR ... works on all statements.
+     * MySQL: has no SQL-level timeout mechanism for them; the optimizer hint is enforced
+     * only on a top-level SELECT, so INSERT ... SELECT runs with no deadline.
      *
      * @param string $query Any non-SELECT query
      * @param int $timeoutSeconds Maximum execution time in seconds

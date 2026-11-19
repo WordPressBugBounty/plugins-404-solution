@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
  * relative path matches a URL captured as a 404 in the plugin's redirect table.
  *
  * No HTTP requests are made: this is entirely database + post_content inspection.
+ * @phpstan-type MaintenanceBuild array{pass_id:non-empty-string,after_id:non-negative-int,results:array<int,array{post_id:positive-int,post_title:string,broken_url:string,hit_count:0}>,pending_post?:array{id:positive-int,title:string,hrefs:array<int,string>}}
  */
 class ABJ_404_Solution_InternalLinkScanner {
 
@@ -113,6 +114,198 @@ class ABJ_404_Solution_InternalLinkScanner {
         $results = $this->scanForBrokenLinks();
         // allow-cache-empty: Empty array is a valid successful "no broken links found" scan result.
         set_transient(self::TRANSIENT_KEY, $results, self::CACHE_TTL);
+    }
+
+    /** One private build belongs to the existing maintenance pass. */
+    private const MAINTENANCE_BUILD_OPTION = 'abj404_internal_link_scan_build';
+    private const MAINTENANCE_PAGE_SIZE = 50;
+
+    /**
+     * Advance the existing nightly scan without exposing a partial result.
+     * @return array{complete:bool,progressed:bool,failure?:string}
+     */
+    public function runMaintenanceScan(string $passId, float $deadline): array {
+        if (abj_clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        $stored = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
+        if ($stored['status'] === 'failed') { return $this->maintenanceFailure('Internal link build read failed'); }
+        $build = ['pass_id' => $passId, 'after_id' => 0, 'results' => []];
+        if ($stored['status'] === 'found') {
+            $saved = maybe_unserialize($stored['value']);
+            if ($this->validMaintenanceBuild($saved) && $saved['pass_id'] === $passId) { $build = $saved; }
+        }
+        $processed = 0;
+        $complete = false;
+        if (isset($build['pending_post'])) {
+            $finished = $this->maintenancePostChunk($build['pending_post'], $build['results'], $deadline);
+            if ($finished === null) { return $this->maintenanceFailure('Internal link redirect read failed'); }
+            $processed = 1;
+            if ($finished) {
+                $build['after_id'] = $build['pending_post']['id'];
+                unset($build['pending_post']);
+            }
+        } else {
+            $posts = $this->maintenancePosts($build['after_id']);
+            if ($posts === null) { return $this->maintenanceFailure('Internal link post read failed'); }
+            foreach ($posts as $post) {
+                if ($processed > 0 && abj_clock()->nowFloat() >= $deadline) { break; }
+                $build['pending_post'] = $this->maintenancePostSnapshot($post);
+                $finished = $this->maintenancePostChunk($build['pending_post'], $build['results'], $deadline);
+                if ($finished === null) { return $this->maintenanceFailure('Internal link redirect read failed'); }
+                $processed++;
+                if (!$finished) { break; }
+                $build['after_id'] = $post['id'];
+                unset($build['pending_post']);
+            }
+            $complete = count($posts) < self::MAINTENANCE_PAGE_SIZE && $processed === count($posts)
+                && !isset($build['pending_post']);
+        }
+        if (!$this->checkpointMaintenanceBuild($build)) {
+            return $this->maintenanceFailure('Internal link build checkpoint failed');
+        }
+        if ($complete && !ABJ_404_Solution_TransientStore::store(self::TRANSIENT_KEY, $build['results'], self::CACHE_TTL)) {
+            return $this->maintenanceFailure('Internal link result publication failed');
+        }
+        return ['complete' => $complete, 'progressed' => $processed > 0];
+    }
+
+    /** Persist and verify the private build, including WordPress's false-on-unchanged case.
+     * @param array<string,mixed> $build
+     */
+    private function checkpointMaintenanceBuild(array $build): bool {
+        update_option(self::MAINTENANCE_BUILD_OPTION, $build, false);
+        $written = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
+        return $written['status'] === 'found' && maybe_unserialize($written['value']) === $build;
+    }
+
+    /**
+     * @param mixed $build
+     * @phpstan-assert-if-true MaintenanceBuild $build
+     */
+    private function validMaintenanceBuild($build): bool {
+        if (!is_array($build) || !is_string($build['pass_id'] ?? null) || $build['pass_id'] === ''
+            || !is_int($build['after_id'] ?? null) || $build['after_id'] < 0 || !is_array($build['results'] ?? null)) { return false; }
+        foreach ($build['results'] as $key => $row) {
+            if (!is_int($key) || !$this->validMaintenanceResult($row)) { return false; }
+        }
+        return !array_key_exists('pending_post', $build) || $this->validMaintenancePost($build['pending_post'], $build['after_id']);
+    }
+
+    /** Validate an unfinished post snapshot before resuming it.
+     * @param mixed $post
+     */
+    private function validMaintenancePost($post, int $afterId): bool {
+        if (!is_array($post) || !is_int($post['id'] ?? null) || $post['id'] <= $afterId
+            || !is_string($post['title'] ?? null) || !is_array($post['hrefs'] ?? null)) { return false; }
+        foreach ($post['hrefs'] as $key => $href) {
+            if (!is_int($key) || !is_string($href)) { return false; }
+        }
+        return true;
+    }
+
+    /**
+     * @param mixed $row
+     * @phpstan-assert-if-true array{post_id:positive-int,post_title:string,broken_url:string,hit_count:0} $row
+     */
+    private function validMaintenanceResult($row): bool {
+        return is_array($row) && is_int($row['post_id'] ?? null) && $row['post_id'] > 0
+            && is_string($row['post_title'] ?? null) && is_string($row['broken_url'] ?? null)
+            && ($row['hit_count'] ?? null) === 0;
+    }
+
+    /** @return array{complete:bool,progressed:bool,failure:string} */
+    private function maintenanceFailure(string $message): array {
+        return ['complete' => false, 'progressed' => false, 'failure' => $message];
+    }
+
+    /** @return array<int,array{id:int,title:string,content:string}>|null */
+    private function maintenancePosts(int $afterId): ?array {
+        global $wpdb;
+        $table = $wpdb->posts;
+        if (!is_string($table) || preg_match('/\A[A-Za-z0-9_]+\z/D', $table) !== 1) { return null; }
+        $result = abj_service('db_core')->queryAndGetResults(
+            "SELECT ID, post_title, post_content FROM `" . $table . "` WHERE ID > %d AND post_status = 'publish'"
+                . " AND post_type IN ('post','page') ORDER BY ID ASC LIMIT %d",
+            ['query_params' => [$afterId, self::MAINTENANCE_PAGE_SIZE]]
+        );
+        if (!$this->maintenanceQuerySucceeded($result)) { return null; }
+        $posts = [];
+        foreach ($result['rows'] as $row) {
+            if (!is_array($row)) { return null; }
+            $id = ABJ_404_Solution_ExactInteger::read($row['ID'] ?? null, 1);
+            if ($id === null || !is_string($row['post_title'] ?? null) || !is_string($row['post_content'] ?? null)) { return null; }
+            $posts[] = ['id' => $id, 'title' => $row['post_title'], 'content' => $row['post_content']];
+        }
+        return $posts;
+    }
+
+    /**
+     * @param array{id:int,title:string,content:string} $post
+     * @return array{id:int,title:string,hrefs:array<int,string>}
+     */
+    private function maintenancePostSnapshot(array $post): array {
+        $siteHome = function_exists('home_url') ? (string)home_url() : '';
+        preg_match_all('/href=["\']([^"\']+)["\']/', $post['content'], $matches);
+        $hrefs = [];
+        foreach ($matches[1] as $href) {
+            $relative = $this->normalizeToRelative(trim($href), $siteHome);
+            if ($relative !== null && $relative !== '') { $hrefs[] = $relative; }
+        }
+        return ['id' => $post['id'], 'title' => $post['title'], 'hrefs' => $hrefs];
+    }
+
+    /**
+     * Finish admitted lookup chunks; preserve the remaining occurrences for the next unit.
+     * @param array{id:int,title:string,hrefs:array<int,string>} $post
+     * @param array<int,array{post_id:int,post_title:string,broken_url:string,hit_count:int}> $results
+     * @return bool|null True when the post finished, null on a source failure.
+     */
+    private function maintenancePostChunk(array &$post, array &$results, float $deadline): ?bool {
+        $offset = 0;
+        $total = count($post['hrefs']);
+        while ($offset < $total) {
+            if ($offset > 0 && abj_clock()->nowFloat() >= $deadline) { break; }
+            $hrefs = array_slice($post['hrefs'], $offset, self::MAINTENANCE_PAGE_SIZE);
+            $matches = $this->maintenanceCapturedUrls(array_values(array_unique($hrefs)));
+            if ($matches === null) { return null; }
+            $found = array_fill_keys($matches, true);
+            foreach ($hrefs as $url) {
+                if (isset($found[$url])) {
+                    $results[] = ['post_id' => $post['id'], 'post_title' => $post['title'], 'broken_url' => $url, 'hit_count' => 0];
+                }
+            }
+            $offset += count($hrefs);
+        }
+        $post['hrefs'] = array_slice($post['hrefs'], $offset);
+        return $offset === $total;
+    }
+
+    /**
+     * @param array<int,string> $urls
+     * @return array<int,string>|null
+     */
+    private function maintenanceCapturedUrls(array $urls): ?array {
+        $parts = array_fill(0, count($urls), 'SELECT %s AS url');
+        $exact = ABJ_404_Solution_StoredValueMatch::equals('r.url', 'candidate.url');
+        $sql = 'SELECT candidate.url FROM (' . implode(' UNION ALL ', $parts) . ') candidate WHERE EXISTS ('
+            . 'SELECT 1 FROM {wp_abj404_redirects} r WHERE r.url = candidate.url AND ' . $exact
+            . ' AND r.status = %d AND r.disabled = 0)';
+        $result = abj_service('db_core')->queryAndGetResults($sql, ['query_params' => array_merge($urls, [intval(ABJ404_STATUS_CAPTURED)])]);
+        if (!$this->maintenanceQuerySucceeded($result)) { return null; }
+        $found = [];
+        foreach ($result['rows'] as $row) {
+            if (!is_array($row) || !is_string($row['url'] ?? null)) { return null; }
+            $found[] = $row['url'];
+        }
+        return $found;
+    }
+
+    /**
+     * @param array<string,mixed> $result
+     * @phpstan-assert-if-true array{rows:array<array-key,mixed>} $result
+     */
+    private function maintenanceQuerySucceeded(array $result): bool {
+        return ($result['query_succeeded'] ?? null) === true && empty($result['timed_out'])
+            && empty($result['last_error']) && is_array($result['rows'] ?? null);
     }
 
     /**

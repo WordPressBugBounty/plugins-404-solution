@@ -7,17 +7,18 @@ if (!defined('ABSPATH')) {
 /**
  * Data-access layer for the review-request flow.
  *
- * Owns every read and write of the per-user review-solicitation state and the
+ * Owns reads and writes of per-user review-solicitation state and the
  * site-level feedback store, so the controller (ABJ_404_Solution_ReviewFeedback)
  * never touches user-meta / option storage directly. The meta keys and their
  * stored values (the step-machine markers) are encapsulated here; callers speak
- * in terms of state transitions, not storage strings.
+ * in terms of state transitions, not storage strings. Installation age is
+ * initialized by the plugin lifecycle and read here for review eligibility.
  *
  * Storage map:
  *   user meta abj404_review_step          -> '' | STEP_REVIEW_LINK | STEP_FEEDBACK
  *   user meta abj404_review_remind_later  -> int unix-seconds "snooze until"
  *   user meta abj404_review_dismissed     -> '' | DISMISSED_PERMANENT
- *   option    abj404_installed_time       -> int unix-seconds first-seen
+ *   option    abj404_installed_time       -> int unix-seconds set by a successful lifecycle version stamp
  *   option    abj404_user_feedback        -> array<int, array<string, mixed>>
  *
  * Limitations: operates on the current user (get_current_user_id()); not safe to
@@ -136,11 +137,4 @@ class ABJ_404_Solution_ReviewStateRepository {
         return ABJ_404_Solution_ExactInteger::readOr($installedTimeRaw, 0, 0);
     }
 
-    /**
-     * @param int $timestamp first-seen unix timestamp to persist
-     * @return void
-     */
-    public function setInstalledTime(int $timestamp): void {
-        update_option(self::OPTION_INSTALLED_TIME, $timestamp);
-    }
 }

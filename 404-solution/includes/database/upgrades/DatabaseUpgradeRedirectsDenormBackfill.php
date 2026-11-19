@@ -100,6 +100,21 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
         }
     }
 
+    /** Advance the main backfill and report its own row predicate.
+     * @return array{complete:bool,progressed:bool,failure?:string}
+     */
+    public function runMaintenanceDenorm(float $deadline): array {
+        $owner = $this->backfillSynchronizer()->synchronizerAcquireLockTry(self::BACKFILL_LOCK_KEY);
+        if (empty($owner)) { return ['complete' => false, 'progressed' => false]; }
+        try {
+            $outcome = ['complete' => false, 'progressed' => false];
+            $this->runDenormBackfillBody($deadline, $outcome);
+            return $outcome ?? ['complete' => false, 'progressed' => false];
+        } finally {
+            $this->backfillSynchronizer()->synchronizerReleaseLock($owner, self::BACKFILL_LOCK_KEY);
+        }
+    }
+
     /**
      * Execute the main denorm drain without acquiring the shared owner record.
      *
@@ -108,9 +123,10 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      * work without self-deadlocking.
      *
      * @param ?float $deadlineFloat
+     * @param array{complete:bool,progressed:bool,failure?:string}|null $maintenanceOutcome
      * @return int
      */
-    private function runDenormBackfillBody(?float $deadlineFloat = null): int {
+    private function runDenormBackfillBody(?float $deadlineFloat = null, ?array &$maintenanceOutcome = null): int {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
         if ($this->redirectsTableExists($redirectsTable) !== true) {
             return 0;
@@ -147,6 +163,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextBackfillChunkIds($redirectsTable, $requestedLimit);
             if ($ids === null) {
+                if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Denormalization chunk read failed'; }
                 // Read error already warned about; stop so we don't spin.
                 return $totalResolved;
             }
@@ -157,6 +174,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             $ids = $batchSizer->boundedIds($ids);
             $lastChunk = $fetchedCount < $requestedLimit && count($ids) === $fetchedCount;
             if (!$resolveChunk($ids)) {
+                if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Denormalization chunk write failed'; }
                 return $totalResolved;
             }
             $this->writeCursorOption(
@@ -178,6 +196,14 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             ));
         }
 
+        if ($maintenanceOutcome !== null) {
+            $pending = $this->rowHasNull($redirectsTable, 'dest_for_view');
+            $maintenanceOutcome = [
+                'complete' => $pending === false,
+                'progressed' => $pending !== null && $totalResolved > 0,
+            ];
+            if ($pending === null) { $maintenanceOutcome['failure'] = 'Denormalization completion probe failed'; }
+        }
         return $totalResolved;
     }
 
@@ -286,13 +312,18 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
 
     /** One LIMIT 1 seek; a failed read counts as a remaining row. */
     private function anyRowHasNull(string $table, string $column): bool {
+        return $this->rowHasNull($table, $column) !== false;
+    }
+
+    /** Null means the native predicate could not be read. */
+    private function rowHasNull(string $table, string $column): ?bool {
         $result = $this->dbCore->queryAndGetResults(
             'SELECT id FROM ' . $table . ' WHERE ' . $column . ' IS NULL LIMIT 1');
         $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
         if (($result['query_succeeded'] ?? null) !== true
                 || (array_key_exists('timed_out', $result) && $result['timed_out'] !== false)
                 || $lastError !== '' || !array_key_exists('rows', $result) || !is_array($result['rows'])) {
-            return true;
+            return null;
         }
         return $result['rows'] !== array();
     }

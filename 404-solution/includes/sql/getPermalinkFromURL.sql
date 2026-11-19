@@ -1,3 +1,14 @@
+/* Frozen contract for the release already loaded in memory while the plugin
+   updates itself: plugin 4.3.6 reads this file after the new release replaced
+   its directory, fills only the two URL markers below, expands the table names
+   and constants, and runs the result, so it must stay a statement that release
+   can run. The current release reads getPermalinkFromURLExactMatch.sql instead.
+   That file holds the byte-exact comparison as two marker words that 4.3.6 never
+   fills, so this file carries the comparison already expanded the way
+   ABJ_404_Solution_StoredValueMatch::equals() writes it (a hand-rolled binary
+   cast of the column against a binary cast of the literal never matches a
+   non-ASCII URL when the connection charset differs from the table charset).
+   See tests/PreviousReleaseSqlTemplateContractTest.php. */
 
 /* UNBOUNDED-OK: bounded keyset: WHERE url IN (2 url variants); returns at most a handful of redirect rows */
 select r.*
@@ -12,7 +23,7 @@ on r.final_dest = t.term_id
 where   r.url in ('{url1}', '{url2}')
         /* the IN list above is the sargable index lookup (it matches ignoring collation);
            this keeps only byte-exact matches, whatever the connection charset. */
-        and ({url1_is_exact} or {url2_is_exact})
+        and (BINARY CONVERT(r.url USING utf8mb4) = BINARY CONVERT('{url1}' USING utf8mb4) or BINARY CONVERT(r.url USING utf8mb4) = BINARY CONVERT('{url2}' USING utf8mb4))
         /* a disabled value of '1' means in the trash. */
         and r.disabled = 0 
         and r.status in ({ABJ404_STATUS_MANUAL}, {ABJ404_STATUS_AUTO})
@@ -37,8 +48,8 @@ where   r.url in ('{url1}', '{url2}')
 
 -- make sure the first url appears first.
 order by (CASE
-			when {url1_is_exact} then 1
-			when {url2_is_exact} then 2
+			when BINARY CONVERT(r.url USING utf8mb4) = BINARY CONVERT('{url1}' USING utf8mb4) then 1
+			when BINARY CONVERT(r.url USING utf8mb4) = BINARY CONVERT('{url2}' USING utf8mb4) then 2
 			else 'Unknown'
          end),
          r.timestamp desc

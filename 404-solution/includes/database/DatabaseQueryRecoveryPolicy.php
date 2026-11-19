@@ -319,10 +319,18 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
                     'notice_update',
                     function () use ($lastError): void {
                         ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($lastError): void {
+                            // The notice names the event that happened: a deadlock and a lock wait
+                            // timeout have different causes, and only the second means another
+                            // session is holding a lock.
+                            $isDeadlock = $this->core->errorClassifier()->taxonomy()->connectivity()->isDeadlockError($lastError);
                             $this->core->noticeState()->setPluginDbNotice(
                                 'lock_timeout',
-                                __('A database lock wait timeout occurred. If this persists, contact your host - another process may be holding a long-running lock.', '404-solution'),
-                                __('A database lock wait timeout occurred. This is usually caused by another process holding a table lock on your database. It may resolve itself automatically, or contact your hosting provider if it persists.', '404-solution'),
+                                $isDeadlock
+                                    ? __('A database deadlock occurred: the database stopped one of two competing operations. If this keeps happening, contact your host.', '404-solution')
+                                    : __('A database lock wait timeout occurred. If this persists, contact your host - another process may be holding a long-running lock.', '404-solution'),
+                                $isDeadlock
+                                    ? ''
+                                    : __('A database lock wait timeout occurred. This is usually caused by another process holding a table lock on your database. It may resolve itself automatically, or contact your hosting provider if it persists.', '404-solution'),
                                 $lastError
                             );
                         });

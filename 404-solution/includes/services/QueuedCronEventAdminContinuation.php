@@ -71,6 +71,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
     private $describe;
     /** @var int|null Exact event admitted by this request. */
     private $eventTimestamp = null;
+    private bool $daily;
 
     /**
      * @param array{hook:string,lockKey:string,label:string,
@@ -78,7 +79,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
      * cron:ABJ_404_Solution_CronScheduler,logger:ABJ_404_Solution_Logging,
      * pending:callable():bool,
      * slice:callable(float):array{complete:bool,progressed:bool},
-     * describe?:callable():array<string,mixed>,args?:list<string|int>} $options
+     * describe?:callable():array<string,mixed>,args?:list<string|int>,daily?:bool} $options
      *   `pending` reports whether real persisted state still needs this work;
      *   `slice` runs it until the absolute deadline it receives (clock
      *   nowFloat seconds) under the lock, and reports real completion;
@@ -98,6 +99,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
         $this->pending = $options['pending'];
         $this->slice = $options['slice'];
         $this->describe = $options['describe'] ?? static function (): array { return array(); };
+        $this->daily = $options['daily'] ?? false;
     }
 
     /**
@@ -167,6 +169,10 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
         }
         $deadline = $this->clock->nowFloat() + self::AFTER_RESPONSE_BUDGET_SECONDS;
         $outcome = ($this->slice)($deadline);
+        if ($outcome['complete'] && $this->daily && !$this->preserveDailyOccurrence($eventTimestamp)) {
+            $this->pause('could not preserve the next daily occurrence: ' . $this->cron->lastFailureDetail());
+            return;
+        }
         if (!$outcome['complete'] && !$outcome['progressed']) {
             $this->pause('made no progress');
             return;
@@ -179,6 +185,19 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
                 'args' => $this->args,
             ));
         }
+    }
+
+    /** Arm the next daily occurrence before consuming the overdue one, preserving its UTC hour. */
+    private function preserveDailyOccurrence(int $due): bool {
+        $inspector = new ABJ_404_Solution_ScheduledEventInspector();
+        foreach ($inspector->eventsForHook($this->hook, $this->args) as $event) {
+            if ($event['timestamp'] > $this->cron->now() && $event['recurrence'] === 'daily') { return true; }
+        }
+        $next = $due + (intdiv(max(0, $this->cron->now() - $due), 86400) + 1) * 86400;
+        return $this->cron->scheduleRecurringAt([
+            'hook' => $this->hook, 'args' => $this->args,
+            'recurrence' => 'daily', 'timestamp' => $next,
+        ]);
     }
 
     /** Whether a recorded no-progress pause for this hook is still in force. */

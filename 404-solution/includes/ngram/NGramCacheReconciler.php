@@ -107,11 +107,19 @@ class ABJ_404_Solution_NGramCacheReconciler {
         $stats['posts_remaining'] = $postsResult['remaining'];
         $stats['posts_backlogged'] = $postsResult['backlogged'];
 
-        $categoriesResult = $this->termReconciler->syncMissingTerms($ngramTable, 'category', $this->contentRepo->getPublishedCategories());
+        $categories = $this->contentRepo->getPublishedCategories();
+        if (!method_exists($this->contentRepo, 'lastTermReadSucceeded') || $this->contentRepo->lastTermReadSucceeded() !== true) {
+            return array_merge($stats, ['error' => 'Published category read failed']);
+        }
+        $categoriesResult = $this->termReconciler->syncMissingTerms($ngramTable, 'category', $categories);
         $stats['categories_added'] = $categoriesResult['added'];
         $stats['categories_failed'] = $categoriesResult['failed'];
 
-        $tagsResult = $this->termReconciler->syncMissingTerms($ngramTable, 'tag', $this->contentRepo->getPublishedTags());
+        $tags = $this->contentRepo->getPublishedTags();
+        if (!method_exists($this->contentRepo, 'lastTermReadSucceeded') || $this->contentRepo->lastTermReadSucceeded() !== true) {
+            return array_merge($stats, ['error' => 'Published tag read failed']);
+        }
+        $tagsResult = $this->termReconciler->syncMissingTerms($ngramTable, 'tag', $tags);
         $stats['tags_added'] = $tagsResult['added'];
         $stats['tags_failed'] = $tagsResult['failed'];
 
@@ -122,6 +130,50 @@ class ABJ_404_Solution_NGramCacheReconciler {
             . "{$stats['tags_added']} tags added, {$stats['tags_failed']} tags failed.");
 
         return $stats;
+    }
+
+    /** Run one bounded maintenance unit using the existing pass cursor.
+     * @param array{type:string,after_id:int} $cursor
+     * @return array<string,mixed>
+     */
+    public function syncMaintenance(float $deadline, array $cursor): array {
+        $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+        if (abj_clock()->nowFloat() >= $deadline) {
+            return ['complete' => false, 'progressed' => false, 'ngram_term_cursor' => $cursor];
+        }
+        $progressed = false;
+        $termWork = $cursor['type'] !== 'complete';
+        if ($termWork) {
+            $page = $this->contentRepo->readMaintenanceTermPage(['type' => $cursor['type'], 'after_id' => $cursor['after_id'], 'limit' => 50]);
+            if (($page['state'] ?? null) !== 'read') {
+                return ['complete' => false, 'progressed' => false, 'failure' => 'Published term maintenance read failed'];
+            }
+            if ($page['rows'] === []) {
+                $cursor = $cursor['type'] === 'category'
+                    ? ['type' => 'tag', 'after_id' => 0] : ['type' => 'complete', 'after_id' => 0];
+                $progressed = true;
+            } else {
+                $terms = $this->termReconciler->syncMaintenanceTerms(
+                    ['table' => $ngram, 'type' => $cursor['type'], 'terms' => $page['rows'],
+                        'after_id' => $cursor['after_id'], 'deadline' => $deadline],
+                    fn(array $rows): array => $this->contentRepo->addURLToTermsRows($rows));
+                if ($terms['failed'] > 0) {
+                    return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram term maintenance failed'];
+                }
+                if ($terms['processed'] > 0) { $progressed = true; $cursor['after_id'] = $terms['after_id']; }
+            }
+        }
+        if ($termWork && abj_clock()->nowFloat() >= $deadline) {
+            return ['complete' => false, 'progressed' => $progressed, 'ngram_term_cursor' => $cursor];
+        }
+        $posts = $this->syncMaintenancePosts($deadline);
+        if (isset($posts['error']) || !empty($posts['failed'])) {
+            return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram post maintenance failed'];
+        }
+        $progressed = $progressed || $posts['added'] > 0;
+        return ['complete' => $posts['complete'] && $cursor['type'] === 'complete',
+            'progressed' => $progressed, 'ngram_term_cursor' => $cursor,
+            'posts_backlogged' => $posts['backlogged']];
     }
 
     /**
@@ -144,17 +196,100 @@ class ABJ_404_Solution_NGramCacheReconciler {
         $stats['posts_deleted'] = $postsResult['deleted'];
         $stats['errors'] += $postsResult['errors'];
 
-        $categoriesResult = $this->termReconciler->cleanupOrphanedTerms($ngramTable, 'category', $this->contentRepo->getPublishedCategories());
+        $categories = $this->contentRepo->getPublishedCategories();
+        if (!method_exists($this->contentRepo, 'lastTermReadSucceeded') || $this->contentRepo->lastTermReadSucceeded() !== true) {
+            return array_merge($stats, ['error' => 'Published category read failed']);
+        }
+        $categoriesResult = $this->termReconciler->cleanupOrphanedTerms($ngramTable, 'category', $categories);
         $stats['categories_deleted'] = $categoriesResult['deleted'];
         $stats['errors'] += $categoriesResult['errors'];
 
-        $tagsResult = $this->termReconciler->cleanupOrphanedTerms($ngramTable, 'tag', $this->contentRepo->getPublishedTags());
+        $tags = $this->contentRepo->getPublishedTags();
+        if (!method_exists($this->contentRepo, 'lastTermReadSucceeded') || $this->contentRepo->lastTermReadSucceeded() !== true) {
+            return array_merge($stats, ['error' => 'Published tag read failed']);
+        }
+        $tagsResult = $this->termReconciler->cleanupOrphanedTerms($ngramTable, 'tag', $tags);
         $stats['tags_deleted'] = $tagsResult['deleted'];
         $stats['errors'] += $tagsResult['errors'];
 
         $this->logger->infoMessage("Orphaned ngram cleanup complete: {$stats['posts_deleted']} posts deleted, {$stats['categories_deleted']} categories deleted, {$stats['tags_deleted']} tags deleted, {$stats['errors']} errors.");
 
         return $stats;
+    }
+
+    /** Remove bounded orphan candidates; live source/cache state is the continuation.
+     * @return array{complete:bool,progressed:bool,failure?:string}
+     */
+    public function cleanupMaintenance(float $deadline): array {
+        if (abj_clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        $deleted = 0;
+        $examined = 0;
+        try {
+            foreach (['post', 'category', 'tag'] as $type) {
+                if (($examined > 0 && abj_clock()->nowFloat() >= $deadline) || $examined >= 50) {
+                    return ['complete' => false, 'progressed' => $deleted > 0];
+                }
+                $limit = 50 - $examined;
+                $page = $this->readMaintenanceOrphanPage(['type' => $type, 'limit' => $limit]);
+                if ($page === null) {
+                    return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram orphan source read failed'];
+                }
+                foreach ($page as $id) {
+                    if ($examined > 0 && abj_clock()->nowFloat() >= $deadline) {
+                        return ['complete' => false, 'progressed' => $deleted > 0];
+                    }
+                    $examined++;
+                    $affected = $this->deleteMaintenanceOrphan(['id' => $id, 'type' => $type]);
+                    if ($affected === null) {
+                        return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram orphan deletion failed'];
+                    }
+                    $deleted += $affected;
+                }
+                if (count($page) === $limit) { return ['complete' => false, 'progressed' => $deleted > 0]; }
+            }
+            return ['complete' => true, 'progressed' => $deleted > 0];
+        } finally {
+            if ($examined > 0) { $this->invalidateCoverageCaches(); }
+        }
+    }
+
+    /**
+     * @param array{type:string,limit:int} $request
+     * @return array<int,int>|null
+     */
+    private function readMaintenanceOrphanPage(array $request): ?array {
+        if ($request['type'] === 'post') {
+            $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+            $permalinks = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_permalink_cache');
+            $read = $this->dbCore->queryAndGetResults(
+                "SELECT n.id FROM {$ngram} n LEFT JOIN {$permalinks} p ON n.id=p.id " .
+                "WHERE n.type='post' AND p.id IS NULL ORDER BY n.id LIMIT %d",
+                ['result_type' => OBJECT, 'query_params' => [$request['limit']]]);
+            if (($read['query_succeeded'] ?? null) !== true || !empty($read['last_error'])
+                || !empty($read['timed_out']) || !is_array($read['rows'] ?? null)) { return null; }
+            $rows = $read['rows'];
+        } else {
+            $page = $this->contentRepo->readMaintenanceTermOrphans($request);
+            if (($page['state'] ?? null) !== 'read') { return null; }
+            $rows = $page['rows'];
+        }
+        $ids = [];
+        foreach ($rows as $row) {
+            $id = is_object($row) ? ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
+            if ($id === null) { return null; }
+            $ids[] = $id;
+        }
+        return $ids;
+    }
+
+    /** @param array{id:int,type:string} $request */
+    private function deleteMaintenanceOrphan(array $request): ?int {
+        $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+        $result = $this->dbCore->queryAndGetResults("DELETE FROM {$ngram} WHERE id = %d AND type = %s",
+            ['query_params' => [$request['id'], $request['type']]]);
+        if (($result['query_succeeded'] ?? null) !== true || !empty($result['last_error']) || !empty($result['timed_out'])) { return null; }
+        $affected = ABJ_404_Solution_ExactInteger::read($result['query_rows_affected'] ?? null, 0);
+        return $affected === null || $affected > 1 ? null : $affected;
     }
 
     /**
@@ -179,7 +314,9 @@ class ABJ_404_Solution_NGramCacheReconciler {
         );
 
         $missingError = isset($missingResult['last_error']) && is_string($missingResult['last_error']) ? $missingResult['last_error'] : '';
-        if ($missingError !== '') {
+        if ($missingError !== '' || ($missingResult['query_succeeded'] ?? null) !== true
+            || !empty($missingResult['timed_out']) || !is_array($missingResult['rows'] ?? null)) {
+            if ($missingError === '') { $missingError = 'Missing-post query did not confirm a readable result'; }
             if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($missingError)) {
                 $this->logger->errorMessage("Failed to query for missing post ngram entries: " . $missingError);
             }
@@ -187,15 +324,17 @@ class ABJ_404_Solution_NGramCacheReconciler {
                 'missing_total' => null, 'remaining' => null, 'backlogged' => false];
         }
 
-        $missingRows = isset($missingResult['rows']) && is_array($missingResult['rows']) ? $missingResult['rows'] : [];
+        $missingRows = $missingResult['rows'];
         $missingIds = [];
         foreach ($missingRows as $row) {
             $id = is_array($row)
                 ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1)
                 : null;
-            if ($id !== null) {
-                $missingIds[] = $id;
+            if ($id === null) {
+                return ['error' => 'Missing-post query returned an unreadable id', 'added' => 0, 'failed' => 0,
+                    'missing_total' => null, 'remaining' => null, 'backlogged' => false];
             }
+            $missingIds[] = $id;
         }
 
         if (empty($missingIds)) {
@@ -212,7 +351,9 @@ class ABJ_404_Solution_NGramCacheReconciler {
 
         $result = $this->updateNGramsForPages($missingIds);
 
-        $remaining = $missingTotal === null ? null : max(0, $missingTotal - $result['success']);
+        // Completion must reflect a fresh native read after the batch, not an
+        // estimate based on a count captured before concurrent writes.
+        $remaining = $this->countMissingPosts($ngramTable, $permalinkCacheTable);
         $backlogged = $this->isBacklog($remaining, $batchCount, $batchSize);
 
         $this->logger->infoMessage(sprintf(
@@ -224,6 +365,50 @@ class ABJ_404_Solution_NGramCacheReconciler {
 
         return ['added' => $result['success'], 'failed' => $result['failed'],
             'missing_total' => $missingTotal, 'remaining' => $remaining, 'backlogged' => $backlogged];
+    }
+
+    /** Bounded maintenance probe; live emptiness, not a partial count, proves completion.
+     * @return array<string,mixed>
+     */
+    private function syncMaintenancePosts(float $deadline): array {
+        $ids = $this->readMissingMaintenancePostIds(50);
+        if ($ids === null) {
+            return ['error' => 'Ngram missing-post read failed', 'added' => 0, 'failed' => 1, 'complete' => false, 'backlogged' => false];
+        }
+        if ($ids === []) { return ['added' => 0, 'failed' => 0, 'complete' => true, 'backlogged' => false]; }
+        $result = $this->updateNGramsForPages($ids, $deadline);
+        $this->logger->infoMessage('Ngram maintenance processed ' . $result['success'] . ' posts; remaining total is unknown.');
+        if ($result['failed'] > 0 || ($result['processed'] !== count($ids) && empty($result['deadline_reached']))) {
+            return ['error' => 'Ngram post batch failed', 'added' => $result['success'], 'failed' => 1, 'complete' => false, 'backlogged' => false];
+        }
+        if (!empty($result['deadline_reached']) || abj_clock()->nowFloat() >= $deadline) {
+            return ['added' => $result['success'], 'failed' => 0, 'complete' => false, 'backlogged' => count($ids) === 50];
+        }
+        $remaining = $this->readMissingMaintenancePostIds(51);
+        if ($remaining === null) {
+            return ['error' => 'Ngram remaining-post read failed', 'added' => $result['success'], 'failed' => 1, 'complete' => false, 'backlogged' => false];
+        }
+        $complete = $remaining === [];
+        return ['added' => $result['success'], 'failed' => 0, 'complete' => $complete,
+            'backlogged' => count($remaining) > 50];
+    }
+
+    /** @return array<int,int>|null */
+    private function readMissingMaintenancePostIds(int $limit): ?array {
+        $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+        $permalinks = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_permalink_cache');
+        $result = $this->dbCore->queryAndGetResults(
+            "SELECT pc.id FROM {$permalinks} pc LEFT JOIN {$ngram} ng " .
+            "ON pc.id = ng.id AND ng.type = 'post' WHERE ng.id IS NULL LIMIT %d", ['query_params' => [$limit]]);
+        if (($result['query_succeeded'] ?? null) !== true || !empty($result['last_error'])
+            || !empty($result['timed_out']) || !is_array($result['rows'] ?? null)) { return null; }
+        $ids = [];
+        foreach ($result['rows'] as $row) {
+            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            if ($id === null) { return null; }
+            $ids[] = $id;
+        }
+        return $ids;
     }
 
     /**
@@ -244,7 +429,9 @@ class ABJ_404_Solution_NGramCacheReconciler {
         );
 
         $countError = isset($countResult['last_error']) && is_string($countResult['last_error']) ? $countResult['last_error'] : '';
-        if ($countError !== '') {
+        if ($countError !== '' || ($countResult['query_succeeded'] ?? null) !== true
+            || !empty($countResult['timed_out'])) {
+            if ($countError === '') { $countError = 'Missing-post count did not confirm success'; }
             if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($countError)) {
                 $this->logger->warn("Could not measure the missing post ngram backlog: " . $countError);
             }
@@ -256,7 +443,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
             return null;
         }
         $first = reset($rows[0]);
-        return is_scalar($first) ? (int)$first : null;
+        return ABJ_404_Solution_ExactInteger::read($first, 0);
     }
 
     /**
@@ -363,16 +550,17 @@ class ABJ_404_Solution_NGramCacheReconciler {
      * @param array<int, int> $pageIds
      * @return array{processed: int, success: int, failed: int}
      */
-    private function updateNGramsForPages(array $pageIds): array {
+    private function updateNGramsForPages(array $pageIds, ?float $deadline = null): array {
         $rebuilder = $this->rebuilder;
         if (!is_object($rebuilder) || !method_exists($rebuilder, 'updateNGramsForPages')) {
             throw new RuntimeException('NGramCacheReconciler requires a rebuilder with updateNGramsForPages().');
         }
-        $stats = $rebuilder->updateNGramsForPages($pageIds);
+        $stats = $deadline === null ? $rebuilder->updateNGramsForPages($pageIds) : $rebuilder->updateNGramsForPages($pageIds, $deadline);
         return [
             'processed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['processed'] ?? null, 0, 0) : 0,
             'success' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0) : 0,
             'failed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['failed'] ?? null, 0, 0) : 0,
+            'deadline_reached' => is_array($stats) && !empty($stats['deadline_reached']),
         ];
     }
 

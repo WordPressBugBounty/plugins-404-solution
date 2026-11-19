@@ -269,6 +269,39 @@ class ABJ_404_Solution_FeedbackTransport {
      * @return void
      */
     public static function handleQueuedSend(string $uuid): void {
+        $sync = abj_service('sync_utils');
+        $lock = $sync->synchronizerAcquireLockTry('maintenance_pass');
+        if (empty($lock)) {
+            abj_cron_scheduler()->scheduleSingleIfMissing(self::CRON_HOOK, 30, [$uuid]);
+            return;
+        }
+        try { self::sendQueuedEnvelope($uuid); }
+        finally { $sync->synchronizerReleaseLock($lock, 'maintenance_pass'); }
+    }
+
+    /** Admit one previously queued envelope; request parameters cannot choose its payload. */
+    public static function armAdminContinuation(): void {
+        if (!ABJ_404_Solution_RequestKind::isAdminPageRender()
+            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return; }
+        $cron = abj_cron_scheduler();
+        $cron->refreshStoredEventReads();
+        $event = (new ABJ_404_Solution_ScheduledEventInspector())->nextEventWithArgs(self::CRON_HOOK);
+        if ($event === null || count($event['args']) !== 1 || !is_string($event['args'][0])) { return; }
+        $uuid = $event['args'][0];
+        if ($uuid === '' || strlen($uuid) > 128) { return; }
+        (new ABJ_404_Solution_QueuedCronEventAdminContinuation([
+            'hook' => self::CRON_HOOK, 'args' => [$uuid], 'lockKey' => 'maintenance_pass', 'label' => 'queued report',
+            'sync' => abj_service('sync_utils'), 'clock' => abj_clock(), 'cron' => $cron, 'logger' => abj_service('logging'),
+            'pending' => static fn(): bool => true,
+            'slice' => static function (float $deadline) use ($uuid): array {
+                self::sendQueuedEnvelope($uuid);
+                return ['complete' => get_transient(self::TRANSIENT_PREFIX . $uuid) === false, 'progressed' => false];
+            },
+        ]))->arm();
+    }
+
+    /** The cron listener and admin consumer already hold maintenance_pass. */
+    private static function sendQueuedEnvelope(string $uuid): void {
         $key = self::TRANSIENT_PREFIX . $uuid;
         $envelope = get_transient($key);
         if (!is_array($envelope) || !isset($envelope['payload']) || !is_array($envelope['payload'])) {

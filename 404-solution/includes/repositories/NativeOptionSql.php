@@ -99,12 +99,25 @@ final class ABJ_404_Solution_NativeOptionSql {
 
     /** Whether the statement is exactly the native update_option() UPDATE writing this value. */
     public function isExactUpdate(string $query, string $valueLiteral): bool {
+        if ($this->optionLiteral === '' || $valueLiteral === '') {
+            return false;
+        }
         $pattern = '/^\\s*UPDATE\\s+`?' . preg_quote($this->bareTable, '/') . '`?\\s+'
-            . 'SET\\s+`?option_value`?\\s*=\\s*' . preg_quote($valueLiteral, '/')
-            . '(?:\\s*,\\s*`?autoload`?\\s*=\\s*[^,]+)?'
+            . 'SET\\s+`?option_value`?\\s*=\\s*/i';
+        if (preg_match($pattern, $query, $match) !== 1) {
+            return false;
+        }
+        // Settings can exceed PCRE's pattern limit. SQL keywords ignore case,
+        // but the prepared value is data and must match byte for byte.
+        $valueOffset = strlen($match[0]);
+        if (substr($query, $valueOffset, strlen($valueLiteral)) !== $valueLiteral) {
+            return false;
+        }
+        $suffix = substr($query, $valueOffset + strlen($valueLiteral));
+        $pattern = '/^(?:\\s*,\\s*`?autoload`?\\s*=\\s*[^,]+)?'
             . '\\s+WHERE\\s+`?option_name`?\\s*=\\s*' . preg_quote($this->optionLiteral, '/')
             . '\\s*;?\\s*$/is';
-        return preg_match($pattern, $query) === 1;
+        return preg_match($pattern, $suffix) === 1;
     }
 
     /** Whether the statement is exactly the native add_option() INSERT writing this value. */
@@ -159,14 +172,24 @@ final class ABJ_404_Solution_NativeOptionSql {
         $pattern = '/^\\s*INSERT\\s+INTO\\s+(`?' . preg_quote($this->bareTable, '/')
             . '`?)\\s*(\\(\\s*`?option_name`?\\s*,\\s*`?option_value`?\\s*,\\s*`?autoload`?\\s*\\))'
             . '\\s+VALUES\\s*(\\(\\s*' . preg_quote($this->optionLiteral, '/')
-            . '\\s*,\\s*' . preg_quote($valueLiteral, '/')
-            . '\\s*,\\s*\\x27[^\\x27]*\\x27\\s*\\))'
-            . '(?:\\s+ON\\s+DUPLICATE\\s+KEY\\s+UPDATE\\s+`?option_name`?\\s*=\\s*VALUES\\s*\\(\\s*`?option_name`?\\s*\\)'
-            . '\\s*,\\s*`?option_value`?\\s*=\\s*VALUES\\s*\\(\\s*`?option_value`?\\s*\\)'
-            . '\\s*,\\s*`?autoload`?\\s*=\\s*VALUES\\s*\\(\\s*`?autoload`?\\s*\\))?\\s*;?\\s*$/is';
+            . '\\s*,\\s*)/is';
         if (preg_match($pattern, $query, $match) !== 1) {
             return null;
         }
+        $valueOffset = strlen($match[0]);
+        if (substr($query, $valueOffset, strlen($valueLiteral)) !== $valueLiteral) {
+            return null;
+        }
+        $suffix = substr($query, $valueOffset + strlen($valueLiteral));
+        $pattern = '/^(\\s*,\\s*\\x27[^\\x27]*\\x27\\s*\\))'
+            . '(?:\\s+ON\\s+DUPLICATE\\s+KEY\\s+UPDATE\\s+`?option_name`?\\s*=\\s*VALUES\\s*\\(\\s*`?option_name`?\\s*\\)'
+            . '\\s*,\\s*`?option_value`?\\s*=\\s*VALUES\\s*\\(\\s*`?option_value`?\\s*\\)'
+            . '\\s*,\\s*`?autoload`?\\s*=\\s*VALUES\\s*\\(\\s*`?autoload`?\\s*\\))?\\s*;?\\s*$/is';
+        if (preg_match($pattern, $suffix, $tail) !== 1) {
+            return null;
+        }
+        $match[0] = $query;
+        $match[3] .= $valueLiteral . $tail[1];
         return $match;
     }
 }

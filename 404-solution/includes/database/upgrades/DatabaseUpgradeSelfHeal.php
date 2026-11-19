@@ -140,20 +140,28 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
         $logsDdl = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../../sql/createLogTable.sql');
         $this->upgrades()->schemaDiffUpgrade()->verifyColumns($logsTable, $logsDdl);
-        $this->upgrades()->indexesUpgrade()->createIndexes();
+        // The index pass is the one step an upgrade request must never run
+        // itself (see DatabaseUpgradeBootstrap), so building what it left is
+        // progress in its own right: a slice that only built indexes made the
+        // site converge and must not be read as a stalled drain.
+        $indexes = $this->upgrades()->indexesUpgrade();
+        $indexWorkBefore = $indexes->hasPendingIndexWork();
+        $indexes->createIndexes();
+        $indexesBuilt = $indexWorkBefore && !$indexes->hasPendingIndexWork();
         $logs = (new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->backfill(
             $deadline === null ? 5.0 : $this->secondsUntil($deadline));
         $written = $this->upgrades()->redirectsDenormBackfillUpgrade()->runDeferredDenormBackfillPass(
             $deadline === null ? null : $this->secondsUntil($deadline));
         return array(
             'complete' => !$this->adminTableRepairPending(),
-            'progressed' => $logs['updated'] > 0 || $written > 0,
+            'progressed' => $indexesBuilt || $logs['updated'] > 0 || $written > 0,
         );
     }
 
-    /** Whether the rows still need any drain this repair runs. */
+    /** Whether the table still needs any index build or row drain this repair runs. */
     private function adminTableRepairPending(): bool {
-        return !(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()
+        return $this->upgrades()->indexesUpgrade()->hasPendingIndexWork()
+            || !(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()
             || $this->upgrades()->redirectsDenormBackfillUpgrade()->hasDeferredBacklog();
     }
 

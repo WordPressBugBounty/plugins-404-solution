@@ -101,6 +101,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
             '{redirectPageTitle}' => '',
             '{pageIDAndType}' => '',
             '{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+            '{required_attribute}' => 'required',
             '{addManualRedirectAction}' => $link,
             '{urlPlaceholder}' => esc_attr($urlPlaceholder),
             '{postedURL}' => esc_attr($postedURL),

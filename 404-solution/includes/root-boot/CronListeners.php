@@ -27,7 +27,7 @@ function abj404_dailyMaintenanceCronJobListener($passId = null) {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
         $retentionService = abj_service('redirects_retention_service');
-        $retentionService->deleteOldRedirectsCron($passId);
+        $retentionService->runScheduledMaintenance($passId);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron maintenance failed', $e);
     }
@@ -258,7 +258,7 @@ if (!function_exists('abj404_networkActivationListener')) {
 function abj404_networkActivationListener() {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        ABJ_404_Solution_PluginLogicLifecycle::networkActivationCronHandler();
+        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron network activation failed', $e);
     }
@@ -269,8 +269,7 @@ if (!function_exists('abj404_networkActivationBackgroundListener')) {
 function abj404_networkActivationBackgroundListener() {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $upgradesEtc = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance();
-        $upgradesEtc->components()->multiSiteUpgrade()->processMultisiteActivationBatch();
+        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron multisite activation batch failed', $e);
     }
@@ -281,8 +280,7 @@ if (!function_exists('abj404_networkUpgradeBackgroundListener')) {
 function abj404_networkUpgradeBackgroundListener() {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $upgradesEtc = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance();
-        $upgradesEtc->components()->multiSiteUpgrade()->processMultisiteUpgradeBatch();
+        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron multisite upgrade batch failed', $e);
     }

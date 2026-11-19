@@ -170,7 +170,7 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
      *   include_dest_sort_key?:bool,
      *   include_url_sort_key?:bool,
      *   include_canonical_url?:bool,
-     *   hits_source?:array{logs_hits_table:string,comparable_redirect_url:string}|null
+     *   hits_source?:array{logs_hits_table:string,comparable_redirect_url:string,force_requested_url_index?:bool}|null
      * } $options
      * @return array<int, string>
      *
@@ -272,15 +272,17 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
         return $assignments;
     }
 
-    /** @param array{logs_hits_table:string,comparable_redirect_url:string}|null $hitsSource */
+    /** @param array{logs_hits_table:string,comparable_redirect_url:string,force_requested_url_index?:bool}|null $hitsSource */
     private static function hitsJoin(?array $hitsSource): string {
         if ($hitsSource === null) {
             return '';
         }
         // A just-published rollup can retain empty-table cardinality until
         // InnoDB's background statistics refresh. Keep each URL probe indexed.
+        $indexHint = ($hitsSource['force_requested_url_index'] ?? true)
+            ? ' FORCE INDEX (requested_url)' : '';
         return ' LEFT JOIN ' . $hitsSource['logs_hits_table']
-            . ' h FORCE INDEX (requested_url) ON h.requested_url = ' . $hitsSource['comparable_redirect_url'];
+            . ' h' . $indexHint . ' ON h.requested_url = ' . $hitsSource['comparable_redirect_url'];
     }
 
     /**
@@ -309,7 +311,7 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
      * Pure: the caller resolves and passes the logs_hits table name and the
      * already-int-sanitized id clause; this method touches no database.
      *
-     * @param array{redirects_table: string, logs_hits_table: string, id_clause: string, comparable_redirect_url: string} $options
+     * @param array{redirects_table: string, logs_hits_table: string, id_clause: string, comparable_redirect_url: string, force_requested_url_index?:bool} $options
      * @return string
      */
     public static function buildHitsRollupFromRollupTableStatement(array $options): string {
@@ -322,6 +324,7 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
             self::hitsJoin(array(
                 'logs_hits_table' => $logsHitsTable,
                 'comparable_redirect_url' => $comparableRedirectUrl,
+                'force_requested_url_index' => $options['force_requested_url_index'] ?? true,
             )) .
             " SET r.logshits = COALESCE(h.logshits, 0), r.last_used = COALESCE(h.last_used, 0)" .
             " WHERE 1 = 1" . $idClause;

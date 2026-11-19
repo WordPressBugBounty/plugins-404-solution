@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/MysqlServerStateProbe.php';
 require_once __DIR__ . '/PluginSchemaMetadataProbe.php';
 require_once __DIR__ . '/RollupFreshnessProbe.php';
+require_once __DIR__ . '/MaintenanceStatusProbe.php';
 require_once __DIR__ . '/FeedbackEnvironmentExtras_HostProbes.php';
 require_once __DIR__ . '/FeedbackEnvironmentExtras_PlatformFingerprint.php';
 require_once __DIR__ . '/FeedbackEnvironmentExtras_CacheFingerprint.php';
@@ -154,7 +155,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
 
         // Plugin table sizes beyond logsv2 (which has its own typed
         // column). redirects volume and logs_hits rollup size are
-        // direct signals for the getRedirectsForViewTempTable.sql
+        // direct signals for the getRedirectsForViewTempTableWithinSnapshot.sql
         // perf class.
         $this->recordProbe($extras, 'plugin_tables_bytes', function () use ($schema) { return $schema->collectPluginTableSizes(); }, array());
 
@@ -165,6 +166,9 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
         // subsystem most implicated in "the admin redirects page never
         // loads" reports.
         $this->recordProbe($extras, 'view_build_state', function () use ($rollup) { return $rollup->collectRollupFreshness(); }, array());
+        $this->recordProbe($extras, 'maintenance_state', static function (): array {
+            return (new ABJ_404_Solution_MaintenanceStatusProbe())->collect();
+        }, null);
 
         // SHOW PROCESSLIST row count. Indicator of shared-host MySQL
         // saturation: a queue of 200+ idle connections explains why

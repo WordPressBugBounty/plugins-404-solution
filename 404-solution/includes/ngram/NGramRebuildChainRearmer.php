@@ -102,7 +102,7 @@ class ABJ_404_Solution_NGramRebuildChainRearmer {
         if ($this->cronScheduler->scheduleSingleAt(self::REBUILD_CRON_HOOK, $timestamp, $args) === false) {
             $this->rescheduleFailureReport->report(array(
                 'hookName' => self::REBUILD_CRON_HOOK,
-                'offset' => $this->progress->cursor(),
+                'offset' => $this->progress->processedCount(),
                 'progressPercent' => $progress,
                 'args' => $args,
                 'requestedTimestamp' => $timestamp,

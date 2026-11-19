@@ -81,6 +81,7 @@ final class ABJ_404_Solution_PluginAjaxActions {
         'abj404_gsc_oauth_callback',
         'abj404_gsc_revoke',
         'abj404_poll_suggestions',
+        'abj404_public_maintenance',
         // ABJ_404_Solution_Ajax_EngineProfiles
         'abj404_engine_profiles_list',
         'abj404_engine_profiles_save',
@@ -101,6 +102,7 @@ final class ABJ_404_Solution_PluginAjaxActions {
     /** Owned actions also registered for logged-out visitors (`wp_ajax_nopriv_*`). */
     const NOPRIV_ACTIONS = array(
         'abj404_poll_suggestions',
+        'abj404_public_maintenance',
     );
 
     /**

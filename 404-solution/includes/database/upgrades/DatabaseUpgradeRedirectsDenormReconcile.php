@@ -64,9 +64,11 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
      * @param ?callable $onPassComplete Notifies the daily orchestrator when the
      *   entire sweep has completed, including an empty table. Failure and budget
      *   exhaustion never notify, so the same nightly pass remains resumable.
+     * @param float|null $deadline Absolute worker deadline; null uses the normal cron budget.
+     * @param string|null $failure Receives a confirmed chunk failure for maintenance callers.
      * @return int Number of redirect rows recomputed in this invocation.
      */
-    public function reconcileRedirectsDenormColumns(?callable $onPassComplete = null): int {
+    public function reconcileRedirectsDenormColumns(?callable $onPassComplete = null, ?float $deadline = null, ?string &$failure = null): int {
         global $wpdb;
         if (!isset($wpdb)) {
             return 0;
@@ -101,6 +103,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         $timeBudget = (float)$this->getRedirectsDenormReconcileTimeBudgetSec();
         $cursor = $this->readReconcileCursor();
         $start = abj_clock()->nowFloat();
+        if ($deadline !== null) { $timeBudget = min($timeBudget, max(0.0, $deadline - $start)); }
         $totalReconciled = 0;
         if (is_callable(array(ABJ_404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
             $resolveChunk = ABJ_404_Solution_RedirectsDenormChunkResolver::forPass(
@@ -122,6 +125,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextReconcileChunkIds($redirectsTable, $cursor, $requestedLimit);
             if ($ids === null) {
+                $failure = 'Nightly reconcile chunk read failed';
                 // Read error already warned about; leave the cursor where it is
                 // so the next tick re-reads this range, and stop so we don't spin.
                 return $totalReconciled;
@@ -140,6 +144,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $ids = $batchSizer->boundedIds($ids);
             $lastChunk = $fetchedCount < $requestedLimit && count($ids) === $fetchedCount;
             if (!$resolveChunk($ids)) {
+                $failure = 'Nightly reconcile chunk write failed';
                 // Write error: leave the cursor at the last fully-resolved chunk
                 // so the next tick retries this one. Never reset on failure.
                 return $totalReconciled;

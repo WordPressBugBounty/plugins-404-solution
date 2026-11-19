@@ -27,17 +27,8 @@ class ABJ_404_Solution_PerPageOptionUpdater {
                 ? $normalization()
                 : $tracer->traceOperation('rows_per_page_normalization', $normalization);
 
-            $optionsRead = static function () {
-                $repository = abj_service('options_repository');
-                return array($repository, $repository->getOptions());
-            };
-            $resolved = $tracer === null
-                ? $optionsRead()
-                : $tracer->traceOperation('options_read', $optionsRead);
-            $repository = $resolved[0];
-            $options = $resolved[1];
-            $options['perpage'] = $showRows;
-            $repository->updateOptions($options);
+            // Only this key: the stored row keeps whatever another request saved.
+            abj_service('options_repository')->updateStoredOptions(array('perpage' => $showRows));
         } finally {
             if ($tracer !== null) {
                 $tracer->finish();

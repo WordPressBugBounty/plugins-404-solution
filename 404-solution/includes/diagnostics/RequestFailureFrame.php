@@ -93,6 +93,28 @@ final class ABJ_404_Solution_RequestFailureFrame {
         }
     }
 
+    /**
+     * Whether a persisted frame proves the original request finished its own
+     * work: the handler completed, the output buffers drained and a 2xx JSON
+     * response was produced. Anything the frame does not say is "no proof", so
+     * a missing or older-shape frame never reads as answered.
+     *
+     * Production is the only reader that matters: a row reaped hours after the
+     * request started carries this frame as its last durable word, and an age
+     * measured at reap says nothing about how long the request actually ran.
+     *
+     * @param mixed $raw A persisted frame; anything normalize() rejects is "no proof".
+     */
+    public static function provesAnswered($raw): bool {
+        $frame = self::normalize($raw);
+        if ($frame === null) { return false; }
+        $observation = $frame['server_observation'] ?? null;
+        $status = is_array($observation) ? ($observation['status'] ?? null) : null;
+        return ($frame['terminal_state'] ?? null) === 'complete'
+            && ($frame['cleanup'] ?? null) === 'complete'
+            && is_int($status) && $status >= 200 && $status < 300;
+    }
+
     public static function storageFailed(): void {
         if (self::$frame !== null) {
             self::$frame['storage_status'] = 'write_failed';

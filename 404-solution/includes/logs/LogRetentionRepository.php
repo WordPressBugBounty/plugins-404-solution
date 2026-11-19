@@ -34,22 +34,12 @@ class ABJ_404_Solution_LogRetentionRepository {
 
         $removed = 0;
         for ($batch = 0; $batch < $limits['max_batches']; $batch++) {
-            $query = "DELETE FROM {wp_abj404_logsv2} WHERE timestamp <= %d " .
-                "ORDER BY timestamp ASC, id ASC LIMIT " . $limits['batch_size'];
-            $result = $this->querySession->query($query, array(
-                'query_params' => array($cutoffTimestamp),
-                'log_errors' => true,
-            ), 'deleteOldLogsByAge DELETE');
+            $slice = $this->deleteOldestRows('deleteOldLogsByAge', $cutoffTimestamp, $limits['batch_size']);
             if ($this->querySession->failure() !== '') {
                 break;
             }
-            $affected = ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
-            if ($affected === null) {
-                $this->querySession->noteFailure('deleteOldLogsByAge DELETE: result omitted a valid rows_affected count');
-                break;
-            }
-            $removed += $affected;
-            if ($affected < $limits['batch_size']) {
+            $removed += $slice['removed'];
+            if ($slice['picked'] < $limits['batch_size']) {
                 break;
             }
         }
@@ -92,20 +82,77 @@ class ABJ_404_Solution_LogRetentionRepository {
             return array('removed' => 0, 'complete' => true);
         }
 
-        $deleteLimit = min($limits['batch_size'], $excess);
-        $deleteResult = $this->querySession->query(
-            'DELETE FROM {wp_abj404_logsv2} ORDER BY timestamp ASC, id ASC LIMIT ' . $deleteLimit,
-            array('log_errors' => true),
-            'trimOldestLogsToCount DELETE'
-        );
+        $slice = $this->deleteOldestRows('trimOldestLogsToCount', null, min($limits['batch_size'], $excess));
         if ($this->querySession->failure() !== '') {
             return array('removed' => 0, 'complete' => false);
         }
-        $removed = ABJ_404_Solution_ExactInteger::read($deleteResult['rows_affected'] ?? null, 0);
-        if ($removed === null) {
-            $this->querySession->noteFailure('trimOldestLogsToCount DELETE: result omitted a valid rows_affected count');
-            return array('removed' => 0, 'complete' => false);
-        }
+        $removed = $slice['removed'];
         return array('removed' => $removed, 'complete' => $removed >= $excess);
+    }
+
+    /**
+     * Delete up to $limit of the oldest log rows, optionally only those at or before a cutoff.
+     *
+     * "Oldest" (timestamp, then id) only NAMES the rows: a plain read picks their ids
+     * without taking a lock, and the DELETE is then keyed by id in ascending order.
+     * Deleting by `ORDER BY timestamp ... LIMIT` instead follows the timestamp index
+     * whenever the old rows are a minority, which on a table whose ids are not in
+     * timestamp order (a restore, an import) locks the rows in DESCENDING id. The
+     * logs-hits rebuild reads the same table by ascending id range, so the two take
+     * overlapping rows in opposite directions and the engine kills one of them with
+     * a deadlock. Both now lock by ascending id, so one waits for the other and
+     * neither is killed.
+     *
+     * The source tag gives each statement a stable identity: the admin notice for a
+     * failed statement clears when the same operation succeeds again, whatever
+     * cutoff or ids it names this time.
+     *
+     * @param string $label Calling operation; names the statements in failures and in the source tag.
+     * @param int|null $cutoffTimestamp Delete only rows at or before this time; null for any age.
+     * @param int $limit Most rows to delete.
+     * @return array{picked:int,removed:int} Both zero when a statement failed (the session holds the failure).
+     * @phpstan-impure Runs queries and records a failure on the shared cleanup session, which callers read afterwards.
+     */
+    private function deleteOldestRows(string $label, ?int $cutoffTimestamp, int $limit): array {
+        $nothing = array('picked' => 0, 'removed' => 0);
+        // allow-unbounded-select: bounded by the LIMIT in the last literal below, always appended from the integer $limit (at most batch_size rows)
+        $pick = $this->querySession->query(
+            '/* abj404:src=LogRetentionRepository::' . $label . '#pick */ SELECT id FROM {wp_abj404_logsv2} '
+                . ($cutoffTimestamp === null ? '' : 'WHERE timestamp <= %d ')
+                . 'ORDER BY timestamp ASC, id ASC LIMIT ' . $limit,
+            $cutoffTimestamp === null ? array() : array('query_params' => array($cutoffTimestamp)),
+            $label . ' SELECT'
+        );
+        if ($this->querySession->failure() !== '') {
+            return $nothing;
+        }
+        $ids = array();
+        foreach (is_array($pick['rows'] ?? null) ? $pick['rows'] : array() as $row) {
+            $id = ABJ_404_Solution_ExactInteger::read(is_array($row) ? ($row['id'] ?? null) : null, 1);
+            if ($id === null) {
+                $this->querySession->noteFailure($label . ' SELECT: result omitted a valid id');
+                return $nothing;
+            }
+            $ids[] = $id;
+        }
+        if ($ids === array()) {
+            return $nothing;
+        }
+
+        $result = $this->querySession->query(
+            '/* abj404:src=LogRetentionRepository::' . $label . '#delete */ DELETE FROM {wp_abj404_logsv2} WHERE id IN ('
+                . implode(',', $ids) . ') ORDER BY id ASC',
+            array('log_errors' => true),
+            $label . ' DELETE'
+        );
+        if ($this->querySession->failure() !== '') {
+            return $nothing;
+        }
+        $removed = ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
+        if ($removed === null) {
+            $this->querySession->noteFailure($label . ' DELETE: result omitted a valid rows_affected count');
+            return $nothing;
+        }
+        return array('picked' => count($ids), 'removed' => $removed);
     }
 }

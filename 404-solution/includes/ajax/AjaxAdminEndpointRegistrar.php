@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
 class ABJ_404_Solution_AjaxAdminEndpointRegistrar {
 
     /** Compiled marker for mixed-generation comparison at AJAX dispatch. */
-    const DIAGNOSTIC_BUILD_ID = '847ee320f84d1daee385b9ceb583dd196aeaa8cc';
+    const DIAGNOSTIC_BUILD_ID = '4106780e5e7e697237be71763f5b883cfcf62c2b';
 
     /**
      * Wire each admin-table AJAX action to its handler. Safe to call once

@@ -202,6 +202,34 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         return $stats;
     }
 
+    /** Advance only the incremental work owned by the daily pass.
+     * @param array{type:string,after_id:int}|null $cursor
+     * @return array<string,mixed>
+     */
+    public function runMaintenanceSync(?float $deadline = null, ?array $cursor = null): array {
+        if ($deadline !== null) {
+            $cursor = $cursor ?? ['type' => 'category', 'after_id' => 0];
+            $lock = $this->syncUtils->synchronizerAcquireLockTry('ngram_rebuild');
+            if (empty($lock)) { return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram rebuild lock unavailable']; }
+            try {
+                $outcome = $this->newReconciler()->syncMaintenance($deadline, $cursor);
+            } finally {
+                $this->syncUtils->synchronizerReleaseLock($lock, 'ngram_rebuild');
+            }
+            if (!empty($outcome['posts_backlogged']) && abj_clock()->nowFloat() < $deadline) {
+                $this->escalateBacklogToBulkRebuild(['posts_remaining' => null]);
+            }
+            return $outcome;
+        }
+        $stats = $this->syncMissingNGrams(50);
+        $remaining = ABJ_404_Solution_ExactInteger::read($stats['posts_remaining'] ?? null, 0);
+        $failed = !empty($stats['locked']) || !empty($stats['error']) || !empty($stats['posts_failed'])
+            || !empty($stats['categories_failed']) || !empty($stats['tags_failed']);
+        $added = ABJ_404_Solution_ExactInteger::read($stats['posts_added'] ?? null, 0);
+        return ['complete' => !$failed && $remaining === 0 && $added !== null,
+            'progressed' => !$failed && $added !== null && $added > 0];
+    }
+
     /**
      * Hand a backlog the incremental reconciler cannot close to the bulk
      * rebuild path, which processes 1,000 rows per cron run and reschedules
@@ -257,6 +285,11 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
      */
     function cleanupOrphanedNGrams() {
         return $this->newReconciler()->cleanupOrphaned();
+    }
+
+    /** @return array{complete:bool,progressed:bool,failure?:string} */
+    public function runMaintenanceOrphans(float $deadline): array {
+        return $this->newReconciler()->cleanupMaintenance($deadline);
     }
 
     /**

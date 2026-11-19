@@ -32,6 +32,18 @@ interface ABJ_404_Solution_ContentRepositoryInterface extends
      */
     public function readTermChildIds(array $request): array;
 
+    /**
+     * @param array{type:string,after_id:int,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermPage(array $request): array;
+
+    /**
+     * @param array{type:string,limit:int} $request
+     * @return array{state:string,rows:array<int,object>}
+     */
+    public function readMaintenanceTermOrphans(array $request): array;
+
     // --- Permalink cache table: read, write, repopulate, truncate. The cache
     // exists because resolving a post ID -> permalink is too expensive to do
     // per-request on large sites, so a denormalized table keeps the answer ready.

@@ -5,10 +5,15 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/LogsHitsCanonicalUrlJoinHelper.php';
+require_once __DIR__ . '/LogsHitsLiveRollup.php';
+require_once __DIR__ . '/LogsHitsLogRange.php';
 require_once __DIR__ . '/LogsHitsRebuildBudget.php';
 require_once __DIR__ . '/LogsHitsRebuildProgress.php';
+require_once __DIR__ . '/LogsHitsRebuildTimeoutPolicy.php';
 require_once __DIR__ . '/LogsHitsTableMetadata.php';
+require_once __DIR__ . '/LogsHitsTableStamp.php';
 require_once __DIR__ . '/../database/DatabaseCollationHelper.php';
+require_once __DIR__ . '/../database/DatabaseQueryTimeoutException.php';
 
 /**
  * Resumable SQL materialization of the logs-hits rollup.
@@ -79,10 +84,12 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         ));
         // A new request may follow a cold restart or a resource-cap change.
         // Revalidate throughput with one small unit before growing again.
-        if ($state['phase'] === 'prepare' || $state['phase'] === 'preaggregate') {
+        if (in_array($state['phase'], array('prepare', 'preaggregate', 'tail_fold'), true)) {
             $state['chunk_size'] = min($state['chunk_size'],
                 ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE);
         }
+        // Collations are asked of the database once per slice, never carried over.
+        $this->joinHelper->forgetCollationLookups();
         $error = '';
         try {
             while ($state['phase'] !== 'complete' && $budget->canStart()) {
@@ -90,6 +97,7 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
                 $phase = $state['phase'];
                 $started = abj_clock()->nowFloat();
                 $state = $this->advancePhase($state, $budget);
+                unset($state['timeout_streak']); // the unit finished: its timeout streak is over
                 $this->renewLeaseOrThrow();
                 $budget->completeUnit();
                 $elapsed = max(0.0, abj_clock()->nowFloat() - $started);
@@ -106,22 +114,48 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
             // debug_mode is off).
             $this->logger->infoMessage('Logs-hits rebuild yielded during ' . $state['phase']
                 . ' (code ' . $e->getCode() . '): ' . $e->getMessage() . ' A later request resumes it.');
-        } catch (Throwable $e) {
-            $error = get_class($e) . ' (' . $e->getCode() . '): ' . $e->getMessage();
-            if ($e->getCode() !== 409) { $this->recordHitsRebuildFailure($error); }
-            $this->logger->warn('Logs-hits rebuild stopped: ' . $error);
-            try {
-                $this->discard($state, $budget);
-            } catch (Throwable $cleanupError) {
-                // The durable running checkpoint lets a later owner finish
-                // cleanup if the budget or exclusive lease is already gone.
-                $this->logger->warnCaught('Logs-hits staging cleanup deferred.', $cleanupError);
+        } catch (ABJ_404_Solution_DatabaseQueryTimeoutException | ABJ_404_Solution_DatabaseQueryContentionException $e) {
+            // A unit that timed out or lost a lock contest (deadlock victim, lock wait timeout) is
+            // replay-safe: keep its cursor, retry it later at half the size; its third failure in a row gives up.
+            $retry = ABJ_404_Solution_LogsHitsRebuildTimeoutPolicy::stateAfterTimeout($state, self::MERGE_CHUNK_SIZE);
+            if ($retry === null) {
+                $error = $this->abandonGeneration($e, $state, $budget);
+            } else {
+                $state = $retry;
+                $this->logger->infoMessage('Logs-hits rebuild unit was stopped by the database during ' . $state['phase'] . ' (attempt '
+                    . ($state['timeout_streak'] ?? 0) . ' in a row): ' . $e->getMessage() . ' A later request retries it smaller.');
             }
+        } catch (Throwable $e) {
+            $error = $this->abandonGeneration($e, $state, $budget);
         }
         $complete = $error === '' && $state['phase'] === 'complete';
-        if ($complete) { $this->recordHitsRebuildSuccess($state['chunk_size']); }
+        if ($complete && $this->rebuildHealth !== null) {
+            $this->rebuildHealth->recordFullRebuildSuccess($state['chunk_size']);
+            $this->rebuildHealth->recordSuccess();
+        }
         return array('refreshed' => $complete, 'pending' => !$complete && $error === '',
             'state' => $state, 'elapsed_time' => (float)$state['elapsed_time'], 'error' => $error);
+    }
+
+    /**
+     * Give up on a generation: record the failure and drop its unpublished scratch tables.
+     * @param State $state The checkpoint state from before the failed unit.
+     * @return string The error text reported to the coordinator.
+     */
+    private function abandonGeneration(Throwable $e, array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): string {
+        $error = get_class($e) . ' (' . $e->getCode() . '): ' . $e->getMessage();
+        if ($e->getCode() !== 409 && $this->rebuildHealth !== null) {
+            $this->rebuildHealth->recordFailure($error, $this->rebuildHealth->classifyError($error));
+        }
+        $this->logger->warn('Logs-hits rebuild stopped: ' . $error);
+        try {
+            $this->discard($state, $budget);
+        } catch (Throwable $cleanupError) {
+            // The durable running checkpoint lets a later owner finish
+            // cleanup if the budget or exclusive lease is already gone.
+            $this->logger->warnCaught('Logs-hits staging cleanup deferred.', $cleanupError);
+        }
+        return $error;
     }
 
     /**
@@ -137,6 +171,8 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
             case 'publish': return $this->publishGeneration($state, $budget);
             case 'denormalize': return $this->writeBackRedirectRange($state, $budget);
             case 'cleanup': return $this->cleanGeneration($state, $budget);
+            case 'tail_fold': return $this->liveRollup($budget)->foldUnit($state, $budget);
+            case 'tail_stamp': return $this->liveRollup($budget)->stampUnit($state);
             default: throw new InvalidArgumentException('Unknown logs-hits rebuild phase.');
         }
     }
@@ -146,6 +182,8 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
      * @param State $state
      */
     public function discard(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): void {
+        // A tail pass works on the published table and has no scratch tables to drop.
+        if ($state['phase'] === 'tail_fold' || $state['phase'] === 'tail_stamp') { return; }
         $tables = $this->generationTables($state);
         foreach (array('temp', 'preagg', 'backup') as $kind) {
             $scratchTable = $tables[$kind];
@@ -175,7 +213,7 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
      */
     private function statusMatchesGeneration(array $row, array $state): bool {
         return isset($row['comment']) && is_string($row['comment'])
-            && substr($row['comment'], -20) === '|v1:' . $state['generation'];
+            && ABJ_404_Solution_LogsHitsTableStamp::matchesGeneration($row['comment'], $state['generation']);
     }
 
     /**
@@ -184,8 +222,14 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
      */
     private function prepareGeneration(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
         $tables = $this->generationTables($state);
+        $tempTable = $tables['temp'];
         $collation = $this->joinHelper->resolveHitsJoinCollation(fn(): array => $this->queryAdmissionOptions($budget));
-        $this->createStagingTable('createLogsHitsTempTable.sql', '{wp_abj404_logs_hits}_temp', $tables['temp'], $collation, $budget);
+        // A replayed prepare must find no table from the attempt it repeats: the ALTER below is not idempotent.
+        $this->query('DROP TABLE IF EXISTS ' . $tempTable, $budget);
+        $this->createStagingTable('createLogsHitsTempTable.sql', '{wp_abj404_logs_hits}_temp', $tempTable, $collation, $budget);
+        // Every row this pass writes is complete up to its snapshot: the guard a later tail pass folds from.
+        $this->query('ALTER TABLE ' . $tempTable . ' ADD COLUMN last_logid bigint(40) NOT NULL DEFAULT '
+            . (int)$state['max_log_id'] . ', ADD KEY last_logid (last_logid)', $budget);
         $state['phase'] = 'direct';
         if ($state['max_log_id'] - $state['min_log_id'] > self::HITS_TABLE_DIRECT_PATH_THRESHOLD) {
             $this->createStagingTable('createLogsHitsPreAggTempTable.sql', '{wp_abj404_logs_hits}_preagg', $tables['preagg'], $collation, $budget);
@@ -199,7 +243,8 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         ABJ_404_Solution_LogsHitsRebuildBudget $budget): void {
         $ddl = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/' . $file);
         $ddl = str_replace($token, $table, $ddl);
-        $ddl = $this->applyJoinCharsetCollation(array('ddl' => $ddl, 'rawCollation' => $collation));
+        // The staging column must carry the collation of the column it is joined to.
+        $ddl = ABJ_404_Solution_DatabaseCollationHelper::fillCharsetCollationPair($ddl, $collation);
         $this->query($ddl, $budget);
     }
 
@@ -220,7 +265,7 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
     /** @param State $state */
     private function hitsTableInsertDirect(string $tempDestTable, array $state,
         ABJ_404_Solution_LogsHitsRebuildBudget $budget): void {
-        $select = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/getRedirectsForViewTempTable.sql');
+        $select = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/getRedirectsForViewTempTableWithinSnapshot.sql');
         $queryOptionsFactory = fn(): array => $this->queryAdmissionOptions($budget);
         if ($this->joinHelper->isLogsv2CanonicalUrlBackfillComplete($queryOptionsFactory)) {
             $select = $this->joinHelper->dropLogsv2CanonicalCoalesceWrap($select);
@@ -240,20 +285,14 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         $tables = $this->generationTables($state);
         $started = abj_clock()->nowFloat();
         $start = $state['next_log_id'];
-        // Walk PRIMARY so covering secondary indexes cannot filesort the history.
-        // Bound actual input rows. Empty ID gaps must neither consume many
-        // callbacks nor train the next dense range to use an oversized unit.
-        $boundary = $this->query('/* abj404:src=LogsHitsTableRebuilder#phase1Boundary */ '
-            . 'SELECT MAX(id) AS range_end FROM (SELECT id FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id >= %d AND id <= %d ORDER BY id ASC LIMIT %d) bounded_logs',
-            $budget, array('query_params' => array($start, $state['max_log_id'], $state['chunk_size'])));
-        $lastId = (new ABJ_404_Solution_LogsReadResult($boundary, 'logs-hits phase-one boundary'))->integerAggregate(true);
+        // Bound actual input rows, so empty ID gaps neither consume many callbacks nor train an oversized unit.
+        $lastId = ABJ_404_Solution_LogsHitsLogRange::lastIdOfNextRows(
+            fn(string $sql, array $options): array => $this->query($sql, $budget, $options),
+            'LogsHitsTableRebuilder#phase1Boundary', $start, $state['max_log_id'], $state['chunk_size']);
         if ($lastId === 0) {
             $state['next_log_id'] = $state['max_log_id'] + 1;
             $state['phase'] = 'merge';
             return $state;
-        }
-        if ($lastId < $start || $lastId > $state['max_log_id']) {
-            throw new UnexpectedValueException('Logs-hits phase-one boundary is outside its snapshot.');
         }
         $end = $lastId + 1;
         // MIN(id) of every preaggregated row belongs to exactly this range.
@@ -265,7 +304,7 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         $this->query('/* abj404:src=LogsHitsTableRebuilder::hitsTableInsertChunked#phase1Chunk */ INSERT INTO '
             . $tables['preagg'] . ' (requested_url, logsid, last_used, logshits, failed_hits) SELECT '
             . $canonical . ", MIN(id), MAX(timestamp), COUNT(*), SUM(CASE WHEN dest_url = '' OR dest_url IS NULL THEN 1 ELSE 0 END) FROM "
-            . '{wp_abj404_logsv2} WHERE id >= %d AND id < %d GROUP BY ' . $canonical,
+            . '{wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id >= %d AND id < %d GROUP BY ' . $canonical,
             $budget, array('query_params' => array($start, $end)));
         $state['next_log_id'] = $end;
         if ($end > $state['max_log_id']) {
@@ -283,11 +322,15 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
      */
     private function mergeRedirectRange(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
         $tables = $this->generationTables($state);
+        $started = abj_clock()->nowFloat();
+        $limit = $state['merge_chunk_size'] ?? self::MERGE_CHUNK_SIZE;
         $result = $this->query('SELECT id FROM {wp_abj404_redirects} FORCE INDEX (PRIMARY) WHERE id > %d ORDER BY id ASC LIMIT %d',
-            $budget, array('query_params' => array($state['merge_after_id'], self::MERGE_CHUNK_SIZE)));
+            $budget, array('query_params' => array($state['merge_after_id'], $limit)));
         $ids = $this->redirectIds($result, $state['merge_after_id']);
         if (empty($ids)) { $state['phase'] = 'publish'; return $state; }
         $queryOptionsFactory = fn(): array => $this->queryAdmissionOptions($budget);
+        // The phase-2 JOIN probes redirects.canonical_url, so its operand carries the
+        // collation of the staged requested_url column and the index can serve the probe.
         $joinRhs = $this->joinHelper->buildPhase2JoinRhs(
             $this->joinHelper->resolveHitsJoinCollation($queryOptionsFactory), $queryOptionsFactory);
         // DISTINCT prevents duplicate redirects multiplying hits; LEFT JOIN to
@@ -302,7 +345,10 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
             . ' existing ON existing.requested_url = a.requested_url WHERE existing.requested_url IS NULL GROUP BY a.requested_url';
         $this->query($sql, $budget);
         $state['merge_after_id'] = max($ids);
-        if (count($ids) < self::MERGE_CHUNK_SIZE) { $state['phase'] = 'publish'; }
+        // The next unit is sized by how long this one took, never above a full unit.
+        $state['merge_chunk_size'] = min(self::MERGE_CHUNK_SIZE,
+            $budget->nextLogChunkSize($limit, max(0.0, abj_clock()->nowFloat() - $started)));
+        if (count($ids) < $limit) { $state['phase'] = 'publish'; }
         return $state;
     }
 
@@ -332,7 +378,8 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         $status = $this->readLiveStatus($budget);
         if (!$this->statusMatchesGeneration($status, $state)) {
             $this->query('ALTER TABLE ' . $tables['temp'] . ' COMMENT %s', $budget,
-                array('query_params' => array($state['elapsed_time'] . '|' . $state['max_log_id'] . '|v1:' . $state['generation'])));
+                array('query_params' => array(ABJ_404_Solution_LogsHitsTableStamp::encode(
+                    $state['elapsed_time'], $state['max_log_id'], abj_clock()->now(), $state['generation']))));
             // DDL auto-commits: a transaction around DROP + RENAME does not
             // protect the live table. One RENAME keeps it continuously whole.
             $rename = empty($status) ? '' : $tables['live'] . ' TO ' . $tables['backup'] . ', ';
@@ -351,6 +398,7 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
             'after_id' => $state['denorm_after_id'],
             'before_query' => fn(): array => $this->queryAdmissionOptions($budget),
         ));
+        ABJ_404_Solution_DatabaseQueryContentionException::throwIfContended($result['error'], $this->dbCore->errorClassifier()->taxonomy()->connectivity());
         if ($result['error'] !== '') { throw new RuntimeException($result['error']); }
         $state['denorm_after_id'] = $result['cursor'];
         if ($result['complete']) { $state['phase'] = 'cleanup'; }
@@ -392,23 +440,29 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         $result = $this->dbCore->queryAndGetResults($sql, $options);
         $this->renewLeaseOrThrow();
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
-        if ($error !== '' || !empty($result['timed_out'])) {
-            if (strpos($sql, '#phase1Chunk') !== false || strpos($sql, '#phase2Aggregate') !== false) {
-                $this->recordHitsChunkFailure();
-            }
-            throw new RuntimeException($error !== '' ? $error : 'Logs-hits rebuild SQL timed out.');
+        $failed = $error !== '' || !empty($result['timed_out'])
+            || !array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true;
+        if ($failed && $this->rebuildHealth !== null
+            && (strpos($sql, '#phase1Chunk') !== false || strpos($sql, '#phase2Aggregate') !== false)) {
+            $this->rebuildHealth->recordHitsChunkFailure();
         }
-        if (!array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true) {
-            if (strpos($sql, '#phase1Chunk') !== false || strpos($sql, '#phase2Aggregate') !== false) {
-                $this->recordHitsChunkFailure();
-            }
-            throw new RuntimeException('Logs-hits rebuild SQL failed without an error message.');
-        }
+        // A timeout or a lost lock contest is a yield the coordinator retries, not an error of the generation.
+        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Logs-hits rebuild SQL');
+        ABJ_404_Solution_DatabaseQueryContentionException::throwIfContended($error, $this->dbCore->errorClassifier()->taxonomy()->connectivity());
+        if ($error !== '') { throw new RuntimeException($error); }
+        if ($failed) { throw new RuntimeException('Logs-hits rebuild SQL failed without an error message.'); }
         $rows = $result['rows'] ?? null;
         if (!is_array($rows)) {
             throw new UnexpectedValueException('Logs-hits rebuild SQL returned malformed rows.');
         }
         return array_merge($result, array('rows' => $rows));
+    }
+
+    /** The in-place tail pass, its statements bound to this slice's budget and lease. */
+    private function liveRollup(ABJ_404_Solution_LogsHitsRebuildBudget $budget): ABJ_404_Solution_LogsHitsLiveRollup {
+        return new ABJ_404_Solution_LogsHitsLiveRollup($this->dbCore, $this->joinHelper, $this->metadata,
+            fn(string $sql, array $options): array => $this->query($sql, $budget, $options),
+            fn(): array => $this->queryAdmissionOptions($budget));
     }
 
     /**
@@ -431,61 +485,10 @@ class ABJ_404_Solution_LogsHitsTableRebuilder {
         }
     }
 
-    /**
-     * Fill the {CHARSET} / {COLLATION} pair in a staging-table DDL from the one
-     * collation the staging table must honour.
-     *
-     * The rollup's phase-2 JOIN probes redirects.canonical_url, so requested_url
-     * has to carry that column's collation or the index cannot serve the probe.
-     * The charset therefore cannot be chosen independently: the DDL used to
-     * hard-code CHARACTER SET utf8mb4 next to a column collation read from
-     * information_schema, and on an install whose redirects table is still
-     * latin1 the engine rejects the CREATE outright ("COLLATION
-     * 'latin1_swedish_ci' is not valid for CHARACTER SET 'utf8mb4'"), taking the
-     * whole rollup rebuild with it. Both halves now come from one pair.
-     *
-     * @param array{ddl: string, rawCollation: string} $options
-     * @return string DDL with a self-consistent charset/collation pair.
-     */
-    private function applyJoinCharsetCollation(array $options): string {
-        $pair = ABJ_404_Solution_DatabaseCollationHelper::charsetCollationPair(
-            $options['rawCollation']
-        );
-        return str_replace(
-            array('{CHARSET}', '{COLLATION}'),
-            array($pair['charset'], $pair['collation']),
-            $options['ddl']
-        );
-    }
-
     /** @param int $idRange @return int */
     public function getHitsRebuildChunkSize(int $idRange): int {
         $planned = $this->rebuildHealth === null ? self::HITS_TABLE_PREAGG_CHUNK_SIZE
             : $this->rebuildHealth->getHitsChunkSize($idRange);
         return min(ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE, $planned);
-    }
-
-    /** @return void */
-    private function recordHitsChunkFailure(): void {
-        if ($this->rebuildHealth !== null) {
-            $this->rebuildHealth->recordHitsChunkFailure();
-        }
-    }
-
-    /** @param int $chunkSize @return void */
-    private function recordHitsRebuildSuccess(int $chunkSize): void {
-        if ($this->rebuildHealth === null) {
-            return;
-        }
-        $this->rebuildHealth->recordFullRebuildSuccess($chunkSize);
-        $this->rebuildHealth->recordSuccess();
-    }
-
-    /** @param string $message @return void */
-    private function recordHitsRebuildFailure(string $message): void {
-        if ($this->rebuildHealth === null) {
-            return;
-        }
-        $this->rebuildHealth->recordFailure($message, $this->rebuildHealth->classifyError($message));
     }
 }

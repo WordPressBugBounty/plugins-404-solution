@@ -65,7 +65,7 @@ class ABJ_404_Solution_NGramRebuilder {
      * @param array<int, int> $pageIds
      * @return array{processed: int, success: int, failed: int}
      */
-    public function updateNGramsForPages($pageIds) {
+    public function updateNGramsForPages($pageIds, ?float $deadline = null) {
         if (empty($pageIds) || !is_array($pageIds)) {
             return ['processed' => 0, 'success' => 0, 'failed' => 0];
         }
@@ -86,6 +86,10 @@ class ABJ_404_Solution_NGramRebuilder {
         $stats = ['processed' => 0, 'success' => 0, 'failed' => 0];
 
         foreach ($pages as $page) {
+            if ($deadline !== null && $stats['processed'] > 0 && abj_clock()->nowFloat() >= $deadline) {
+                $stats['deadline_reached'] = true;
+                break;
+            }
             if (is_object($page)) {
                 $page = (array) $page;
             }
@@ -121,33 +125,47 @@ class ABJ_404_Solution_NGramRebuilder {
      * Rebuild the N-gram cache for all pages (background batch).
      *
      * @param int $batchSize
-     * @param int $offset
-     * @return array{processed: int, success: int, failed: int}
+     * @param int $lastId Last successfully rebuilt permalink ID.
+     * @return array{processed: int, success: int, failed: int, last_id: int}
      */
-    public function rebuildCache($batchSize = 100, $offset = 0) {
+    public function rebuildCache($batchSize = 100, $lastId = 0) {
         $permalinkCacheTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_permalink_cache');
 
         $batchResult = $this->dbCore->queryAndGetResults(
-            "SELECT id, url FROM {$permalinkCacheTable} LIMIT %d OFFSET %d",
-            ['query_params' => [$batchSize, $offset]]
+            "SELECT id, url FROM {$permalinkCacheTable} WHERE id > %d ORDER BY id ASC LIMIT %d",
+            ['query_params' => [$lastId, $batchSize]]
         );
-        $pages = isset($batchResult['rows']) && is_array($batchResult['rows']) ? $batchResult['rows'] : [];
+        $confirmed = ABJ_404_Solution_DatabaseReadResultValidator::confirm($batchResult, 'Permalink cache batch');
+        if ($confirmed['last_error'] !== '') {
+            throw new RuntimeException('Could not read permalink cache batch: ' . $confirmed['last_error']);
+        }
+        $pages = $confirmed['rows'];
 
         $stats = [
             'processed' => 0,
             'success' => 0,
-            'failed' => 0
+            'failed' => 0,
+            'last_id' => (int)$lastId
         ];
 
+        // Validate the complete bounded result before writing any cache rows.
+        $validated = [];
         foreach ($pages as $page) {
-            if (is_object($page)) {
-                $page = (array) $page;
+            if (!is_array($page)) {
+                throw new RuntimeException('Unreadable or unordered permalink cache row');
             }
-            if (!is_array($page) || !isset($page['id'], $page['url'])) {
-                continue;
+            $pageId = ABJ_404_Solution_ExactInteger::read($page['id'] ?? null, 1);
+            if ($pageId === null || $pageId <= $stats['last_id']
+                || !isset($page['url']) || !is_scalar($page['url'])) {
+                throw new RuntimeException('Unreadable or unordered permalink cache row');
             }
-            $pageId = is_scalar($page['id']) ? (int)$page['id'] : 0;
-            $url = is_scalar($page['url']) ? (string)$page['url'] : '';
+            $stats['last_id'] = $pageId;
+            $validated[] = ['id' => $pageId, 'url' => (string)$page['url']];
+        }
+
+        foreach ($validated as $page) {
+            $pageId = $page['id'];
+            $url = $page['url'];
 
             $urlNormalized = $this->f->strtolower(trim($url));
             $ngrams = $this->extractor->extractNGrams($urlNormalized);
@@ -169,10 +187,10 @@ class ABJ_404_Solution_NGramRebuilder {
         }
 
         // Log every 1000 pages to reduce verbosity
-        if ($offset % 1000 == 0) {
+        if ($lastId % 1000 == 0) {
             $this->logger->debugMessage(sprintf(
-                "N-gram cache rebuild batch (offset %d): %d processed, %d success, %d failed",
-                $offset,
+                "N-gram cache rebuild batch (after ID %d): %d processed, %d success, %d failed",
+                $lastId,
                 $stats['processed'],
                 $stats['success'],
                 $stats['failed']

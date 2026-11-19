@@ -429,8 +429,18 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      * @return array<string,mixed>|null
      */
     private function servedOptions(?array $snapshot = null): ?array {
-        $decoded = self::decodeSettingsSnapshot($snapshot === null
-            ? ($this->readSnapshot)() : $snapshot);
+        return self::servedFormOfSnapshot($snapshot === null ? ($this->readSnapshot)() : $snapshot);
+    }
+
+    /**
+     * servedForm() of a raw settings-row snapshot. Null when the snapshot holds
+     * no readable settings row (absent, failed read, undecodable).
+     *
+     * @param array{status:string,value:string} $snapshot
+     * @return array<string,mixed>|null
+     */
+    public static function servedFormOfSnapshot(array $snapshot): ?array {
+        $decoded = self::decodeSettingsSnapshot($snapshot);
         return $decoded === null ? null : self::servedForm($decoded);
     }
 

@@ -262,6 +262,50 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
     }
 
     /**
+     * Show a redirect that was just created or re-pointed the hits its URL already has, without waiting
+     * for the daily full rollup pass: give the URL a rollup row from its log history when it has none,
+     * then copy the rollup row's hit columns onto exactly these redirects (a URL with no hits reads 0/0,
+     * which also clears the count a re-pointed redirect carried from its old URL).
+     *
+     * Best-effort like every derived-column write: a table that cannot be advanced in place or that a
+     * rebuild pass holds the lease of (the next full pass covers it), a write block or a failed statement
+     * skips with a warning and never fails the redirect write that called it.
+     *
+     * @param array<int, int|string> $ids
+     * @return bool True when the redirects' hit columns now reflect the rollup.
+     */
+    public function seedHitsForRedirectIds(array $ids): bool {
+        $redirectIds = array();
+        foreach ($ids as $id) {
+            if (is_scalar($id) && (int)$id > 0) {
+                $redirectIds[(int)$id] = (int)$id;
+            }
+        }
+        if (empty($redirectIds) || $this->dbCore->noticeState()->shouldSkipNonEssentialDbWrites()) {
+            return false;
+        }
+        $redirectIds = array_values($redirectIds);
+        try {
+            $rollup = ABJ_404_Solution_LogsHitsLiveRollup::forDirectUse($this->dbCore, $this->logger);
+            if (!$rollup->seedMissingRowsForRedirects($redirectIds)) {
+                $this->logger->debugMessage(__FUNCTION__ . ' skipped: the rollup cannot be advanced in place now (not foldable yet, or a rebuild pass holds its lease).');
+                return false;
+            }
+            $error = ABJ_404_Solution_RedirectsDenormChunkResolver::writeHitsForRedirectIds(
+                $this->dbCore, $this->logger, $redirectIds);
+        } catch (Throwable $e) {
+            $this->logger->warnCaught(__FUNCTION__ . ' failed; the next rollup pass covers these redirects.', $e);
+            return false;
+        }
+        if ($error !== '') {
+            // queryAndGetResults has already logged the failed write; only record that this path stopped.
+            $this->logger->debugMessage(__FUNCTION__ . ' stopped after a write error: ' . $error);
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Whether the four Step 3a denorm columns exist on wp_abj404_redirects
      * (probed via the dest_for_view sentinel column). Derived from the memoized
      * column-set probe.

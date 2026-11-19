@@ -206,9 +206,20 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
         return isset($allowed[$command]);
     }
 
-    /** @param string $query @return string */
+    /**
+     * The identity under which a failed statement is remembered and recognised again.
+     *
+     * A statement that declares its source (`abj404:src=ID`) is one operation however
+     * its literals change between runs (an id range, a cutoff), so the same operation
+     * succeeding later clears its notice. A statement with no source tag can only be
+     * recognised by its exact text.
+     *
+     * @param string $query
+     * @return string
+     */
     private function queryHash(string $query): string {
-        return hash('sha256', trim($query));
+        $source = ABJ_404_Solution_DatabaseQueryDiagnostics::sourceTag($query);
+        return $source !== null ? 'src:' . $source : hash('sha256', trim($query));
     }
 
     /**

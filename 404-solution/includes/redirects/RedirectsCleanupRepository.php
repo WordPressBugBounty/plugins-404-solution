@@ -95,6 +95,10 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
         return $this->querySession->failure();
     }
 
+    public function lastCleanupTimedOut(): bool {
+        return $this->querySession->timedOut();
+    }
+
     /** @param array<string,mixed> $limits */
     public function cleanupOrphanedAutoRedirects(array $limits = array()): int {
         $limits = $this->querySession->begin($limits);

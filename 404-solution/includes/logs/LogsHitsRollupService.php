@@ -12,6 +12,9 @@ require_once __DIR__ . '/LogsHitsRebuildLock.php';
 require_once __DIR__ . '/LogsHitsRollupStallWatchdog.php';
 require_once __DIR__ . '/LogsHitsRebuildProgress.php';
 require_once __DIR__ . '/LogsHitsTableMetadata.php';
+require_once __DIR__ . '/LogsHitsTableStamp.php';
+require_once __DIR__ . '/LogsHitsPassPolicy.php';
+require_once __DIR__ . '/LogsHitsLiveRollup.php';
 
 /**
  * wp_abj404_logs_hits rollup lifecycle (existence checks, scheduling,
@@ -28,8 +31,8 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
 
     const UPDATE_LOGS_HITS_TABLE_HOOK = 'abj404_updateLogsHitsTableAction';
 
-    /** @var int Maximum age in seconds before hits table is considered stale */
-    const HITS_TABLE_MAX_AGE_SECONDS = 300;
+    /** @var int Seconds a full pass stays trusted before the next one reconciles the rollup. Canonical home is the pass policy. */
+    const HITS_TABLE_RECONCILE_SECONDS = ABJ_404_Solution_LogsHitsPassPolicy::RECONCILE_SECONDS;
     /** @var int Minimum interval between hits-table rebuild schedules (server-side dedupe). */
     const HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS = 30;
     /** @var int Cross-request lock timeout for logs-hits rebuild jobs. Canonical home is the rebuild lock; aliased here for backward-compatible forwarding via LogsRepository. */
@@ -94,6 +97,9 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
     /** @var ABJ_404_Solution_LogsHitsTableMetadata */
     private $metadata;
 
+    /** @var ABJ_404_Solution_LogsHitsLiveRollup Probes and edits the published table outside a budgeted slice. */
+    private $liveRollup;
+
     /**
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param ABJ_404_Solution_Logging|null $logging
@@ -114,6 +120,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
         $this->noticeState = $noticeState !== null ? $noticeState : $dbCore->noticeState();
         $this->progress = new ABJ_404_Solution_LogsHitsRebuildProgress($this->logger);
         $this->metadata = new ABJ_404_Solution_LogsHitsTableMetadata($dbCore, $this->logger);
+        $this->liveRollup = ABJ_404_Solution_LogsHitsLiveRollup::forDirectUse($dbCore, $this->logger);
         $this->rebuildLock = new ABJ_404_Solution_LogsHitsRebuildLock($dbCore);
         $this->joinHelper = new ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore);
         $this->rebuilder = new ABJ_404_Solution_LogsHitsTableRebuilder(
@@ -175,13 +182,20 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
     /** @inheritDoc */
     public function hitsTableNeedsRebuild() {
         if ($this->progress->hasPending()) { return true; }
-        $storedMaxId = $this->getStoredMaxLogId();
-        $currentMaxId = $this->getMaxLogId();
-        if ($currentMaxId != $storedMaxId) { $this->logger->debugMessage(__FUNCTION__ . " rebuild=yes (max_id changed: stored=$storedMaxId, current=$currentMaxId)"); return true; }
-        $lastUpdated = $this->getLogsHitsTableLastUpdated();
-        if ($lastUpdated !== null) { $age = abj_clock()->now() - $lastUpdated; if ($age > self::HITS_TABLE_MAX_AGE_SECONDS) { $this->logger->debugMessage(__FUNCTION__ . " rebuild=yes (stale: age={$age}s > " . self::HITS_TABLE_MAX_AGE_SECONDS . "s)"); return true; } }
-        $this->logger->debugMessage(__FUNCTION__ . " rebuild=no (max_id=$currentMaxId unchanged, not stale)");
-        return false;
+        $plan = $this->choosePass(ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment()), (int)$this->getMaxLogId());
+        $this->logger->debugMessage(__FUNCTION__ . " plan=$plan");
+        return $plan !== ABJ_404_Solution_LogsHitsPassPolicy::NONE;
+    }
+
+    /**
+     * Which pass the published table needs: a tail while only new rows are missing, a full pass when it is
+     * absent, legacy, unreadable, shrunk or a day since the last one, and nothing when it is current.
+     *
+     * @param array{version:int,max_log_id:int,full_pass_epoch:int|null,generation:string}|null $stamp
+     */
+    private function choosePass(?array $stamp, int $currentMax): string {
+        return ABJ_404_Solution_LogsHitsPassPolicy::choose($stamp, $currentMax, abj_clock()->now(),
+            function (): bool { return $this->liveRollup->canFold(); });
     }
 
     /** @inheritDoc */
@@ -224,6 +238,10 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
             if ($this->noticeState->shouldSkipNonEssentialDbWrites()) { $this->logger->debugMessage(__FUNCTION__ . " skipped due to temporary DB write cooldown."); return false; }
             if (!$this->rebuildLock->acquire()) { $this->logger->debugMessage(__FUNCTION__ . " skipped because rebuild lock is already held."); return false; }
             $result = $this->runRebuildSlice($budget);
+            if ($result === null) {
+                $this->logger->debugMessage(__FUNCTION__ . " skipped because the rollup is current.");
+                return false;
+            }
             if ($result['pending']) {
                 $state = $result['state'];
                 $state['status'] = 'ready';
@@ -239,9 +257,10 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
             $this->renewRebuildLease();
             $this->progress->clear();
             return true;
-        } catch (ABJ_404_Solution_LogsHitsRebuildYield $e) {
+        } catch (ABJ_404_Solution_LogsHitsRebuildYield | ABJ_404_Solution_DatabaseQueryTimeoutException $e) {
             // Admission/recovery can exhaust the request before a SQL unit
-            // starts. Preserve its checkpoint and arm the same continuation.
+            // starts, and a status read made before the first unit can run out
+            // of time. Preserve its checkpoint and arm the same continuation.
             // A yield is the healthy liveness signal of a budgeted drain, not
             // a failure: it is recorded as a durable INFO line (a WARN would
             // read as a fault on every healthy slice, and a debug line is lost
@@ -277,11 +296,18 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
     /**
      * Adopt only an intentionally yielded generation. A dead worker's private
      * scratch is discarded; an already-published generation instead resumes
-     * its idempotent derived-column fan-out.
-     * @return array{refreshed:bool,pending:bool,state:State,elapsed_time:float,error:string}
+     * its idempotent derived-column fan-out. A tail pass has no scratch: a
+     * yielded one is adopted while it still applies, a dead worker's is replanned
+     * from the published table's watermark, which its replay-safe statements make exact.
+     * @return array{refreshed:bool,pending:bool,state:State,elapsed_time:float,error:string}|null
+     *         Null when the rollup is already current and nothing was started.
      */
-    private function runRebuildSlice(ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function runRebuildSlice(ABJ_404_Solution_LogsHitsRebuildBudget $budget): ?array {
         $state = $this->progress->read();
+        if ($state !== null && $this->isTailPhase($state['phase']) && !$this->tailStillApplies($state)) {
+            $this->progress->clear();
+            $state = null;
+        }
         $afterPublication = $state !== null
             && in_array($state['phase'], array('denormalize', 'cleanup', 'complete'), true);
         if ($state !== null && ($state['status'] === 'running' || $afterPublication)) {
@@ -296,15 +322,13 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
             }
         }
         if ($state === null) {
-            // Snapshot acquisition is rebuild work too. Defer before either
-            // bounded aggregate if admission or the preceding read used up
-            // this callback's scheduling window.
-            $budget->timeoutSeconds();
-            $maxId = $this->getMaxLogId();
-            $budget->timeoutSeconds();
-            $minId = $this->getMinLogId();
-            $state = $this->progress->start(array('min_log_id' => $minId, 'max_log_id' => $maxId,
-                'chunk_size' => $this->rebuilder->getHitsRebuildChunkSize($maxId - $minId)));
+            $state = $this->startPass($budget);
+            if ($state === null) {
+                // Nothing to plan: any checkpoint that was just discarded must go with its scratch, or the
+                // rollup would read as pending work forever.
+                $this->progress->clear();
+                return null;
+            }
         }
         $state['status'] = 'running';
         $this->checkpointRebuild($state);
@@ -312,6 +336,44 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
             'state' => $state, 'budget' => $budget,
             'checkpoint' => Closure::fromCallable(array($this, 'checkpointRebuild')),
         ));
+    }
+
+    /**
+     * Snapshot the work the published table needs now. Acquiring the snapshot is rebuild work too, so each
+     * read first defers if the preceding one used up this callback's scheduling window.
+     *
+     * @return State|null Null when the rollup is already current.
+     */
+    private function startPass(ABJ_404_Solution_LogsHitsRebuildBudget $budget): ?array {
+        $budget->timeoutSeconds();
+        $maxId = (int)$this->getMaxLogId();
+        $stamp = ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
+        $plan = $this->choosePass($stamp, $maxId);
+        if ($plan === ABJ_404_Solution_LogsHitsPassPolicy::NONE) { return null; }
+        if ($plan === ABJ_404_Solution_LogsHitsPassPolicy::TAIL && $stamp !== null) {
+            return $this->progress->start(array('min_log_id' => $stamp['max_log_id'] + 1, 'max_log_id' => $maxId,
+                'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE, 'phase' => 'tail_fold'));
+        }
+        $budget->timeoutSeconds();
+        $minId = $this->getMinLogId();
+        return $this->progress->start(array('min_log_id' => $minId, 'max_log_id' => $maxId,
+            'chunk_size' => $this->rebuilder->getHitsRebuildChunkSize($maxId - $minId)));
+    }
+
+    private function isTailPhase(string $phase): bool {
+        return $phase === 'tail_fold' || $phase === 'tail_stamp';
+    }
+
+    /**
+     * Whether a stored tail checkpoint can be continued: it was yielded on purpose (a running one is a dead
+     * worker's), the published table is still the one it started from, and it can still be folded in place.
+     *
+     * @param State $state
+     */
+    private function tailStillApplies(array $state): bool {
+        $stamp = ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
+        return $state['status'] === 'ready' && $stamp !== null && $stamp['version'] === 2
+            && $stamp['max_log_id'] === $state['min_log_id'] - 1 && $this->liveRollup->canFold();
     }
 
     /** @param State $state */

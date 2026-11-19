@@ -100,7 +100,7 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         };
     }
 
-    /** @return array{columns:array<string,bool>,hits_source:array{logs_hits_table:string,comparable_redirect_url:string}|null}|null */
+    /** @return array{columns:array<string,bool>,hits_source:array{logs_hits_table:string,comparable_redirect_url:string,force_requested_url_index:bool}|null}|null */
     private static function passMetadata(
         ABJ_404_Solution_DatabaseCore $dbCore,
         ABJ_404_Solution_Logging $logger,
@@ -125,7 +125,7 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
      * @param array{
      *   ids:array<int,int>,
      *   recompute:bool,
-     *   metadata:array{columns:array<string,bool>,hits_source:array{logs_hits_table:string,comparable_redirect_url:string}|null}
+     *   metadata:array{columns:array<string,bool>,hits_source:array{logs_hits_table:string,comparable_redirect_url:string,force_requested_url_index:bool}|null}
      * } $chunk
      */
     private static function publishChunk(
@@ -197,7 +197,6 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         }
 
         $redirectsTable = $dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        $logsHitsTable = $dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
         $queryError = '';
         $ids = self::nextHitsIds($dbCore, array(
             'redirects_table' => $redirectsTable,
@@ -212,6 +211,56 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
             return array('cursor' => $afterId, 'complete' => true, 'error' => '');
         }
 
+        $updateError = self::writeHitsUpdateForIds(
+            $dbCore,
+            $ids,
+            $beforeQuery,
+            $availability['force_requested_url_index']
+        );
+        if ($updateError !== '') {
+            return array('cursor' => $afterId, 'complete' => false, 'error' => $updateError);
+        }
+        return array('cursor' => (int)max($ids), 'complete' => count($ids) < $limit, 'error' => '');
+    }
+
+    /**
+     * Copy the rollup's hit columns onto exactly these redirects, so a redirect that was just created or
+     * re-pointed shows its URL's hits at once. A redirect whose URL has no rollup row is reset to 0/0.
+     * Degrades like the chunked write-back: no columns, no rollup table or a write block skips silently.
+     *
+     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ_404_Solution_Logging $logger
+     * @param list<int> $ids Positive redirect ids.
+     * @return string The database error, or '' when the write succeeded or was skipped.
+     */
+    public static function writeHitsForRedirectIds(
+        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ_404_Solution_Logging $logger,
+        array $ids
+    ): string {
+        $availability = self::writeHitsAvailability($dbCore, $logger, null);
+        if (!$availability['available'] || empty($ids)) {
+            return $availability['error'];
+        }
+        return self::writeHitsUpdateForIds($dbCore, $ids, null, $availability['force_requested_url_index']);
+    }
+
+    /**
+     * Build and run the rollup-to-redirects UPDATE for a set of redirect ids.
+     *
+     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param list<int> $ids
+     * @param callable():array<string,mixed>|null $beforeQuery
+     * @return string The database error, or ''.
+     */
+    private static function writeHitsUpdateForIds(
+        ABJ_404_Solution_DatabaseCore $dbCore,
+        array $ids,
+        ?callable $beforeQuery,
+        bool $forceRequestedUrlIndex
+    ): string {
+        $redirectsTable = $dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+        $logsHitsTable = $dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
         $canonicalRedirectUrl = "COALESCE(r.canonical_url, CONCAT('/', TRIM(BOTH '/' FROM r.url)))";
         $comparableRedirectUrl = $dbCore->collationHelper()->coerceExpressionToColumnCollation(
             $canonicalRedirectUrl,
@@ -224,13 +273,10 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
                 'logs_hits_table' => $logsHitsTable,
                 'id_clause' => ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses($ids)['aliased'],
                 'comparable_redirect_url' => $comparableRedirectUrl,
+                'force_requested_url_index' => $forceRequestedUrlIndex,
             )
         );
-        $updateError = self::writeHitsUpdate($dbCore, $query, $beforeQuery);
-        if ($updateError !== '') {
-            return array('cursor' => $afterId, 'complete' => false, 'error' => $updateError);
-        }
-        return array('cursor' => (int)max($ids), 'complete' => count($ids) < $limit, 'error' => '');
+        return self::writeHitsUpdate($dbCore, $query, $beforeQuery);
     }
 
     private const WRITE_BACK_CHUNK_SIZE = 1000;
@@ -239,7 +285,7 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param ABJ_404_Solution_Logging $logger
      * @param callable():array<string,mixed>|null $beforeQuery
-     * @return array{available:bool,error:string}
+     * @return array{available:bool,error:string,force_requested_url_index:bool}
      */
     private static function writeHitsAvailability(
         ABJ_404_Solution_DatabaseCore $dbCore,
@@ -249,32 +295,37 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         $error = '';
         if (self::redirectsTableKnownAbsent($dbCore, $beforeQuery, $error)) {
             $logger->debugMessage('writeBackLogsHitsColumnsChunk skipped: redirects table absent.');
-            return array('available' => false, 'error' => '');
+            return array('available' => false, 'error' => '', 'force_requested_url_index' => false);
         }
         if ($error !== '') {
-            return array('available' => false, 'error' => $error);
+            return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
         }
         $columns = ABJ_404_Solution_RedirectsSchemaProbe::columnSet($dbCore, $dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $beforeQuery, $error);
         if ($error !== '') {
-            return array('available' => false, 'error' => $error);
+            return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
         }
         if (!isset($columns['dest_for_view'])) {
             $logger->debugMessage('writeBackLogsHitsColumnsChunk skipped: denorm columns absent (schema drift).');
-            return array('available' => false, 'error' => '');
+            return array('available' => false, 'error' => '', 'force_requested_url_index' => false);
         }
         if ($dbCore->noticeState()->isWriteBlockActive()) {
             $logger->debugMessage('writeBackLogsHitsColumnsChunk skipped: DB write block active (read-only / disk full).');
-            return array('available' => false, 'error' => '');
+            return array('available' => false, 'error' => '', 'force_requested_url_index' => false);
         }
         $error = '';
         if (!ABJ_404_Solution_RedirectsSchemaProbe::tableExists($dbCore, '{wp_abj404_logs_hits}', $beforeQuery, $error)) {
             if ($error !== '') {
-                return array('available' => false, 'error' => $error);
+                return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
             }
             $logger->debugMessage('writeBackLogsHitsColumnsChunk skipped: logs_hits rollup table absent.');
-            return array('available' => false, 'error' => '');
+            return array('available' => false, 'error' => '', 'force_requested_url_index' => false);
         }
-        return array('available' => true, 'error' => '');
+        $logsHitsTable = $dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
+        return array(
+            'available' => true,
+            'error' => '',
+            'force_requested_url_index' => ABJ_404_Solution_RedirectsSchemaProbe::requestedUrlIndexIsOptimizerUsable($dbCore, $logsHitsTable, $beforeQuery),
+        );
     }
 
     /**
@@ -331,6 +382,10 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         $result = $beforeQuery === null
             ? $dbCore->queryAndGetResults($query)
             : $dbCore->queryAndGetResults($query, $queryOptions);
+        if ($beforeQuery !== null) {
+            // A budgeted caller yields on a timeout and resumes this chunk later.
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The redirect id read');
+        }
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
         if ($lastError !== '') {
@@ -380,6 +435,10 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         $result = $beforeQuery === null
             ? $dbCore->queryAndGetResults($query)
             : $dbCore->queryAndGetResults($query, $queryOptions);
+        if ($beforeQuery !== null) {
+            // A budgeted caller yields on a timeout and resumes this chunk later.
+            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The denormalize write');
+        }
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
         if ($lastError !== '') {
@@ -411,7 +470,7 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
      *
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param-out string $error
-     * @return array{logs_hits_table:string,comparable_redirect_url:string}|null
+     * @return array{logs_hits_table:string,comparable_redirect_url:string,force_requested_url_index:bool}|null
      */
     private static function readHitsRollupSource(
         ABJ_404_Solution_DatabaseCore $dbCore,
@@ -430,6 +489,7 @@ class ABJ_404_Solution_RedirectsDenormChunkResolver {
         return array(
             'logs_hits_table' => $logsHitsTable,
             'comparable_redirect_url' => $comparableRedirectUrl,
+            'force_requested_url_index' => ABJ_404_Solution_RedirectsSchemaProbe::requestedUrlIndexIsOptimizerUsable($dbCore, $logsHitsTable),
         );
     }
 
