@@ -35,7 +35,7 @@ class ABJ_404_Solution_AdminRuntimeErrorNotice {
         self::$adminRuntimeErrors[] = $summary;
 
         try {
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             $logger->errorMessage('Admin runtime exception in ' . $hookName . ': ' . $e->getMessage());
         } catch (Throwable $ignored) {
             abj404_logPhpFallback(
@@ -81,6 +81,7 @@ class ABJ_404_Solution_AdminRuntimeErrorNotice {
             '{summary}' => esc_html__('Show details', '404-solution'),
             '{details}' => esc_html($message),
         );
-        echo str_replace(array_keys($replacements), array_values($replacements), $template);
+        // One pass (KD-596): {details} holds the runtime error text and must not be re-scanned for tokens.
+        ABJ_404_Solution_AdminOutput::emit(strtr($template, $replacements));
     }
 }

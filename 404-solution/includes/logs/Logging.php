@@ -38,7 +38,7 @@ class ABJ_404_Solution_Logging {
     }
     /**
      * Return the current singleton instance without consulting the container
-     * or building a new one. Used by `abj_service()` to honor a test-installed
+     * or building a new one. Used by `ABJ_404_Solution_ServiceLocator::get()` to honor a test-installed
      * singleton override (or any other code that has populated `$instance`
      * directly) without forcing the container to cache a stale binding.
      * Mirrors the `peekInstance()` pattern on PluginLogic.
@@ -62,8 +62,8 @@ class ABJ_404_Solution_Logging {
         // `$c->get('logging')` are strictly typed against
         // ABJ_404_Solution_Logging; returning an anonymous double from here
         // would violate that contract and fatal at the call site. Anonymous
-        // doubles still take effect via the abj_service() override gate for
-        // callers that route through abj_service('logging') directly.
+        // doubles still take effect via the ABJ_404_Solution_ServiceLocator::get() override gate for
+        // callers that route through ABJ_404_Solution_ServiceLocator::get('logging') directly.
         if (self::$instance instanceof self) {
             // Drain any pending-errors buffer through the existing logger
             // before returning it, so the textdomain-too-early closure
@@ -136,10 +136,6 @@ class ABJ_404_Solution_Logging {
     private $debugLogFileStore = null;
     /** @var ABJ_404_Solution_DebugLogReader|null */
     private $debugLogReader = null;
-    /** @var ABJ_404_Solution_DebugLogArchiveBuilder|null */
-    private $debugLogArchiveBuilder = null;
-    /** @var ABJ_404_Solution_DeveloperLogMailer|null */
-    private $developerLogMailer = null;
     /** @var ABJ_404_Solution_LoggingMessageWriter|null */
     private $messageWriter = null;
     /** @var ABJ_404_Solution_LoggingCapabilityDiagnostics|null */
@@ -155,7 +151,6 @@ class ABJ_404_Solution_Logging {
     private function getDebugLogFileStore(): ABJ_404_Solution_DebugLogFileStore {
         if ($this->debugLogFileStore === null) {
             $this->debugLogFileStore = new ABJ_404_Solution_DebugLogFileStore(
-                array($this, 'sanitizeLogLine'),
                 ABJ_404_Solution_LoggingStateStore::resolve());
         }
         return $this->debugLogFileStore;
@@ -170,34 +165,13 @@ class ABJ_404_Solution_Logging {
         return $this->debugLogReader;
     }
 
-    /** @return ABJ_404_Solution_DebugLogArchiveBuilder */
-    private function getDebugLogArchiveBuilder(): ABJ_404_Solution_DebugLogArchiveBuilder {
-        if ($this->debugLogArchiveBuilder === null) {
-            $this->debugLogArchiveBuilder = new ABJ_404_Solution_DebugLogArchiveBuilder();
-        }
-        return $this->debugLogArchiveBuilder;
-    }
-
-    /** @return ABJ_404_Solution_DeveloperLogMailer */
-    private function getDeveloperLogMailer(): ABJ_404_Solution_DeveloperLogMailer {
-        if ($this->developerLogMailer === null) {
-            $this->developerLogMailer = new ABJ_404_Solution_DeveloperLogMailer(
-                new ABJ_404_Solution_ErrorEmailBodyFormatter(),
-                $this->getDebugLogArchiveBuilder(),
-                array($this, 'debugMessage'),
-                array($this, 'warn')
-            );
-        }
-        return $this->developerLogMailer;
-    }
-
     /** @return ABJ_404_Solution_LoggingMessageWriter */
     private function getMessageWriter(): ABJ_404_Solution_LoggingMessageWriter {
         if ($this->messageWriter === null) {
             $this->messageWriter = new ABJ_404_Solution_LoggingMessageWriter(
                 array($this, 'getTimestamp'),
                 array($this, 'isDebug'),
-                array($this, 'writeLineToDebugFile'),
+                array($this, 'writeStructuredLine'),
                 self::$storedDebugMessages,
                 array('ABJ_404_Solution_RoutineLoggingBridge', 'trace')
             );
@@ -306,39 +280,94 @@ class ABJ_404_Solution_Logging {
         $this->debugMessage($this->getCapabilityDiagnostics()->format($msg));
     }
 
-    /** Write the line to the debug file.
+    /** Write a raw legacy caller line through the structured debug log, or retain it during an outage.
      *
-     * Sanitizes PII at write-time for GDPR compliance (defense in depth).
-     * Fix for disk space error (reported by 1 user - 2% of errors)
-     * Handles file write failures gracefully to prevent error loops when disk is full.
-     * Uses error suppression and returns status instead of throwing exceptions.
+     * This also covers disk-space failures (originally reported by 1 user, 2% of errors).
+     * The fallback keeps logging failures from looping when a disk is full.
      *
      * @param string $line
-     * @return bool True on success, false on failure
+     * @return bool True when the file or database retained the line.
      */
     function writeLineToDebugFile($line) {
-        $debugFilePath = ABJ_404_Solution_RoutineLoggingBridge::traceAuthorized(
-            'path_resolution',
-            'path_resolution',
-            fn() => $this->getDebugFilePath()
-        );
+        $line = (string)$line;
+        if ($line === '') {
+            return true;
+        }
+        [$level, $context] = $this->structuredFieldsFromLegacyLine($line);
+        return $this->writeLogRecord($level, $line, $context);
+    }
+
+    /** Write exactly one structured normal record through the shared runtime. */
+    public function writeStructuredLine(string $level, string $event): bool {
+        return $this->writeLogRecord($level, $event, []);
+    }
+
+    /** @param array{legacy_import?: true} $context */
+    private function writeLogRecord(string $level, string $event, array $context): bool {
         return ABJ_404_Solution_RoutineLoggingBridge::traceAuthorized(
             'write',
             'write_flush_return',
-            fn() => $this->getDebugLogFileStore()->writeLine((string)$line, $debugFilePath)
+            static function () use ($level, $event, $context): bool {
+                $cause = 'shared runtime log unavailable';
+                $loggingFailure = null;
+                try {
+                    $runtime = ABJ_404_Solution_SharedRuntime::get();
+                    if ($runtime !== null) {
+                        $result = $runtime->log()->write($level, $event, $context);
+                        if ($result->durable()) {
+                            return true;
+                        }
+                        $cause = 'shared runtime log refused the record';
+                    }
+                } catch (Throwable $error) {
+                    $loggingFailure = $error;
+                }
+                if ($loggingFailure !== null) {
+                    $cause = 'shared runtime log threw ' . get_class($loggingFailure) . ' code ' . $loggingFailure->getCode();
+                }
+                $line = isset($context['legacy_import']) ? $event : '(' . strtoupper($level) . '): ' . $event;
+                return self::recordEmergencyLine($line, $cause);
+            }
         );
     }
+
+    /**
+     * Preserve a preformatted caller's timestamp and level using the existing legacy projection.
+     * @return array{string, array{legacy_import?: true}}
+     */
+    private function structuredFieldsFromLegacyLine(string $line): array {
+        if (preg_match(ABJ_404_Solution_LegacyLogHeader::PATTERN, $line, $parts) === 1) {
+            return [strtolower($parts[2]), ['legacy_import' => true]];
+        }
+        return ['info', []];
+    }
     
-    /** Email the log file to the plugin developer.
+    /** When primary logging fails, keep a redacted line or fixed marker within the usual database bounds. */
+    public static function recordEmergencyLine(string $line, string $cause): bool {
+        try {
+            $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
+            $safeLine = $redactor instanceof ABJ_404_Solution_PiiRedactor ? $redactor->redact($line) : null;
+        } catch (Throwable $error) { // allow-silent-catch: only the fixed redaction failure marker can be persisted when masking fails
+            $safeLine = null;
+        }
+        return ABJ_404_Solution_DebugLogFileStore::recordFallbackLine(
+            $safeLine ?? '(ERROR): Emergency log details omitted because PII redaction was unavailable.', $cause);
+    }
+
+    /**
+     * Transfer legacy diagnostic lines through the buffer to the active log.
+     * @param list<string> $lines
+     * @return bool True when the migration can remove its source file.
+     */
+    public function importFallbackLines(array $lines): bool {
+        return ABJ_404_Solution_DebugLogFileStore::importFallbackLines($lines);
+    }
+
+    /**
+     * Queue a developer report for a new error. Advance the existing log
+     * cursor before intake so a failed submission does not replay the line.
      *
-     * Cron-context entry: builds a FeedbackTransport payload from the freshly-
-     * scanned latest-error line plus dedup state, and dispatches via
-     * FeedbackTransport::sendNow() (sync HTTP POST + email fallback). Returns
-     * true iff any transport (HTTP or email) succeeded; the dedup pointer is
-     * advanced before sending so a transport failure does not cause repeated
-     * sends of the same error line on the next cron tick.
-     *
-     * @return bool
+     * @return bool Whether the queue accepted the report.
      */
     function emailErrorLogIfNecessary(): bool {
         return $this->getFeedbackDispatcher()->emailErrorLogIfNecessary();
@@ -349,16 +378,14 @@ class ABJ_404_Solution_Logging {
      * time) and report it as a post-mortem `error` report. Called during daily
      * maintenance for opted-in sites.
      *
-     * @return bool True if a crash beacon was reported.
+     * @return bool True if the crash report was queued.
      */
     function drainCrashBeaconIfNecessary(): bool {
         return $this->getFeedbackDispatcher()->drainCrashBeaconIfNecessary();
     }
 
     /**
-     * Send the weekly status heartbeat when its deterministic cadence is due.
-     * Called during daily maintenance for opted-in sites when no error email
-     * was sent.
+     * Queue a due weekly heartbeat or reconcile a delivered snapshot.
      *
      * @return bool True if a heartbeat was sent successfully.
      */
@@ -366,28 +393,6 @@ class ABJ_404_Solution_Logging {
         return $this->getFeedbackDispatcher()->sendHeartbeatIfDueWeekly();
     }
 
-    /**
-     * Email-fallback for FeedbackTransport when the HTTP POST of an error or
-     * heartbeat report fails. Builds an HTML email body purely from the
-     * FeedbackTransport payload (single source of truth shared with the HTTP
-     * path) and attaches a zip of the current debug log file(s).
-     *
-     * Public because FeedbackTransport::sendNow() invokes it via the service
-     * container for type='error' and type='heartbeat'.
-     *
-     * @param array<string, mixed> $payload FeedbackTransport-built payload.
-     * @return bool True if wp_mail() reported success, false otherwise.
-     */
-    function emailLogFileToDeveloper(array $payload): bool {
-        return $this->getDeveloperLogMailer()->send(
-            $payload,
-            $this->getDebugFilePath(),
-            $this->getDebugFilePathOld(),
-            $this->getZipFilePath(),
-            $this->getDebugFilename()
-        );
-    }
-    
     /** @return array{num: int, line: string|null, total_error_count: int} */
     function getLatestErrorLine(): array {
         return $this->getDebugLogReader()->getLatestErrorLine($this->getDebugFilePath());
@@ -396,6 +401,11 @@ class ABJ_404_Solution_Logging {
     /** @return array<string, mixed> Request-scoped feedback snapshot. */
     function getDebugLogSnapshot(): array {
         return $this->getDebugLogReader()->getSnapshot($this->getDebugFilePath());
+    }
+
+    /** @return list<string> Lines held in the database after a log-file write failure. */
+    public function getBufferedDebugLines(): array {
+        return ABJ_404_Solution_DebugLogReader::bufferedLines();
     }
 
     /** @return string Sanitized support excerpt from the same snapshot. */
@@ -414,7 +424,7 @@ class ABJ_404_Solution_Logging {
      */
     public function sanitizeLogLine($line) {
         /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = function_exists('abj_service_optional') ? abj_service_optional('pii_redactor') : null;
+        $redactor = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('pii_redactor') : null;
         if (!$redactor instanceof ABJ_404_Solution_PiiRedactor) {
             return $line;
         }
@@ -437,36 +447,18 @@ class ABJ_404_Solution_Logging {
     function getDebugFilePathOld(): string {
         return $this->getDebugFilePath() . "_old.txt";
     }
-    
-    /** Return the path to the file that stores the latest error line in the log file.
-     * @return string
-     */
-    function getDebugFilePathSentFile() {
-        return $this->getDebugLogFileStore()->getDebugFilePathSentFile();
-    }
-    
-    /** Return the path to the zip file for sending the debug file. 
-     * @return string
-     */
-    function getZipFilePath() {
-        return $this->getDebugLogFileStore()->getZipFilePath();
-    }
-    
-    /** This is for legacy support. On new installations it creates a directory and returns
-     * a file path. On old installations it moved the old file to the new location. 
-     * If the directory can't be created then it falls back to the old location.
-     * @param string $directory
-     * @param string $filename
-     * @return string
-     */
-    function getFilePathAndMoveOldFile($directory, $filename) {
-        return $this->getDebugLogFileStore()->getFilePathAndMoveOldFile($directory, $filename);
+
+    /** @return string The current archive, or an older exact-name log left by migration. */
+    public function getReadableDebugArchivePath(): string {
+        return $this->getDebugLogFileStore()->findReadableArchive([
+            'active' => $this->getDebugFilePath(),
+            'archive' => $this->getDebugFilePathOld(),
+        ]);
     }
     
     /** @return void */
     function limitDebugFileSize(): void {
         $this->getDebugLogFileStore()->limitDebugFileSize(
-            $this->getDebugFilePathSentFile(),
             $this->getDebugFilePathOld(),
             $this->getDebugFilePath()
         );
@@ -490,7 +482,7 @@ class ABJ_404_Solution_Logging {
     function getDebugFileSize() {
         return $this->getDebugLogFileStore()->getDebugFileSize(
             $this->getDebugFilePath(),
-            $this->getDebugFilePathOld()
+            $this->getReadableDebugArchivePath()
         );
     }
     

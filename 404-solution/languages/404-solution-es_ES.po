@@ -29,9 +29,6 @@ msgstr "Cancelar"
 msgid "Deactivate Plugin"
 msgstr "Desactivar complemento"
 
-msgid "Deactivating"
-msgstr "Desactivando"
-
 msgid "Saving..."
 msgstr "Guardando..."
 
@@ -285,9 +282,6 @@ msgstr "Comentarios enviados correctamente."
 msgid "Note: Feedback email could not be sent."
 msgstr "Nota: El correo de comentarios no pudo ser enviado."
 
-msgid "Thanks for the feedback!"
-msgstr "¡Gracias por los comentarios!"
-
 msgid "All"
 msgstr "Todos"
 
@@ -302,9 +296,6 @@ msgstr "Permitir sugerencias de categorías"
 
 msgid "Allow tag suggestions"
 msgstr "Permitir sugerencias de etiquetas"
-
-msgid "An unknown error has occurred."
-msgstr "Ha ocurrido un error desconocido."
 
 msgid "Apply"
 msgstr "Aplicar"
@@ -537,8 +528,8 @@ msgstr "Error: No se encontró(aron) ID(s) para la solicitud de edición."
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "Error: No se especificó(aron) ID(s) para la acción masiva. (%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "Error: demasiados ID especificados para la acción en lote (máximo %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "Error: demasiados ID especificados para la acción en lote (máximo %1$d). (%2$s)"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "Error: No se importaron registros. Resultado SQL: %s"
@@ -633,8 +624,8 @@ msgstr "Externa"
 msgid "External Page"
 msgstr "Página externa"
 
-msgid "External User Agents - Do Not Log"
-msgstr "Agentes de usuario externos - No registrar"
+msgid "External User Agents - Do Not Capture"
+msgstr "Agentes de usuario externos - No capturar"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "Cadenas de ignorar archivos y carpetas - No procesar"
@@ -823,8 +814,8 @@ msgstr "Confianza de coincidencia"
 msgid "High (≥80%)"
 msgstr "Alto (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "Medio (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "Medio (50 a 79%)"
 
 msgid "Low (<50%)"
 msgstr "Bajo (<50%)"
@@ -834,9 +825,6 @@ msgstr "Manual (sin puntuación)"
 
 msgid "Avg confidence: %s%%"
 msgstr "Confianza promedio: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "Redirección manual — sin puntuación de confianza"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1700,137 +1688,117 @@ msgstr "La reconstrucción del caché N-gram se ha programado y se ejecutará en
 msgid "Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration."
 msgstr "No se pudo programar la reconstrucción del caché N-gram. Por favor, inténtelo de nuevo o verifique su configuración de cron de WordPress."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Desactivar sin comentarios"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "Procesando..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "Antes de desactivar, elija qué sucede con sus datos:"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "Mantener mi redirección (%d)"
 msgstr[1] "Mantener mis redirecciones (%d)"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— los guarda para más tarde si reinstala"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— datos históricos conservados"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "Las tablas de caché siempre se eliminan (se pueden reconstruir)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "¿Qué específicamente no funciona?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "Las redirecciones no se activan/funcionan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "La configuración no se guarda"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "Las páginas de administración muestran errores"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "Las sugerencias no aparecen"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "Conflictos con otros complementos"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "Otro problema (por favor especifique a continuación)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "¿Qué tipo de problema de rendimiento?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "Panel de administración lento"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "Carga lenta de páginas en el frontend"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "Alto uso de base de datos"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "Problemas de memoria"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "Otro (por favor especifique a continuación)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "¿Qué fue confuso?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "La configuración es confusa"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "Demasiadas opciones"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "Documentación poco clara"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "¿A qué complemento está cambiando?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "Nombre del complemento (opcional)"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "Por favor, cuéntenos más (opcional):"
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "¿Cuál es su razón para desactivar?"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "Detalles adicionales (opcional):"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "Cualquier otra información sobre el problema..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "Para seguimiento si es necesario"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "Incluir detalles técnicos (información del sistema + extracto de registro sanitizado) para ayudar a diagnosticar el problema"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "No se pudo enviar el comentario."
 
@@ -2412,7 +2380,7 @@ msgid "OFF"
 msgstr "APAGADO"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
+msgid "Refreshing data in background..."
 msgstr "Actualizando datos en segundo plano..."
 
 #: includes/View.php
@@ -2470,9 +2438,6 @@ msgstr "Se detectó una incompatibilidad de intercalación en la base de datos. 
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "Faltan algunos archivos necesarios del plugin. Por favor, reinstale el paquete del plugin."
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "Contacte a su proveedor de alojamiento. Esto generalmente es causado por una cuota de base de datos, un límite de tablespace o una partición /tmp llena — no necesariamente un disco lleno."
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "Su base de datos está actualmente en modo de solo lectura. Contacte a su proveedor de alojamiento."
@@ -2595,8 +2560,8 @@ msgid "Error opening the file."
 msgstr "Error al abrir el archivo."
 
 #: includes/ImportExportService.php
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "Simulación completada. Redirecciones válidas: %d. Filas no válidas: %d. Total de filas procesadas: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "Simulación completada. Redirecciones válidas: %1$d. Filas no válidas: %2$d. Total de filas procesadas: %3$d."
 
 #: includes/ImportExportService.php
 msgid "Preview issues:"
@@ -2646,30 +2611,15 @@ msgstr "Una tabla temporal de MySQL está dañada, generalmente causada por prob
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "La tabla de registros de 404 Solution está llena. El plugin eliminó automáticamente las 1.000 entradas más antiguas para liberar espacio, pero el registro puede seguir siendo limitado. Contacte con su proveedor de alojamiento sobre el espacio en disco."
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "Una tabla temporal de base de datos está dañada — esto generalmente se debe a un disco lleno o con fallos. Por favor, contacte con su host. (Error de MySQL 1034)"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "La tabla de registros de 404 Solution está llena y no puede aceptar nuevas entradas. Esto generalmente se debe a un disco lleno. Contacte con su proveedor de alojamiento o elimine manualmente la tabla de registros."
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "La caché de permalinks parece vacía después de la reconstrucción — las sugerencias pueden estar degradadas. Intente reconstruirla o compruebe el espacio en disco disponible."
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "La caché de permalinks parece estar vacía. Intente reconstruirla desde la pestaña Herramientas o compruebe que su sitio tenga suficiente espacio en disco."
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "El destino devolvió un error 404 recientemente — la redirección está suspendida hasta que el destino sea restaurado."
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "Se ha producido un tiempo de espera de bloqueo de la base de datos. Si persiste, contacte con su proveedor de alojamiento — otro proceso podría estar manteniendo un bloqueo prolongado."
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "El espacio de tablas InnoDB parece estar agotado. Eliminar datos del complemento NO liberará este espacio. Contacte con su proveedor de alojamiento para ampliar el espacio de tablas InnoDB (ibdata1)."
@@ -2694,9 +2644,6 @@ msgstr "Temporal 307 (preservar método)"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "Permanente 308 (preservar método)"
-
-msgid "Loading chart data…"
-msgstr "Cargando datos del gráfico…"
 
 msgid "Could not load chart data."
 msgstr "No se pudieron cargar los datos del gráfico."
@@ -2830,8 +2777,8 @@ msgstr "Encabezado HTTP"
 msgid "Condition type"
 msgstr "Tipo de condición"
 
-msgid "— Select type —"
-msgstr "— Seleccionar tipo —"
+msgid "Select type"
+msgstr "Seleccionar tipo"
 
 msgid "equals"
 msgstr "igual a"
@@ -2871,6 +2818,9 @@ msgstr "Error: frecuencia de notificación por correo electrónico seleccionada 
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "Error: el límite del resumen debe ser un número mayor o igual a 1"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "Introduce la propiedad de Search Console como una URL HTTP o HTTPS, o con el formato sc-domain:example.com."
 
 msgid "Google Search Console credentials saved."
 msgstr "Credenciales de Google Search Console guardadas."
@@ -2956,8 +2906,8 @@ msgstr "Desconectar"
 msgid "Connected to Google Search Console"
 msgstr "Conectado a Google Search Console"
 
-msgid "Credentials saved — authorization required"
-msgstr "Credenciales guardadas — autorización requerida"
+msgid "Credentials saved, authorization required"
+msgstr "Credenciales guardadas, autorización requerida"
 
 msgid "Authorization failed"
 msgstr "Autorización fallida"
@@ -3081,8 +3031,8 @@ msgstr "Enviado"
 msgid "Plugin"
 msgstr "Complemento"
 
-msgid "404 Solution Digest — %s"
-msgstr "Resumen de 404 Solution — %s"
+msgid "404 Solution Digest: %s"
+msgstr "Resumen de 404 Solution: %s"
 
 msgid "Advanced Options"
 msgstr "Opciones avanzadas"
@@ -3159,8 +3109,8 @@ msgstr "No disponible por razones legales"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "Crear redirección cuando una página se elimina o se envía a la papelera"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "Cuando una página publicada se mueve a la papelera o se elimina permanentemente, se crea una redirección desde la URL antigua a la página de inicio."
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "Cuando una página publicada se mueve a la papelera o se elimina permanentemente, se crea una redirección desde la URL antigua a su elemento superior más cercano: la categoría superior, la página superior o el archivo del tipo de contenido, o a la página de inicio si no existe ninguno de ellos."
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3169,9 +3119,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "Redirigiendo…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "Se le está redirigiendo. Haga clic en el enlace si no se le redirige automáticamente."
 
@@ -3179,14 +3126,14 @@ msgstr "Se le está redirigiendo. Haga clic en el enlace si no se le redirige au
 msgid "Engine Profiles"
 msgstr "Perfiles de motor"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "De forma predeterminada, cuando un visitante llega a una URL 404, se ejecutan todos los métodos de sugerencia: coincidencia de slug, corrección ortográfica, coincidencia de título, búsqueda de contenido, coincidencia de categoría/etiqueta, corrección de URL y alternativa de archivo. Los perfiles de motor le permiten anular esto para secciones específicas de su sitio — elija exactamente qué métodos se ejecutan cuando una URL 404 coincide con un patrón de URL que usted define."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "De forma predeterminada, cuando un visitante llega a una URL 404, se ejecutan todos los métodos de sugerencia: coincidencia de slug, corrección ortográfica, coincidencia de título, búsqueda de contenido, coincidencia de categoría/etiqueta, corrección de URL y alternativa de archivo. Los perfiles de motor le permiten anular esto para secciones específicas de su sitio: elija exactamente qué métodos se ejecutan cuando una URL 404 coincide con un patrón de URL que usted define."
 
 msgid "Example 1:"
 msgstr "Ejemplo 1:"
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "Su tienda está en /products/. La corrección ortográfica funciona bien en las entradas del blog, pero en una sección de productos solo desea la coincidencia exacta de slug y la corrección de URL — las sugerencias ortográficas difusas podrían apuntar al producto incorrecto. Cree un perfil con el patrón de URL /products/* y marque solo \"Coincidencia de slug\" y \"Corrección de URL\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "Su tienda está en /products/. La corrección ortográfica funciona bien en las entradas del blog, pero en una sección de productos solo desea la coincidencia exacta de slug y la corrección de URL: las sugerencias ortográficas difusas podrían apuntar al producto incorrecto. Cree un perfil con el patrón de URL /products/* y marque solo \"Coincidencia de slug\" y \"Corrección de URL\"."
 
 msgid "Example 2:"
 msgstr "Ejemplo 2:"
@@ -3200,8 +3147,8 @@ msgstr "Cómo se aplican los perfiles:"
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "Cada perfil tiene un patrón de URL (p. ej. /products/*) que se compara con la URL 404 entrante."
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "Los perfiles se comprueban en orden de prioridad — el número más bajo se comprueba primero."
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "Los perfiles se comprueban en orden de prioridad: el número más bajo se comprueba primero."
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "El primer perfil cuyo patrón de URL coincida con la URL 404 gana. Solo se ejecutarán los motores que seleccionó en ese perfil."
@@ -3377,8 +3324,8 @@ msgstr "Confirmar importación"
 msgid "Back"
 msgstr "Atrás"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "Se encontraron %d redirección(es) de %s — ¿continuar con la importación?"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "Se encontraron %1$d redirección(es) de %2$s. ¿Continuar con la importación?"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "No se encontraron redirecciones en %s. Nada para importar."
@@ -3430,8 +3377,8 @@ msgstr "Resultado"
 msgid "Not ignored"
 msgstr "No ignorado"
 
-msgid "Matched — request ignored"
-msgstr "Coincidencia — solicitud ignorada"
+msgid "Matched - request ignored"
+msgstr "Coincidencia - solicitud ignorada"
 
 msgid "Found existing redirect"
 msgstr "Redirección existente encontrada"
@@ -3445,8 +3392,8 @@ msgstr "Todas las condiciones cumplidas"
 msgid "Blocked by conditions"
 msgstr "Bloqueado por condiciones"
 
-msgid "Destination unreachable — skipped"
-msgstr "Destino inalcanzable — omitido"
+msgid "Destination unreachable - skipped"
+msgstr "Destino inalcanzable - omitido"
 
 msgid "Matched"
 msgstr "Coincidencia"
@@ -3469,8 +3416,8 @@ msgstr "Página 404 mostrada"
 msgid "Redirected to external URL"
 msgstr "Redirigido a URL externa"
 
-msgid "No redirect — showed 404 page"
-msgstr "Sin redirección — página 404 mostrada"
+msgid "No redirect - showed 404 page"
+msgstr "Sin redirección - página 404 mostrada"
 
 msgid "Engine: %s"
 msgstr "Motor: %s"
@@ -3481,8 +3428,51 @@ msgstr "Redirigido (%s)"
 msgid "Responded with %s"
 msgstr "Respondido con %s"
 
-msgid "Showed 404 page — %s"
-msgstr "Página 404 mostrada — %s"
+msgid "Showed 404 page - %s"
+msgstr "Página 404 mostrada - %s"
+
+msgid "Time budget"
+msgstr "Presupuesto de tiempo"
+
+msgid "Exhausted"
+msgstr "Agotado"
+
+msgid "WordPress URL guess"
+msgstr "Suposición de URL de WordPress"
+
+msgid "Skipped: auto_redirects off"
+msgstr "Omitido: redirecciones automáticas desactivadas"
+
+msgid "Skipped: engine profile/filter"
+msgstr "Omitido: perfil de motor/filtro"
+
+msgid "Ignored self-redirect guess"
+msgstr "Suposición de redirección a sí misma ignorada"
+
+msgid "Matched candidate"
+msgstr "Candidato coincidente"
+
+msgid "Excluded destination: skipped"
+msgstr "Destino excluido: omitido"
+
+msgid "Matched: redirecting"
+msgstr "Coincidencia: redirigiendo"
+
+msgid "Redirect blocked: continued"
+msgstr "Redirección bloqueada: se continuó"
+
+msgid "WordPress canonical"
+msgstr "Canónica de WordPress"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "Página 404 mostrada - destino de redirección no válido"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "No es un 404 - se sirve la página que encontró WordPress"
 
 msgid "Attach PDF report to digest email"
 msgstr "Adjuntar informe PDF al correo de resumen"
@@ -3653,12 +3643,6 @@ msgstr "Gestionado"
 msgid "Dismiss"
 msgstr "Descartar"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "Todo correcto: %d redirecciones activas, ninguna URL necesita atención"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d redirecciones activas: %2$d URL capturadas tienen visitantes recurrentes"
-
 msgid "View"
 msgstr "View"
 
@@ -3699,28 +3683,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "Cargando estado…"
+msgid "Loading redirects..."
+msgstr "Cargando redirecciones..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "Cargando redirecciones…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "Cargando URLs capturadas…"
+msgid "Loading captured URLs..."
+msgstr "Cargando URLs capturadas..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "Cargando registros…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "Cargando…"
+msgid "Loading logs..."
+msgstr "Cargando registros..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "Cargando sección de Google Search Console…"
+msgid "Loading Google Search Console section..."
+msgstr "Cargando sección de Google Search Console..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3798,8 +3774,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "HTTP %d desde el punto final del desarrollador"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "la solicitud nunca llegó al punto final del desarrollador"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress no pudo completar la solicitud al punto de conexión del desarrollador"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3814,8 +3790,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "el transporte HTTP falló por una razón desconocida"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "El respaldo por correo electrónico mediante wp_mail() también falló. Compruebe que este sitio puede enviar correo."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "El envío alternativo con wp_mail() no se confirmó. Comprueba que este sitio puede enviar correo electrónico."
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3825,11 +3801,11 @@ msgstr "No se intentó respaldo por correo electrónico."
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "No se pudo enviar la solicitud de soporte: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "Detalles de privacidad (conservación, vía de borrado, región de procesamiento): %s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "Incluir detalles técnicos (dirección del sitio, información del sistema, número de complementos y un extracto del registro depurado) para ayudar a diagnosticar el problema"
 
@@ -3971,10 +3947,6 @@ msgstr "Error: el valor de borrado de URL recopiladas debe ser un número mayor 
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "Error: el valor de borrado de redirecciones manuales debe ser un número mayor o igual que cero"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "Error: el valor de borrado de registros debe ser un número mayor o igual que cero"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4715,3 +4687,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] No se encontró la tabla de origen de L
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "La base de datos no confirmó una lectura correcta del origen. Revise los datos del plugin de origen y la conexión a la base de datos antes de volver a intentarlo."
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "Actividad por periodo"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "Cada periodo tiene su propia escala. Todas las barras parten de cero."
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "URLs únicas"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "Visitantes únicos"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "Referentes únicos"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "Valores exactos"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "Media (del 50% a menos del 80%)"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "Con puntuación"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "Proporción de los %s registros con puntuación"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "Proporción de los %s registros activos en total"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "Sin puntuación significa que el registro no tiene un valor de confianza guardado, como ocurre con las redirecciones manuales o los errores 404 sin coincidencia. Una puntuación del 0% se considera baja."
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "Las fechas están en UTC. La serie de nuevas capturas usa el mismo recuento diario que las visitas con error 404."
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "Cargando datos del gráfico..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "¿Por qué desactiva el complemento?"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "Se guarda para más tarde si reinstala"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "La tabla temporal de la base de datos %1$s está dañada. (error de MySQL %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "Pida a su proveedor de alojamiento que revise el disco del servidor de la base de datos por si está lleno o falla algún dispositivo."
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "La tabla de la base de datos %1$s está dañada. 404 Solution no la modificará. (error de MySQL %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "Pida a su proveedor de alojamiento que ejecute CHECK TABLE y REPAIR TABLE en %s, o que la restaure desde una copia de seguridad."
+
+msgid "Exclusion options are available after the post is published."
+msgstr "Las opciones de exclusión están disponibles después de publicar la entrada."
+
+msgid "Rebuilding..."
+msgstr "Reconstruyendo la caché..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "El código de redirección \"%1$s\" no es compatible. Use uno de estos: %2$s."
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "Error: No se pudo vaciar la caché de ortografía (%s)."
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "%s URL(s) eliminada(s). El resto sigue en la papelera porque había demasiadas para eliminarlas en una sola solicitud. Haga clic de nuevo en \"Vaciar papelera\" para continuar."
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "La purga se detuvo porque la base de datos informó: %s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "El resto de las redirecciones seleccionadas sigue en su lugar porque había demasiadas para moverlas en una sola solicitud. Ejecute la purga de nuevo para continuar."
+
+msgid "The link you followed has expired. Please try again."
+msgstr "El enlace que has seguido ha caducado. Por favor, inténtalo de nuevo."
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "Solo un administrador de WordPress puede cambiar esta lista."

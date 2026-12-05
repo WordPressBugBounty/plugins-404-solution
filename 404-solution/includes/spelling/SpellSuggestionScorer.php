@@ -126,9 +126,13 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 		$suggestMax = $this->getSuggestMax();
 		$topKScores = $this->makeScoreHeap();
 		$requestedURLCleanedLength = $this->f->strlen($requestedURLCleaned);
+		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
 
-		while (count($likelyMatchIDs) > 0) {
-			$id = array_shift($likelyMatchIDs);
+		foreach ($likelyMatchIDs as $id) {
+			if ($budget !== null && !$budget->hasTimeFor(0.0)) {
+				$budget->markExhausted();
+				return array();
+			}
 			$the_permalink = $likelyMatchIDsAndPermalinks[$id];
 			$thePermalinkStr = is_string($the_permalink) ? $the_permalink : '';
 			$urlParts = parse_url($thePermalinkStr);
@@ -199,8 +203,13 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 		$suggestMax = $this->getSuggestMax();
 		$topKScores = $this->makeScoreHeap();
 		$requestedURLCleanedLength = $this->f->strlen($requestedURLCleaned);
+		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
 
 		foreach ($likelyMatchIDs as $id) {
+			if ($budget !== null && !$budget->hasTimeFor(0.0)) {
+				$budget->markExhausted();
+				return array();
+			}
 			$the_permalink = $this->urlMatcher->getPermalink((int)$id, $rowType);
 			$urlParts = parse_url(is_string($the_permalink) ? $the_permalink : '');
 			if (!is_array($urlParts) || !isset($urlParts['path'])) {
@@ -244,7 +253,7 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 	}
 
 	private function getSuggestMax(): int {
-		$options = abj_service('options_repository')->getOptions();
+		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		$suggestMaxRaw = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ? $options['suggest_max'] : 5;
 		return absint($suggestMaxRaw);
 	}

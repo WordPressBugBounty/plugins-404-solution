@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -56,10 +57,11 @@ class ABJ_404_Solution_ShortCode {
 	
 	/** If we're currently redirecting to a custom 404 page and we are about to show page
 	 * suggestions then update the URL displayed to the user.
+	 * @param string $requestedUrlForRestore The URL the visitor asked for, as the redirect that brought them here recorded it.
 	 * @return void
 	 */
-	static function updateURLbarIfNecessary(): void {
-		self::urlBarUpdater()->updateIfNecessary();
+	static function updateURLbarIfNecessary(string $requestedUrlForRestore = ''): void {
+		self::urlBarUpdater()->updateIfNecessary($requestedUrlForRestore);
 	}
 	
     /**
@@ -70,9 +72,9 @@ class ABJ_404_Solution_ShortCode {
         $localeScope = self::localeScope();
         $didSwitchLocale = $localeScope->switchToFrontendLocale();
         try {
-        $abj404logic = abj_service('plugin_logic');
-        $abj404spellChecker = abj_service('spell_checker');
-        $f = abj_service('functions');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $abj404spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         
         // Attributes
         $atts = shortcode_atts(
@@ -81,7 +83,7 @@ class ABJ_404_Solution_ShortCode {
                 $atts
             );
 
-        $options = abj_service('options_repository')->getOptions();
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
         
         $content = "\n<!-- " . ABJ404_PP . " - Begin 404 suggestions. -->\n";
 
@@ -155,7 +157,7 @@ class ABJ_404_Solution_ShortCode {
         // script run it. Compute is then paid only by a browser that executes
         // the script and will show the result; a scanner or crawler fetching
         // this page costs no spelling-engine run.
-        $publisher = new ABJ_404_Solution_SuggestionPublisher(abj_service('logging'));
+        $publisher = new ABJ_404_Solution_SuggestionPublisher(ABJ_404_Solution_ServiceLocator::get('logging'));
         if ($publisher->openPendingJob($urlRequest)) {
             self::enqueueAsyncPollingScript($urlRequest);
             $content .= self::renderAsyncPlaceholder($urlRequest, $options);
@@ -178,15 +180,13 @@ class ABJ_404_Solution_ShortCode {
      * Whether the current request carries the placeholder's <noscript>
      * fallback opt-in (t_260924_170058_682): a no-JS reader who clicked
      * "Show suggested pages" re-requested this same URL with
-     * abj404_suggest=1. Read through the plugin's standard sanitized
-     * request-input path (wp_unslash then sanitize_text_field), never a raw
-     * superglobal.
+     * abj404_suggest=1. Read from the query string through the shared
+     * request-input reader, never a raw superglobal.
      *
      * @return bool
      */
     private static function isNoscriptSuggestOptIn(): bool {
-        return ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize(
-            ABJ_404_Solution_QueryStringHelper::SUGGEST_OPT_IN_QUERY_ARG, '') === '1';
+        return RequestInput::query()->line(ABJ_404_Solution_QueryStringHelper::SUGGEST_OPT_IN_QUERY_ARG) === '1';
     }
 
     /**
@@ -222,15 +222,15 @@ class ABJ_404_Solution_ShortCode {
             ABJ_404_Solution_SpellChecker $abj404spellChecker, array $options): string {
         $urlSlugOnly = $abj404logic->urlNormalization()->removeHomeDirectory($urlRequest);
 
-        // Try cache first (populated by processRedirect() for existing redirects)
-        $permalinkSuggestionsPacket = $abj404spellChecker->getFromPermalinkCache($urlSlugOnly);
+        // Try the stored result for the scope this page shows first: a result computed for another
+        // scope (the automatic redirect's) may offer categories or tags the page must not show.
+        $suggestOpts = ABJ_404_Solution_SuggestionDisplayOptions::fromOptionsArray($options);
+        $permalinkSuggestionsPacket = $abj404spellChecker->getFromPermalinkCache($urlSlugOnly, $suggestOpts->matchScope());
 
         // If cache miss, compute suggestions
         if (empty($permalinkSuggestionsPacket) || empty($permalinkSuggestionsPacket[0])) {
-            $suggestCatsOpt = isset($options['suggest_cats']) && is_string($options['suggest_cats']) ? $options['suggest_cats'] : '1';
-            $suggestTagsOpt = isset($options['suggest_tags']) && is_string($options['suggest_tags']) ? $options['suggest_tags'] : '1';
             $permalinkSuggestionsPacket = $abj404spellChecker->findMatchingPosts($urlSlugOnly,
-                    $suggestCatsOpt, $suggestTagsOpt);
+                    $suggestOpts->getSuggestCatsString(), $suggestOpts->getSuggestTagsString());
         }
 
         $html = self::suggestionsPresenter()->renderSuggestionsHTML(

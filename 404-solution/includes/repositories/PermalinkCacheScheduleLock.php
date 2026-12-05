@@ -29,7 +29,7 @@ final class ABJ_404_Solution_PermalinkCacheScheduleLock {
      */
     public function acquire(): ?string {
         $lockRow = $this->lockRow();
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue(
             (string)($now + self::TTL_SECONDS)
         );

@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  *
  * Replaces a 7-positional-parameter constructor (criterion 220 Interface
  * Size). Every field is nullable and defaults to null; the consumer keeps
- * its per-field ?? abj_service(...) resolution, its abj_service_optional
+ * its per-field ?? ABJ_404_Solution_ServiceLocator::get(...) resolution, its ABJ_404_Solution_ServiceLocator::optional
  * notFoundResponse path, and the special branch that falls back the
  * viewReadService to a raw contentRepository exposing getRedirectsWithRegEx.
  * Fields are untyped to preserve the constructor's null-tolerant parameters.

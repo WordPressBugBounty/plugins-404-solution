@@ -106,7 +106,7 @@ class ABJ_404_Solution_AdminPaginationLinks {
 
         $totalPages = max(1, (int)ceil(max(0, $numRecords) / $perpage));
         $pageCountKnown = $numRecords >= 0;
-        $reader = abj_service_optional('admin_table_reader');
+        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
         if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
             $paged = 1;
             $totalPages = 1;

@@ -1,7 +1,7 @@
 <script type="text/javascript">
 (function() {
   // Apply theme synchronously to html element to prevent FOUC
-  // This runs immediately when the script executes in <head>, before body is parsed
+  // This runs immediately when the script executes in the document head, before body is parsed
   document.documentElement.setAttribute("data-theme", "{theme}");
 
   // Also apply to body for redundancy (ensures both html and body have the attribute)

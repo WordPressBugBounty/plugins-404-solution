@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -94,14 +96,11 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
             return;
         }
 
-        echo str_replace(
-            array('{settings_url}', '{details}'),
-            array(
-                htmlspecialchars($settingsUrl, ENT_QUOTES, 'UTF-8'),
-                $canShowDetails ? $this->renderDetails($message, $file, $line) : '',
-            ),
-            $templateContent
-        );
+        // One pass (KD-596): the fatal error text in {details} is never re-scanned for {settings_url}.
+        ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+            '{settings_url}' => htmlspecialchars($settingsUrl, ENT_QUOTES, 'UTF-8'),
+            '{details}' => $canShowDetails ? $this->renderDetails($message, $file, $line) : '',
+        )));
     }
 
     /** @return bool */
@@ -160,26 +159,14 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
     }
 
     /**
-     * Best-effort scalar read from request arrays without depending on WP helpers.
+     * One query string value naming the admin screen, '' when absent.
      *
      * @param string $key
      * @return string
      */
     private function getRequestValue(string $key): string {
-        $raw = null;
-        if (array_key_exists($key, $_GET)) {
-            $raw = $_GET[$key];
-        } elseif (array_key_exists($key, $_POST)) {
-            $raw = $_POST[$key];
-        } elseif (array_key_exists($key, $_REQUEST)) {
-            $raw = $_REQUEST[$key];
-        }
-
-        if (!is_scalar($raw)) {
-            return '';
-        }
-
-        return trim((string)$raw);
+        // The query string only: the page and subpage that name the screen travel there.
+        return trim(RequestInput::query()->line($key) ?? '');
     }
 
     /**
@@ -192,11 +179,9 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
             return '';
         }
 
-        return str_replace(
-            array('{error_details}'),
-            array(htmlspecialchars($message . "\n" . $file . ':' . (string)$line, ENT_QUOTES, 'UTF-8')),
-            $templateContent
-        );
+        return strtr($templateContent, array(
+            '{error_details}' => htmlspecialchars($message . "\n" . $file . ':' . (string)$line, ENT_QUOTES, 'UTF-8'),
+        ));
     }
 
     /** @return int */
@@ -215,7 +200,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
             }
         }
 
-        return abj_clock()->now();
+        return ABJ_404_Solution_ServiceLocator::clock()->now();
     }
 
     /** @return bool */

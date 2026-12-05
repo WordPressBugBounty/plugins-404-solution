@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -148,15 +150,15 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         $json = $encoded->json();
         ABJ_404_Solution_RequestPhaseTimeline::noteResponseBytes(strlen($json));
         if (!$scopes->hasCheckpoints()) {
-            echo $json;
+            $encoded->emit();
             ABJ_404_Solution_RequestPhaseTimeline::stamp('echoed');
             return;
         }
         ABJ_404_Solution_AjaxCheckpointLogger::around(
             $scopes->checkpoint(),
             'echo',
-            static function () use ($json) {
-                echo $json;
+            static function () use ($encoded) {
+                $encoded->emit();
             },
             array('bytes' => strlen($json))
         );
@@ -221,7 +223,7 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         if (!$encoded->isDegraded()) {
             return;
         }
-        $logger = function_exists('abj_service') ? abj_service('logging') : null;
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
         if (!is_object($logger)) {
             return;
         }
@@ -274,12 +276,12 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         // after this method terminates the request.
         ABJ_404_Solution_SameSiteRequestCensus::markPhase(
             ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH);
-        $hasFastcgiFinish = function_exists('fastcgi_finish_request');
-        $hasLitespeedFinish = function_exists('litespeed_finish_request');
+        $hasFastcgiFinish = PhpRuntime::isFunctionAvailable('fastcgi_finish_request');
+        $hasLitespeedFinish = PhpRuntime::isFunctionAvailable('litespeed_finish_request');
         // Which function to prefer is decided in one place
         // (ABJ_404_Solution_ResponseDetach), because a second copy of that
         // order drifts and fails silently on exactly the SAPI it protects. The
-        // call itself stays here, wrapped in the checkpoint journaling and the
+        // invocation stays here, wrapped in the checkpoint journaling and the
         // diagnostic A/B skip below that the adapter has no business knowing.
         $finishFunction = ABJ_404_Solution_ResponseDetach::availableFunction();
 
@@ -316,9 +318,9 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         $result = null;
         if (!$abDetachSkipped) {
             if ($finishFunction === 'fastcgi_finish_request') {
-                $result = fastcgi_finish_request();
+                $result = PhpRuntime::finishFastcgiRequest();
             } else if ($finishFunction === 'litespeed_finish_request') {
-                $result = litespeed_finish_request();
+                $result = PhpRuntime::finishLitespeedRequest();
             }
         }
         // In memory only: the "first operation after the SAPI call" rule

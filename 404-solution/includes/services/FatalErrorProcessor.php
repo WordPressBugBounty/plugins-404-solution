@@ -1,13 +1,17 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once __DIR__ . '/../diagnostics/CrashBeaconStore.php';
-
 /**
- * Orchestrates shutdown-time fatal-error handling.
+ * Reacts to a PHP fatal after the shared capture job has recorded it (log, crash
+ * beacon and report belong to the job): the plugin's own diagnostics line, the
+ * time-limit breakdown, the admin-page stash and fallback page, and the AJAX
+ * failure response. Registered as a capture-job fatal observer, so it receives
+ * the job's own snapshot of the fatal and reads no PHP error state itself.
  */
 class ABJ_404_Solution_FatalErrorProcessor {
 
@@ -26,9 +30,6 @@ class ABJ_404_Solution_FatalErrorProcessor {
     /** @var callable */
     private $resourceUsageProvider;
 
-    /** @var ABJ_404_Solution_SystemClock Preallocated while the request is healthy. */
-    private $beaconClock;
-
     /**
      * @param ABJ_404_Solution_ErrorTypeClassifier|null $classifier
      * @param ABJ_404_Solution_ErrorDiagnosticsReporter|null $diagnostics
@@ -37,12 +38,21 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * @param callable|null $resourceUsageProvider returns getrusage()-shaped array or null; injectable for tests
      */
     public function __construct($classifier = null, $diagnostics = null, $adminResponder = null, $ajaxResponder = null, $resourceUsageProvider = null) {
-        $this->beaconClock = new ABJ_404_Solution_SystemClock();
         $this->classifier = $classifier !== null ? $classifier : new ABJ_404_Solution_ErrorTypeClassifier();
         $this->diagnostics = $diagnostics !== null ? $diagnostics : new ABJ_404_Solution_ErrorDiagnosticsReporter();
         $this->adminResponder = $adminResponder !== null ? $adminResponder : new ABJ_404_Solution_AdminFatalErrorResponder();
         $this->ajaxResponder = $ajaxResponder !== null ? $ajaxResponder : new ABJ_404_Solution_AjaxFatalErrorResponder($this->diagnostics);
-        $this->resourceUsageProvider = is_callable($resourceUsageProvider) ? $resourceUsageProvider : array('ABJ_404_Solution_PhpRuntimeCapabilityAdapter', 'resourceUsage');
+        $this->resourceUsageProvider = is_callable($resourceUsageProvider) ? $resourceUsageProvider : array(PhpRuntime::class, 'resourceUsage');
+    }
+
+    /**
+     * The capture job's fatal observer.
+     *
+     * @param array<string,mixed> $fatal The job's snapshot: type, message, file, line.
+     * @return void
+     */
+    public static function observe(array $fatal): void {
+        (new self())->process($fatal);
     }
 
     /**
@@ -57,15 +67,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
         $lasterror = $this->truncateLargeMessage($lasterror);
         $ctx = $this->currentAjaxContext();
 
-        // Crash beacon: for a plugin-scope fatal (including OOM), release the
-        // memory reserve on ALL requests (previously admin-only, which is why a
-        // front-end OOM had no headroom) and write a tiny breadcrumb file FIRST,
-        // before any heavier handling below, so the post-mortem survives even if
-        // a later step in this handler fatals again. Self-contained and best
-        // effort; never throws.
         if ($this->isPluginScopeFatal($lasterror)) {
-            ABJ_404_Solution_ErrorHandler::releaseReservedMemory();
-            $this->captureCrashBeacon($lasterror);
             // A PHP time-limit fatal in our files: put the per-component
             // breakdown in the PHP error log and on the plugin's admin
             // screen, so the component that spent the time is named where
@@ -80,7 +82,6 @@ class ABJ_404_Solution_FatalErrorProcessor {
 
         $isPluginAdminPage = $this->adminResponder->isPluginAdminPageRequest();
         if ($isPluginAdminPage) {
-            ABJ_404_Solution_ErrorHandler::releaseReservedMemory();
             $this->adminResponder->stashAdminFatal($lasterror);
         }
 
@@ -134,7 +135,6 @@ class ABJ_404_Solution_FatalErrorProcessor {
      */
     private function logDefaultFatal(array $lasterror, bool $isPluginAdminPage): void {
         try {
-            $errno = $lasterror['type'];
             $isPluginScopeFatal = $this->isPluginScopeFatal($lasterror);
 
             if (!$isPluginScopeFatal && !$isPluginAdminPage) {
@@ -142,16 +142,16 @@ class ABJ_404_Solution_FatalErrorProcessor {
             }
 
             $extraInfo = "(none)";
-            $ctxDebugInfo = abj_service('request_context')->debug_info;
+            $ctxDebugInfo = ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info;
             if ($ctxDebugInfo !== '') {
                 $extraInfo = stripcslashes(wp_kses_post((string)json_encode($ctxDebugInfo)));
             }
             $elapsedFragment = '';
             $anchor = ABJ_404_Solution_MatchingTimeBudget::resolveAnchor();
             if ($anchor !== null) {
-                $elapsedFragment = ', request_elapsed_s: ' . number_format(abj_clock()->nowFloat() - $anchor, 3, '.', '');
+                $elapsedFragment = ', request_elapsed_s: ' . number_format(ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $anchor, 3, '.', '');
             }
-            $resourceFragment = $this->buildResourceFragment();
+            $resourceFragment = $this->buildResourceFragment($lasterror);
             $contextPrefix = $isPluginScopeFatal
                 ? 'ABJ404-SOLUTION Fatal error handler: '
                 : 'ABJ404-SOLUTION Fatal error handler (plugin admin page, foreign scope): ';
@@ -161,24 +161,11 @@ class ABJ_404_Solution_FatalErrorProcessor {
                 ", \nAdditional info: " . $extraInfo . ", mbstring: " .
                 (extension_loaded('mbstring') ? 'true' : 'false') . $elapsedFragment . $resourceFragment;
 
-            $abj404logging = abj_service('logging');
+            $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($abj404logging != null) {
-                switch ($errno) {
-                    case E_NOTICE:
-                        $serverName = array_key_exists('SERVER_NAME', $_SERVER) ? $_SERVER['SERVER_NAME'] : (array_key_exists('HTTP_HOST', $_SERVER) ? $_SERVER['HTTP_HOST'] : '(not found)');
-                        $whitelist = isset($GLOBALS['abj404_whitelist']) && is_array($GLOBALS['abj404_whitelist'])
-                            ? $GLOBALS['abj404_whitelist'] : array();
-                        if (in_array($serverName, $whitelist, true)) {
-                            $abj404logging->debugMessage($errmsg);
-                        }
-                        break;
-
-                    default:
-                        $abj404logging->errorMessage($errmsg);
-                        break;
-                }
+                $abj404logging->errorMessage($errmsg);
             } else {
-                echo $errmsg;
+                echo esc_html($errmsg);
             }
         } catch (Throwable $ex) {
             abj404_logPhpFallback(
@@ -216,15 +203,16 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * plugin-boot offset. Any fragment may be absent (getrusage() disabled,
      * no boot snapshot, no anchor, no hooks on the stack).
      *
+     * @param array<string,mixed> $lasterror The fatal being processed.
      * @return string
      */
-    private function buildResourceFragment(): string {
+    private function buildResourceFragment(array $lasterror): string {
         $fragment = '';
         $usage = call_user_func($this->resourceUsageProvider);
         $now = self::cpuPair($usage);
         if ($now !== null) {
             $fragment .= ', process_cpu_s: ' . number_format($now[0] + $now[1], 3, '.', '') . ' (user ' . number_format($now[0], 3, '.', '') . ', sys ' . number_format($now[1], 3, '.', '') . ')';
-            $snap = ABJ_404_Solution_ErrorHandler::bootResourceSnapshot();
+            $snap = ABJ_404_Solution_BootResourceSnapshot::read();
             $boot = self::cpuPair($snap['usage']);
             if ($boot !== null) {
                 $du = $now[0] - $boot[0];
@@ -237,7 +225,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
                 }
             }
         }
-        $snap = ABJ_404_Solution_ErrorHandler::bootResourceSnapshot();
+        $snap = ABJ_404_Solution_BootResourceSnapshot::read();
         $anchor = ABJ_404_Solution_MatchingTimeBudget::resolveAnchor();
         if ($snap['wall'] !== null && $anchor !== null) {
             $fragment .= ', plugin_boot_at_s: ' . number_format($snap['wall'] - $anchor, 3, '.', '');
@@ -262,7 +250,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
                 $fragment .= ', wp_hooks: ' . implode('>', $hooks);
             }
         }
-        return $fragment . self::buildTimelineFragment();
+        return $fragment . self::buildTimelineFragment($lasterror);
     }
 
     /**
@@ -273,8 +261,10 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * names are the timeline's bounded [A-Za-z0-9_:] vocabulary. '' before
      * plugin boot or when the timeline class is not loaded; never autoloads
      * from inside the fatal handler.
+     *
+     * @param array<string,mixed> $lasterror The fatal being processed.
      */
-    private static function buildTimelineFragment(): string {
+    private static function buildTimelineFragment(array $lasterror): string {
         if (!class_exists('ABJ_404_Solution_RequestPhaseTimeline', false)
             || ABJ_404_Solution_RequestPhaseTimeline::encode() === '') {
             return '';
@@ -288,7 +278,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
         }
         return ', phase_ms_since_boot: ' . implode('>', $parts)
             . ', plugin_queries: ' . $timeline['db']['n'] . ' (' . $timeline['db']['ms'] . ' ms)'
-            . self::buildTimeBreakdownFragment();
+            . self::buildTimeBreakdownFragment($lasterror);
     }
 
     /**
@@ -297,13 +287,14 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * that spent the time too. '' for every other fatal, or when the
      * reporter never loaded.
      *
+     * @param array<string,mixed> $lasterror The fatal being processed.
      * @return string
      */
-    private static function buildTimeBreakdownFragment(): string {
+    private static function buildTimeBreakdownFragment(array $lasterror): string {
         if (!class_exists('ABJ_404_Solution_TimeLimitFatalReporter', false)) {
             return '';
         }
-        $breakdown = ABJ_404_Solution_TimeLimitFatalReporter::breakdownFor(error_get_last());
+        $breakdown = ABJ_404_Solution_TimeLimitFatalReporter::breakdownFor($lasterror);
         return $breakdown === null ? ''
             : ', time_breakdown: ' . ABJ_404_Solution_TimeLimitReportRenderer::logLine($breakdown);
     }
@@ -342,97 +333,5 @@ class ABJ_404_Solution_FatalErrorProcessor {
             return false;
         }
         return strpos($errfile, $this->pluginFolder()) !== false;
-    }
-
-    /**
-     * Write a crash beacon for a plugin-scope fatal using ONLY the path
-     * precomputed at healthy boot (ABJ_404_Solution_ErrorHandler::precomputeCrashBeaconPath)
-     * plus a preallocated primitive clock. No wp_upload_dir()/options/container resolution here:
-     * this runs in the fatal handler where memory may be exhausted, so it must
-     * not re-enter the failure class it is reporting. Best effort; never throws.
-     *
-     * @param array<string,mixed> $lasterror
-     * @return void
-     */
-    private function captureCrashBeacon(array $lasterror): void {
-        try {
-            // Guarantee headroom for the post-OOM beacon write. Raising
-            // memory_limit inside the shutdown handler is honored by PHP even
-            // after a memory-exhaustion fatal, so the tiny json_encode/fwrite
-            // below cannot itself fail for want of memory (the exact case the
-            // beacon exists to capture). ONLY ever raise (current limit + a
-            // small fixed margin); never lower, and leave an unlimited (-1) or
-            // unparseable limit untouched -- so this can never shrink a healthy
-            // request's budget. Bounded (not unlimited) so a constrained or
-            // shared host is never pushed into an OS-level OOM kill. Complements
-            // the released memory reserve.
-            $currentLimitBytes = $this->currentMemoryLimitBytes();
-            if ($currentLimitBytes > 0) {
-                ABJ_404_Solution_PhpRuntimeCapabilityAdapter::setIni(array(
-                    'directive' => 'memory_limit',
-                    'value' => (string) ($currentLimitBytes + (8 * 1024 * 1024)),
-                ));
-            }
-
-            $path = isset($GLOBALS['abj404_crash_beacon_path']) && is_string($GLOBALS['abj404_crash_beacon_path'])
-                ? $GLOBALS['abj404_crash_beacon_path'] : '';
-            if ($path === '') {
-                return;
-            }
-            $version = defined('ABJ404_VERSION') ? (string)ABJ404_VERSION : '';
-            $pluginRoot = defined('ABJ404_PATH') ? (string)ABJ404_PATH : '';
-            // This primitive-backed clock was allocated at healthy boot.
-            // Do not resolve services or allocate a clock after an OOM.
-            $now = $this->beaconClock->now();
-            $frame = $GLOBALS['abj404_request_failure_frame'] ?? null;
-            $frame = is_array($frame) ? $frame : null;
-            if ($frame !== null) { $frame['terminal_state'] = 'error'; }
-            $requestKind = isset($GLOBALS['abj404_crash_beacon_request_kind'])
-                && is_string($GLOBALS['abj404_crash_beacon_request_kind'])
-                ? $GLOBALS['abj404_crash_beacon_request_kind'] : null;
-            $requestAction = isset($GLOBALS['abj404_crash_beacon_request_action'])
-                && is_string($GLOBALS['abj404_crash_beacon_request_action'])
-                ? $GLOBALS['abj404_crash_beacon_request_action'] : null;
-            $beacon = ABJ_404_Solution_CrashBeacon::fromLastError(
-                $lasterror,
-                $version,
-                $pluginRoot,
-                $now,
-                array(
-                    'failure_frame' => $frame,
-                    'request_kind' => $requestKind,
-                    'request_action' => $requestAction,
-                )
-            );
-            $store = new ABJ_404_Solution_CrashBeaconStore($path);
-            $store->recordIfAbsent($beacon);
-        } catch (\Throwable $e) {
-            abj404_logPhpFallback('crash-beacon-capture', 'capture failed: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Current PHP memory_limit in bytes: -1 for unlimited, 0 when unset or
-     * unparseable, otherwise the positive byte count. Minimal and
-     * dependency-free (no WordPress helpers) so it is safe to call from inside
-     * the fatal handler after a memory-exhaustion fatal.
-     *
-     * @return int
-     */
-    private function currentMemoryLimitBytes(): int {
-        $raw = trim((string) @ini_get('memory_limit'));
-        if ($raw === '') {
-            return 0;
-        }
-        if ($raw === '-1') {
-            return -1;
-        }
-        $value = (int) $raw;
-        switch (strtoupper(substr($raw, -1))) {
-            case 'G': $value *= 1024 * 1024 * 1024; break;
-            case 'M': $value *= 1024 * 1024; break;
-            case 'K': $value *= 1024; break;
-        }
-        return $value > 0 ? $value : 0;
     }
 }

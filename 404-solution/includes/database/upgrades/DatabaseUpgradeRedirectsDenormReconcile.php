@@ -102,7 +102,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         ));
         $timeBudget = (float)$this->getRedirectsDenormReconcileTimeBudgetSec();
         $cursor = $this->readReconcileCursor();
-        $start = abj_clock()->nowFloat();
+        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         if ($deadline !== null) { $timeBudget = min($timeBudget, max(0.0, $deadline - $start)); }
         $totalReconciled = 0;
         if (is_callable(array(ABJ_404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
@@ -120,8 +120,8 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             };
         }
 
-        while ((abj_clock()->nowFloat() - $start) < $timeBudget) {
-            $iterationStart = abj_clock()->nowFloat();
+        while ((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) < $timeBudget) {
+            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextReconcileChunkIds($redirectsTable, $cursor, $requestedLimit);
             if ($ids === null) {
@@ -152,7 +152,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $cursor = (int)max($ids);
             $this->writeReconcileCursor($cursor);
             $totalReconciled += count($ids);
-            $batchSizer->observe($ids, abj_clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($ids, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
             if ($lastChunk) {
                 // Last (partial) chunk drained the table: pass complete, reset.
                 $this->resetReconcileCursor();
@@ -167,7 +167,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $this->logger->infoMessage(sprintf(
                 "reconcileRedirectsDenormColumns: recomputed %d redirect rows in %.2fs.",
                 $totalReconciled,
-                abj_clock()->nowFloat() - $start
+                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
         return $totalReconciled;

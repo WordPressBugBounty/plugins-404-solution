@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -25,7 +27,7 @@ if (!defined('ABSPATH')) {
  *   header cannot be set, and ini_set() returns false for this directive with
  *   "Cannot change zlib.output_compression - headers already sent".
  * - A host with ini_set in disable_functions refuses the second half outright
- *   (see ABJ_404_Solution_PhpRuntimeCapabilityAdapter), which is a live user
+ *   (see PhpRuntime), which is a live user
  *   environment, not a hypothetical one.
  *
  * The outcome is returned rather than discarded because the caller is a
@@ -60,7 +62,7 @@ final class ABJ_404_Solution_ResponseCompressionSuppression {
         // so `!== false` is the test: an empty-string previous value means the
         // directive was already off, which is success, while a loose truthy
         // check would read it as failure.
-        $zlibDisabled = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::setIni(
+        $zlibDisabled = PhpRuntime::setIni(
             array('directive' => 'zlib.output_compression', 'value' => '0')) !== false;
 
         $originServerCompression = PHP_SAPI !== 'litespeed';

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -19,7 +21,14 @@ final class ABJ_404_Solution_HostServerCounterProbe {
      * @return array<string, mixed>
      */
     public static function capture(string $pattern, array $environment): array {
-        $sources = array('$_SERVER' => $_SERVER);
+        $server = RequestInput::server();
+        $serverValues = array();
+        foreach ($server->names() as $name) {
+            if (preg_match($pattern, $name) === 1) {
+                $serverValues[$name] = $server->literal($name);
+            }
+        }
+        $sources = array('$_SERVER' => $serverValues);
         if (($environment['status'] ?? '') === 'available'
                 && is_array($environment['values'] ?? null)) {
             $sources['getenv()'] = $environment['values'];

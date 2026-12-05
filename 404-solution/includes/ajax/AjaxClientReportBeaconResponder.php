@@ -1,6 +1,9 @@
 <?php
 // allow-no-test-found: covered through Ajax_GetPaginationLinks by tests/ClientTransportBeaconTest.php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -32,12 +35,18 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
      *
      * Called only after the same nonce and capability gate every other table
      * request passes, so this is not a new unauthenticated write surface.
+     *
+     * @param RequestSource|null $post The verified POST source the gate returned for this request. Null only from the 4.4.2
+     *     table handler, which asks with the request id alone (see answerReleasedCaller()).
      */
-    public static function respondIfReportOnly(string $requestId): bool {
-        $reader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
-        if ((string)$reader->getPostOrGetSanitize('clientReportOnly', '0') !== '1') {
+    public static function respondIfReportOnly(string $requestId, ?RequestSource $post = null): bool {
+        if ($post === null) {
+            return self::answerReleasedCaller($requestId);
+        }
+        if (ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientReportOnly', '0') !== '1') {
             return false;
         }
+        self::markFrameReportOnly();
         // Which attempt this carrier exists to talk about. Recorded on the
         // branch record rather than merged into the report, because it is a
         // fact about the ENVELOPE: the report is the browser's own bounded,
@@ -45,7 +54,7 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         // truncated or unreadable. A beacon fires only after the final attempt
         // of a request failed, so naming an attempt here is itself a verdict --
         // see ABJ_404_Solution_DiagnosticClientVerdict::condemnedRequestId().
-        $reportedAttemptId = self::reportedAttemptId($reader);
+        $reportedAttemptId = self::reportedAttemptId($post);
         // A beacon fires only after the final attempt of a request failed, so
         // the attempt it names is condemned by the browser's own verdict.
         // Promote its timeline into the durable ledger while it is named.
@@ -55,7 +64,7 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
                 'reason' => ABJ_404_Solution_StrandedRequestLedger::REASON_CLIENT_REPORTED,
             ));
         }
-        $rawThresholdMs = $reader->getPostOrGetSanitize('clientThresholdMs', '0');
+        $rawThresholdMs = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientThresholdMs', '0');
         $thresholdMs = ABJ_404_Solution_ExactInteger::readOr($rawThresholdMs, 0, 0);
         // A beacon reporting a parse failure is the one client verdict that
         // can arrive with debug_mode off (this branch always runs), so it is
@@ -64,7 +73,7 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         // turned the debug setting on. Support report 521 needed exactly this
         // and had nothing.
         $parseFailureAction = ABJ_404_Solution_ClientTransportReport::parseFailureActionInReport(
-            (string)$reader->getPostOrGetSanitize('clientReport', ''));
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientReport'));
         $armedAction = $parseFailureAction !== ''
                 && ABJ_404_Solution_AjaxDiagnosticRequestPolicy::armTraceForClientParseFailure(
                     $parseFailureAction)
@@ -89,6 +98,63 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
             200
         );
         return true;
+    }
+
+    /**
+     * Answer a table request that the 4.4.2 table handler already in memory passed on with the request id alone.
+     *
+     * A request that booted on 4.4.2 while the plugin was being updated runs that release's handler, and this responder is
+     * loaded when the handler reaches it, after the files were swapped. Whenever that happens the released contract validator
+     * and the released endpoint support are in memory too (a current validator would have refused the request at the handler's
+     * first line, and a current support's request reader refuses a released caller), so there is no verified source to take,
+     * no current support to read a field through and no validator that can refuse. The handler has passed the nonce and
+     * capability gate that guards the current call, so this path verifies the same nonce again before it reads anything (the
+     * same check the gate makes, for the same action) and writes nothing: it reads the one report-only flag the way the released
+     * handler reads every field (POST first, then the query string) and, for a beacon, stops the request with an acknowledgement
+     * that says nothing was recorded. The report the beacon carries was journaled by the stage diagnostics the handler began just
+     * before this call; only the attempt promotion, threshold crossing and trace arming are skipped, and the next beacon records
+     * them. A request that is not a beacon, or whose nonce does not verify again, returns false and the released handler goes on.
+     *
+     * Delete with 4.4.2 update support: make $post required and delete this method.
+     */
+    private static function answerReleasedCaller(string $requestId): bool {
+        $post = RequestInput::post();
+        $nonce = $post->line('nonce') ?? RequestInput::query()->line('nonce') ?? '';
+        if (!wp_verify_nonce($nonce, 'abj404_updatePaginationLink')) {
+            return false;
+        }
+        $flag = $post->line('clientReportOnly') ?? RequestInput::query()->line('clientReportOnly') ?? '0';
+        if ($flag !== '1') {
+            return false;
+        }
+        self::markFrameReportOnly();
+        ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('complete');
+        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
+            array(
+                'clientReportReceived' => false,
+                'clientThresholdRecorded' => false,
+                'requestId' => $requestId,
+            ),
+            200
+        );
+        return true;
+    }
+
+    /**
+     * Tag the request's failure frame as report-only, when the frame in memory can carry the tag.
+     *
+     * A request that booted on 4.4.2 while the plugin was being updated holds that release's frame, which has no report-only
+     * flag, and this responder is loaded after the files were swapped: the tag is diagnostic only, so a released frame is left
+     * untagged and the beacon is still answered. The check asks the class in memory rather than trapping the missing method.
+     *
+     * Delete with 4.4.2 update support: call ABJ_404_Solution_RequestFailureFrame::markReportOnly() directly.
+     */
+    private static function markFrameReportOnly(): void {
+        if ((new ReflectionClass('ABJ_404_Solution_RequestFailureFrame'))->hasMethod('markReportOnly')) {
+            ABJ_404_Solution_RequestFailureFrame::markReportOnly();
+        }
     }
 
     private static function recordThresholdCrossing(string $reportedAttemptId, int $thresholdMs, string $recordedByRequestId): void {
@@ -140,12 +206,11 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
      * riding the attempt's own id) and "this client named one we cannot use"
      * are different findings about the client.
      *
-     * @param ABJ_404_Solution_RequestInputNormalizer $reader Docblock-typed only:
-     *   tests substitute request-reader doubles that are not literally that class.
+     * @param RequestSource $post The verified POST source of this request.
      */
-    private static function reportedAttemptId($reader): string {
-        $raw = $reader->getPostOrGetSanitize('reportedAttemptId', '');
-        if (!is_scalar($raw) || (string)$raw === '') {
+    private static function reportedAttemptId(RequestSource $post): string {
+        $raw = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'reportedAttemptId');
+        if ($raw === '') {
             return '';
         }
         return ABJ_404_Solution_AjaxRequestLedger::normalizeId($raw);

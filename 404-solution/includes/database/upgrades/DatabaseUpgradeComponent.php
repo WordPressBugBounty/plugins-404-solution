@@ -60,7 +60,7 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
     /** @var mixed */
     protected $ngramRebuilder;
 
-    /** @var ABJ_404_Solution_CronScheduler|null Optional injected cron scheduler; null falls back to abj_cron_scheduler(). */
+    /** @var ABJ_404_Solution_CronScheduler|null Optional injected cron scheduler; null falls back to ABJ_404_Solution_ServiceLocator::cronScheduler(). */
     protected $cronScheduler;
 
     /**

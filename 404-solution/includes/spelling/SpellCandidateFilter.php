@@ -110,6 +110,9 @@ class ABJ_404_Solution_SpellCandidateFilter {
 	}
 
     /**
+	 * The candidate list for a requested URL, for the categories and tags the caller wants considered.
+	 * The result is stored and remembered under that scope: it answers only a reader asking for the same one.
+	 *
 	 * @param string $requestedURLRaw
 	 * @param string $includeCats
 	 * @param string $includeTags
@@ -117,13 +120,15 @@ class ABJ_404_Solution_SpellCandidateFilter {
 	 */
 	function findMatchingPosts(string $requestedURLRaw, string $includeCats = '1', string $includeTags = '1') {
 
+		$scope = ABJ_404_Solution_SpellingMatchScope::fromFlags($includeCats, $includeTags);
+
 		$entryBudget = ABJ_404_Solution_MatchingTimeBudget::current();
-		if ($entryBudget !== null && $entryBudget->isExhausted()) {
+		if ($entryBudget !== null && !$entryBudget->hasTimeFor(0.0)) {
 			$this->logger->debugMessage("Spell candidates: time budget already exhausted, returning no candidates");
 			return array(array(), 'pages');
 		}
 
-		$options = abj_service('options_repository')->getOptions();
+		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		$excludePagesCount = 0;
 		$excludePagesRaw = isset($options['excludePages[]']) && is_string($options['excludePages[]']) ? $options['excludePages[]'] : '';
 		if (trim($excludePagesRaw) !== '') {
@@ -153,11 +158,11 @@ class ABJ_404_Solution_SpellCandidateFilter {
 		$permalinks = $this->matchOnPosts($permalinks, $requestedURLRaw, $requestedURLCleaned,
 				$fullURLspacesCleaned, $rowType);
 
-		if ($includeTags == "1") {
+		if ($scope->includesTags()) {
 			$permalinks = $this->matchOnTags($permalinks, $requestedURLCleaned, $fullURLspacesCleaned, 'tags');
 		}
 
-		if ($includeCats == "1") {
+		if ($scope->includesCategories()) {
 			$permalinks = $this->matchOnCats($permalinks, $requestedURLCleaned, $fullURLspacesCleaned, 'categories');
 		}
 
@@ -175,9 +180,10 @@ class ABJ_404_Solution_SpellCandidateFilter {
 			$this->logger->debugMessage("Spell candidates: time budget exhausted mid-merge, discarding partial packet");
 			return array(array(), 'pages');
 		}
-		$this->contentRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue);
-		$ctx = abj_service('request_context');
+		$this->contentRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue, $scope);
+		$ctx = ABJ_404_Solution_ServiceLocator::get('request_context');
 		$ctx->permalinks_found = (string)json_encode($returnValue);
+		$ctx->permalinks_found_scope = $scope->key();
 		$ctx->permalinks_kept = (string)json_encode($permalinks);
 
 		return $returnValue;

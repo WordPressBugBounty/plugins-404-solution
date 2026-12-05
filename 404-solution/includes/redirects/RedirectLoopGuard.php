@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -16,6 +18,10 @@ if (!defined('ABSPATH')) {
  * resolved target, and it answers with a destination that terminates, or false
  * meaning "emit no redirect at all".
  *
+ * A destination that does not use http or https (a stored `javascript:` or `data:` address) is refused
+ * before any loop is looked for: no header, meta refresh or script ever carries it. The rule is
+ * {@see ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo()}, shared with every writer.
+ *
  * Four independent loops are recognized, because they are visible in different
  * places:
  *   - The stored-rule chain: same-site destinations lead back to an earlier
@@ -27,6 +33,10 @@ if (!defined('ABSPATH')) {
  *     within the single request being answered, with no cookie involved.
  *   - A repeated source within a short window, even when another owner emits
  *     every other hop. Direct canonical/admin emitters consult this guard too.
+ *
+ * The verdict and what is done about it are separate: {@see self::judge()} answers without acting and
+ * lists what a visit should say about it (a log line, an admin notice for a cycle), and
+ * {@see self::terminatingDestination()} is the verdict plus saying it. A forecast of a visit judges only.
  *
  * Business logic only: no data access, no response writing.
  *
@@ -46,6 +56,9 @@ class ABJ_404_Solution_RedirectLoopGuard {
     /** @var ABJ_404_Solution_RedirectChainWalker|null */
     private $chainWalker;
 
+    /** @var list<array{level: string, message: string, cycle: list<string>}> What the judgement in progress found. */
+    private $findings = array();
+
     /**
      * @param ABJ_404_Solution_Functions|null $functions
      * @param ABJ_404_Solution_Logging|null $logging
@@ -53,27 +66,69 @@ class ABJ_404_Solution_RedirectLoopGuard {
      * @param ABJ_404_Solution_RedirectChainWalker|null $chainWalker
      */
     function __construct($functions = null, $logging = null, $previousRequestCookieTracker = null, $chainWalker = null) {
-        $this->functions = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->previousRequestCookieTracker = $previousRequestCookieTracker !== null
             ? $previousRequestCookieTracker
-            : abj_service('previous_request_cookie_tracker');
+            : ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
         $resolvedChainWalker = $chainWalker !== null ? $chainWalker
-            : (function_exists('abj_service_optional') ? abj_service_optional('redirect_chain_walker') : null);
+            : (class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('redirect_chain_walker') : null);
         $this->chainWalker = $resolvedChainWalker instanceof ABJ_404_Solution_RedirectChainWalker
             ? $resolvedChainWalker : null;
     }
 
     /**
-     * Reduce a destination to one that terminates.
+     * Reduce a destination to one that terminates, and say what was found (a log line, an admin notice).
      *
      * @param array{finalDestination: string, location: string} $request
      * @return string|false a destination that does not loop, or false when no
      *                      redirect can terminate and none should be sent.
      */
     function terminatingDestination(array $request) {
+        $verdict = $this->judge($request);
+        foreach ($verdict['findings'] as $finding) {
+            if ($finding['level'] === 'warn') {
+                $this->logger->warn($finding['message']);
+            } else {
+                $this->logger->infoMessage($finding['message']);
+            }
+            if ($finding['cycle'] !== array() && class_exists('ABJ_404_Solution_WPNotices')) {
+                ABJ_404_Solution_WPNotices::queueRedirectCycle($finding['cycle']);
+            }
+        }
+        return $verdict['destination'];
+    }
+
+    /**
+     * The verdict of {@see self::terminatingDestination()} without saying anything about it: no log line, no
+     * notice. What a visit would say is returned beside the destination, in the order it would say it.
+     *
+     * @param array{finalDestination: string, location: string} $request
+     * @return array{destination: string|false, findings: list<array{level: string, message: string, cycle: list<string>}>}
+     *     destination: as terminatingDestination() returns it. findings: level 'warn' or 'info', the message, and
+     *     the cycle's addresses when the finding is a loop that earns an admin notice (else an empty list).
+     */
+    function judge(array $request): array {
+        $this->findings = array();
+        $destination = $this->terminate($request);
+        $findings = $this->findings;
+        $this->findings = array();
+        return array('destination' => $destination, 'findings' => $findings);
+    }
+
+    /**
+     * @param array{finalDestination: string, location: string} $request
+     * @return string|false
+     */
+    private function terminate(array $request) {
         $finalDestination = $request['finalDestination'];
         $location = $request['location'];
+        if (!ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo($finalDestination)) {
+            // Never name the destination: a stored one is the contents of a record, and a log is not allowed to hold them.
+            $this->finding('warn', 'A redirect was refused: its destination (' . strlen($finalDestination)
+                . ' characters) does not use http or https. Request: ' . (RequestInput::server()->literal('REQUEST_URI') ?? ''));
+            return false;
+        }
         $chainSafeDestination = $this->avoidRedirectChain($finalDestination, $location);
         if ($chainSafeDestination === false) {
             return false;
@@ -98,6 +153,32 @@ class ABJ_404_Solution_RedirectLoopGuard {
     }
 
     /**
+     * @param string $level 'warn' or 'info'.
+     * @param list<string> $cycle The addresses of a loop that earns an admin notice, else none.
+     */
+    private function finding(string $level, string $message, array $cycle = array()): void {
+        $this->findings[] = array('level' => $level, 'message' => $message, 'cycle' => $cycle);
+    }
+
+    /**
+     * The authority (host, and the port when it is not the default) the request being answered was made to.
+     * A process with no HTTP request of its own (WP-CLI, cron, a forecast run from either) has no HTTP_HOST, so
+     * the site's own address stands in for it: a destination spelled as an absolute address on this site is the
+     * address of this site there too, and a loop through it is found as it is in a visit.
+     */
+    private function requestAuthority(): string {
+        $host = RequestInput::server()->literal('HTTP_HOST') ?? '';
+        if ($host !== '') {
+            return $host;
+        }
+        $home = parse_url((string)home_url());
+        if (!is_array($home) || !isset($home['host']) || !is_string($home['host'])) {
+            return '';
+        }
+        return $home['host'] . (isset($home['port']) ? ':' . (int)$home['port'] : '');
+    }
+
+    /**
      * Decision boundary for direct emitters that must not append request query
      * parts (canonical normalization and admin post/action destinations).
      *
@@ -110,8 +191,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
             'finalDestination' => $destination, 'location' => $destination,
         )) !== false;
         if (!$permitted && class_exists('ABJ_404_Solution_WPNotices')) {
-            $source = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-                ? $_SERVER['REQUEST_URI'] : '';
+            $source = RequestInput::server()->literal('REQUEST_URI') ?? '';
             ABJ_404_Solution_WPNotices::queueRedirectCycle(array($source, $destination, $source));
         }
         return $permitted;
@@ -119,26 +199,20 @@ class ABJ_404_Solution_RedirectLoopGuard {
 
     /** @return bool Whether this request's source has become a bounce loop. */
     private function repeatedSource(string $destination): bool {
-        $uri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-            ? $_SERVER['REQUEST_URI'] : '';
+        $uri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         if ($uri === '' || $destination === '') {
             return false;
         }
-        $authority = $this->normalizeAuthority(
-            isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : ''
-        );
+        $authority = $this->normalizeAuthority($this->requestAuthority());
         $sourceKey = $this->urlIdentityKey(array('url' => $uri, 'requestAuthority' => $authority));
         if (!is_object($this->previousRequestCookieTracker)
             || !method_exists($this->previousRequestCookieTracker, 'repeatedRedirectSource')
             || !$this->previousRequestCookieTracker->repeatedRedirectSource($sourceKey)) {
             return false;
         }
-        $path = array($uri, $destination, $uri);
-        $this->logger->warn('A redirect loop was stopped: repeated source within '
-            . ABJ_404_Solution_PreviousRequestCookieTracker::LOOP_WINDOW_SECONDS . ' seconds: ' . $uri);
-        if (class_exists('ABJ_404_Solution_WPNotices')) {
-            ABJ_404_Solution_WPNotices::queueRedirectCycle($path);
-        }
+        $this->finding('warn', 'A redirect loop was stopped: repeated source within '
+            . ABJ_404_Solution_PreviousRequestCookieTracker::LOOP_WINDOW_SECONDS . ' seconds: ' . $uri,
+            array($uri, $destination, $uri));
         return true;
     }
 
@@ -152,13 +226,11 @@ class ABJ_404_Solution_RedirectLoopGuard {
      * @return string|false
      */
     private function avoidRedirectChain(string $finalDestination, string $location) {
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-            ? $_SERVER['REQUEST_URI'] : '';
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         if ($finalDestination === '' || $requestUri === '') {
             return $finalDestination;
         }
-        $authority = isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST'])
-            ? $_SERVER['HTTP_HOST'] : '';
+        $authority = $this->requestAuthority();
         if ($this->targetsCurrentRequest(array(
             'requestUri' => $requestUri, 'authority' => $authority,
             'targets' => array($finalDestination, $location),
@@ -190,11 +262,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
                 $display[] = (string)$part;
             }
         }
-        $message = 'A redirect loop was stopped: ' . implode(' -> ', $display);
-        $this->logger->warn($message);
-        if (class_exists('ABJ_404_Solution_WPNotices')) {
-            ABJ_404_Solution_WPNotices::queueRedirectCycle($display);
-        }
+        $this->finding('warn', 'A redirect loop was stopped: ' . implode(' -> ', $display), $display);
         return false;
     }
 
@@ -236,12 +304,12 @@ class ABJ_404_Solution_RedirectLoopGuard {
         $finalDestNoHome = $this->redirectPathOnly($finalDestination);
         $locationNoHome = $this->redirectPathOnly($location);
         if ($previousRequest == $finalDestNoHome && $previousRequest != $locationNoHome) {
-            $this->logger->infoMessage("Maybe avoided infite redirects to/from: " . $previousRequest);
+            $this->finding('info', "Maybe avoided infite redirects to/from: " . $previousRequest);
             return $location;
         }
 
         if ($previousRequest == $finalDestination) {
-            $this->logger->infoMessage("Avoided infite redirects to/from: " . $previousRequest);
+            $this->finding('info', "Avoided infite redirects to/from: " . $previousRequest);
             return false;
         }
 
@@ -288,11 +356,8 @@ class ABJ_404_Solution_RedirectLoopGuard {
             return $finalDestination;
         }
 
-        $requestAuthority = $this->normalizeAuthority(
-            isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : ''
-        );
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-            ? $_SERVER['REQUEST_URI'] : '';
+        $requestAuthority = $this->normalizeAuthority($this->requestAuthority());
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         if ($requestUri === '') {
             // No request context (CLI, WP-Cron): nothing to compare against.
             return $finalDestination;
@@ -315,7 +380,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
             // The configured target IS the requested URL. Dropping the appended
             // parts cannot help, so emit no redirect and let WordPress answer
             // the request it already resolved.
-            $this->logger->warn('Skipped a redirect whose destination is the URL being requested: ' .
+            $this->finding('warn', 'Skipped a redirect whose destination is the URL being requested: ' .
                 $finalDestination);
             return false;
         }
@@ -323,7 +388,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
         if ($destinationIsRequest) {
             // The appended query/comment part is what turned the target back
             // into the request. Honor the configured destination without it.
-            $this->logger->infoMessage('Dropped the request query string from a redirect destination that ' .
+            $this->finding('info', 'Dropped the request query string from a redirect destination that ' .
                 'would otherwise have pointed back at the request. Destination: ' . $location);
             return $location;
         }

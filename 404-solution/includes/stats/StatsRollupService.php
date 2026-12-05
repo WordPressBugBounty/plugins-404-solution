@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -48,8 +51,8 @@ class ABJ_404_Solution_StatsRollupService {
 
     /** Schedule only; the shared watchdog detaches admin-render continuations. */
     public function schedule(): void {
-        if (!abj_cron_scheduler()->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE, 5)) {
-            $this->logger->warn('Could not schedule statistics continuation: ' . abj_cron_scheduler()->lastFailureDetail());
+        if (!ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE, 5)) {
+            $this->logger->warn('Could not schedule statistics continuation: ' . ABJ_404_Solution_ServiceLocator::cronScheduler()->lastFailureDetail());
         }
         $this->watchdog->armDeferredRebuildIfCronIsNotExecuting();
     }
@@ -57,8 +60,8 @@ class ABJ_404_Solution_StatsRollupService {
     /** Run at most the existing slice/unit/request budgets; AJAX only arms its shutdown callback. */
     public function continueRefresh(): bool {
         if (!$this->hasOutstandingWork() || $this->db->noticeState()->shouldSkipNonEssentialDbWrites()) { return false; }
-        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(abj_clock(), array(
-            'request_started_at' => PHP_SAPI === 'cli' ? null : ($_SERVER['REQUEST_TIME_FLOAT'] ?? null)));
+        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock(), array(
+            'request_started_at' => PHP_SAPI === 'cli' ? null : RequestInput::server()->float('REQUEST_TIME_FLOAT')));
         if (!$this->lease->acquire()) { return false; }
         $state = null;
         try {
@@ -70,15 +73,15 @@ class ABJ_404_Solution_StatsRollupService {
             if ($state === null || $state['phase'] === 'complete') { $state = $this->start($state, $budget); }
             while ($budget->canStart()) {
                 $this->renew();
-                $started = abj_clock()->nowFloat();
+                $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
                 $state = $this->advance($state, $budget);
                 $this->renew();
-                $state['updated_at'] = max($state['created_at'], abj_clock()->now());
+                $state['updated_at'] = max($state['created_at'], ABJ_404_Solution_ServiceLocator::clock()->now());
                 $this->progress->writeRecord($state);
                 $budget->completeUnit();
                 if (function_exists('do_action')) {
                     // Integrations can observe unit timing and cursor progress without log insert work.
-                    do_action('abj404_stats_rollup_unit_completed', $state, (abj_clock()->nowFloat() - $started) * 1000);
+                    do_action('abj404_stats_rollup_unit_completed', $state, (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started) * 1000);
                 }
                 if ($state['phase'] === 'complete') {
                     if ($this->snapshots->pending() !== null) { $this->schedule(); }
@@ -134,20 +137,20 @@ class ABJ_404_Solution_StatsRollupService {
         if ($request === null) { throw new RuntimeException('Statistics request disappeared before admission.', 409); }
         $bounds = $this->storage->sourceBounds($budget);
         $reuse = $previous !== null && $previous['cursor'] <= $bounds['max_id']
-            && abj_clock()->now() - $previous['data_created_at'] < 86400;
+            && ABJ_404_Solution_ServiceLocator::clock()->now() - $previous['data_created_at'] < 86400;
         $generation = $request['generation'];
         $state = array('version' => 2, 'kind' => 'stats_rollup', 'generation' => $generation,
             'data_generation' => $reuse ? $previous['data_generation'] : substr(hash('sha256',
                 ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('stats')), 0, 16),
-            'data_created_at' => $reuse ? $previous['data_created_at'] : abj_clock()->now(),
-            'created_at' => abj_clock()->now(), 'updated_at' => abj_clock()->now(),
+            'data_created_at' => $reuse ? $previous['data_created_at'] : ABJ_404_Solution_ServiceLocator::clock()->now(),
+            'created_at' => ABJ_404_Solution_ServiceLocator::clock()->now(), 'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
             'phase' => $reuse ? 'prune' : 'append', 'step' => 0,
             'cursor' => $reuse ? $previous['cursor'] : 0, 'high_water' => $bounds['max_id'],
             'min_id' => $bounds['min_id'], 'oldest' => $bounds['oldest'],
             'oldest_count' => $reuse ? $previous['oldest_count'] : $bounds['oldest_count'],
             'audit_after' => 0,
             'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE,
-            'window_end' => 0, 'thresholds' => $this->reads->computePeriodicThresholds(abj_clock()->now()),
+            'window_end' => 0, 'thresholds' => $this->reads->computePeriodicThresholds(ABJ_404_Solution_ServiceLocator::clock()->now()),
             'timezone' => ABJ_404_Solution_SiteTimezone::resolve()->getName(), 'data' => array('periods' => array()));
         foreach ($request['extra_thresholds'] ?? array() as $threshold) {
             if (is_int($threshold) && $threshold >= 0) { $state['thresholds']['since_' . $threshold] = $threshold; }
@@ -199,7 +202,7 @@ class ABJ_404_Solution_StatsRollupService {
             }
             // Only a publication option switches readers; the old payload survives the shadow rebuild.
             $state['data_generation'] = substr(hash('sha256', ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('shadow')), 0, 16);
-            $state['data_created_at'] = abj_clock()->now();
+            $state['data_created_at'] = ABJ_404_Solution_ServiceLocator::clock()->now();
             $state['cursor'] = 0; $state['phase'] = 'append';
             $state['window_end'] = min($state['high_water'], $state['chunk_size']);
         } else {
@@ -215,7 +218,7 @@ class ABJ_404_Solution_StatsRollupService {
      */
     private function append(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
         if ($state['cursor'] >= $state['high_water']) { $state['phase'] = 'count'; $state['step'] = 0; return $state; }
-        $started = abj_clock()->nowFloat();
+        $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $this->storage->appendUnit($state, $budget);
         if (++$state['step'] === 6) {
             $state['cursor'] = $state['window_end']; $state['step'] = 0;
@@ -223,7 +226,7 @@ class ABJ_404_Solution_StatsRollupService {
             $state['window_seconds'] = 0.0;
             $state['window_end'] = min($state['high_water'], $state['cursor'] + $state['chunk_size']);
         } else {
-            $state['window_seconds'] = max($state['window_seconds'] ?? 0.0, abj_clock()->nowFloat() - $started);
+            $state['window_seconds'] = max($state['window_seconds'] ?? 0.0, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
         }
         return $state;
     }
@@ -250,13 +253,12 @@ class ABJ_404_Solution_StatsRollupService {
      */
     private function redirects(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
         $scan = $this->redirectScan($state);
-        $started = abj_clock()->nowFloat();
-        $window = $this->reads->readDashboardRedirectWindow($this->db->doTableNameReplacements('{wp_abj404_redirects}'),
-            array('after_id' => $scan['cursor'], 'rows' => $scan['chunk_size'], 'timeout' => $budget->timeoutSeconds()));
+        $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $window = $this->readRedirectWindow($scan, ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget));
         foreach ($window['sums'] as $key => $sum) { $scan['sums'][$key] = ($scan['sums'][$key] ?? 0) + $sum; }
         if ($window['rows'] >= $scan['chunk_size']) {
             $scan['cursor'] = $window['last_id'];
-            $scan['chunk_size'] = $budget->nextLogChunkSize($scan['chunk_size'], abj_clock()->nowFloat() - $started);
+            $scan['chunk_size'] = $budget->nextLogChunkSize($scan['chunk_size'], ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
             $state['redirect_scan'] = $scan;
             return $state;
         }
@@ -265,6 +267,36 @@ class ABJ_404_Solution_StatsRollupService {
         unset($state['redirect_scan']);
         $state['phase'] = 'publish';
         return $state;
+    }
+
+    /**
+     * One window of the redirect totals, asked of the reads repository in memory.
+     *
+     * KD-565: the window's statement timeout travels inside an array, where no signature records its type. The 4.4.2 reads
+     * repository (the released view read service and the released statistics controllers build one, so a request that booted
+     * before a plugin update holds it) reads that field as int seconds and ends in a TypeError on a StatementTimeout. The
+     * released repository is told apart by the one signature that differs between the releases:
+     * readDashboardRedirectAggregate() lost its int $timeout parameter when the windows took over the budget. The
+     * released window gets the seconds the budget left for this statement, never the 4 second kill the released rollup
+     * passed (owner, 2026-11-18: measure and shrink, never short-kill).
+     *
+     * Delete with 4.4.2 update support: call readDashboardRedirectWindow() with the StatementTimeout directly again.
+     *
+     * @param array{cursor:int,chunk_size:int,sums:array<string,int>} $scan
+     * @return array{sums:array<string,int>,rows:int,last_id:int}
+     */
+    private function readRedirectWindow(array $scan, ABJ_404_Solution_StatementTimeout $timeout): array {
+        $table = $this->db->doTableNameReplacements('{wp_abj404_redirects}');
+        $releasedReads = (new ReflectionMethod($this->reads, 'readDashboardRedirectAggregate'))->getNumberOfParameters() > 1;
+        if (!$releasedReads) {
+            return $this->reads->readDashboardRedirectWindow($table,
+                array('after_id' => $scan['cursor'], 'rows' => $scan['chunk_size'], 'timeout' => $timeout));
+        }
+        // Reflection, not a direct call: the released window array carries the int, which the current signature rejects.
+        /** @var array{sums:array<string,int>,rows:int,last_id:int} $window */
+        $window = (new ReflectionMethod($this->reads, 'readDashboardRedirectWindow'))->invoke($this->reads, $table,
+            array('after_id' => $scan['cursor'], 'rows' => $scan['chunk_size'], 'timeout' => $timeout->seconds()));
+        return $window;
     }
 
     /**

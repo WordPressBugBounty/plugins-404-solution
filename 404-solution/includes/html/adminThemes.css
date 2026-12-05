@@ -1157,3 +1157,26 @@ html[data-theme="obsidian"] .abj404-loading-overlay,
 body[data-theme="obsidian"] .abj404-loading-overlay {
   background: rgba(12, 15, 19, 0.8) !important;
 }
+
+/* Statistics chart colors shared by CSS and Chart.js. */
+.abj404-statistics {
+  /* allow-hardcoded-color: the approved Statistics palette encodes chart series and is scoped to this page. */
+  --abj404-stats-not-found: #eb6834;
+  --abj404-stats-redirect: #2a78d6;
+  --abj404-stats-capture: #6250d6;
+  --abj404-stats-auto-temp: #1baf7a;
+  --abj404-stats-manual-temp: #e87ba4;
+  --abj404-stats-high: #008300;
+  --abj404-stats-medium: #eda100;
+  --abj404-stats-low: #e34948;
+  --abj404-stats-unscored: #a7aaad;
+}
+
+[data-theme="obsidian"] .abj404-statistics,
+[data-theme="neon"] .abj404-statistics {
+  /* allow-hardcoded-color: these chart series need lighter marks against dark plot surfaces. */
+  --abj404-stats-not-found: #fa9064;
+  --abj404-stats-redirect: #68aeff;
+  --abj404-stats-capture: #a79afa;
+  --abj404-stats-high: #55bb69;
+}

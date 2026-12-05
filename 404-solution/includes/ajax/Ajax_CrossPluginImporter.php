@@ -21,23 +21,22 @@ class ABJ_404_Solution_Ajax_CrossPluginImporter {
 
     /** @return void */
     public static function handlePreview(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-cross-plugin-preview')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_crossPluginPreview');
+        if ($post === null
+            || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-cross-plugin-preview', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_crossPluginPreview');
-
         $allowedSources = array('rankmath', 'yoast', 'aioseo', 'safe-redirect-manager', 'redirection');
-        $source = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'import_source'));
+        $source = $post->line('import_source') ?? '';
 
         if ($source === '' || !in_array($source, $allowedSources, true)) {
             wp_send_json_error(array('message' => __('Invalid source plugin.', '404-solution')));
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $redirectsRepository = abj_service('redirects_repository');
-        $logger = abj_service('logging');
+        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $importer = new ABJ_404_Solution_CrossPluginImporter($redirectsRepository, $logger);
 
         // Count-only path: never materializes the full row set (see

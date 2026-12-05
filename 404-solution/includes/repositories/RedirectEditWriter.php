@@ -113,7 +113,9 @@ final class ABJ_404_Solution_RedirectEditWriter {
                 'type' => (int)$update->getType(),
                 'source' => $prepared['sourceURL'],
                 'destination' => $update->getDestination(),
-                'disabled' => 0,
+                // An edit keeps the row where it is: a trashed row stays trashed, and a row out of service
+                // cannot close a cycle (Restore admits it again when it comes back).
+                'disabled' => ABJ_404_Solution_ExactInteger::readOr($storedRow['disabled'] ?? null, 0, 0),
                 'code' => (int)$update->getCode(),
                 'excludedRedirectId' => $idForUpdate,
                 'queryMode' => $prepared['queryMode'],
@@ -136,18 +138,18 @@ final class ABJ_404_Solution_RedirectEditWriter {
                 'table' => $redirectsTable,
                 'changes' => $prepared['changes'],
                 'canonicalUrl' => $this->canonicalUrlForLiveSchema($prepared['sourceURL']),
+                // The locked row came from SELECT *, including nullable live columns.
+                'hasRegexScope' => array_key_exists('regex_scope', $storedRow),
             )
         );
         $updateResult = $this->core->queryAndGetResults($statement->sql() . ' AND ' . ($this->ownershipPredicate)(), array('query_params' => $statement->params()));
-        $updateError = isset($updateResult['last_error']) && is_string($updateResult['last_error']) ? $updateResult['last_error'] : '';
-        if ($updateError !== '') {
+        if (ABJ_404_Solution_DatabaseMutationResultValidator::databaseErrorOf($updateResult) !== '') {
             // queryAndGetResults() already logged this (centralized DAO error
             // handler) -- reject before any downstream cache invalidation /
             // denorm recompute runs against a row that may not have changed.
             return 'db_update_failed';
         }
-        if (!array_key_exists('query_succeeded', $updateResult) || $updateResult['query_succeeded'] !== true
-                || (array_key_exists('timed_out', $updateResult) && $updateResult['timed_out'] !== false)) {
+        if (!ABJ_404_Solution_DatabaseMutationResultValidator::confirms($updateResult)) {
             // A native false return can follow a committed write. Invalidate
             // conservatively, but do not acknowledge the edit or run count /
             // denormalization work from an unconfirmed mutation.
@@ -159,14 +161,14 @@ final class ABJ_404_Solution_RedirectEditWriter {
             return 'Redirect graph lock lost: database connection changed during admission or mutation.';
         }
 
-        return $this->lifecycle->completeAdmittedEdit(array(
+        $this->lifecycle->completeAdmittedEdit(array(
             'id' => absint($idForUpdate),
             'before' => $before,
             'storedRow' => $storedRow,
             'newSourceUrl' => $prepared['sourceURL'],
             'status' => $statusType,
-            'ownership' => ($this->ownershipPredicate)(),
         ));
+        return '';
     }
 
     /**

@@ -68,7 +68,7 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
 
     /**
      * @param ABJ_404_Solution_PluginLogic $pluginLogic
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepository
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
      * @param ABJ_404_Solution_Logging $logging
      * @param ABJ_404_Solution_Functions $functions
      * @param ABJ_404_Solution_SpellChecker $spellChecker
@@ -77,6 +77,10 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
      * @param ABJ_404_Solution_NotFoundResponseService|null $notFoundResponse
      * @param ABJ_404_Solution_RequestIgnoreNormalizer|null $requestIgnoreNormalizer
      * @param ABJ_404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
+     * @param ABJ_404_Solution_FrontendPipelineOverrides|null $overrides The collaborators added after the ten above,
+     *     named one by one; null (or none()) is the site's own for each. The ten above stay positional and in this
+     *     order because a request that runs while the plugin updates can still hold the previous release's
+     *     connector, which builds this class with exactly those ten.
      */
     function __construct(
         $pluginLogic,
@@ -88,18 +92,20 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
         $logsRepository,
         $notFoundResponse,
         $requestIgnoreNormalizer,
-        $previousRequestCookieTracker
+        $previousRequestCookieTracker,
+        ?ABJ_404_Solution_FrontendPipelineOverrides $overrides = null
     ) {
+        $overrides = $overrides ?? ABJ_404_Solution_FrontendPipelineOverrides::none();
         $this->logging = $logging;
         $this->functions = $functions;
 
         $adapters = new ABJ_404_Solution_FrontendLegacyAdapters();
         $this->notFoundResponse = $adapters->resolveNotFoundResponse($notFoundResponse);
-        $normalizerLogsRepo = ($logsRepository instanceof ABJ_404_Solution_LogsRepositoryInterface) ? $logsRepository : null;
+        $normalizerLogsRepo = ($logsRepository instanceof ABJ_404_Solution_LogWriteInterface) ? $logsRepository : null;
         $this->requestIgnoreNormalizer = $adapters->resolveRequestIgnoreNormalizer(
             $requestIgnoreNormalizer,
             new ABJ_404_Solution_RequestIgnoreNormalizerDependencies(
-                abj_service('options_repository'),
+                ABJ_404_Solution_ServiceLocator::get('options_repository'),
                 $functions,
                 $logging,
                 $redirectsRepository,
@@ -110,14 +116,14 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
         $this->previousRequestCookieTracker = $adapters->resolvePreviousRequestCookieTracker($previousRequestCookieTracker, $logging);
         $this->logsRepository = $adapters->resolveLogsRepository($logsRepository, $redirectsRepository);
 
-        $this->trace = new ABJ_404_Solution_FrontendPipelineTrace();
+        $this->trace = $overrides->trace() ?? new ABJ_404_Solution_FrontendPipelineTrace();
         $this->exclusionPolicy = new ABJ_404_Solution_RedirectExclusionPolicy();
         $this->matchingEngineOrchestrator = new ABJ_404_Solution_MatchingEngineOrchestrator(
             $matchingEngines,
             $logging,
             $this->exclusionPolicy
         );
-        $this->candidateEvaluator = new ABJ_404_Solution_RedirectCandidateEvaluator($redirectsRepository);
+        $this->candidateEvaluator = new ABJ_404_Solution_RedirectCandidateEvaluator($redirectsRepository, $overrides->deadDestinationChecker());
         $this->telemetry = new ABJ_404_Solution_FrontendPipelineTelemetry($logging, $functions);
         $this->hitRecorder = new ABJ_404_Solution_FrontendHitRecorder($this->logsRepository);
         $this->runtimeOptions = new ABJ_404_Solution_FrontendRuntimeOptions();
@@ -133,7 +139,7 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
             $redirectsRepository,
             $logging,
             $functions,
-            $spellChecker,
+            new ABJ_404_Solution_RegexRedirectLookup($spellChecker, $this->candidateEvaluator),
             $this->notFoundResponse,
             $this->previousRequestCookieTracker,
             $this->telemetry,
@@ -154,7 +160,9 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
         $this->canonicalPaginationRedirect = new ABJ_404_Solution_CanonicalPaginationRedirect(
             $redirectsRepository,
             $logging,
-            $this->hitRecorder
+            $this->hitRecorder,
+            $this->notFoundResponse,
+            $overrides->canonicalUrlResolver()
         );
         $this->dbVersionRecovery = new ABJ_404_Solution_FrontendDbVersionRecovery($pluginLogic, $logging);
     }

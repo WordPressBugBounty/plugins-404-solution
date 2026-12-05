@@ -57,7 +57,7 @@ class ABJ_404_Solution_LogRetentionRepository {
      */
     public function trimOldestLogsToCount(int $targetKeep, array $limits = array()): array {
         if ($targetKeep < 0) {
-            throw new InvalidArgumentException('Invalid targetKeep=' . $targetKeep . '; expected an integer greater than or equal to 0.');
+            throw new InvalidArgumentException('Invalid targetKeep=' . \esc_html((string)$targetKeep) . '; expected an integer greater than or equal to 0.');
         }
         $limits = $this->querySession->begin($limits);
 

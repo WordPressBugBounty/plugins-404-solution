@@ -31,7 +31,7 @@ class ABJ_404_Solution_View_Suggestions {
 	 * @param ABJ_404_Solution_Functions|null $functions String utilities
 	 */
 	public function __construct($functions = null) {
-		$this->f = $functions !== null ? $functions : abj_service('functions');
+		$this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
 	}
 
 	/** @return self */
@@ -48,18 +48,7 @@ class ABJ_404_Solution_View_Suggestions {
      * @return string
      */
     function getAdminOptionsPage404Suggestions($options) {
-        $options = array_merge(array(
-            'suggest_cats' => '0',
-            'suggest_tags' => '0',
-            'update_suggest_url' => '0',
-            'suggest_max' => '5',
-            'suggest_title' => '',
-            'suggest_before' => '',
-            'suggest_after' => '',
-            'suggest_entrybefore' => '',
-            'suggest_entryafter' => '',
-            'suggest_noresults' => '',
-        ), $options);
+        $options = array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
         
         // Suggested Alternatives Options
         $selectedSuggestCats = "";

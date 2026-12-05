@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -57,13 +59,20 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $rawIds = $_POST['idnum'] ?? null;
-        if (!is_array($rawIds)) {
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. That call carries no verified request, so the handler takes the
+    // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        if ($post === null) {
+            return '';
+        }
+        $rawIds = $post->lines('idnum');
+        if ($rawIds === null) {
             $this->parent->getLogger()->debugMessage(
                 "No ID(s) specified for bulk action: " . esc_html($action));
-            echo sprintf(__("Error: No ID(s) specified for bulk action. (%s)", '404-solution'),
-                esc_html($action));
+            /* translators: %s: the bulk action that was requested. */
+            echo esc_html(sprintf(__("Error: No ID(s) specified for bulk action. (%s)", '404-solution'), $action));
             return '';
         }
         $requestedCount = count($rawIds);
@@ -71,17 +80,16 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
             $this->parent->getLogger()->debugMessage(
                 "Too many ID(s) specified for bulk action (" . $requestedCount .
                 ", max " . self::MAX_BULK_ACTION_IDS . "): " . esc_html($action));
-            echo sprintf(
-                __("Error: Too many ID(s) specified for bulk action (maximum %d). (%s)", '404-solution'),
-                self::MAX_BULK_ACTION_IDS, esc_html($action));
+            echo esc_html(sprintf(
+                /* translators: 1: the maximum number of IDs per bulk action. 2: the bulk action that was requested. */
+                __("Error: Too many ID(s) specified for bulk action (maximum %1\$d). (%2\$s)", '404-solution'),
+                self::MAX_BULK_ACTION_IDS, $action));
             return '';
         }
         $ids = array();
         foreach ($rawIds as $rawId) {
-            if (is_scalar($rawId)) {
-                $id = ABJ_404_Solution_ExactInteger::readOr($rawId, 1, 0);
-                if ($id > 0) { $ids[] = $id; }
-            }
+            $id = ABJ_404_Solution_ExactInteger::readOr($rawId, 1, 0);
+            if ($id > 0) { $ids[] = $id; }
         }
         $message = $this->doBulkAction($action, $ids);
         return $message;
@@ -124,27 +132,52 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
 
         } else if ($action == "bulk_trash_delete_permanently") {
             $count = 0;
+            $refusals = array();
             foreach ($ids as $id) {
-                $redirectsRepo->deleteRedirect(absint($id));
-                $count ++;
+                $error = $redirectsRepo->deleteRedirect(absint($id));
+                if ($error === '') {
+                    $count ++;
+                } else {
+                    $refusals[] = $error;
+                }
             }
             $message = $count . " " . __('URL(s) deleted', '404-solution');
+            if (!empty($refusals)) {
+                $message .= ' ' . $this->refusalsNotice($refusals);
+            }
 
         } else if ($action == "bulktrash") {
             $count = 0;
+            $refusals = array();
             foreach ($ids as $id) {
                 $s = $redirectsRepo->moveRedirectsToTrash($id, 1);
                 if ($s == "") {
                     $count ++;
+                } else {
+                    $refusals[] = $s;
                 }
             }
             $message = $count . " " . __('URL(s) moved to trash', '404-solution');
+            if (!empty($refusals)) {
+                $message .= ' ' . $this->refusalsNotice($refusals);
+            }
 
         } else {
             $logger->errorMessage("Unrecognized bulk action: " . esc_html($action));
-            echo sprintf(__("Error: Unrecognized bulk action. (%s)", '404-solution'), esc_html($action));
+            /* translators: %s: the bulk action that was requested. */
+            echo esc_html(sprintf(__("Error: Unrecognized bulk action. (%s)", '404-solution'), $action));
         }
         return $message;
+    }
+
+    /**
+     * The reasons the rows that did not change were refused, for the notice that counts the rows that did.
+     *
+     * @param array<int, string> $refusals One error text per refused row, as the repository returned it.
+     * @return string The distinct reasons, escaped for display.
+     */
+    private function refusalsNotice(array $refusals): string {
+        return implode(' | ', array_map('esc_html', array_unique($refusals)));
     }
 
     private function isStatusOrRestoreAction(string $action): bool {

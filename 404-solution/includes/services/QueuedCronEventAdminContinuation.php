@@ -72,6 +72,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
     /** @var int|null Exact event admitted by this request. */
     private $eventTimestamp = null;
     private bool $daily;
+    private bool $consumeBefore;
 
     /**
      * @param array{hook:string,lockKey:string,label:string,
@@ -79,7 +80,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
      * cron:ABJ_404_Solution_CronScheduler,logger:ABJ_404_Solution_Logging,
      * pending:callable():bool,
      * slice:callable(float):array{complete:bool,progressed:bool},
-     * describe?:callable():array<string,mixed>,args?:list<string|int>,daily?:bool} $options
+     * describe?:callable():array<string,mixed>,args?:list<string|int>,daily?:bool,consumeBefore?:bool} $options
      *   `pending` reports whether real persisted state still needs this work;
      *   `slice` runs it until the absolute deadline it receives (clock
      *   nowFloat seconds) under the lock, and reports real completion;
@@ -100,6 +101,7 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
         $this->slice = $options['slice'];
         $this->describe = $options['describe'] ?? static function (): array { return array(); };
         $this->daily = $options['daily'] ?? false;
+        $this->consumeBefore = $options['consumeBefore'] ?? false;
     }
 
     /**
@@ -134,12 +136,20 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
         return true;
     }
 
-    /** Run the admitted slice after the response, under the cron listener's lock. */
+    /** Run the admitted slice after the response, using the work owner's exclusion. */
     public function runAfterResponse(): void {
         $eventTimestamp = $this->eventTimestamp;
         if ($eventTimestamp === null) { return; }
         try {
             ABJ_404_Solution_ResponseDetach::detach();
+            if ($this->consumeBefore) {
+                // The outbox claims its own records and rearms the wakeup as
+                // needed. Consume first, just as WordPress does at dispatch.
+                if ($this->consumeEvent($eventTimestamp)) {
+                    ($this->slice)($this->clock->nowFloat() + self::AFTER_RESPONSE_BUDGET_SECONDS);
+                }
+                return;
+            }
             $lock = $this->sync->synchronizerAcquireLockTry($this->lockKey);
             if (empty($lock)) { return; }
             try {
@@ -179,12 +189,14 @@ final class ABJ_404_Solution_QueuedCronEventAdminContinuation {
         }
         $this->resume();
         if ($outcome['complete']) {
-            $this->cron->consumeExactEvent(array(
-                'timestamp' => $eventTimestamp,
-                'hook' => $this->hook,
-                'args' => $this->args,
-            ));
+            $this->consumeEvent($eventTimestamp);
         }
+    }
+
+    private function consumeEvent(int $timestamp): bool {
+        return $this->cron->consumeExactEvent([
+            'timestamp' => $timestamp, 'hook' => $this->hook, 'args' => $this->args,
+        ]);
     }
 
     /** Arm the next daily occurrence before consuming the overdue one, preserving its UTC hour. */

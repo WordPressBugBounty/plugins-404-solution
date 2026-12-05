@@ -49,22 +49,44 @@ final class ABJ_404_Solution_EncodedJsonResponse {
     /** @var string */
     private $errorMessage;
 
+    /** @var mixed The caller's payload; only read when the strategy is STRATEGY_DIRECT. */
+    private $directPayload;
+
     /**
      * @param string $json The bytes to echo. Always a string.
      * @param string $strategy One of the STRATEGY_* constants.
      * @param int $errorCode json_last_error() from the FIRST failing attempt, JSON_ERROR_NONE when none failed.
      * @param string $errorMessage json_last_error_msg() from that same attempt, '' when none failed.
+     * @param mixed $directPayload The payload json() was encoded from, for STRATEGY_DIRECT only (emit() encodes it again).
      */
-    public function __construct(string $json, string $strategy, int $errorCode = JSON_ERROR_NONE, string $errorMessage = '') {
+    public function __construct(string $json, string $strategy, int $errorCode = JSON_ERROR_NONE, string $errorMessage = '', $directPayload = null) {
         $this->json = $json;
         $this->strategy = $strategy;
         $this->errorCode = $errorCode;
         $this->errorMessage = $errorMessage;
+        $this->directPayload = $directPayload;
     }
 
     /** The response body. Never false, never null. */
     public function json(): string {
         return $this->json;
+    }
+
+    /**
+     * Print the response body.
+     *
+     * The one sink for a JSON body, so the output sniff sees an escaping call at the echo. A direct encode prints
+     * the payload json() came from (wp_json_encode is json_encode with the same flags, so the bytes are the ones
+     * json() counted); a degraded one prints its parsed body, which is small by construction (an error envelope)
+     * or already repaired. The payload is never decoded on the common path, so a large table response costs
+     * a second encode and no second copy.
+     */
+    public function emit(): void {
+        if ($this->strategy === self::STRATEGY_DIRECT) {
+            echo wp_json_encode($this->directPayload);
+            return;
+        }
+        echo wp_json_encode(json_decode($this->json));
     }
 
     /** One of the STRATEGY_* constants. */

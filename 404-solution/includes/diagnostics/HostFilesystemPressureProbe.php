@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -12,6 +14,12 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
     /** @return array<string, mixed> */
     public static function capture(): array {
         $paths = self::defaultProbePaths();
+        $pluginDirectory = rtrim($paths['plugin_diagnostics'] ?? '', '/\\');
+        // An older boot may have resolved the old uploads folder. Filtered
+        // paths can add capacity readings but do not choose a write location.
+        if (basename($pluginDirectory) !== '404-solution') {
+            $pluginDirectory = '';
+        }
         if (function_exists('apply_filters')) {
             try {
                 $filtered = apply_filters('abj404_host_pressure_probe_paths', $paths);
@@ -34,7 +42,7 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
         }
 
         static $requestCache = array();
-        $cacheKey = hash('sha256', serialize($paths));
+        $cacheKey = hash('sha256', serialize(array($paths, $pluginDirectory)));
         if (isset($requestCache[$cacheKey])) {
             return $requestCache[$cacheKey];
         }
@@ -42,7 +50,7 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
         $probes = array();
         foreach ($paths as $label => $path) {
             $probeLabel = is_string($label) && $label !== '' ? $label : 'path_' . count($probes);
-            $probes[$probeLabel] = self::probe($path);
+            $probes[$probeLabel] = self::probe($path, $pluginDirectory);
         }
         $requestCache[$cacheKey] = $probes;
         return $probes;
@@ -80,7 +88,7 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
      * @param mixed $path
      * @return array<string, mixed>
      */
-    private static function probe($path): array {
+    private static function probe($path, string $pluginDirectory): array {
         if (!is_string($path) || $path === '') {
             return self::unavailable('invalid_path', array(
                 'configured_path' => !is_string($path) ? 'not_string' : 'empty',
@@ -97,14 +105,14 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
         }
         $freeResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) {
-                return ABJ_404_Solution_PhpRuntimeCapabilityAdapter::diskFreeSpace($path);
+                return PhpRuntime::diskFreeSpace($path);
             }
         );
         self::reportFilesystemWarning('filesystem probe free space', $freeResult['warning']);
         $freeBytes = $freeResult['result'];
         $totalResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) {
-                return ABJ_404_Solution_PhpRuntimeCapabilityAdapter::diskTotalSpace($path);
+                return PhpRuntime::diskTotalSpace($path);
             }
         );
         self::reportFilesystemWarning('filesystem probe total space', $totalResult['warning']);
@@ -115,7 +123,8 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
             'path' => $path,
             'free_bytes' => ABJ_404_Solution_ExactInteger::read($freeBytes, 0),
             'total_bytes' => ABJ_404_Solution_ExactInteger::read($totalBytes, 0),
-            'create_write_probe' => self::createWriteProbe($path),
+            'create_write_probe' => $path === $pluginDirectory ? self::createWriteProbe($path)
+                : self::unavailable('outside_plugin_uploads', array('write_boundary' => 'capacity_only')),
         );
     }
 
@@ -132,43 +141,23 @@ final class ABJ_404_Solution_HostFilesystemPressureProbe {
             ));
         }
         $attemptedPaths['is_writable(target_directory)'] = 'true';
-        $tempResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($path) { return tempnam($path, 'abj404-pressure-'); }
-        );
-        self::reportFilesystemWarning('filesystem probe create', $tempResult['warning']);
-        $sentinel = $tempResult['result'];
-        if (!is_string($sentinel)) {
-            $attemptedPaths['tempnam(target_directory)'] = 'failed';
-            return self::unavailable('create_failed', $attemptedPaths);
+        if (!ABJ_404_Solution_UploadsDirectory::prepare($path)) {
+            $attemptedPaths['uploads_guards(target_directory)'] = 'unavailable';
+            return self::unavailable('uploads_guards_unavailable', $attemptedPaths);
         }
-        $attemptedPaths['tempnam(target_directory)'] = 'created';
-        $targetResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($path) { return realpath($path); }
-        );
-        self::reportFilesystemWarning('filesystem probe target realpath', $targetResult['warning']);
-        $targetDirectory = $targetResult['result'];
-        $createdResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($sentinel) { return realpath(dirname($sentinel)); }
-        );
-        self::reportFilesystemWarning('filesystem probe created realpath', $createdResult['warning']);
-        $createdDirectory = $createdResult['result'];
-        if ($targetDirectory === false || $createdDirectory !== $targetDirectory) {
-            $cleanup = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($sentinel) { return unlink($sentinel); }
-            );
-            self::reportFilesystemWarning('filesystem probe fallback cleanup', $cleanup['warning']);
-            $attemptedPaths['realpath(created_directory)'] = 'outside_target';
-            return self::unavailable('create_fell_back_outside_target', $attemptedPaths);
+        $attemptedPaths['uploads_guards(target_directory)'] = 'available';
+        try {
+            $sentinel = $path . DIRECTORY_SEPARATOR . 'abj404-pressure-' . bin2hex(random_bytes(16));
+        } catch (Throwable $error) {
+            self::reportFailure('filesystem probe file name failed: ' . $error->getMessage());
+            $attemptedPaths['random_bytes(16)'] = 'unavailable';
+            return self::unavailable('random_name_unavailable', $attemptedPaths);
         }
-        $attemptedPaths['realpath(created_directory)'] = 'target_match';
-        $openResult = ABJ_404_Solution_HostFilesystemCall::fopen($sentinel, 'wb');
+        // Exclusive creation has no implicit fallback to PHP's system temp.
+        $openResult = ABJ_404_Solution_HostFilesystemCall::fopen($sentinel, 'xb');
         self::reportFilesystemWarning('filesystem probe open', $openResult['warning']);
         $handle = $openResult['result'];
         if ($handle === false) {
-            $cleanup = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($sentinel) { return unlink($sentinel); }
-            );
-            self::reportFilesystemWarning('filesystem probe open cleanup', $cleanup['warning']);
             $attemptedPaths['fopen(sentinel)'] = 'failed';
             return self::unavailable('open_failed', $attemptedPaths);
         }

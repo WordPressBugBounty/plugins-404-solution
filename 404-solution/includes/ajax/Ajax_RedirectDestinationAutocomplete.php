@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -20,7 +21,7 @@ class ABJ_404_Solution_Ajax_RedirectDestinationAutocomplete {
         $f = ABJ_404_Solution_Ajax_ServiceResolver::required('functions');
         $feedback = new ABJ_404_Solution_Ajax_SearchFeedback();
 
-        $authResult = abj_service('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
+        $authResult = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
         if (!$authResult['ok']) {
             self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
             return;
@@ -31,13 +32,10 @@ class ABJ_404_Solution_Ajax_RedirectDestinationAutocomplete {
             return;
         }
 
-        $term = $f->strtolower(ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => 'term')));
+        $term = $f->strtolower(RequestInput::query()->line('term') ?? '');
         $term = substr($term, 0, 100);
-        $includeDefault404PageRaw = array_key_exists('includeDefault404Page', $_GET) ? $_GET['includeDefault404Page'] : 'false';
-        $includeDefault404Page = $includeDefault404PageRaw == "true";
-        $includeSpecial = array_key_exists('includeSpecial', $_GET) &&
-            $_GET['includeSpecial'] == "true";
+        $includeDefault404Page = (RequestInput::query()->line('includeDefault404Page') ?? 'false') === 'true';
+        $includeSpecial = RequestInput::query()->line('includeSpecial') === 'true';
 
         $specialPages = self::getDefaultRedirectDestinations($includeDefault404Page, $includeSpecial);
 

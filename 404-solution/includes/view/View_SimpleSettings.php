@@ -19,6 +19,7 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
 
         $selectedAutoRedirects = $this->optionsPresenter->getCheckedAttr($options, 'auto_redirects');
         $selectedCapture404 = $this->optionsPresenter->getCheckedAttr($options, 'capture_404');
+        $selectedAutoTrashJunk = $this->optionsPresenter->getCheckedAttr($options, 'auto_trash_junk_urls');
         $selectedDefaultRedirect301 = ($options['default_redirect'] == '301') ? 'selected' : '';
         $selectedDefaultRedirect302 = ($options['default_redirect'] == '302') ? 'selected' : '';
         $selectedDefaultRedirect307 = ($options['default_redirect'] == '307') ? 'selected' : '';
@@ -40,6 +41,7 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
         $html = $this->f->str_replace('{behaviorTiles}', $behaviorTilesHtml, $html);
         $html = $this->f->str_replace('{selectedAutoRedirects}', $selectedAutoRedirects, $html);
         $html = $this->f->str_replace('{selectedCapture404}', $selectedCapture404, $html);
+        $html = $this->f->str_replace('{selectedAutoTrashJunk}', $selectedAutoTrashJunk, $html);
         $html = $this->f->str_replace('{selectedDefaultRedirect301}', $selectedDefaultRedirect301, $html);
         $html = $this->f->str_replace('{selectedDefaultRedirect302}', $selectedDefaultRedirect302, $html);
         $html = $this->f->str_replace('{selectedDefaultRedirect307}', $selectedDefaultRedirect307, $html);
@@ -109,7 +111,7 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
         $html = $this->f->str_replace('{Temporary 307 (preserve method)}', __('Temporary 307 (preserve method)', '404-solution'), $html);
         $html = $this->f->str_replace('{Permanent 308 (preserve method)}', __('Permanent 308 (preserve method)', '404-solution'), $html);
 
-        echo $html;
+        ABJ_404_Solution_AdminOutput::emit($html);
     }
 
     /**

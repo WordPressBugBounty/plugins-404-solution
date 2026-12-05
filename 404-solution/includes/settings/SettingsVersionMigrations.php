@@ -8,14 +8,29 @@ if (!defined('ABSPATH')) {
  * The stored-settings migrations a version upgrade runs, keyed by the version
  * the site upgrades from: default lists that later versions extended (the
  * do-not-log user agents, the ignored folders), the dest404page format, the
- * setup-wizard marker for installs that predate it, and the settings keys
- * added after 3.x (suggest_minscore_enabled, dest404_behavior).
+ * setup-wizard marker for installs that predate it, the settings keys added
+ * after 3.x (suggest_minscore_enabled, dest404_behavior), and the removal of
+ * the settings nothing reads any more.
  *
  * Each step changes only what its version gate says is missing and persists
  * through the options repository. PluginLogicVersionUpgrader runs them inside
  * its upgrade lock, on the settings row it read there.
  */
 class ABJ_404_Solution_SettingsVersionMigrations {
+
+    /**
+     * Settings no later version reads or writes, which a site upgrading from 4.4.2 or earlier may
+     * still carry in its stored row: log_deletion (days to keep log rows) was replaced in 2017 by
+     * maximum_log_disk_usage and has had no field and no reader since; the two *_usable keys were
+     * derived copies of the files-and-folders and suggestion-exclusion texts, which are now compiled
+     * where they are read.
+     *
+     * @var list<string>
+     */
+    private const RETIRED_KEYS = array('log_deletion', 'folders_files_ignore_usable', 'suggest_regex_exclusions_usable');
+
+    /** The last release whose rows can hold RETIRED_KEYS: a site already past it never had them. */
+    private const LAST_VERSION_STORING_RETIRED_KEYS = '4.4.2';
 
     /** @var ABJ_404_Solution_Functions */
     private $f;
@@ -46,6 +61,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
         $this->markSetupCompletedForExistingInstall($fromVersion);
         $this->migrateSuggestMinScoreEnabled($options);
         $this->migrateDest404Behavior($options);
+        $this->removeRetiredSettings($options, $fromVersion);
     }
 
     /**
@@ -86,7 +102,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
         }
 
         $options['ignore_doprocess'] = implode("\n", $userAgents);
-        abj_service('options_repository')->updateOptions($options);
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
     }
 
     /**
@@ -113,7 +129,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
         }
 
         $options['folders_files_ignore'] = implode("\n", $originalItems);
-        abj_service('options_repository')->updateOptions($options);
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
     }
 
     /**
@@ -132,7 +148,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
             $dest404page .= '|' . ABJ404_TYPE_POST;
         }
         $options['dest404page'] = $dest404page;
-        abj_service('options_repository')->updateOptions($options);
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
     }
 
     /** @return void */
@@ -142,7 +158,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
         }
 
         // @cache-write-audit: opt-out - stores a setup-completion date marker, not a query result
-        update_option('abj404_setup_completed', gmdate('Y-m-d', abj_clock()->now()));
+        update_option('abj404_setup_completed', gmdate('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now()));
         $this->logger->infoMessage('Marked setup wizard as completed for existing user.');
     }
 
@@ -161,7 +177,7 @@ class ABJ_404_Solution_SettingsVersionMigrations {
         } else {
             $options['suggest_minscore_enabled'] = '0';
         }
-        abj_service('options_repository')->updateOptions($options);
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
     }
 
     /**
@@ -175,6 +191,29 @@ class ABJ_404_Solution_SettingsVersionMigrations {
 
         $dest = is_string($options['dest404page']) ? $options['dest404page'] : '';
         $options['dest404_behavior'] = ABJ_404_Solution_SettingsRedirectPolicy::behaviorFromDestination($dest);
-        abj_service('options_repository')->updateOptions($options);
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
+    }
+
+    /**
+     * Drop the settings in RETIRED_KEYS from the stored row, once, on the upgrade that crosses
+     * LAST_VERSION_STORING_RETIRED_KEYS. A row without them is not rewritten.
+     *
+     * @param array<string, mixed> $options
+     * @return void
+     */
+    private function removeRetiredSettings(array &$options, string $currentDBVersion): void {
+        if (version_compare($currentDBVersion, self::LAST_VERSION_STORING_RETIRED_KEYS) > 0) {
+            return;
+        }
+
+        $present = array_values(array_intersect(self::RETIRED_KEYS, array_keys($options)));
+        if ($present === array()) {
+            return;
+        }
+        foreach ($present as $key) {
+            unset($options[$key]);
+        }
+        $this->logger->infoMessage('Removed settings that nothing reads any more: ' . implode(', ', $present) . '.');
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->updateOptions($options);
     }
 }

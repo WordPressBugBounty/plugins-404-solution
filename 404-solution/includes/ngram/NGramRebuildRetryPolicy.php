@@ -116,7 +116,7 @@ class ABJ_404_Solution_NGramRebuildRetryPolicy {
     private function taxonomy(): ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy {
         if ($this->taxonomy === null) {
             $this->taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy(
-                abj_service('functions'));
+                ABJ_404_Solution_ServiceLocator::get('functions'));
         }
         return $this->taxonomy;
     }

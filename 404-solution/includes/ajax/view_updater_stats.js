@@ -7,7 +7,9 @@
  *
  *   - getStatsAutoRefreshCacheKey/getStatsAutoRefreshCooldownMs/shouldRunStatsAutoRefreshNow/markStatsAutoRefreshCompleted
  *     throttle ready/unavailable refreshes to once per 30s per tab/subpage key;
- *     pending publication checks use a 2.5s cadence.
+ *     pending publication checks use a 2.5s cadence. A page drawn before
+ *     any publication reloads once the first one is ready; a page already
+ *     showing counts offers the "Refresh available" pill instead.
  *   - getAutoRefreshCacheKey/shouldRunAutoRefreshNow/markAutoRefreshCompleted
  *     throttle the redirects-table detect-only refresh to once per 30s
  *     per tab/sort/filter key.
@@ -208,6 +210,18 @@ function triggerStatsBackgroundRefreshIfEnabled() {
                 var pending = state === 'pending';
                 var notReady = state !== 'ready';
                 var hasUpdate = !!(payload && payload.hasUpdate && !notReady);
+                if (renderedState !== 'ready' && payload && payload.state === 'ready') {
+                    // This page was drawn before any counts were published, so
+                    // the server left their cards out and only "Loading..."
+                    // stood in for them. A 5 s pill is easy to miss and left
+                    // the page looking broken (owner, 2026-11-25), so reload
+                    // and let the server draw the published counts. The
+                    // reloaded page renders as ready, so this runs once.
+                    markStatsAutoRefreshCompleted($config);
+                    setStatsWork('settled');
+                    window.location.reload();
+                    return;
+                }
                 if (state === 'unavailable' && payload.error && typeof payload.error.message === 'string') {
                     setRefreshStatus($config, payload.error.message + ' (' + String(payload.error.code) + ')');
                 } else if (!notReady) {

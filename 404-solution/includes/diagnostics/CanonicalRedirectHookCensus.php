@@ -227,10 +227,11 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
         // a hook-attachment reading alone would report as a healthy site.
         $filterEntries = ABJ_404_Solution_HookCallbackRoster::forHook(self::CORE_CANONICAL_CALLBACK);
         if ($filterEntries === null) {
-            throw new UnexpectedValueException(
+            $failure = new UnexpectedValueException(
                 'The WordPress hook registry became unreadable while inspecting '
                 . self::CORE_CANONICAL_CALLBACK . '.'
             );
+            throw $failure;
         }
 
         $suppression = array();
@@ -335,8 +336,8 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
 
     /** Epoch seconds, or 0 when no clock is reachable (a boot-order edge). */
     private static function now(): int {
-        if (function_exists('abj_clock')) {
-            return (int)abj_clock()->now();
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            return (int)ABJ_404_Solution_ServiceLocator::clock()->now();
         }
         return function_exists('abj404_now') ? abj404_now() : 0;
     }

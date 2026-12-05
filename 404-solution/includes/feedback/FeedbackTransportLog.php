@@ -5,11 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Shared logging shim for the FeedbackTransport family of classes. Lives in
- * its own file so collaborators (FeedbackHttpClient, FeedbackPayloadSchemaGuard)
- * can emit warnings without depending on FeedbackTransport itself, which would
- * create a class-level dependency cycle (FeedbackTransport already depends on
- * all of them).
+ * Shared diagnostic sink for report collection and delivery adapters.
  *
  * Routes through the plugin's Logging service when the service container is
  * up, falls back to the centralized PHP error-log sink so messages aren't
@@ -23,9 +19,9 @@ class ABJ_404_Solution_FeedbackTransportLog {
      * @return void
      */
     public static function log(string $level, string $message): void {
-        if (function_exists('abj_service_optional')) {
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
             try {
-                $logger = abj_service_optional('logging');
+                $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
                 if (is_object($logger)) {
                     if ($level === 'info' && method_exists($logger, 'infoMessage')) {
                         $logger->infoMessage($message);
@@ -43,7 +39,7 @@ class ABJ_404_Solution_FeedbackTransportLog {
             } catch (\Throwable $e) {
                 abj404_logPhpFallback(
                     'transport-fallback',
-                    'FeedbackTransport logger lookup failed (' . $e->getMessage() . '); falling back to PHP error log'
+                    'Feedback logger lookup failed (' . get_class($e) . ' code ' . $e->getCode() . '); falling back to PHP error log'
                 );
             }
         }

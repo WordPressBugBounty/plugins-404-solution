@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * ViewTrait_Stats methods.
+ * Statistics dashboard rendering from published counts and cached link results.
  */
 class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
 
@@ -33,7 +33,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
     private function echoStatsRefreshConfig(array $statsSnapshot) {
         $statsHash = $statsSnapshot['hash'];
         $statsSnapshotAt = is_scalar($statsSnapshot['refreshed_at'] ?? null) ? intval($statsSnapshot['refreshed_at']) : 0;
-        $statsServerNow = intval(abj_clock()->now());
+        $statsServerNow = intval(ABJ_404_Solution_ServiceLocator::clock()->now());
 
         $refresh = $this->tpl('viewStatsRefreshConfig.html');
         $hasPublication = !empty($statsSnapshot['data']);
@@ -50,255 +50,273 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
         $refresh = $this->f->str_replace('{server_now}', esc_attr((string)$statsServerNow), $refresh);
         $refresh = $this->f->str_replace('{generation}', esc_attr((string)($statsSnapshot['generation'] ?? '')), $refresh);
         $refresh = $this->f->str_replace('{snapshot_state}', esc_attr((string)($statsSnapshot['state'] ?? 'ready')), $refresh);
-        echo $refresh;
+        ABJ_404_Solution_AdminOutput::emit($refresh);
     }
 
-    /**
-     * Output the stats page.
-     * @return void
-     */
-    function outputAdminStatsPage() {
-        global $abj404view;
-
+    /** Render the dashboard from the existing publication and show refresh status. */
+    function outputAdminStatsPage(): void {
         $statsSnapshot = $this->statsRepository->getStatsDashboardSnapshot(true);
         $statsData = $statsSnapshot['data'];
 
-        // Header (container open + h2 + Expand All button).
-        $header = $this->tpl('viewStatsPageHeader.html');
-        $header = $this->f->str_replace('{title}', esc_html__('Statistics', '404-solution'), $header);
-        $header = $this->f->str_replace('{expand_all}', esc_html__('Expand All', '404-solution'), $header);
-        echo $header;
-
-        // Config for stale-while-refresh stats snapshot updates (no visible table overwrite).
+        ABJ_404_Solution_AdminOutput::emit(strtr($this->tpl('viewStatsPageHeader.html'), array(
+            '{title}' => esc_html__('Statistics', '404-solution'),
+            '{expand_all}' => esc_html__('Expand All', '404-solution'),
+        )));
         $this->echoStatsRefreshConfig($statsSnapshot);
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsFlowLayoutOpen.html'));
 
-        // Flow layout for stats cards.
-        echo $this->tpl('viewStatsFlowLayoutOpen.html');
-
-        // No publication is an unknown count, including an empty new install.
-        // Keep the existing refresh status until background work publishes real data.
-        if (empty($statsData)) {
-            $this->echoTrendsSection();
-            $this->echoBrokenInternalLinksSection();
-            echo $this->tpl('viewStatsPageFooter.html');
-            return;
-        }
-
-        $this->echoRedirectStatsCard($statsData);
-        $this->echoCapturedStatsCard($statsData);
-        $this->echoPeriodicStatsCards($statsData);
-
-        // Match Confidence distribution card (full-width)
-        $this->echoConfidenceDistributionSection($statsData);
-
-        // Trend Analytics section (full-width, below the flow layout cards)
         $this->echoTrendsSection();
-
-        // Broken Internal Links section
+        // Unknown counts stay absent until the background refresh publishes them.
+        if (!empty($statsData)) {
+            $this->echoPeriodicStatsCards($statsData);
+            $this->echoRedirectStatsCard($statsData);
+            $this->echoCapturedStatsCard($statsData);
+            $this->echoConfidenceDistributionSection($statsData);
+        }
         $this->echoBrokenInternalLinksSection();
-
-        // Closes flow layout, settings content, and container in that order.
-        echo $this->tpl('viewStatsPageFooter.html');
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsPageFooter.html'));
     }
 
     /** @param array<string,mixed> $statsData Published dashboard counters. */
     private function echoRedirectStatsCard(array $statsData): void {
-        global $abj404view;
-
-        // Redirects Statistics Card
-        $redirectStats = (isset($statsData['redirects']) && is_array($statsData['redirects']))
-            ? $statsData['redirects']
-            : array();
-        $auto301 = intval($redirectStats['auto301'] ?? 0);
-        $auto302 = intval($redirectStats['auto302'] ?? 0);
-        $manual301 = intval($redirectStats['manual301'] ?? 0);
-        $manual302 = intval($redirectStats['manual302'] ?? 0);
-        $trashed = intval($redirectStats['trashed'] ?? 0);
-
-        $total = $auto301 + $auto302 + $manual301 + $manual302 + $trashed;
-
-        $content = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/statsRedirectsBox.html");
-
-        $redirectVars = array(
-            '{auto301}' => esc_html((string)$auto301),
-            '{auto302}' => esc_html((string)$auto302),
-            '{manual301}' => esc_html((string)$manual301),
-            '{manual302}' => esc_html((string)$manual302),
-            '{trashed}' => esc_html((string)$trashed),
-            '{total}' => esc_html((string)$total),
+        $counts = is_array($statsData['redirects'] ?? null) ? $statsData['redirects'] : array();
+        $simple = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $series = array(
+            'redirect' => array($simple ? __('Automatic Permanent Redirects', '404-solution')
+                : __('Automatic 301 Redirects', '404-solution'), intval($counts['auto301'] ?? 0)),
+            'auto-temp' => array($simple ? __('Automatic Temporary Redirects', '404-solution')
+                : __('Automatic 302 Redirects', '404-solution'), intval($counts['auto302'] ?? 0)),
+            'capture' => array($simple ? __('Manual Permanent Redirects', '404-solution')
+                : __('Manual 301 Redirects', '404-solution'), intval($counts['manual301'] ?? 0)),
+            'manual-temp' => array($simple ? __('Manual Temporary Redirects', '404-solution')
+                : __('Manual 302 Redirects', '404-solution'), intval($counts['manual302'] ?? 0)),
+            'unscored' => array(__('Trashed Redirects', '404-solution'), intval($counts['trashed'] ?? 0)),
         );
-        // In Simple mode, replace technical "301"/"302" labels with plain language
-        if (abj_service('settings_mode_preference')->getMode() === 'simple') {
-            $redirectVars['{Automatic 301 Redirects}'] = esc_html__('Automatic Permanent Redirects', '404-solution');
-            $redirectVars['{Automatic 302 Redirects}'] = esc_html__('Automatic Temporary Redirects', '404-solution');
-            $redirectVars['{Manual 301 Redirects}'] = esc_html__('Manual Permanent Redirects', '404-solution');
-            $redirectVars['{Manual 302 Redirects}'] = esc_html__('Manual Temporary Redirects', '404-solution');
-        }
-
-        $content = $this->f->renderTemplate($content, $redirectVars);
-        $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('stats-redirects', 'abj404-redirectStats', __('Redirects', '404-solution'), $content, true, $abj404view->getCardIcon('chart')));
+        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            'stats-redirects', 'abj404-redirectStats', __('Redirects', '404-solution'),
+            $this->compositionRing($series, __('Total Redirects', '404-solution')), true, ''
+        ));
     }
 
     /** @param array<string,mixed> $statsData Published dashboard counters. */
     private function echoCapturedStatsCard(array $statsData): void {
-        global $abj404view;
-
-        // Captured URLs Statistics Card
-        $capturedStats = (isset($statsData['captured']) && is_array($statsData['captured']))
-            ? $statsData['captured']
-            : array();
-        $captured = intval($capturedStats['captured'] ?? 0);
-        $ignored = intval($capturedStats['ignored'] ?? 0);
-        $trashed = intval($capturedStats['trashed'] ?? 0);
-
-        $total = $captured + $ignored + $trashed;
-
-        $content = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/statsCapturedURLsBox.html");
-        $content = $this->f->renderTemplate($content, array(
-            '{captured}' => esc_html((string)$captured),
-            '{ignored}' => esc_html((string)$ignored),
-            '{trashed}' => esc_html((string)$trashed),
-            '{total}' => esc_html((string)$total),
+        $counts = is_array($statsData['captured'] ?? null) ? $statsData['captured'] : array();
+        $series = array(
+            'not-found' => array(__('Captured URLs', '404-solution'), intval($counts['captured'] ?? 0)),
+            'medium' => array(__('Ignored 404 URLs', '404-solution'), intval($counts['ignored'] ?? 0)),
+            'unscored' => array(__('Trashed URLs', '404-solution'), intval($counts['trashed'] ?? 0)),
+        );
+        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            'stats-captured', 'abj404-capturedStats', __('Captured URLs', '404-solution'),
+            $this->compositionRing($series, __('Total URLs', '404-solution')), true, ''
         ));
-        $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('stats-captured', 'abj404-capturedStats', __('Captured URLs', '404-solution'), $content, true, $abj404view->getCardIcon('warning')));
+    }
+
+    /** @param array<string,array{0:string,1:int}> $series Display label and count keyed by palette color. */
+    private function compositionRing(array $series, string $totalLabel): string {
+        $counts = array_column($series, 1);
+        $total = array_sum($counts);
+        $config = ABJ_404_Solution_JsonResponseEncoder::encode(array(
+            'labels' => array_column($series, 0),
+            'counts' => $counts,
+            'colors' => array_keys($series),
+        ))->json();
+
+        return strtr($this->tpl('viewStatsCompositionRing.html'), array(
+            '{config}' => esc_attr($config),
+            '{total}' => esc_html(number_format_i18n($total)),
+            '{total_label}' => esc_html($totalLabel),
+            '{rows}' => $this->compositionRows($series, $total),
+        ));
+    }
+
+    /** @param array<string,array{0:string,1:int}> $series Display label and count keyed by palette color. */
+    private function compositionRows(array $series, int $total): string {
+        $tpl = $this->tpl('viewStatsBreakdownRow.html');
+        $rows = '';
+        foreach ($series as $color => list($label, $count)) {
+            $share = $total > 0 ? number_format_i18n($count / $total * 100, 1) . '%' : '';
+            $rows .= strtr($tpl, array(
+                '{color}' => esc_attr($color),
+                '{label}' => esc_html($label),
+                '{count}' => esc_html(number_format_i18n($count)),
+                '{share}' => esc_html($share),
+            ));
+        }
+        return $rows;
+    }
+
+    /** @param array<string,array{0:string,1:int}> $series Display label and count keyed by palette color. */
+    private function confidenceSegments(array $series, int $denominator): string {
+        $tpl = $this->tpl('viewStatsStackSegment.html');
+        $segments = '';
+        foreach ($series as $color => list($label, $count)) {
+            if ($count <= 0 || $denominator <= 0) {
+                continue;
+            }
+            $segments .= strtr($tpl, array(
+                '{color}' => esc_attr($color),
+                '{width}' => esc_attr($this->barWidth($count, $denominator)),
+                '{hint}' => esc_attr($label . ': ' . number_format_i18n($count)),
+            ));
+        }
+        return $segments;
+    }
+
+    /** A shared, zero-based scale for bars within each displayed group. */
+    private function barWidth(int $count, int $maximum): string {
+        return number_format(max(0, $count) * 100 / max($maximum, 1), 5, '.', '');
     }
 
     /** @param array<string,mixed> $statsData Published dashboard counters. */
     private function echoPeriodicStatsCards(array $statsData): void {
-        global $abj404view;
-
-        // Periodic Stats Cards
-        $periodicStats = (isset($statsData['periods']) && is_array($statsData['periods']))
-            ? $statsData['periods']
-            : array();
-        $periodMeta = array(
-            array('title' => __("Today's Stats", '404-solution'), 'key' => 'today'),
-            array('title' => __("This Month", '404-solution'), 'key' => 'month'),
-            array('title' => __("This Year", '404-solution'), 'key' => 'year'),
-            array('title' => __("All Stats", '404-solution'), 'key' => 'all'),
+        $payload = is_array($statsData['periods'] ?? null) ? $statsData['periods'] : array();
+        $titles = array(
+            'today' => __("Today's Stats", '404-solution'), 'month' => __('This Month', '404-solution'),
+            'year' => __('This Year', '404-solution'), 'all' => __('All Stats', '404-solution'),
         );
-
-        for ($x = 0; $x <= 3; $x++) {
-            $title = $periodMeta[$x]['title'];
-            $periodKey = $periodMeta[$x]['key'];
-            $periodStats = (isset($periodicStats[$periodKey]) && is_array($periodicStats[$periodKey]))
-                ? $periodicStats[$periodKey]
-                : array();
-            $disp404 = intval($periodStats['disp404'] ?? 0);
-            $distinct404 = intval($periodStats['distinct404'] ?? 0);
-            $visitors404 = intval($periodStats['visitors404'] ?? 0);
-            $refer404 = intval($periodStats['refer404'] ?? 0);
-            $redirected = intval($periodStats['redirected'] ?? 0);
-            $distinctredirected = intval($periodStats['distinctredirected'] ?? 0);
-            $distinctvisitors = intval($periodStats['distinctvisitors'] ?? 0);
-            $distinctrefer = intval($periodStats['distinctrefer'] ?? 0);
-
-            $content = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/statsPeriodicBox.html");
-            $content = $this->f->renderTemplate($content, array(
-                '{disp404}' => esc_html((string)$disp404),
-                '{distinct404}' => esc_html((string)$distinct404),
-                '{visitors404}' => esc_html((string)$visitors404),
-                '{refer404}' => esc_html((string)$refer404),
-                '{redirected}' => esc_html((string)$redirected),
-                '{distinctredirected}' => esc_html((string)$distinctredirected),
-                '{distinctvisitors}' => esc_html((string)$distinctvisitors),
-                '{distinctrefer}' => esc_html((string)$distinctrefer),
-            ));
-            $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('stats-periodic-' . $x, 'abj404-stats' . $x, $title, $content, ($x == 0), $abj404view->getCardIcon('clock')));
+        $labels = array(
+            'disp404' => __('Page Not Found Displayed', '404-solution'),
+            'distinct404' => __('Unique Page Not Found URLs', '404-solution'),
+            'visitors404' => __('Unique Page Not Found Visitors', '404-solution'),
+            'refer404' => __('Unique Page Not Found Referrers', '404-solution'),
+            'redirected' => __('Hits Redirected', '404-solution'),
+            'distinctredirected' => __('Unique URLs Redirected', '404-solution'),
+            'distinctvisitors' => __('Unique Redirected Visitors', '404-solution'),
+            'distinctrefer' => __('Unique Redirected Referrers', '404-solution'),
+        );
+        $periods = array();
+        foreach (array_keys($titles) as $key) {
+            $counts = is_array($payload[$key] ?? null) ? $payload[$key] : array();
+            foreach ($labels as $measure => $label) {
+                $periods[$key][$measure] = intval($counts[$measure] ?? 0);
+            }
         }
+        $activity = strtr($this->tpl('viewStatsActivity.html'), array(
+            '{title}' => esc_html__('Activity by period', '404-solution'),
+            '{scale}' => esc_html__('Each period uses its own scale. All bars start at zero.', '404-solution'),
+            '{not_found}' => esc_html__('Page Not Found', '404-solution'),
+            '{redirected}' => esc_html__('Redirected', '404-solution'),
+        ));
+        ABJ_404_Solution_AdminOutput::emit($activity);
+        $index = 0;
+        foreach ($titles as $key => $title) {
+            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+                'stats-periodic-' . $index, 'abj404-stats' . $index, $title,
+                $this->periodBars($periods[$key], $labels), true, ''
+            ));
+            $index++;
+        }
+        ABJ_404_Solution_AdminOutput::emit($this->periodDetails($periods, $titles, $labels));
     }
 
     /**
-     * Output the Match Confidence distribution card on the Stats page.
-     * Asks the stats repository for the score-band counts and renders them
-     * into the Chart.js doughnut card. Presentation only: the SQL, table name,
-     * and HIGH/MEDIUM thresholds live in
-     * ABJ_404_Solution_StatsReadRepository::getConfidenceBandCounts().
-     * @param mixed $statsData Already computed dashboard data; older snapshots omit confidence.
-     * @return void
+     * @param array<string,int> $counts Counts in the same order as the labels.
+     * @param array<string,string> $labels Exact statistic names.
      */
-    public function echoConfidenceDistributionSection($statsData = array()) {
-        global $abj404view;
+    private function periodBars(array $counts, array $labels): string {
+        $measures = array(
+            array(__('Hits', '404-solution'), 'disp404', 'redirected'),
+            array(__('Unique URLs', '404-solution'), 'distinct404', 'distinctredirected'),
+            array(__('Unique Visitors', '404-solution'), 'visitors404', 'distinctvisitors'),
+            array(__('Unique Referrers', '404-solution'), 'refer404', 'distinctrefer'),
+        );
+        $maximum = max(array_merge(array(0), $counts));
+        $tpl = $this->tpl('statsPeriodicBox.html');
+        $bars = '';
+        foreach ($measures as list($measure, $notFound, $redirected)) {
+            $notFoundValue = number_format_i18n($counts[$notFound]);
+            $redirectedValue = number_format_i18n($counts[$redirected]);
+            $bars .= strtr($tpl, array(
+                '{measure}' => esc_html($measure),
+                '{not_found_label}' => esc_html($labels[$notFound]),
+                '{not_found}' => esc_html($notFoundValue),
+                '{not_found_width}' => esc_attr($this->barWidth($counts[$notFound], $maximum)),
+                '{not_found_hint}' => esc_attr($labels[$notFound] . ': ' . $notFoundValue),
+                '{redirected_label}' => esc_html($labels[$redirected]),
+                '{redirected}' => esc_html($redirectedValue),
+                '{redirected_width}' => esc_attr($this->barWidth($counts[$redirected], $maximum)),
+                '{redirected_hint}' => esc_attr($labels[$redirected] . ': ' . $redirectedValue),
+            ));
+        }
+        return $bars;
+    }
 
-        // Format the confidence counts from the published snapshot. Missing
-        // confidence in an older snapshot waits for its background replacement.
-        $bands = is_array($statsData) && array_key_exists('confidence', $statsData)
-            ? $statsData['confidence'] : null;
+    /**
+     * @param array<string,array<string,int>> $periods Exact snapshot counts.
+     * @param array<string,string> $titles Period titles.
+     * @param array<string,string> $labels Statistic names.
+     */
+    private function periodDetails(array $periods, array $titles, array $labels): string {
+        $tpl = $this->tpl('viewStatsPeriodRow.html');
+        $rows = '';
+        foreach ($labels as $key => $label) {
+            $rows .= strtr($tpl, array(
+                '{label}' => esc_html($label),
+                '{today}' => esc_html(number_format_i18n($periods['today'][$key])),
+                '{month}' => esc_html(number_format_i18n($periods['month'][$key])),
+                '{year}' => esc_html(number_format_i18n($periods['year'][$key])),
+                '{all}' => esc_html(number_format_i18n($periods['all'][$key])),
+            ));
+        }
+        return strtr($this->tpl('viewStatsPeriodDetails.html'), array(
+            '{exact_values}' => esc_html__('Exact values', '404-solution'),
+            '{today}' => esc_html($titles['today']),
+            '{month}' => esc_html($titles['month']),
+            '{year}' => esc_html($titles['year']),
+            '{all}' => esc_html($titles['all']),
+            '{rows}' => $rows,
+        ));
+    }
+
+    /**
+     * Show score bands from the publication and the coverage of that distribution.
+     * @param mixed $statsData Dashboard publication; legacy snapshots can omit confidence.
+     */
+    public function echoConfidenceDistributionSection($statsData = array()): void {
+        $bands = is_array($statsData) ? ($statsData['confidence'] ?? null) : null;
         if (!is_array($bands)) {
             return;
         }
-
         $counts = array();
         foreach (array('total', 'high', 'medium', 'low', 'manual') as $key) {
             $value = $bands[$key] ?? 0;
-            if (!is_numeric($value)) {
+            if (!is_numeric($value) || $value < 0) {
                 return;
             }
             $counts[$key] = (int)$value;
         }
-        if ($counts['total'] === 0) {
-            return;
-        }
-        $highCount   = $counts['high'];
-        $mediumCount = $counts['medium'];
-        $lowCount    = $counts['low'];
-        $manualCount = $counts['manual'];
-        $avgRaw      = $bands['avg'] ?? null;
-        $avgScore    = is_numeric($avgRaw) ? (float)$avgRaw : null;
 
-        $labelHigh   = esc_html__('High (≥80%)', '404-solution');
-        $labelMedium = esc_html__('Medium (50–79%)', '404-solution');
-        $labelLow    = esc_html__('Low (<50%)', '404-solution');
-        // The band counts rows where score IS NULL, which is not the same as
-        // "manual": a captured 404 that no engine scored has no score either.
-        $labelManual = esc_html__('No score', '404-solution');
-
-        $avgLabel = ($avgScore !== null)
-            ? sprintf(
-                '<strong>' . esc_html__('Avg confidence: %s%%', '404-solution') . '</strong>',
-                esc_html(number_format($avgScore, 1))
-            )
+        $scored = $counts['high'] + $counts['medium'] + $counts['low'];
+        $composition = array(
+            'high' => array(__('High (≥80%)', '404-solution'), $counts['high']),
+            'medium' => array(__('Medium (50% to below 80%)', '404-solution'), $counts['medium']),
+            'low' => array(__('Low (<50%)', '404-solution'), $counts['low']),
+        );
+        $coverage = array(
+            'redirect' => array(__('Scored', '404-solution'), $scored),
+            'unscored' => array(__('No score', '404-solution'), $counts['manual']),
+        );
+        $average = $bands['avg'] ?? null;
+        $averageLabel = is_numeric($average)
+            /* translators: %s: average confidence score as a percentage. */
+            ? sprintf(__('Avg confidence: %s%%', '404-solution'), number_format_i18n((float)$average, 1))
             : '';
-
-        // Configuration carrier for statsConfidenceChart.js. The external JS
-        // reads labels + band counts from this canvas's data attribute, so
-        // PHP doesn't need to inline any JavaScript.
-        // Encoded through ABJ_404_Solution_JsonResponseEncoder, not wp_json_encode:
-        // these labels are __() results, so a co-plugin hooked on `gettext` can hand
-        // back bytes json_encode() cannot represent. wp_json_encode() answers that with
-        // false, esc_attr((string)false) is '', and the chart's JSON.parse('') throws.
-        $confidenceConfig = ABJ_404_Solution_JsonResponseEncoder::encode(array(
-            'labelHigh'   => $labelHigh,
-            'labelMedium' => $labelMedium,
-            'labelLow'    => $labelLow,
-            'labelManual' => $labelManual,
-            'high'        => $highCount,
-            'medium'      => $mediumCount,
-            'low'         => $lowCount,
-            'manual'      => $manualCount,
-        ))->json();
-
-        // Confidence chart rendering moved to includes/js/statsConfidenceChart.js.
-        // The canvas in the template carries its config via data-abj404-confidence.
-        $content = $this->tpl('viewStatsConfidenceDistribution.html');
-        $content = $this->f->str_replace('{avg_label}', $avgLabel, $content);
-        $content = $this->f->str_replace('{confidence_config}', esc_attr($confidenceConfig), $content);
-        $content = $this->f->str_replace('{label_high}', esc_html($labelHigh), $content);
-        $content = $this->f->str_replace('{label_medium}', esc_html($labelMedium), $content);
-        $content = $this->f->str_replace('{label_low}', esc_html($labelLow), $content);
-        $content = $this->f->str_replace('{label_manual}', esc_html($labelManual), $content);
-        $content = $this->f->str_replace('{high_count}', esc_html((string)$highCount), $content);
-        $content = $this->f->str_replace('{medium_count}', esc_html((string)$mediumCount), $content);
-        $content = $this->f->str_replace('{low_count}', esc_html((string)$lowCount), $content);
-        $content = $this->f->str_replace('{manual_count}', esc_html((string)$manualCount), $content);
-
-        $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
-            'stats-confidence',
-            'abj404-confidenceSection',
-            __('Match Confidence', '404-solution'),
-            $content,
-            false,
-            $abj404view->getCardIcon('check')
+        $content = strtr($this->tpl('viewStatsConfidenceDistribution.html'), array(
+            '{avg_label}' => esc_html($averageLabel),
+            /* translators: %s: number of rows with a confidence score. */
+            '{composition_label}' => esc_html(sprintf(__('Share of %s scored rows', '404-solution'), number_format_i18n($scored))),
+            /* translators: %s: number of active rows, scored and unscored. */
+            '{coverage_label}' => esc_html(sprintf(__('Share of all %s active rows', '404-solution'), number_format_i18n($counts['total']))),
+            '{composition_segments}' => $this->confidenceSegments($composition, $scored),
+            '{coverage_segments}' => $this->confidenceSegments($coverage, $counts['total']),
+            '{composition_rows}' => $this->compositionRows($composition, $scored),
+            '{coverage_rows}' => $this->compositionRows($coverage, $counts['total']),
+            '{definition}' => esc_html__('No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low.', '404-solution'),
+        ));
+        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            'stats-confidence', 'abj404-confidenceSection', __('Match Confidence', '404-solution'),
+            $content, true, ''
         ));
     }
 
@@ -307,8 +325,6 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
      * @return void
      */
     public function echoTrendsSection() {
-        global $abj404view;
-
         $trendNonce = wp_create_nonce('abj404_trendData');
         $ajaxUrl = admin_url('admin-ajax.php');
 
@@ -319,30 +335,38 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
         // Trend chart rendering moved to includes/js/statsTrends.js. We emit a
         // small JSON config carrier; the external JS reads ajaxUrl/nonce/labels
         // from #abj404-trends-config's data attribute.
-        $trendsConfig = wp_json_encode(array(
-            'ajaxUrl'       => $ajaxUrl,
-            'nonce'         => $trendNonce,
+        $labels = array(
             'label404'      => __('404 Hits per Day', '404-solution'),
             'labelRedirect' => __('Redirects per Day', '404-solution'),
             'labelCapture'  => __('New Captures per Day', '404-solution'),
+        );
+        $trendsConfig = ABJ_404_Solution_JsonResponseEncoder::encode(array(
+            'ajaxUrl' => $ajaxUrl, 'nonce' => $trendNonce,
+        ) + $labels)->json();
+
+        $trendsContent = strtr($this->tpl('viewStatsTrendsSection.html'), array(
+            '{period_aria_label}' => esc_attr__('Period', '404-solution'),
+            '{label_7d}' => $label7d,
+            '{label_30d}' => $label30d,
+            '{label_90d}' => $label90d,
+            '{loading_text}' => esc_html__('Loading chart data...', '404-solution'),
+            '{error_text}' => esc_html__('Could not load chart data.', '404-solution'),
+            '{trends_config}' => esc_attr($trendsConfig),
+            '{exact_values}' => esc_html__('Exact values', '404-solution'),
+            '{date}' => esc_html__('Date', '404-solution'),
+            '{hits}' => esc_html($labels['label404']),
+            '{redirects}' => esc_html($labels['labelRedirect']),
+            '{captures}' => esc_html($labels['labelCapture']),
+            '{series_note}' => esc_html__('Dates are in UTC. The New Captures series uses the same daily count as 404 Hits.', '404-solution'),
         ));
 
-        $trendsContent = $this->tpl('viewStatsTrendsSection.html');
-        $trendsContent = $this->f->str_replace('{period_aria_label}', esc_attr__('Period', '404-solution'), $trendsContent);
-        $trendsContent = $this->f->str_replace('{label_7d}', $label7d, $trendsContent);
-        $trendsContent = $this->f->str_replace('{label_30d}', $label30d, $trendsContent);
-        $trendsContent = $this->f->str_replace('{label_90d}', $label90d, $trendsContent);
-        $trendsContent = $this->f->str_replace('{loading_text}', esc_html__('Loading chart data…', '404-solution'), $trendsContent);
-        $trendsContent = $this->f->str_replace('{error_text}', esc_html__('Could not load chart data.', '404-solution'), $trendsContent);
-        $trendsContent = $this->f->str_replace('{trends_config}', esc_attr((string)$trendsConfig), $trendsContent);
-
-        $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
             'stats-trends',
             'abj404-trendsSection',
             __('Trend Analytics', '404-solution'),
             $trendsContent,
             false,
-            $abj404view->getCardIcon('chart')
+            ''
         ));
     }
 
@@ -351,8 +375,6 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
      * @return void
      */
     public function echoBrokenInternalLinksSection() {
-        global $abj404view;
-
         if (!class_exists('ABJ_404_Solution_InternalLinkScanner')) {
             return;
         }
@@ -372,6 +394,8 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             $postCount = count(array_unique(array_column($results, 'post_id')));
             $rowLinkedTpl = $this->tpl('viewStatsBrokenLinksRowLinked.html');
             $rowPlainTpl  = $this->tpl('viewStatsBrokenLinksRowPlain.html');
+            $hitsTpl = $this->tpl('viewStatsBrokenLinksHits.html');
+            $maximum = max(array_merge(array(0), array_map('intval', array_column($results, 'hit_count'))));
             $rowsHtml = '';
             foreach ($results as $item) {
                 if (!is_array($item)) {
@@ -382,15 +406,15 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
                 $hitCount  = intval($item['hit_count']);
                 $postId    = intval($item['post_id']);
                 $editLink  = ($postId > 0) ? get_edit_post_link($postId) : '';
-                if ($editLink) {
-                    $row = $this->f->str_replace('{edit_link}', esc_url($editLink), $rowLinkedTpl);
-                    $row = $this->f->str_replace('{post_title}', esc_html($postTitle), $row);
-                } else {
-                    $row = $this->f->str_replace('{post_title}', esc_html($postTitle), $rowPlainTpl);
-                }
-                $row = $this->f->str_replace('{broken_url}', esc_html($brokenUrl), $row);
-                $row = $this->f->str_replace('{hit_count}', esc_html((string)$hitCount), $row);
-                $rowsHtml .= $row;
+                $rowsHtml .= strtr($editLink ? $rowLinkedTpl : $rowPlainTpl, array(
+                    '{edit_link}' => $editLink ? esc_url($editLink) : '',
+                    '{post_title}' => esc_html($postTitle),
+                    '{broken_url}' => esc_html($brokenUrl),
+                    '{hits}' => strtr($hitsTpl, array(
+                        '{count}' => esc_html(number_format_i18n($hitCount)),
+                        '{width}' => esc_attr($this->barWidth($hitCount, $maximum)),
+                    )),
+                ));
             }
             $summary = esc_html(sprintf(
                 /* translators: 1: number of broken links, 2: number of posts/pages */
@@ -406,13 +430,13 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             $content = $this->f->str_replace('{rows}', $rowsHtml, $content);
         }
 
-        $abj404view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
             'stats-broken-links',
             'abj404-brokenLinksSection',
             __('Broken Internal Links', '404-solution'),
             $content,
-            false,
-            $abj404view->getCardIcon('warning')
+            true,
+            ''
         ));
     }
 

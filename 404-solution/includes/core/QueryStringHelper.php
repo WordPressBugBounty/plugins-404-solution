@@ -17,10 +17,8 @@ if (!defined('ABSPATH')) {
  *    re-trigger a 404) and any plugin-owned control arg listed in
  *    REMOVED_QUERY_ARG_KEYS (request-scoped opt-ins that are meaningless,
  *    or actively wrong, once carried onto a stored/outbound URL).
- *  - decodeComplicatedData: urldecode then json_decode an encoded request
- *    payload (with JSON.stringify single-quote unescape), used by the
- *    AJAX update-options path that ships form data as a single
- *    URL-encoded JSON blob.
+ *  - decodeComplicatedData: urldecode then json_decode the unslashed form
+ *    payload from the AJAX update-options path.
  *
  * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split, parent task i802). The three
@@ -120,6 +118,7 @@ class ABJ_404_Solution_QueryStringHelper {
         if (!is_object($wp) || !isset($wp->public_query_vars) || !is_array($wp->public_query_vars)) {
             return $url;
         }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own query_vars filter, applied to read the registered public query variable names.
         $names = apply_filters('query_vars', $wp->public_query_vars);
         if (!is_array($names)) {
             return $url;
@@ -226,23 +225,16 @@ class ABJ_404_Solution_QueryStringHelper {
      * @return mixed
      */
     public function decodeComplicatedData($data) {
+        // The caller unslashes the request before this runs (wp_magic_quotes() escapes the
+        // apostrophes encodeURI() leaves literal), so the text is plain JSON. Rewriting
+        // backslash-apostrophe pairs here would corrupt a value the user typed with that pair.
         $dataDecoded = urldecode((string)$data);
-
-        // Tolerate a caller that did not unslash first. wp_magic_quotes()
-        // escapes the apostrophes encodeURI() leaves literal, and json_decode
-        // rejects the resulting backslash-apostrophe as an escape sequence.
-        // Ajax_UpdateOptions unslashes at the boundary now; this stays so the
-        // parser never breaks on valid input from any other caller.
-        $dataStripped = str_replace("\'", "'", $dataDecoded);
-        $fixedData = json_decode($dataStripped, true);
+        $fixedData = json_decode($dataDecoded, true);
 
         $jsonErrorNumber = json_last_error();
         if ($jsonErrorNumber != 0) {
             $errorMsg = json_last_error_msg();
             $lastMessagePart = ", Decoded: " . $dataDecoded;
-            if ($dataStripped != null && mb_strlen($dataStripped) > 1) {
-                $lastMessagePart = ", Stripped: " . $dataStripped;
-            }
 
             $logger = $this->resolveLogger();
             if ($logger !== null) {
@@ -259,8 +251,8 @@ class ABJ_404_Solution_QueryStringHelper {
         if ($this->logger !== null) {
             return $this->logger;
         }
-        if (function_exists('abj_service_optional')) {
-            $resolved = abj_service_optional('logging');
+        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+            $resolved = ABJ_404_Solution_ServiceLocator::optional('logging');
             if ($resolved instanceof ABJ_404_Solution_Logging) {
                 return $resolved;
             }

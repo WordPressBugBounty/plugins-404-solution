@@ -15,8 +15,8 @@ final class ABJ_404_Solution_NetworkMaintenanceContinuation {
             if (isset($this->continuations[$hook])) { continue; }
             $consumer = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
                 'hook' => $hook, 'lockKey' => ABJ_404_Solution_LockOwnerStore::NETWORK_MAINTENANCE_KEY, 'label' => 'network maintenance',
-                'sync' => abj_service('sync_utils'), 'clock' => abj_clock(),
-                'cron' => abj_cron_scheduler(), 'logger' => abj_service('logging'),
+                'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'), 'clock' => ABJ_404_Solution_ServiceLocator::clock(),
+                'cron' => ABJ_404_Solution_ServiceLocator::cronScheduler(), 'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
                 'pending' => static fn(): bool => true,
                 'slice' => fn(float $deadline): array => $this->runJob($job, $deadline),
                 'describe' => $job['state'],
@@ -29,11 +29,14 @@ final class ABJ_404_Solution_NetworkMaintenanceContinuation {
     /** Cron uses the same owner and job body as the stalled-cron consumer. */
     public function runScheduled(string $hook): void {
         $job = $this->jobs()[$hook] ?? null;
-        if ($job === null) { throw new InvalidArgumentException('Unknown network maintenance hook: ' . $hook); }
-        $sync = abj_service('sync_utils');
+        if ($job === null) {
+            $failure = new InvalidArgumentException('Unknown network maintenance hook: ' . $hook);
+            throw $failure;
+        }
+        $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
         $lock = $sync->synchronizerAcquireLockTry(ABJ_404_Solution_LockOwnerStore::NETWORK_MAINTENANCE_KEY);
         if (empty($lock)) {
-            abj_cron_scheduler()->scheduleSingleIfMissing($hook, 30);
+            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing($hook, 30);
             return;
         }
         try { $this->runJob($job, null); }
@@ -84,14 +87,14 @@ final class ABJ_404_Solution_NetworkMaintenanceContinuation {
                 'initialize' => static fn() => $initialize('abj404_activation'),
                 'state' => static fn(): array => $batch('abj404_activation'),
                 'work' => static function (?float $deadline): void {
-                    abj_service('database_upgrades')->components()->multiSiteUpgrade()->processMultisiteActivationBatch($deadline);
+                    ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->multiSiteUpgrade()->processMultisiteActivationBatch($deadline);
                 },
             ],
             ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND => [
                 'initialize' => static fn() => $initialize('abj404_upgrade'),
                 'state' => static fn(): array => $batch('abj404_upgrade'),
                 'work' => static function (?float $deadline): void {
-                    abj_service('database_upgrades')->components()->multiSiteUpgrade()->processMultisiteUpgradeBatch($deadline);
+                    ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->multiSiteUpgrade()->processMultisiteUpgradeBatch($deadline);
                 },
             ],
         ];

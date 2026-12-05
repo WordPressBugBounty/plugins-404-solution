@@ -32,7 +32,7 @@ if (!defined('ABSPATH')) {
  * The VO surfaces both the legacy string form (for the rendering path
  * that echoes the value back into form HTML) and a typed bool.
  *
- * Defaults match `PluginLogic::getDefaultOptions()` so a missing key
+ * Defaults match `PluginLogicDefaults::defaults()` so a missing key
  * is treated identically to the documented default.
  */
 final class ABJ_404_Solution_SuggestionDisplayOptions {
@@ -132,6 +132,14 @@ final class ABJ_404_Solution_SuggestionDisplayOptions {
 
     public function getSuggestTagsString(): string {
         return $this->suggestTags;
+    }
+
+    /**
+     * The kinds of content a suggestions match looks at for the 404 page, as the identity a cached or
+     * published candidate list is checked against (the automatic redirect matches under its own scope).
+     */
+    public function matchScope(): ABJ_404_Solution_SpellingMatchScope {
+        return ABJ_404_Solution_SpellingMatchScope::fromFlags($this->suggestCats, $this->suggestTags);
     }
 
     public function shouldSuggestCategories(): bool {

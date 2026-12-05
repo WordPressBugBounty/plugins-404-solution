@@ -104,8 +104,8 @@ class ABJ_404_Solution_ViewDiagnostics {
 
         $budget = $tableOptions['_abj404_diagnostics_budget'] ?? null;
         $this->diagnosticDeadline = null;
-        if (is_numeric($budget) && (float)$budget > 0 && function_exists('abj_clock')) {
-            $this->diagnosticDeadline = abj_clock()->nowFloat() + (float)$budget;
+        if (is_numeric($budget) && (float)$budget > 0 && class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            $this->diagnosticDeadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + (float)$budget;
         }
 
         try {
@@ -202,10 +202,10 @@ class ABJ_404_Solution_ViewDiagnostics {
      * @return array<string, mixed>
      */
     private function runDiagnosticProbe(string $query): array {
-        $timeout = 5;
+        $timeout = ABJ_404_Solution_StatementTimeout::diagnostic(5);
         if ($this->diagnosticDeadline !== null) {
-            $remaining = $this->diagnosticDeadline - abj_clock()->nowFloat();
-            if ($remaining < 1) {
+            $timeout = $timeout->beforeDeadline($this->diagnosticDeadline, ABJ_404_Solution_ServiceLocator::clock());
+            if ($timeout === null) {
                 return array(
                     'rows' => array(),
                     'last_error' => self::DIAGNOSTIC_BUDGET_EXHAUSTED,
@@ -213,10 +213,6 @@ class ABJ_404_Solution_ViewDiagnostics {
                     '_abj404_diagnostics_budget_exhausted' => true,
                 );
             }
-            // DatabaseQueryExecutor accepts exact integer seconds. Passing a
-            // fractional remainder would be rejected by its normalization and
-            // silently restore the unbounded default timeout.
-            $timeout = max(1, min(5, (int)floor($remaining)));
         }
         return $this->dbCore->queryAndGetResults($query, array(
             'timeout' => $timeout,

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -69,12 +71,13 @@ class ABJ_404_Solution_RedirectFormResolver {
     }
 
     /**
-     * Parse the redirect destination field from $_POST.
+     * Parse the redirect destination fields of a redirect form.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @param array{isRegex?: bool, sourcePattern?: string} $context
      * @return array<string, mixed> {type: string, dest: string, message: string}
      */
-    public function getRedirectTypeAndDest(array $context = array()): array {
+    public function getRedirectTypeAndDest(RequestSource $post, array $context = array()): array {
 
         $response = array();
         $response['type'] = "";
@@ -92,28 +95,28 @@ class ABJ_404_Solution_RedirectFormResolver {
             }
         }
 
-        $postedCode = isset($_POST['code']) && is_scalar($_POST['code']) ? (string)$_POST['code'] : '';
-        if ($postedCode === '410' || $postedCode === '451') {
+        $postedCode = $post->line('code') ?? '';
+        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($postedCode)) {
             $response['type'] = (string)ABJ404_TYPE_HOME;
             $response['dest'] = '';
             return $response;
         }
 
-        if (!isset($_POST['redirect_to_data_field_id']) || $_POST['redirect_to_data_field_id'] === '') {
+        $destinationChoice = $post->line('redirect_to_data_field_id') ?? '';
+        if ($destinationChoice === '') {
             $response['message'] = __('Error: Redirect destination is required.', '404-solution') . "<BR/>";
             return $response;
         }
 
-        if (ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($_POST['redirect_to_data_field_id'])) {
-            $externalDestination = $this->resolveExternalDestination($isRegex, $sourcePattern);
+        if (ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($destinationChoice)) {
+            $externalDestination = $this->resolveExternalDestination($post, $isRegex, $sourcePattern);
             $response['type'] = ABJ404_TYPE_EXTERNAL;
             $response['dest'] = $externalDestination['dest'];
             $response['message'] = $externalDestination['message'];
             return $response;
         }
 
-        $info = explode("|", ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'redirect_to_data_field_id')));
+        $info = explode("|", $destinationChoice);
         if (count($info) == 2) {
             $response['dest'] = absint($info[0]);
             $response['type'] = $info[1];
@@ -129,17 +132,10 @@ class ABJ_404_Solution_RedirectFormResolver {
     /**
      * @return array{dest: string, message: string}
      */
-    private function resolveExternalDestination(bool $isRegex, string $sourcePattern): array {
-        $rawPostedDestination = isset($_POST['redirect_to_user_field'])
-            ? ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_POST['redirect_to_user_field'])
-            : '';
-        // PHP already form-decoded the field once; the destination is stored as typed.
-        $rawEnteredURLResult = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitizeUrl(
-            'redirect_to_user_field',
-            null,
-            array('decode' => false)
-        );
-        $rawEnteredURL = is_string($rawEnteredURLResult) ? $rawEnteredURLResult : null;
+    private function resolveExternalDestination(RequestSource $post, bool $isRegex, string $sourcePattern): array {
+        // The destination is stored as typed: the reader unslashes it and strips control characters only.
+        $rawEnteredURL = $post->literal('redirect_to_user_field');
+        $rawPostedDestination = $rawEnteredURL ?? '';
         $normalizedDestination = $this->urlNormalization->normalizeExternalDestinationUrl($rawEnteredURL);
         $isRelativeRegexDestination = $isRegex
             && isset($rawPostedDestination[0])

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -10,21 +12,22 @@ if (!defined('ABSPATH')) {
 class ABJ_404_Solution_ShortcodeUrlBarUpdater {
 
     /**
+     * @param string $requestedURLForRestore The URL the visitor asked for before the plugin redirected them here;
+     *        '' when none was recorded.
      * @return void
      */
-    public function updateIfNecessary(): void {
-        $logging = abj_service('logging');
+    public function updateIfNecessary(string $requestedURLForRestore = ''): void {
+        $logging = ABJ_404_Solution_ServiceLocator::get('logging');
         $debugMessage = '';
-        $options = abj_service('options_repository')->getOptions();
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
 
-        $requestedURLForRestore = $this->requestedUrlForRestore();
         $shouldUpdateURL = $this->shouldUpdateURL($options, $requestedURLForRestore, $debugMessage);
 
         if ($shouldUpdateURL) {
             $userFriendlyURL = $this->userFriendlyURL($requestedURLForRestore);
-            echo $this->renderUrlReplaceScript($userFriendlyURL);
+            ABJ_404_Solution_TemplateOutput::emit($this->renderUrlReplaceScript($userFriendlyURL));
 
-            $currentReqUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+            $currentReqUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
             $debugMessage .= "Updating the URL from " . $currentReqUri .
                 " to " . esc_url($userFriendlyURL) . ", ";
         }
@@ -66,13 +69,13 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      */
     private function custom404ContextAllowsURLUpdate(array $options, string &$debugMessage): bool {
         $queryParamName = ABJ404_PP . '_ref';
-        if (isset($_GET[$queryParamName]) && !empty($_GET[$queryParamName])) {
+        if (!empty(RequestInput::query()->literal($queryParamName))) {
             $debugMessage .= "ok to update (manual redirect to custom 404 page), ";
             return true;
         }
 
         $dest404page = $this->dest404page($options);
-        $notFoundResponse = abj_service('not_found_response');
+        $notFoundResponse = ABJ_404_Solution_ServiceLocator::get('not_found_response');
         if (!is_object($notFoundResponse) || !method_exists($notFoundResponse, 'thereIsAUserSpecified404Page') ||
                 !$notFoundResponse->thereIsAUserSpecified404Page($dest404page)) {
             $debugMessage .= "do not update (no custom 404 page specified), ";
@@ -90,12 +93,12 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      */
     private function currentRequestMatches404Page(string $dest404page, array $options, string &$debugMessage): bool {
         $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
-        $requestUriRaw = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+        $requestUriRaw = RequestInput::server()->literal('REQUEST_URI') ?? '';
         $requestUriPath = parse_url($requestUriRaw, PHP_URL_PATH);
         $permLinkStr = isset($permalink['link']) && is_string($permalink['link']) ? $permalink['link'] : '';
         $requestUriPathStr = is_string($requestUriPath) ? $requestUriPath : '';
         $status = isset($permalink['status']) && is_string($permalink['status']) ? $permalink['status'] : '';
-        $functions = abj_service('functions');
+        $functions = ABJ_404_Solution_ServiceLocator::get('functions');
         if (!is_object($functions) || !method_exists($functions, 'endsWithCaseSensitive')) {
             $debugMessage .= "do not update (URL helper unavailable), ";
             return false;
@@ -124,26 +127,9 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      * @return string
      */
     private function userFriendlyURL(string $requestedURLForRestore): string {
-        $scheme = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http';
-        $host = isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
+        $scheme = RequestInput::server()->line('HTTPS') === 'on' ? 'https' : 'http';
+        $host = RequestInput::server()->line('HTTP_HOST') ?? '';
         return $scheme . '://' . $host . esc_url_raw($requestedURLForRestore);
-    }
-
-    /**
-     * @return string
-     */
-    private function requestedUrlForRestore(): string {
-        $updateURLCookieName = ABJ404_PP . '_REQUEST_URI_UPDATE_URL';
-        $legacyRequestKey = ABJ404_PP . '_REQUEST_URI';
-        if (isset($_REQUEST[$updateURLCookieName]) && is_string($_REQUEST[$updateURLCookieName]) &&
-                $_REQUEST[$updateURLCookieName] !== '') {
-            return $_REQUEST[$updateURLCookieName];
-        }
-        if (isset($_REQUEST[$legacyRequestKey]) && is_string($_REQUEST[$legacyRequestKey]) &&
-                $_REQUEST[$legacyRequestKey] !== '') {
-            return $_REQUEST[$legacyRequestKey];
-        }
-        return '';
     }
 
     /**
@@ -151,7 +137,7 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      * @return string
      */
     private function renderUrlReplaceScript(string $userFriendlyURL): string {
-        $urlJson = wp_json_encode($userFriendlyURL);
+        $urlJson = wp_json_encode($userFriendlyURL, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS);
         $template = ABJ_404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/shortcodeUrlReplaceScript.html',
             false

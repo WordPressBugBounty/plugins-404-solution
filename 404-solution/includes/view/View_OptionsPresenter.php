@@ -7,8 +7,8 @@ if (!defined('ABSPATH')) {
 /**
  * Presents option values for admin settings views.
  *
- * Owns view-only defaults, checked-state helpers, safe string extraction, and
- * the behavior-tile markup for the default 404 destination setting.
+ * Owns checked-state helpers, safe string extraction, the options-over-shipped-defaults
+ * merge for the settings views, and the behavior-tile markup for the default 404 destination setting.
  */
 class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewComponent {
 
@@ -21,80 +21,26 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 		return (array_key_exists($key, $options) && $options[$key] == '1') ? " checked" : "";
 	}
 
-	/** @return array<string, string> */
-	public function getFallbackOptionDefaults() {
-		return array(
-			'default_redirect' => '301',
-			'DB_VERSION' => defined('ABJ404_VERSION') ? ABJ404_VERSION : '',
-			'menuLocation' => 'optionsLevel',
-			'admin_theme' => 'default',
-			'capture_deletion' => '0',
-			'admin_notification' => '0',
-			'maximum_log_disk_usage' => '0',
-			'admin_notification_email' => '',
-			'suggest_cats' => '0',
-			'suggest_tags' => '0',
-			'update_suggest_url' => '0',
-			'suggest_max' => '5',
-			'suggest_title' => '',
-			'suggest_before' => '',
-			'suggest_after' => '',
-			'suggest_entrybefore' => '',
-			'suggest_entryafter' => '',
-			'suggest_noresults' => '',
-			'ignore_doprocess' => '',
-			'ignore_dontprocess' => '',
-			'recognized_post_types' => 'page',
-			'recognized_categories' => '',
-			'folders_files_ignore' => '',
-			'suggest_regex_exclusions' => '',
-			'plugin_admin_users' => '',
-			'auto_score' => '0',
-			'template_redirect_priority' => '9',
-			'days_wait_before_major_update' => '0',
-			'excludePages[]' => '',
-			// These are used by other option cards; harmless defaults.
-			'auto_deletion' => '0',
-			'manual_deletion' => '0',
-		);
-	}
-
 	/**
 	 * @param array<string, mixed> $options
 	 * @return array<string, mixed>
 	 */
 	public function normalizeOptionsForView($options) {
-		return array_merge($this->getFallbackOptionDefaults(), $options);
+		return array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
 	}
 
 	/**
-	 * Get plugin options merged with defaults.
+	 * Get plugin options merged over the shipped defaults.
 	 *
-	 * Some tests use partial/mocked PluginLogic instances; this method must not
-	 * assume getDefaultOptions() is available or safe to call.
+	 * The repository read already completes a stored row from the same defaults;
+	 * the merge here keeps a caller that hands in a partial set on the shipped
+	 * values instead of a private copy of them.
 	 *
 	 * @return array<string, mixed>
 	 */
 	public function getOptionsWithDefaults() {
-		$options = abj_service('options_repository')->getOptions();
-		if (!is_array($options)) {
-			$options = array();
-		}
-
-		$defaults = array();
-		if (is_object($this->logic) && method_exists($this->logic, 'getDefaultOptions')) {
-			try {
-				$defaults = ABJ_404_Solution_PluginLogicDefaults::defaults();
-			} catch (Throwable $e) { // allow-silent-catch: getDefaultOptions() is best-effort; empty array merges with getFallbackOptionDefaults() below
-				$defaults = array();
-			}
-		}
-
-		$defaults = !empty($defaults)
-			? array_merge($this->getFallbackOptionDefaults(), $defaults)
-			: $this->getFallbackOptionDefaults();
-
-		return array_merge($defaults, $options);
+		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		return array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
 	}
 
 	/**

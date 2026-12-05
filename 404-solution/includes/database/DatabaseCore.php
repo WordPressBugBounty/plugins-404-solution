@@ -102,8 +102,8 @@ class ABJ_404_Solution_DatabaseCore implements
      * @param ABJ_404_Solution_Logging|null $logging
      */
     public function __construct($functions = null, $logging = null) {
-        $this->f = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->connectionManager = new ABJ_404_Solution_DatabaseConnectionManager($this, $this->logger);
         $this->queryServices = new ABJ_404_Solution_DatabaseQueryServices($this, $this->logger);
         $this->tableNameResolver = new ABJ_404_Solution_DatabaseTableNameResolver(

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -181,8 +183,8 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         self::$rawDebugSettingReadInProgress = true;
         try {
             $value = null;
-            $optionsRepository = function_exists('abj_service_optional')
-                ? abj_service_optional('options_repository') : null;
+            $optionsRepository = class_exists('ABJ_404_Solution_ServiceLocator')
+                ? ABJ_404_Solution_ServiceLocator::optional('options_repository') : null;
             if (is_object($optionsRepository)
                 && is_callable(array($optionsRepository, 'getRawSettingValue'))) {
                 try {
@@ -391,16 +393,15 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         if (!function_exists('wp_doing_ajax') || !wp_doing_ajax()) {
             return '';
         }
-        $action = isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])
-            ? (string)$_REQUEST['action'] : '';
+        $action = RequestInput::observe('action') ?? '';
         if (!isset(self::BOOT_WAYPOINT_ACTIONS[$action])) {
             return '';
         }
-        $rawId = $_REQUEST['requestId'] ?? '';
+        $rawId = RequestInput::observe('requestId') ?? '';
         if (!self::requestConsent(array('action' => $action, 'request_id' => $rawId))) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId(is_scalar($rawId) ? $rawId : '');
+        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($rawId);
     }
 
     /**

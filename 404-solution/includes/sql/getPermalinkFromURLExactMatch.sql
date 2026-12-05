@@ -1,3 +1,11 @@
+/* Frozen contract for the release already loaded in memory while the plugin
+   updates itself: plugin 4.4.2 reads this file after the new release replaced
+   its directory, fills the url markers and the byte-exact comparison markers
+   below, expands the table names and constants, and runs the result, so it must
+   stay a statement that release can run. The current release reads
+   getPermalinkFromURLSamePage.sql instead: that file asks for the same page in
+   any letter case, which needs marker words 4.4.2 never fills.
+   See tests/PreviousReleaseSqlTemplateContractTest.php. */
 
 /* UNBOUNDED-OK: bounded keyset: WHERE url IN (2 url variants); returns at most a handful of redirect rows */
 select r.*

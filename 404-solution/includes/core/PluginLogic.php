@@ -87,7 +87,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
     /**
      * Non-resolving accessor for the cached singleton. Returns whatever is
      * currently stored in self::$instance without falling back to the
-     * service container or building a new instance. Used by abj_service()
+     * service container or building a new instance. Used by ABJ_404_Solution_ServiceLocator::get()
      * to honor a test-installed singleton override (or any other code that
      * has populated $instance directly) without forcing the container to
      * cache a stale binding.
@@ -142,9 +142,9 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * @param ABJ_404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
      */
     function __construct($functions = null, $dataAccess = null, $logging = null, $statsRepository = null) {
-    	$this->f = $functions !== null ? $functions : abj_service('functions');
-    	$this->dao = $dataAccess !== null ? $dataAccess : abj_service('data_access');
-    	$this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->dao = $dataAccess !== null ? $dataAccess : ABJ_404_Solution_ServiceLocator::get('data_access');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
 
         if ($this->dao instanceof ABJ_404_Solution_DataAccess && get_class($this->dao) === ABJ_404_Solution_DataAccess::class) {
     	    $this->redirectsRepo = $this->dao->getRedirectsRepo();
@@ -168,7 +168,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         }
 
 	    	// Fix HIGH #2 (4th review): Decode subdirectory for consistency with runtime processing
-	        $decodedPath = abj_service('sanitizer')->normalizeUrlString(rtrim($urlPath, '/'));
+	        $decodedPath = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(rtrim($urlPath, '/'));
 	        if (!is_string($decodedPath)) {
 	        	$decodedPath = '';
 	        }
@@ -200,7 +200,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
             $this->contentRepo,
             $this->statsRepo,
             $this->urlNormalization,
-            abj_service('not_found_response')
+            ABJ_404_Solution_ServiceLocator::get('not_found_response')
     	);
 
     	$this->adminActions = new ABJ_404_Solution_PluginLogicAdminActions(
@@ -303,7 +303,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
 
     /**
      * Access the composed options resolver. Returns whichever object is
-     * registered as abj_service('options_repository') (the same instance is
+     * registered as ABJ_404_Solution_ServiceLocator::get('options_repository') (the same instance is
      * exposed there for auth-time callers that must avoid the plugin_logic
      * resolution cycle). Duck-typed at runtime: any object responding to
      * getOptions()/updateOptions() is accepted so tests can install lightweight
@@ -315,7 +315,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
     public function optionsResolver() {
         // No instance-level cache: tests can swap the registered service
         // mid-run, and the service container singleton already deduplicates.
-        $candidate = abj_service_optional('options_repository');
+        $candidate = ABJ_404_Solution_ServiceLocator::optional('options_repository');
         if (is_object($candidate) && method_exists($candidate, 'getOptions')) {
             return $candidate;
         }
@@ -335,14 +335,14 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * extracted from PluginLogic live here.
      *
      * Returns whichever object is registered as
-     * abj_service('not_found_response'). Duck-typed at runtime so tests
+     * ABJ_404_Solution_ServiceLocator::get('not_found_response'). Duck-typed at runtime so tests
      * can install lightweight doubles without subclassing the concrete
      * service.
      *
      * @return ABJ_404_Solution_NotFoundResponseService
      */
     public function notFoundResponse() {
-        $candidate = abj_service_optional('not_found_response');
+        $candidate = ABJ_404_Solution_ServiceLocator::optional('not_found_response');
         if (is_object($candidate) && method_exists($candidate, 'sendTo404Page')) {
             return $candidate;
         }
@@ -357,7 +357,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * @return ABJ_404_Solution_RequestIgnoreNormalizer
      */
     public function requestIgnoreNormalizer() {
-        $candidate = abj_service_optional('request_ignore_normalizer');
+        $candidate = ABJ_404_Solution_ServiceLocator::optional('request_ignore_normalizer');
         if (is_object($candidate) && method_exists($candidate, 'tryNormalPostQuery')) {
             return $candidate;
         }
@@ -373,7 +373,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * @return ABJ_404_Solution_PreviousRequestCookieTracker
      */
     public function previousRequestCookieTracker() {
-        $candidate = abj_service_optional('previous_request_cookie_tracker');
+        $candidate = ABJ_404_Solution_ServiceLocator::optional('previous_request_cookie_tracker');
         if (is_object($candidate) && method_exists($candidate, 'setCookieWithPreviousRequest')) {
             return $candidate;
         }
@@ -402,7 +402,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
 
     /**
      * Access the composed version upgrader. Returns whichever object is
-     * registered as abj_service('version_upgrade'). Duck-typed at runtime:
+     * registered as ABJ_404_Solution_ServiceLocator::get('version_upgrade'). Duck-typed at runtime:
      * any object responding to upgradeIfNeeded()/runUpgradeAction()/
      * stampDbVersion() is accepted so tests can install lightweight stubs
      * without subclassing the concrete upgrader. The declared return type
@@ -411,7 +411,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * @return ABJ_404_Solution_PluginLogicVersionUpgrader
      */
     public function versionUpgrader() {
-        $candidate = abj_service('version_upgrade');
+        $candidate = ABJ_404_Solution_ServiceLocator::get('version_upgrade');
         if (is_object($candidate) && method_exists($candidate, 'upgradeIfNeeded')) {
             return $candidate;
         }
@@ -420,11 +420,11 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         // Construct via `new` with individual services resolved so we route
         // through the container's dependency wiring without going through
         // the singleton entry (lint-getinstance-callers).
-        $dao = abj_service('data_access');
+        $dao = ABJ_404_Solution_ServiceLocator::get('data_access');
         $dbCore = is_object($dao) && method_exists($dao, 'getDbCore') ? $dao->getDbCore() : $dao;
         return new ABJ_404_Solution_PluginLogicVersionUpgrader(
-            abj_service('functions'),
-            abj_service('logging'),
+            ABJ_404_Solution_ServiceLocator::get('functions'),
+            ABJ_404_Solution_ServiceLocator::get('logging'),
             is_object($dbCore) ? $dbCore : (object)[]
         );
     }
@@ -440,9 +440,9 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         }
 
         $this->exportService = new ABJ_404_Solution_ExportService(
-            abj_service('view_read_service'),
+            ABJ_404_Solution_ServiceLocator::get('view_read_service'),
             $this->logger,
-            abj_service('redirects_repository')
+            ABJ_404_Solution_ServiceLocator::get('redirects_repository')
         );
         return $this->exportService;
     }
@@ -458,8 +458,8 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         }
 
         $this->importService = new ABJ_404_Solution_ImportService(
-            abj_service('redirects_repository'),
-            abj_service('content_repository'),
+            ABJ_404_Solution_ServiceLocator::get('redirects_repository'),
+            ABJ_404_Solution_ServiceLocator::get('content_repository'),
             $this->logger
         );
         return $this->importService;

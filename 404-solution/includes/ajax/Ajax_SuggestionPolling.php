@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -85,14 +86,15 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
      * @return void
      */
     public static function pollSuggestions(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-suggestion-polling')) {
-            return;
-        }
-
         // Verify nonce for CSRF protection
         if (!check_ajax_referer('abj404_poll_suggestions', '_ajax_nonce', false)) {
             wp_send_json(array('status' => 'error', 'message' => 'Security check failed'), 403);
             return; // @phpstan-ignore deadCode.unreachable
+        }
+
+        // The nonce has verified, so the POST body may be read.
+        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-suggestion-polling', RequestInput::post())) {
+            return;
         }
 
         // Rate limit polling to avoid admin-ajax.php abuse on high-traffic 404 pages.
@@ -104,12 +106,10 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
         }
 
         // Sanitize input
-        if (isset($_POST['url'])) {
-            $rawUrl = function_exists('wp_unslash') ? wp_unslash($_POST['url']) : $_POST['url'];
-            $requestedURL = abj_service('sanitizer')->normalizeUrlString($rawUrl);
-        } else {
-            $requestedURL = '';
-        }
+        // text(), not url() or line(): the transient key is derived from the URL's exact bytes, so a
+        // percent-encoded octet must survive the read.
+        $rawUrl = RequestInput::post()->text('url');
+        $requestedURL = $rawUrl !== null ? ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawUrl) : '';
 
         if (empty($requestedURL)) {
             wp_send_json(array('status' => 'error', 'message' => 'Missing URL parameter'), 400);
@@ -148,7 +148,7 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
                 // process kill) never reaches SuggestionComputeJob::handleComputationCrash,
                 // so this is the only place the hang is visible. The transient key
                 // is a hash of the URL; the URL itself is not logged (public visitor input).
-                $logger = abj_service('logging');
+                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
                 if (is_object($logger) && method_exists($logger, 'warn')) {
                     $logger->warn('Suggestion computation reported as timed out: a worker claimed the job '
                         . ($now - $transient->getStartedAt()) . 's ago and never finished (stuck window '

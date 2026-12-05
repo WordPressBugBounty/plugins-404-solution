@@ -41,14 +41,16 @@ class ABJ_404_Solution_DatabasePrefixDiagnostics {
             // (design-audit-2026-06-06 M502 / i308). The diagnostic only needs to enumerate a handful
             // of '*abj404_redirects' tables across subsite prefixes. 50 is well above any plausible
             // legitimate count and prevents an unbounded information_schema sweep on the degraded path.
-            // DAO-bypass-approved: read-only information_schema prefix diagnostic when a plugin table is missing.
-            $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb,
-                "SELECT table_name FROM information_schema.tables "
-                . "WHERE table_schema = '{$dbNameStr}' "
-                . "AND LOWER(table_name) LIKE '%abj404\_redirects' "
-                . "LIMIT 50",
-                ARRAY_A
-            );
+            // The read is diagnostics: wpdb goes on reporting the failed statement.
+            $rows = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
+                // DAO-bypass-approved: read-only information_schema prefix diagnostic when a plugin table is missing.
+                static fn() => ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb,
+                    "SELECT table_name FROM information_schema.tables "
+                    . "WHERE table_schema = '{$dbNameStr}' "
+                    . "AND LOWER(table_name) LIKE '%abj404\_redirects' "
+                    . "LIMIT 50",
+                    ARRAY_A
+                ));
             if (!is_array($rows) || empty($rows)) {
                 return '';
             }

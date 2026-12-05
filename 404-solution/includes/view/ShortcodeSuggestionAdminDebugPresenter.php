@@ -25,7 +25,9 @@ class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
      * @return string
      */
     public function renderScript(array $adminDebugData): string {
-        $allSuggestionsJson = wp_json_encode($adminDebugData);
+        // A post title or URL is placed in a script: hex-encode angle brackets, ampersands and quotes so it cannot
+        // close the script, open a comment in it, or be rewritten by the final wp_kses pass.
+        $allSuggestionsJson = wp_json_encode($adminDebugData, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS);
         if ($allSuggestionsJson === false) {
             $allSuggestionsJson = '[]';
         }
@@ -114,12 +116,11 @@ class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
      */
     private function fillTemplate(string $name, array $vars): string {
         $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
-        $search = [];
-        $replace = [];
+        $slots = [];
         foreach ($vars as $key => $value) {
-            $search[] = '{' . $key . '}';
-            $replace[] = $value;
+            $slots['{' . $key . '}'] = $value;
         }
-        return str_replace($search, $replace, $template);
+        // One pass (KD-596): a value (a post title, a URL) is never re-scanned for the other placeholders.
+        return $slots === [] ? $template : strtr($template, $slots);
     }
 }

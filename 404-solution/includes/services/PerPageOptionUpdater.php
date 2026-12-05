@@ -28,7 +28,7 @@ class ABJ_404_Solution_PerPageOptionUpdater {
                 : $tracer->traceOperation('rows_per_page_normalization', $normalization);
 
             // Only this key: the stored row keeps whatever another request saved.
-            abj_service('options_repository')->updateStoredOptions(array('perpage' => $showRows));
+            ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(array('perpage' => $showRows));
         } finally {
             if ($tracer !== null) {
                 $tracer->finish();

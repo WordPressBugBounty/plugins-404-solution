@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -82,13 +84,12 @@ final class ABJ_404_Solution_ClientTransportReport {
      */
     public static function journal(string $requestId): void {
         try {
-            $reader = self::requestReader();
-            $build = (string)$reader->getPostOrGetSanitize('clientBuild', '');
-            $buildModules = (string)$reader->getPostOrGetSanitize('clientBuildModules', '');
-            $inflight = (string)$reader->getPostOrGetSanitize('clientInflight', '');
-            $tabs = (string)$reader->getPostOrGetSanitize('clientTabs', '');
-            $foreignInflight = (string)$reader->getPostOrGetSanitize('clientForeignInflight', '');
-            $storageHealth = (string)$reader->getPostOrGetSanitize('clientStorageHealth', '');
+            $build = self::field('clientBuild');
+            $buildModules = self::field('clientBuildModules');
+            $inflight = self::field('clientInflight');
+            $tabs = self::field('clientTabs');
+            $foreignInflight = self::field('clientForeignInflight');
+            $storageHealth = self::field('clientStorageHealth');
             if ($build !== '' || $inflight !== '' || $tabs !== '' || $foreignInflight !== '' ||
                     $storageHealth !== '') {
                 // What the client said about ITSELF at send time: which
@@ -109,7 +110,7 @@ final class ABJ_404_Solution_ClientTransportReport {
                         array(
                             'inflight' => ctype_digit($inflight) ? (int)$inflight : null,
                             'inflight_ids' => substr(
-                                (string)$reader->getPostOrGetSanitize('clientInflightIds', ''), 0, 256),
+                                self::field('clientInflightIds'), 0, 256),
                             // -1 is the client's own "could not observe this",
                             // and it is preserved rather than folded into null:
                             // an unobservable channel and an absent parameter
@@ -121,7 +122,7 @@ final class ABJ_404_Solution_ClientTransportReport {
                     )
                 );
             }
-            $report = self::readReport($reader);
+            $report = self::readReport();
             if ($report === null) {
                 return;
             }
@@ -133,7 +134,7 @@ final class ABJ_404_Solution_ClientTransportReport {
             if (ABJ_404_Solution_ConcurrentControlReceipt::isBrowserReceipt($report)) {
                 ABJ_404_Solution_ConcurrentControlReceipt::journal(array(
                     'carrierRequestId' => $requestId,
-                    'sessionId' => (string)ABJ_404_Solution_AjaxRequestLedger::readFields($reader)['session_id'],
+                    'sessionId' => ABJ_404_Solution_Utf8SafeRecord::clip(self::field('sessionId'), 64),
                     'report' => $report,
                 ));
                 return;
@@ -155,14 +156,13 @@ final class ABJ_404_Solution_ClientTransportReport {
      */
     public static function retainFailure(array $context): void {
         try {
-            $reader = self::requestReader();
-            $raw = $reader->getPostOrGetSanitize('clientReport', '');
-            if (!is_string($raw) || $raw === '' || strlen($raw) > self::MAX_REPORT_BYTES) { return; }
+            $raw = self::field('clientReport');
+            if ($raw === '' || strlen($raw) > self::MAX_REPORT_BYTES) { return; }
             $report = json_decode($raw, true, 12);
             if (!is_array($report)) { return; }
             ABJ_404_Solution_AjaxFailureReporter::recordClientFailure(array(
                 'report' => self::normalizeRecord($report),
-                'reported_attempt_id' => $reader->getPostOrGetSanitize('reportedAttemptId', ''),
+                'reported_attempt_id' => self::field('reportedAttemptId'),
                 'subpage' => $context['subpage'] ?? '', 'retry_count' => $context['retry_count'] ?? 0,
             ));
         } catch (Throwable $e) {
@@ -314,11 +314,11 @@ final class ABJ_404_Solution_ClientTransportReport {
 
     /** @return ABJ_404_Solution_PiiRedactor|null */
     private static function piiRedactor() {
-        if (!function_exists('abj_service_optional')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
             return null;
         }
         /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = abj_service_optional('pii_redactor');
+        $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
         return $redactor instanceof ABJ_404_Solution_PiiRedactor ? $redactor : null;
     }
 
@@ -367,21 +367,14 @@ final class ABJ_404_Solution_ClientTransportReport {
     }
 
     /**
-     * The request reader, straight from the container.
+     * One client-report field of the request: the query string first, then the same field of a form post, as one
+     * unslashed, sanitized single-line string; '' when the request has none.
      *
-     * Resolved here rather than through
-     * ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader(), which
-     * returns this same service and belongs to the endpoint layer. Reading
-     * request parameters is not an endpoint-only need, and routing through
-     * that class made a recorder depend on the presentation surface it exists
-     * to observe.
-     *
-     * @return ABJ_404_Solution_RequestInputNormalizer
+     * @param string $name The request parameter name.
+     * @return string
      */
-    private static function requestReader() {
-        /** @var ABJ_404_Solution_RequestInputNormalizer $requestReader */
-        $requestReader = abj_service('request_input_normalizer');
-        return $requestReader;
+    private static function field(string $name): string {
+        return RequestInput::query()->line($name) ?? RequestInput::observe($name) ?? '';
     }
 
     /**
@@ -390,16 +383,13 @@ final class ABJ_404_Solution_ClientTransportReport {
      * decoded: "the client sent something unparseable" is itself a finding
      * about the transport and must not be silently dropped.
      *
-     * @param ABJ_404_Solution_RequestInputNormalizer $reader Docblock-typed only:
-     *   tests substitute request-reader doubles that are not literally that class.
      * @return array<string, mixed>|null
      */
-    private static function readReport($reader): ?array {
-        $raw = $reader->getPostOrGetSanitize('clientReport', '');
-        if (!is_scalar($raw) || (string)$raw === '') {
+    private static function readReport(): ?array {
+        $raw = self::field('clientReport');
+        if ($raw === '') {
             return null;
         }
-        $raw = (string)$raw;
         $truncated = strlen($raw) > self::MAX_REPORT_BYTES;
         $decoded = json_decode(substr($raw, 0, self::MAX_REPORT_BYTES), true);
         if (!is_array($decoded)) {

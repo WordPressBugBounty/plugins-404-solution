@@ -359,7 +359,8 @@ final class ABJ_404_Solution_SettingsOptionWriter {
                 $bareTable = trim($targetTable, '`');
             }
             if ($bareTable !== ''
-                && (new ABJ_404_Solution_NativeOptionSql($bareTable, $this->optionLiteral))->writesOption($query)) {
+                && (new ABJ_404_Solution_NativeOptionSql($bareTable, $this->optionLiteral))
+                    ->writesOption(ABJ_404_Solution_SqlTraceComment::withoutTrailingPlainComment($query))) {
                 return $this->refuseStatement();
             }
             return $query;
@@ -373,16 +374,20 @@ final class ABJ_404_Solution_SettingsOptionWriter {
             return $query;
         }
         $sql = new ABJ_404_Solution_NativeOptionSql($bareTable, $this->optionLiteral);
+        $statement = ABJ_404_Solution_SqlTraceComment::withoutTrailingPlainComment($query);
 
-        if (ABJ_404_Solution_NativeOptionSql::isUpdate($query)) {
+        if (ABJ_404_Solution_NativeOptionSql::isUpdate($statement)) {
             $targetWpdb = $this->target->wpdb();
             if ($targetWpdb === null) {
                 return $this->refuseStatement();
             }
-            return $this->guardNativeUpdate($query, $targetWpdb, $sql);
+            $guarded = $this->guardNativeUpdate($statement, $targetWpdb, $sql);
+        } else {
+            $guarded = $this->guardNativeInsert($statement, $sql);
         }
 
-        return $this->guardNativeInsert($query, $sql);
+        // The guard returns its input unchanged for a different option.
+        return $guarded === $statement ? $query : $guarded;
     }
 
     /** @param object $wpdb */

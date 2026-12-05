@@ -74,7 +74,7 @@ final class ABJ_404_Solution_SameSiteCensusReading {
             $now = ABJ_404_Solution_SameSiteRequestCensus::nowMs();
             if ($now === null) {
                 return self::unavailable('clock_unavailable', array(
-                    'abj_clock()->nowFloat()' => 'unavailable',
+                    'ABJ_404_Solution_ServiceLocator::clock()->nowFloat()' => 'unavailable',
                 ));
             }
             $ownEntry = ABJ_404_Solution_SameSiteRequestCensus::ownEntryName();

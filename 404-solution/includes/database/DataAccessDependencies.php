@@ -35,7 +35,7 @@ class ABJ_404_Solution_DataAccessDependencies {
     public function __construct(array $dependencies = array()) {
         foreach ($dependencies as $name => $dependency) {
             if (!isset(self::KNOWN_KEYS[$name])) {
-                throw new InvalidArgumentException('Unknown DataAccess dependency: ' . $name);
+                throw new InvalidArgumentException(\esc_html('Unknown DataAccess dependency: ' . $name));
             }
             $this->dependencies[$name] = $dependency;
         }

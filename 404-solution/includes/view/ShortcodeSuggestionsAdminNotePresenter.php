@@ -203,12 +203,11 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
      */
     private function fillTemplate(string $name, array $vars): string {
         $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
-        $search = [];
-        $replace = [];
+        $slots = [];
         foreach ($vars as $key => $value) {
-            $search[] = '{' . $key . '}';
-            $replace[] = $value;
+            $slots['{' . $key . '}'] = $value;
         }
-        return str_replace($search, $replace, (string)$template);
+        // One pass (KD-596): a value is never re-scanned for the other placeholders.
+        return $slots === [] ? (string)$template : strtr((string)$template, $slots);
     }
 }

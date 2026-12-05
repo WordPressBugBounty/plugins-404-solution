@@ -49,15 +49,15 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
      * @param array<string, mixed> $record
      * @return array{status: string, reason: string}
      */
-    public static function replace(string $directory, array $record): array {
+    public static function replace(string $directory, array $record, ?string $unfiltered = null): array {
         try {
             $validated = self::validateRecord($record);
             if ($validated['status'] !== 'complete') {
                 return $validated;
             }
             $record = self::sanitizeRecord($record);
-            if (!class_exists('ABJ_404_Solution_FileSystemService')
-                    || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
+            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
 

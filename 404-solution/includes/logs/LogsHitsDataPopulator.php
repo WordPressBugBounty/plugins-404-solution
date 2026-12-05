@@ -182,11 +182,7 @@ class ABJ_404_Solution_LogsHitsDataPopulator {
                 $pathVariants[] = $noLeadingPath;
             }
             if ($pathPart !== '/') {
-                if (substr($pathPart, -1) === '/') {
-                    $toggleTrailingPath = rtrim($pathPart, '/');
-                } else {
-                    $toggleTrailingPath = $pathPart . '/';
-                }
+                $toggleTrailingPath = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($pathPart);
                 $pathVariants[] = $toggleTrailingPath;
                 $toggleNoLeadingPath = ltrim($toggleTrailingPath, '/');
                 if ($toggleNoLeadingPath !== '') {

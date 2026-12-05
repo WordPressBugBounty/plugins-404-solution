@@ -7,9 +7,8 @@ if (!defined('ABSPATH')) {
 /**
  * Decodes stored N-gram JSON at the cache read boundary.
  *
- * Full-cache inspection preserves malformed blobs as null; filtered candidate
- * reads omit unsafe gram collections and report their row ID. Both reads honor
- * the matching time budget and discard partial results when it is exhausted.
+ * Full-cache inspection preserves malformed blobs as null and honors the
+ * matching time budget, discarding partial results when it is exhausted.
  * No queries or cache writes belong here.
  */
 class ABJ_404_Solution_NGramCacheRowDecoder {
@@ -89,44 +88,6 @@ class ABJ_404_Solution_NGramCacheRowDecoder {
         $budget->markExhausted();
         $this->logger->debugMessage("N-gram decode: time budget exhausted after {$decoded} rows, returning no candidates");
         return true;
-    }
-
-    /**
-     * Decode filtered candidates, omitting unsafe grams with a row warning.
-     *
-     * @param array<int, mixed> $rows
-     * @param ABJ_404_Solution_MatchingTimeBudget|null $budget Request time budget (null = unbounded).
-     * @return array<int, array<string, mixed>>
-     */
-    public function decodeFilteredRows(array $rows, ?ABJ_404_Solution_MatchingTimeBudget $budget = null): array {
-        $validResults = [];
-        $rowsDecoded = 0;
-        foreach ($rows as $row) {
-            if ($rowsDecoded % 100 === 0 && $this->decodeBudgetTripped($rowsDecoded, $budget)) {
-                return [];
-            }
-            $rowsDecoded++;
-            if (!is_array($row)) {
-                continue;
-            }
-            $ngramsJson = isset($row['ngrams']) && is_string($row['ngrams']) ? $row['ngrams'] : '';
-            $decoded = json_decode($ngramsJson, true);
-            $jsonError = json_last_error();
-            // Historical JSON null is a safe zero-score candidate. Every
-            // non-null payload must provide arrays of string gram members.
-            if ($jsonError !== JSON_ERROR_NONE || ($decoded !== null && !$this->hasValidGramCollections($decoded))) {
-                $rowId = isset($row['id']) ? $row['id'] : 0;
-                $this->logger->warn(sprintf(
-                    "Corrupt N-gram JSON for page ID %s: %s",
-                    (is_scalar($rowId) ? (string)$rowId : '0'),
-                    $jsonError !== JSON_ERROR_NONE ? json_last_error_msg() : 'Expected bi and tri arrays of strings.'
-                ));
-                continue;
-            }
-            $row['ngrams'] = $decoded;
-            $validResults[] = $row;
-        }
-        return $validResults;
     }
 
 }

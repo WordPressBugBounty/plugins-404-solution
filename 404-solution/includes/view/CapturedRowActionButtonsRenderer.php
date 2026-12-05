@@ -57,7 +57,7 @@ class ABJ_404_Solution_CapturedRowActionButtonsRenderer {
         $edit = $logs = $trash = $delete = $ignore = $later = '';
 
         $currentFilter = $tableOptions['filter'] ?? 0;
-        $isSimpleModeRow = abj_service('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleModeRow = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
 
         if ($isSimpleModeRow) {
             $edit = $this->buildActionLink('viewRedirectsTableActionLink.html', array(

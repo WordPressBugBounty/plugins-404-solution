@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  * "advanced" mode. Backed by `user_meta` (key `abj404_settings_mode`).
  *
  * Owns getSettingsMode / setSettingsMode previously hosted on
- * PluginLogic. Composed through abj_service('settings_mode_preference').
+ * PluginLogic. Composed through ABJ_404_Solution_ServiceLocator::get('settings_mode_preference').
  *
  * Unknown / missing / unauthenticated callers fall back to 'simple'
  * (the safer default for a brand-new install).
@@ -129,7 +129,7 @@ class ABJ_404_Solution_SettingsModePreference {
     }
 
     private function logWarning(string $message): void {
-        $logger = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;

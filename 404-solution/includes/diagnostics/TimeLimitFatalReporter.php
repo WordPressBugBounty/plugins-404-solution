@@ -52,9 +52,13 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
         self::$registered = true;
         self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'recovery_mode_email', static function (): void {
-                add_filter('recovery_mode_email', array(self::class, 'filterRecoveryEmail'), 10, 2);
+                add_filter('recovery_mode_email', static function ($email, $url) {
+                    return self::filterRecoveryEmail($email, $url, ABJ_404_Solution_SharedCapture::fatal());
+                }, 10, 2);
                 add_filter('wp_php_error_message', array(self::class, 'filterErrorPageMessage'), 10, 2);
-                add_filter('is_protected_endpoint', array(self::class, 'filterProtectedEndpoint'), 10, 1);
+                add_filter('is_protected_endpoint', static function ($isProtected) {
+                    return self::filterProtectedEndpoint($isProtected, ABJ_404_Solution_SharedCapture::fatal());
+                }, 10, 1);
             });
     }
 
@@ -83,14 +87,14 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
      * leaves core's decision as it was.
      *
      * @param mixed $isProtected core's (or an earlier filter's) decision.
-     * @param array<string, mixed>|null $error the fatal; error_get_last() when null.
+     * @param array<string, mixed>|null $error the shared fatal row.
      * @return mixed
      */
-    public static function filterProtectedEndpoint($isProtected, ?array $error = null) {
+    public static function filterProtectedEndpoint($isProtected, ?array $error) {
         if ($isProtected === true) {
             return true;
         }
-        return self::breakdownFor($error ?? error_get_last()) !== null ? true : $isProtected;
+        return self::breakdownFor($error) !== null ? true : $isProtected;
     }
 
     /**
@@ -98,11 +102,11 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
      *
      * @param mixed $email core's array: to, subject, message, headers, attachments.
      * @param mixed $url the recovery-mode URL (unused; already in the message).
-     * @param array<string, mixed>|null $error the fatal; error_get_last() when null.
+     * @param array<string, mixed>|null $error the shared fatal row.
      * @return mixed
      */
-    public static function filterRecoveryEmail($email, $url = '', ?array $error = null) {
-        $breakdown = self::breakdownFor($error ?? error_get_last());
+    public static function filterRecoveryEmail($email, $url, ?array $error) {
+        $breakdown = self::breakdownFor($error);
         if ($breakdown === null || !is_array($email)) {
             return $email;
         }
@@ -113,14 +117,14 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
      * wp_php_error_message filter.
      *
      * @param mixed $message core's HTML message.
-     * @param mixed $error error_get_last() as core passes it.
+     * @param mixed $error the fatal row supplied by WordPress.
      * @return mixed
      */
     public static function filterErrorPageMessage($message, $error = null) {
         if (!is_string($message) || !self::viewerSeesDetails()) {
             return $message;
         }
-        $breakdown = self::breakdownFor(is_array($error) ? $error : error_get_last());
+        $breakdown = self::breakdownFor($error);
         if ($breakdown === null) {
             return $message;
         }

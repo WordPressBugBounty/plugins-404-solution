@@ -9,15 +9,17 @@ require_once __DIR__ . '/../core/PhpErrorLogFallback.php';
 // allow-no-test-found: public bounded cleanup and original SQL-failure coverage in tests/MaintenanceContinuationIntegrationTest.php.
 /**
  * Query bounds and first-failure state shared by maintenance cleanup repositories.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_CleanupQuerySession {
 
     /** @var ABJ_404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var int|null */
+    /** @var ABJ_404_Solution_StatementTimeout|null */
     private $timeout = null;
     private bool $timedOut = false;
+    private float $slowestSeconds = 0.0;
 
     /** @var string */
     private $failure = '';
@@ -30,12 +32,13 @@ class ABJ_404_Solution_CleanupQuerySession {
      * Start a cleanup invocation and validate its optional bounds before SQL.
      *
      * @param array<string, mixed> $limits
-     * @return array{batch_size:int,max_batches:int,timeout:int|null}
+     * @return array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
      */
     public function begin(array $limits): array {
         $this->failure = '';
         $this->timeout = null;
         $this->timedOut = false;
+        $this->slowestSeconds = 0.0;
         $normalized = array(
             'batch_size' => 1000,
             'max_batches' => 1000,
@@ -43,13 +46,21 @@ class ABJ_404_Solution_CleanupQuerySession {
         );
         foreach ($limits as $key => $value) {
             if (!array_key_exists($key, $normalized)) {
-                throw new InvalidArgumentException('Invalid cleanup limit key ' . var_export($key, true) .
+                $exception = new InvalidArgumentException('Invalid cleanup limit key ' . var_export($key, true) .
                     ' with value ' . var_export($value, true) . '.');
+                throw $exception;
             }
-            $maximum = $key === 'timeout' ? 25 : 1000;
-            if (!is_int($value) || $value < 1 || $value > $maximum) {
-                throw new InvalidArgumentException('Invalid cleanup limit ' . $key . '=' . var_export($value, true) .
-                    '; expected an integer from 1 to ' . $maximum . '.');
+            if ($key === 'timeout') {
+                if (!$value instanceof ABJ_404_Solution_StatementTimeout) {
+                    throw new InvalidArgumentException('Invalid cleanup limit timeout; expected a StatementTimeout.');
+                }
+                $normalized['timeout'] = $value;
+                continue;
+            }
+            if (!is_int($value) || $value < 1 || $value > 1000) {
+                $exception = new InvalidArgumentException('Invalid cleanup limit ' . $key . '=' . var_export($value, true) .
+                    '; expected an integer from 1 to 1000.');
+                throw $exception;
             }
             $normalized[$key] = $value;
         }
@@ -72,7 +83,7 @@ class ABJ_404_Solution_CleanupQuerySession {
     /**
      * Execute one cleanup query with the active timeout and retain its first failure.
      *
-     * @param array<string, mixed> $options
+     * @param QueryOptions $options
      * @return array<string, mixed>
      * @phpstan-impure
      */
@@ -81,7 +92,11 @@ class ABJ_404_Solution_CleanupQuerySession {
             $options['timeout'] = $this->timeout;
         }
         $result = $this->dbCore->queryAndGetResults($sql, $options);
-        $this->timedOut = ($result['timed_out'] ?? false) === true;
+        $this->timedOut = $this->timedOut || ($result['timed_out'] ?? false) === true;
+        $elapsed = $result['elapsed_time'] ?? null;
+        if (is_float($elapsed) || is_int($elapsed)) {
+            $this->slowestSeconds = max($this->slowestSeconds, $elapsed);
+        }
         // A native mutation can return false while leaving wpdb->last_error
         // empty.  A valid affected-row count is therefore not an
         // acknowledgement that this statement ran.  Keep the first native
@@ -187,7 +202,7 @@ class ABJ_404_Solution_CleanupQuerySession {
     /** Keep secondary lock diagnostics visible without replacing the primary failure. */
     private function warnSecondaryOwnershipFailure(string $phase, string $error): void {
         try {
-            abj_service('logging')->warn(
+            ABJ_404_Solution_ServiceLocator::get('logging')->warn(
                 'CleanupQuerySession: secondary redirect graph ' . $phase . ' failure: ' . $error
             );
         } catch (Throwable $loggingFailure) {
@@ -205,15 +220,15 @@ class ABJ_404_Solution_CleanupQuerySession {
     /**
      * Process LIMIT-bounded result rows within one cleanup query budget.
      *
-     * @param callable(int,int|null):array<int,mixed> $runBatch
+     * @param callable(int):array<int,mixed> $runBatch
      * @param callable(array<mixed,mixed>):(bool|null) $handleRow Each row is a
      *        DB result row. Returning false stops after a failed row operation.
-     * @param array{batch_size:int,max_batches:int,timeout:int|null} $limits
+     * @param array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null} $limits
      */
     public function processRows(callable $runBatch, callable $handleRow, array $limits): int {
         $handled = 0;
         for ($batch = 0; $batch < $limits['max_batches']; $batch++) {
-            $rows = $runBatch($limits['batch_size'], $limits['timeout']);
+            $rows = $runBatch($limits['batch_size']);
             $rows = is_array($rows) ? $rows : array();
             $rowCount = count($rows);
             foreach ($rows as $row) {
@@ -237,9 +252,14 @@ class ABJ_404_Solution_CleanupQuerySession {
         }
     }
 
-    /** Whether the last cleanup query was classified as timed out. */
+    /** Whether a statement timed out in the current cleanup invocation. */
     public function timedOut(): bool {
         return $this->timedOut;
+    }
+
+    /** The longest query receipt in this cleanup invocation, including recovery. */
+    public function slowestSeconds(): float {
+        return $this->slowestSeconds;
     }
 
     /** Return the first failure from the current cleanup invocation, if any. */

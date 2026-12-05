@@ -25,15 +25,17 @@ final class ABJ_404_Solution_MaintenancePassRepository {
         $stored = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION, $this->failureObserver());
         if ($stored['status'] === 'failed') {
             $this->lastFailure = $this->storageError('read failed');
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            // The message is escaped for display; the raw storage error stays in lastFailureDetail().
+            $failure = new ABJ_404_Solution_DatabaseMutationFailedException(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
-                'Maintenance pass could not be read: ' . $this->lastFailure
+                'Maintenance pass could not be read: ' . \esc_html($this->lastFailure)
             );
+            throw $failure;
         }
         if ($stored['status'] === 'absent') { return null; }
         $pass = json_decode($stored['value'], true);
         if (!is_array($pass)) {
-            throw new UnexpectedValueException('Maintenance pass JSON is unreadable: ' . json_last_error_msg());
+            throw new UnexpectedValueException('Maintenance pass JSON is unreadable: ' . \esc_html(json_last_error_msg()));
         }
         return $pass;
     }
@@ -46,7 +48,7 @@ final class ABJ_404_Solution_MaintenancePassRepository {
         $this->lastFailure = '';
         $encoded = json_encode($pass, JSON_UNESCAPED_SLASHES);
         if (!is_string($encoded)) {
-            throw new UnexpectedValueException('Maintenance pass JSON could not be encoded: ' . json_last_error_msg());
+            throw new UnexpectedValueException('Maintenance pass JSON could not be encoded: ' . \esc_html(json_last_error_msg()));
         }
         $outcome = ABJ_404_Solution_OptionRowCompareAndSwap::update([
             'optionName' => self::OPTION,

@@ -53,10 +53,9 @@ class ABJ_404_Solution_NGramFilterCollaboratorResolver {
      * @param mixed $explicit
      * @param mixed $dbCore
      * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_NGramSimilarity $similarity
      * @return ABJ_404_Solution_NGramCacheRepository
      */
-    public static function resolveRepo($explicit, $dbCore, $logger, $similarity) {
+    public static function resolveRepo($explicit, $dbCore, $logger) {
         if ($explicit instanceof ABJ_404_Solution_NGramCacheRepository) {
             return $explicit;
         }
@@ -65,7 +64,7 @@ class ABJ_404_Solution_NGramFilterCollaboratorResolver {
             return $resolved;
         }
         $dbCoreTyped = $dbCore instanceof ABJ_404_Solution_DatabaseCore ? $dbCore : null;
-        return new ABJ_404_Solution_NGramCacheRepository($dbCoreTyped, $logger, $similarity, null);
+        return new ABJ_404_Solution_NGramCacheRepository($dbCoreTyped, $logger);
     }
 
     /**
@@ -101,7 +100,27 @@ class ABJ_404_Solution_NGramFilterCollaboratorResolver {
     }
 
     /**
-     * Silent container lookup: skips abj_service()'s error_log fallback.
+     * Resolve the rebuilder only when a facade caller needs it. A standalone
+     * filter can build one from the collaborators it already resolved.
+     *
+     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ_404_Solution_Functions $f
+     * @param ABJ_404_Solution_NGramExtractor $extractor
+     * @param ABJ_404_Solution_NGramCacheRepository $repo
+     * @param ABJ_404_Solution_NGramCoveragePolicy $coveragePolicy
+     */
+    public static function resolveRebuilder($logger, $f, $extractor, $repo, $coveragePolicy): ABJ_404_Solution_NGramRebuilder {
+        $resolved = self::resolveFromContainer('ngram_rebuilder');
+        if ($resolved instanceof ABJ_404_Solution_NGramRebuilder) {
+            return $resolved;
+        }
+        return new ABJ_404_Solution_NGramRebuilder(new ABJ_404_Solution_NGramRebuilderDependencies(
+            null, $logger, $f, $extractor, $repo, $coveragePolicy
+        ));
+    }
+
+    /**
+     * Silent container lookup: skips ABJ_404_Solution_ServiceLocator::get()'s error_log fallback.
      *
      * @param string $serviceName
      * @return mixed

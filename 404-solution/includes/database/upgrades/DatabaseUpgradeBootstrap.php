@@ -8,9 +8,8 @@ if (!defined('ABSPATH')) {
  * Table-bootstrap orchestration entry point sub-component of DatabaseUpgradesEtc.
  *
  * Owns the CREATE TABLE / first-activation flow:
- *  - Synchronized createDatabaseTables() entry point (the FULL bootstrap:
- *    unbounded on a large site, always lock-serialized, never inline on a
- *    user-facing request).
+ *  - Synchronized createDatabaseTables() entry point for activation and version
+ *    upgrades, with table rebuilds delegated to the repair queues outside cron.
  *  - repairMissingTables(), the bounded counterpart used by the per-query
  *    missing-table auto-repair: materializes only the tables that are actually
  *    missing, does no schema-wide drift correction or data backfill, needs no
@@ -44,11 +43,10 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
     /** Create the tables when the plugin is first activated.
      *
      * Always serialized on the `create_db_tables` lock. There is deliberately
-     * no `$force` / bypass parameter: this entry point runs the FULL bootstrap
-     * (schema-wide collation sweep, engine conversion, the first canonical_url
-     * chunk, orphan adoption, permalink-cache rebuild, one-time URL migration),
-     * which is unbounded on a large site, so N callers running
-     * it concurrently is never correct. The one caller that used to bypass the
+     * no `$force` / bypass parameter: this entry point runs the full bootstrap
+     * (the first canonical_url chunk, orphan adoption, permalink-cache rebuild,
+     * one-time URL migration), so concurrent callers would race on the same
+     * work. The one caller that used to bypass the
      * lock -- the per-query missing-table auto-repair -- now calls
      * repairMissingTables() instead, whose work is bounded by construction and
      * therefore does not need (or contend for) this lock at all.
@@ -131,9 +129,9 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
      */
     private function scheduleDeferredSchemaConvergence(): void {
         try {
-            abj_cron_scheduler()->scheduleSingleAt(
+            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleAt(
                 ABJ_404_Solution_CronScheduler::HOOK_CLEANUP,
-                abj_clock()->now() + 60
+                ABJ_404_Solution_ServiceLocator::clock()->now() + 60
             );
         } catch (\Throwable $e) {
             // A cron-scheduling failure must never turn a successful table
@@ -161,8 +159,7 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             // Activation path: create tables for current site + schedule background for others.
             $currentBlogId = get_current_blog_id();
             $this->runInitialCreateTables();
-            $this->upgrades()->collationDriftUpgrade()->correctCollations();
-            $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+            $this->upgrades()->selfHealUpgrade()->repairTableStorage();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -181,8 +178,7 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             // background upgrade for other sites (so sub-site tables are also updated).
             $currentBlogId = get_current_blog_id();
             $this->runInitialCreateTables();
-            $this->upgrades()->collationDriftUpgrade()->correctCollations();
-            $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+            $this->upgrades()->selfHealUpgrade()->repairTableStorage();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -199,8 +195,7 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
         } else {
             // Single site (or non-network-activated): create/update tables for current site only.
             $this->runInitialCreateTables();
-            $this->upgrades()->collationDriftUpgrade()->correctCollations();
-            $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+            $this->upgrades()->selfHealUpgrade()->repairTableStorage();
 
             // First chunk of the canonical_url backfill runs in-band so newly
             // upgraded small sites finish in one shot. Larger sites converge
@@ -245,14 +240,15 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
             ->scheduleRebuildIfUninitialized($updatingToNewVersion);
 
         // Run one-time migration to relative paths (Issue #24)
-        if (ABJ_404_Solution_OptionShapeRead::scalar('abj404_migrated_to_relative_paths') !== '1') {
-            $migrationResults = $this->upgrades()->pluginUpdateUpgrade()->migrateURLsToRelativePaths();
+        if (ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_DatabaseUpgradeRelativePathMigration::COMPLETE_FLAG_OPTION) !== '1') {
+            $migrationResults = (new ABJ_404_Solution_DatabaseUpgradeRelativePathMigration($this->dbCore))->migrate();
 
             // Show admin notice if migration occurred
-            if ($updatingToNewVersion && is_array($migrationResults) && !empty($migrationResults['redirects_updated'])) {
+            if ($updatingToNewVersion && !empty($migrationResults['redirects_updated'])) {
                 $rawRedirectsUpdated = $migrationResults['redirects_updated'];
                 $redirectsUpdated = is_scalar($rawRedirectsUpdated) ? (int)$rawRedirectsUpdated : 0;
                 $message = sprintf(
+                    /* translators: %d: number of migrated redirects. */
                     _n(
                         '404 Solution: Migrated %d redirect to subdirectory-independent format.',
                         '404 Solution: Migrated %d redirects to subdirectory-independent format.',
@@ -314,10 +310,20 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
 
     /**
      * @param string $createTableSql
-     * @return string
+     * @return string|null Null when no charset and collation pair exists: there is no statement to send.
      */
     function applyPluginTableCharsetCollate($createTableSql) {
         return $this->ddlExecutor()->applyPluginTableCharsetCollate($createTableSql);
+    }
+
+    /**
+     * The charset and collation the plugin's tables use on an engine without utf8mb4: the one pair the
+     * CREATE path fills into its statements and the collation-drift repair converts to.
+     *
+     * @return array{charset: string, collation: string}|null Null when no case-insensitive pair exists (logged).
+     */
+    function legacyEnginePluginTablePair(): ?array {
+        return $this->ddlExecutor()->legacyEnginePluginTablePair();
     }
 
     /**

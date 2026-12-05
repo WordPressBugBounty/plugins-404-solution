@@ -12,10 +12,7 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_RestApiController {
 
-    const NAMESPACE = 'abj404/v1';
-
-    /** @var object */
-    private $logic;
+    const ROUTE_NAMESPACE = 'abj404/v1';
 
     /** @var ABJ_404_Solution_RestApiRequestParser */
     private $requestParser;
@@ -37,36 +34,29 @@ class ABJ_404_Solution_RestApiController {
 
         if ($logic !== null && $daoOrLogic instanceof ABJ_404_Solution_DataAccess) {
             $dao = $daoOrLogic;
-            $this->logic = $logic;
             $viewRead = $dao->getViewReadService();
             $redirectsRepo = $dao->getRedirectsRepo();
             $logsRepo = $dao->getLogsRepo();
             $statsRepo = $this->resolveStatsRepository($statsRepository, $dao);
             $dbCore = $dao->getDbCore();
         } else {
-            $logicService = abj_service('plugin_logic');
-            $this->logic = $daoOrLogic instanceof ABJ_404_Solution_PluginLogic
-                ? $daoOrLogic
-                : $logicService;
-            $fallbackDao = abj_service('data_access');
-            $viewReadService = abj_service('view_read_service');
+            $fallbackDao = ABJ_404_Solution_ServiceLocator::get('data_access');
+            $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
             $viewRead = $viewReadService instanceof ABJ_404_Solution_ViewReadServiceInterface ? $viewReadService : $fallbackDao->getViewReadService();
-            $redirectsService = abj_service('redirects_repository');
+            $redirectsService = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
             $redirectsRepo = $redirectsService instanceof ABJ_404_Solution_RedirectsRepositoryInterface ? $redirectsService : $fallbackDao->getRedirectsRepo();
-            $logsService = abj_service('logs_repository');
+            $logsService = ABJ_404_Solution_ServiceLocator::get('logs_repository');
             $logsRepo = $logsService instanceof ABJ_404_Solution_LogsRepositoryInterface ? $logsService : $fallbackDao->getLogsRepo();
             $statsRepo = $this->resolveStatsRepository($statsRepository, null);
-            $dbCoreService = abj_service('db_core');
+            $dbCoreService = ABJ_404_Solution_ServiceLocator::get('db_core');
             $dbCore = $dbCoreService instanceof ABJ_404_Solution_DatabaseQueryInterface ? $dbCoreService : $fallbackDao->getDbCore();
         }
 
         $this->readService = new ABJ_404_Solution_RestApiReadService(
             $viewRead,
-            $redirectsRepo,
             $logsRepo,
             $statsRepo,
             $dbCore,
-            $this->logic,
             $presenter
         );
         $this->mutationService = new ABJ_404_Solution_RestApiRedirectMutationService(
@@ -111,7 +101,7 @@ class ABJ_404_Solution_RestApiController {
         if (is_array($data) && isset($data['namespaces']) && is_array($data['namespaces'])) {
             $data['namespaces'] = array_values(
                 array_filter($data['namespaces'], function ($ns) {
-                    return $ns !== self::NAMESPACE;
+                    return $ns !== self::ROUTE_NAMESPACE;
                 })
             );
         }
@@ -120,7 +110,7 @@ class ABJ_404_Solution_RestApiController {
 
     /** @return void */
     public function registerRoutes() {
-        register_rest_route(self::NAMESPACE, '/redirects', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/redirects', array(
             array(
                 'methods'             => 'GET',
                 'callback'            => array($this, 'getRedirects'),
@@ -145,7 +135,7 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::NAMESPACE, '/redirects/(?P<id>\d+)', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/redirects/(?P<id>\d+)', array(
             array(
                 'methods'             => 'PUT',
                 'callback'            => array($this, 'updateRedirect'),
@@ -168,7 +158,7 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::NAMESPACE, '/captured', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/captured', array(
             'methods'             => 'GET',
             'callback'            => array($this, 'getCaptured'),
             'permission_callback' => array($this, 'permissionCheck'),
@@ -178,7 +168,7 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::NAMESPACE, '/captured/(?P<id>\d+)/redirect', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/captured/(?P<id>\d+)/redirect', array(
             'methods'             => 'POST',
             'callback'            => array($this, 'createRedirectFromCaptured'),
             'permission_callback' => array($this, 'permissionCheck'),
@@ -189,13 +179,13 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::NAMESPACE, '/stats', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/stats', array(
             'methods'             => 'GET',
             'callback'            => array($this, 'getStats'),
             'permission_callback' => array($this, 'permissionCheck'),
         ));
 
-        register_rest_route(self::NAMESPACE, '/logs', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/logs', array(
             'methods'             => 'GET',
             'callback'            => array($this, 'getLogs'),
             'permission_callback' => array($this, 'permissionCheck'),
@@ -205,7 +195,7 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::NAMESPACE, '/test', array(
+        register_rest_route(self::ROUTE_NAMESPACE, '/test', array(
             'methods'             => 'POST',
             'callback'            => array($this, 'testRedirect'),
             'permission_callback' => array($this, 'permissionCheck'),

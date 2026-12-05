@@ -78,7 +78,7 @@ class ABJ_404_Solution_PublishedContentRepository {
 
     /** @return array<string, mixed> */
     private function getRuntimeOptions(): array {
-        $provider = $this->optionsProvider !== null ? $this->optionsProvider : abj_service('options_repository');
+        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (is_object($provider) && method_exists($provider, 'getOptions')) {
             $options = $provider->getOptions();
             return is_array($options) ? $options : array();
@@ -98,6 +98,62 @@ class ABJ_404_Solution_PublishedContentRepository {
      * @return array<int, object>
      */
     public function getPublishedPagesAndPostsIDs(array $criteria = array()) {
+        return $this->readPublishedPagesAndPosts($criteria)['rows'];
+    }
+
+    /**
+     * Select a primary-key window before joining or filtering published content.
+     *
+     * @return array{throughId:int,isLast:bool}|null Null when the read failed.
+     */
+    public function readPostIdWindow(int $afterId, int $limit): ?array {
+        $result = $this->dbCore->queryAndGetResults(
+            'SELECT MAX(ID) AS through_id, COUNT(*) AS window_size FROM
+             (SELECT ID FROM {wp_posts} WHERE ID > %d ORDER BY ID LIMIT %d) AS post_window',
+            array('query_params' => array($afterId, $limit))
+        );
+        $read = ABJ_404_Solution_DatabaseReadResultValidator::confirm($result, 'Spelling post ID window');
+        if ($read['last_error'] !== '') {
+            return null;
+        }
+
+        $row = $read['rows'][0] ?? null;
+        if (!is_array($row)) {
+            $this->logger->warn('Spelling post ID window did not return bounds.');
+            return null;
+        }
+        $size = ABJ_404_Solution_ExactInteger::read($row['window_size'] ?? null, 0);
+        if ($size === 0) {
+            return array('throughId' => $afterId, 'isLast' => true);
+        }
+        $throughId = ABJ_404_Solution_ExactInteger::read($row['through_id'] ?? null, 1);
+        if ($size === null || $size > $limit || $throughId === null || $throughId <= $afterId) {
+            $this->logger->warn('Spelling post ID window returned invalid bounds.');
+            return null;
+        }
+        return array('throughId' => $throughId, 'isLast' => $size < $limit);
+    }
+
+    /**
+     * Apply the existing candidate predicates only inside the raw post window.
+     *
+     * @param array{afterId:int,throughId:int} $window
+     * @return array<int, object>|null Null when the read failed.
+     */
+    public function readPublishedPostWindow(array $window, int $permalinkLength): ?array {
+        $read = $this->readPublishedPagesAndPosts(
+            array('order_results' => 'abs(plc.url_length - ' . $permalinkLength . '), wp_posts.id'),
+            $window
+        );
+        return $read['queryError'] === '' ? $read['rows'] : null;
+    }
+
+    /**
+     * @param array<string, mixed> $criteria
+     * @param array{afterId:int,throughId:int}|null $window
+     * @return array{queryError:string,rows:array<int,object>}
+     */
+    private function readPublishedPagesAndPosts(array $criteria, ?array $window = null): array {
         $postsTableName = $this->getPostsTableName();
 
         $slug = $this->publishedCriteriaString($criteria, 'slug');
@@ -108,7 +164,7 @@ class ABJ_404_Solution_PublishedContentRepository {
 
         $recognizedPostTypes = $this->dbCore->tableNameResolver()->buildPostTypeSqlList($this->getRuntimeOptions());
         if ($recognizedPostTypes['sql'] === '') {
-            return array();
+            return array('queryError' => '', 'rows' => array());
         }
 
         $slugClause = $this->buildPostSlugClause($slug, $postsTableName);
@@ -119,15 +175,31 @@ class ABJ_404_Solution_PublishedContentRepository {
             'extraWhereClause' => $this->buildExtraWhereClause($extraWhereClause, $this->publishedCriteriaParams($criteria, 'extra_where_params')),
             'limit-results' => $this->buildFixedClause($limitResults, "limit "),
             'order-results' => $this->buildFixedClause($orderResults, "order by "),
+            'postWindow' => $this->postWindowPredicate('wp_posts.ID', $window),
+            'postTermWindow' => $this->postWindowPredicate('wptr.object_id', $window),
         );
         $statement = $this->buildPublishedPagesQuery($slots);
 
-        $first = $this->readRows($statement, true);
-        $fallback = $this->applyCollationFallback($statement, $first['queryError'], $first['rows']);
+        $first = $this->readRows($statement, true, $window !== null);
+        $fallback = $this->applyCollationFallback($statement, $first['queryError'], $first['rows'], $window !== null);
         $fallback = $this->applyInvalidDataSlugFallback($statement, $fallback['queryError'], $fallback['rows'], $slugClause['slug'], $slots);
         $this->handlePublishedPagesQueryError($fallback['queryError'], $statement['sql']);
 
-        return $fallback['rows'];
+        return $fallback;
+    }
+
+    /**
+     * @param array{afterId:int,throughId:int}|null $window
+     * @return SqlFragment
+     */
+    private function postWindowPredicate(string $idColumn, ?array $window): array {
+        if ($window === null) {
+            return ABJ_404_Solution_SqlFragmentTemplate::none();
+        }
+        return array(
+            'sql' => "AND {$idColumn} > %d AND {$idColumn} <= %d",
+            'params' => array($window['afterId'], $window['throughId']),
+        );
     }
 
     /**
@@ -184,7 +256,7 @@ class ABJ_404_Solution_PublishedContentRepository {
             return array('slug' => $cleanSlug, 'clause' => $clause);
         }
 
-        if (abj_service('sanitizer')->containsUtf8mb4Characters($cleanSlug)) {
+        if (ABJ_404_Solution_ServiceLocator::get('sanitizer')->containsUtf8mb4Characters($cleanSlug)) {
             return array('slug' => $cleanSlug, 'clause' => ABJ_404_Solution_SqlFragmentTemplate::none());
         }
 
@@ -269,7 +341,7 @@ class ABJ_404_Solution_PublishedContentRepository {
      * @return SqlFragment
      */
     private function buildPublishedPagesQuery(array $slots): array {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedPagesAndPostsIDs.sql");
+        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedPostCandidates.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
         return ABJ_404_Solution_SqlFragmentTemplate::fill($query, $slots);
     }
@@ -277,25 +349,33 @@ class ABJ_404_Solution_PublishedContentRepository {
     /**
      * @param SqlFragment $statement
      * @param bool $logErrors
+     * @param bool $requireSuccess An incomplete spelling window cannot be treated as empty.
      * @return array{queryError: string, rows: array<int, object>}
      */
-    private function readRows(array $statement, bool $logErrors): array {
+    private function readRows(array $statement, bool $logErrors, bool $requireSuccess = false): array {
         $options = array('result_type' => OBJECT, 'query_params' => $statement['params']);
         if (!$logErrors) {
             $options['log_errors'] = false;
         }
         $result = $this->dbCore->queryAndGetResults($statement['sql'], $options);
         $queryError = is_string($result['last_error'] ?? '') ? ($result['last_error'] ?? '') : '';
-        return array('queryError' => $queryError, 'rows' => $this->objectRows($result['rows'] ?? array()));
+        $rawRows = $result['rows'] ?? null;
+        $rows = $this->objectRows($rawRows);
+        if ($requireSuccess && $queryError === '' && (($result['query_succeeded'] ?? null) !== true
+            || !empty($result['timed_out']) || !is_array($rawRows) || count($rows) !== count($rawRows))) {
+            $queryError = 'Spelling post candidate window did not return a complete result.';
+        }
+        return array('queryError' => $queryError, 'rows' => $rows);
     }
 
     /**
      * @param SqlFragment $statement
      * @param string $queryError
      * @param array<int, object> $rows
+     * @param bool $requireSuccess
      * @return array{queryError: string, rows: array<int, object>}
      */
-    private function applyCollationFallback(array $statement, string $queryError, array $rows): array {
+    private function applyCollationFallback(array $statement, string $queryError, array $rows, bool $requireSuccess): array {
         if (empty($queryError) || !$this->errorClassifier->taxonomy()->schema()->isCollationError($queryError)) {
             return array('queryError' => $queryError, 'rows' => $rows);
         }
@@ -313,7 +393,8 @@ class ABJ_404_Solution_PublishedContentRepository {
         );
         $fallback = $this->readRows(
             array('sql' => is_string($fallbackQuery) ? $fallbackQuery : $statement['sql'], 'params' => $statement['params']),
-            false
+            false,
+            $requireSuccess
         );
         if (!empty($fallback['queryError'])) {
             return array('queryError' => $fallback['queryError'], 'rows' => $rows);

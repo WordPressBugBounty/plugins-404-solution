@@ -49,7 +49,7 @@ class ABJ_404_Solution_NGramRebuildRuntime {
         $this->logger = $logger;
         $this->cronScheduler = $cronScheduler instanceof ABJ_404_Solution_CronScheduler
             ? $cronScheduler
-            : abj_cron_scheduler();
+            : ABJ_404_Solution_ServiceLocator::cronScheduler();
     }
 
     /**
@@ -57,7 +57,7 @@ class ABJ_404_Solution_NGramRebuildRuntime {
      * nullable: the constructor resolves every one of these, so a consumer
      * never has to ask whether it got a real collaborator. The older bundles in
      * this codebase expose nullable public fields and make each consumer repeat
-     * a `?? abj_service(...)` fallback, which is the duplication this exists to
+     * a `?? ABJ_404_Solution_ServiceLocator::get(...)` fallback, which is the duplication this exists to
      * remove.
      *
      * @return ABJ_404_Solution_DatabaseCore

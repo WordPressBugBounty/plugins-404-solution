@@ -250,6 +250,18 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
     }
 
     /**
+     * Whether a stored status marks a recorded request (a captured, ignored or later URL) rather than a redirect
+     * rule. Such a row is evidence of a 404, not a redirect: no visitor is sent anywhere by it, and giving the URL a
+     * destination promotes the row in place. Every place that asks "does this URL already have a redirect?" asks this.
+     *
+     * @param mixed $status A status as stored (an int, or the numeric string a database row carries).
+     */
+    public static function isEvidenceStatus($status): bool {
+        return in_array(ABJ_404_Solution_ExactInteger::readOr($status, 0, 0),
+            array(ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED, ABJ404_STATUS_LATER), true);
+    }
+
+    /**
      * Decide which live row, if any, a new redirect for this source becomes.
      * A redirect may promote one evidence row, but cannot overwrite a rule.
      *
@@ -262,8 +274,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         $promotable = !$request['mustBeAbsent'] && count($rows) === 1
             && in_array(ABJ_404_Solution_ExactInteger::readOr($spec->getStatus(), 0, 0),
                 array(ABJ404_STATUS_MANUAL, ABJ404_STATUS_AUTO, ABJ404_STATUS_REGEX), true)
-            && in_array(ABJ_404_Solution_ExactInteger::readOr($rows[0]['status'] ?? null, 0, 0),
-                array(ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED, ABJ404_STATUS_LATER), true);
+            && self::isEvidenceStatus($rows[0]['status'] ?? null);
         if (!$promotable) {
             return array('id' => 0, 'error' => self::sourceConflictMessage($request['source']),
                 'reason' => 'source-owned');
@@ -281,8 +292,8 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      */
     public static function sourceConflictMessage(string $source): string {
         return sprintf(
-            __('A live row already owns this source URL: %s [ABJ404_SOURCE_CONFLICT] '
-                . 'Edit or move the existing redirect to the trash before trying again.', '404-solution'),
+            /* translators: %s: the conflicting source URL. */
+            __('A live row already owns this source URL: %s [ABJ404_SOURCE_CONFLICT] Edit or move the existing redirect to the trash before trying again.', '404-solution'),
             $source
         );
     }
@@ -309,7 +320,8 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         }
         $walker = $this->chainWalker();
         if (is_string($walker)) {
-            throw ABJ_404_Solution_RedirectCycleException::unverifiable(array($normalized['source']), $walker);
+            $failure = ABJ_404_Solution_RedirectCycleException::unverifiable(array($normalized['source']), $walker);
+            throw $failure;
         }
         $excludedRedirectId = $normalized['excludedRedirectId'];
         $context = array('excluded_redirect_id' => $excludedRedirectId);
@@ -334,10 +346,12 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
             'code' => (int)$normalized['code'],
         ), $visited, $lookupContext);
         if ($result['status'] === 'cycle') {
-            throw new ABJ_404_Solution_RedirectCycleException($result['path']);
+            $failure = new ABJ_404_Solution_RedirectCycleException($result['path']);
+            throw $failure;
         }
         if ($result['status'] === 'unverifiable') {
-            throw ABJ_404_Solution_RedirectCycleException::unverifiable($result['path'], $result['reason'] ?? 'unknown');
+            $failure = ABJ_404_Solution_RedirectCycleException::unverifiable($result['path'], $result['reason'] ?? 'unknown');
+            throw $failure;
         }
     }
 
@@ -347,7 +361,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
             return $this->chainWalker;
         }
         try {
-            $walker = abj_service('redirect_chain_walker');
+            $walker = ABJ_404_Solution_ServiceLocator::get('redirect_chain_walker');
         } catch (\Throwable $e) {
             return sprintf('redirect_chain_walker unavailable: %s (code %s): %s',
                 get_class($e), (string)$e->getCode(), $e->getMessage());
@@ -406,7 +420,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         }
         $status = (int)$update->getStatusType();
         if ($status !== ABJ404_STATUS_REGEX) {
-            $fromURL = abj_service('query_string_helper')->redirectSourceKey($fromURL, $mode,
+            $fromURL = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $mode,
                 in_array($status, array(ABJ404_STATUS_AUTO, ABJ404_STATUS_CAPTURED), true));
         }
         return array('sourceURL' => $fromURL, 'changes' => $changes, 'error' => '');
@@ -428,7 +442,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         if ($disabled !== 0) {
             return false;
         }
-        if (in_array($code, array(410, 451), true)) {
+        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return false;
         }
         $supportedTypes = array(

@@ -35,8 +35,8 @@ final class ABJ_404_Solution_DatabaseQueryTimeoutException extends RuntimeExcept
 
     /** @return string What a person reading the log should know about it. */
     public function getHint(): string {
-        return 'The database stopped the statement at its time limit. It left no partial result; '
-            . 'the caller retries the same unit later, in smaller steps when it can size them.';
+        return 'The database stopped the statement at its time limit. The caller checks its checkpoint '
+            . 'and can retry in smaller steps when it can size the work.';
     }
 
     /**
@@ -55,6 +55,6 @@ final class ABJ_404_Solution_DatabaseQueryTimeoutException extends RuntimeExcept
             return;
         }
         $engineText = trim(is_scalar($result['last_error'] ?? null) ? (string)$result['last_error'] : '');
-        throw new self($engineText !== '' ? $engineText : $operation . ' timed out.');
+        throw new self(\esc_html($engineText !== '' ? $engineText : $operation . ' timed out.'));
     }
 }

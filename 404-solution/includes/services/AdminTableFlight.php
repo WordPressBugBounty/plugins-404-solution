@@ -79,7 +79,7 @@ final class ABJ_404_Solution_AdminTableFlight {
             } catch (ABJ_404_Solution_ViewQueryFailureException $error) {
                 $cause = $this->coordinationWriteRefusalCause($error);
                 if ($cause === null) { throw $error; }
-                abj_service('logging')->warnCaught('Table flight coordination write refused; building the bounded response. Database error: '
+                ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught('Table flight coordination write refused; building the bounded response. Database error: '
                     . $cause, $error);
                 return $build();
             }
@@ -92,13 +92,13 @@ final class ABJ_404_Solution_AdminTableFlight {
     private function isLive(array $record): bool {
         return ($record['version'] ?? null) === 1 && ($record['kind'] ?? null) === 'admin_table_flight'
             && is_string($record['token'] ?? null) && preg_match('/^[0-9a-f]{64}$/D', $record['token']) === 1
-            && is_numeric($record['expires_at'] ?? null) && (float)$record['expires_at'] > abj_clock()->nowFloat()
+            && is_numeric($record['expires_at'] ?? null) && (float)$record['expires_at'] > ABJ_404_Solution_ServiceLocator::clock()->nowFloat()
             && in_array($record['state'] ?? null, array('pending', 'complete', 'failed'), true);
     }
 
     /** @return array<string,mixed> */
     private function newOwner(): array {
-        $now = abj_clock()->nowFloat();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         return array('version' => 1, 'kind' => 'admin_table_flight', 'created_at' => $now,
             'updated_at' => $now, 'expires_at' => (int)ceil($now) + self::LEASE_SECONDS, 'deleted_at' => null,
             'state' => 'pending', 'token' => hash('sha256', ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('table')));
@@ -121,8 +121,10 @@ final class ABJ_404_Solution_AdminTableFlight {
         if ($record['state'] === 'failed') {
             $error = is_array($record['error'] ?? null) ? $record['error'] : array();
             $message = is_string($error['message'] ?? null) ? $error['message'] : 'owner terminated';
-            throw $this->failure('TABLE_FLIGHT_OWNER_FAILED', 'Shared table build failed: '
+            // The AJAX failure handler catches this and encodes the diagnostic data as JSON.
+            $failure = $this->failure('TABLE_FLIGHT_OWNER_FAILED', 'Shared table build failed: '
                 . $message, array('owner_error' => $error));
+            throw $failure;
         }
         if (!is_array($record['data'] ?? null)) {
             throw $this->failure('TABLE_FLIGHT_RESULT', 'The completed table flight has no response.');
@@ -145,16 +147,25 @@ final class ABJ_404_Solution_AdminTableFlight {
     private function buildOwned(string $key, array $owner, callable $build): array {
         $ownerId = $owner['value'];
         $this->activeOwners[$ownerId] = true;
-        register_shutdown_function(function () use ($key, $owner, $ownerId): void {
+        $publishTermination = function (int $code, string $message) use ($key, $owner, $ownerId): void {
             if (!isset($this->activeOwners[$ownerId])) { return; }
-            $error = error_get_last();
-            $this->publishFailure($key, $owner, array('class' => 'owner_terminated',
-                'code' => (int)($error['type'] ?? 0), 'message' => (string)($error['message'] ?? 'Table build owner terminated.')));
+            unset($this->activeOwners[$ownerId]);
+            $this->publishFailure($key, $owner, array('class' => 'owner_terminated', 'code' => $code, 'message' => $message));
+        };
+        // A fatal inside the build: the capture job hands the observer the fatal
+        // row before this request's own shutdown callbacks run.
+        ABJ_404_Solution_SharedCapture::onFatal(static function (array $fatal) use ($publishTermination): void {
+            $publishTermination((int)$fatal['type'], (string)$fatal['message']);
+        });
+        // An exit inside the build ends the request without a fatal: the owner
+        // is still active, so waiting readers get the failure now, not at lease expiry.
+        register_shutdown_function(static function () use ($publishTermination): void {
+            $publishTermination(0, 'Table build owner terminated.');
         });
         try {
             $data = $build();
             $completed = array_merge($owner['record'], array('state' => 'complete', 'data' => $data,
-                'updated_at' => abj_clock()->nowFloat(), 'completed_at' => abj_clock()->nowFloat()));
+                'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(), 'completed_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat()));
             // A successor can replace expired ownership. Its record must never
             // be overwritten by a slow former owner publishing late results.
             try {
@@ -162,7 +173,7 @@ final class ABJ_404_Solution_AdminTableFlight {
             } catch (ABJ_404_Solution_ViewQueryFailureException $error) {
                 $cause = $this->coordinationWriteRefusalCause($error);
                 if ($cause === null) { throw $error; }
-                abj_service('logging')->warnCaught('Table flight completion write refused; returning the bounded response. Database error: '
+                ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught('Table flight completion write refused; returning the bounded response. Database error: '
                     . $cause, $error);
             }
             return $data;
@@ -184,11 +195,11 @@ final class ABJ_404_Solution_AdminTableFlight {
     private function publishFailure(string $key, array $owner, array $error): void {
         try {
             $this->store->replace($key, $owner, array_merge($owner['record'], array('state' => 'failed',
-                'error' => $error, 'updated_at' => abj_clock()->nowFloat(), 'completed_at' => abj_clock()->nowFloat())));
+                'error' => $error, 'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(), 'completed_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat())));
         } catch (Throwable $storageError) {
             // Preserve the original build error. The finite lease also bounds
             // recovery when even recording the failure is impossible.
-            abj_service('logging')->warnCaught('Could not publish the table flight owner failure: '
+            ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught('Could not publish the table flight owner failure: '
                 . $error['message'], $storageError);
         }
     }
@@ -199,7 +210,7 @@ final class ABJ_404_Solution_AdminTableFlight {
         if (($diagnostics['code'] ?? '') !== 'TABLE_FLIGHT_STORAGE') { return null; }
         $databaseError = $diagnostics['database_error'] ?? '';
         if (!is_string($databaseError)) { return null; }
-        $hostState = abj_service('db_core')->errorClassifier()->taxonomy()->hostState();
+        $hostState = ABJ_404_Solution_ServiceLocator::get('db_core')->errorClassifier()->taxonomy()->hostState();
         return $hostState->isReadOnlyError($databaseError) || $hostState->isAccessDeniedError($databaseError)
             ? $databaseError : null;
     }

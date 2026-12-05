@@ -12,13 +12,7 @@ if (!defined('ABSPATH')) {
  * saved pass and the next eligible page load. If a worker dies after a SQL
  * commit, the same phase resumes against live data and cannot replay a saved
  * deletion count. Finished phases are checkpointed before the lock is released.
- * @phpstan-import-type LogRetentionPlan from ABJ_404_Solution_RedirectsRetentionPolicy
- * @phpstan-type NGramTermCursor array{type:'category'|'tag'|'complete',after_id:non-negative-int}
- * @phpstan-type MaintenancePass array{version:1,type:'maintenance',id:non-empty-string,
- * created_at:int,updated_at:int,deleted_at:int|null,deadline:int,runs:non-negative-int,
- * phase:string,removed:array<array-key,non-negative-int>,log_plan:LogRetentionPlan|null,manual:bool,
- * duplicate_scan?:array{after_id:non-negative-int,max_id:non-negative-int},last_completed_at?:int|null,
- * log_batch_size?:int<1,1000>,ngram_term_cursor?:NGramTermCursor,retry_after?:non-negative-int}
+ * @phpstan-import-type MaintenancePass from ABJ_404_Solution_MaintenancePass
  */
 final class ABJ_404_Solution_MaintenanceDrain {
     private const MAX_RUNS = 4096;
@@ -170,7 +164,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
     /** Register the frontend backstop before a redirect can end the request. */
     public function armPublicContinuation(): void {
         if (ABJ_404_Solution_RequestKind::current() !== ABJ_404_Solution_RequestKind::KIND_FRONT_END) { return; }
-        if (($_POST['action'] ?? null) === 'abj404_public_maintenance') { return; }
+        if (ABJ_404_Solution_PublicMaintenanceDispatch::isAuthenticRequest()) { return; }
         add_action('shutdown', [$this, 'runPublicAfterResponse'], PHP_INT_MAX, 0);
     }
 
@@ -190,7 +184,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
             } finally {
                 $this->sync->synchronizerReleaseLock($lock, self::LOCK);
             }
-            if ($due) { ABJ_404_Solution_WordPressHookRegistrar::dispatchPublicMaintenance(); }
+            if ($due) { ABJ_404_Solution_PublicMaintenanceDispatch::send(); }
         } catch (Throwable $error) {
             $this->logger->warn('Maintenance public continuation failed: ' . $error->getMessage());
         }
@@ -218,7 +212,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      * @param array<array-key,mixed>|null $pass
      */
     private function publicMaintenanceDue(?array $pass): bool {
-        if ($pass !== null && !$this->validPass($pass)) { return false; }
+        if ($pass !== null && !ABJ_404_Solution_MaintenancePass::isValid($pass, $this->stages)) { return false; }
         if ($pass !== null && ($pass['retry_after'] ?? 0) > $this->cron->now()) { return false; }
         if ($pass !== null && $pass['phase'] !== 'complete') { return true; }
         $completed = $pass['last_completed_at'] ?? $pass['deleted_at'] ?? null;
@@ -231,7 +225,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      */
     private function adminMaintenanceDue(?array $pass): bool {
         if ($pass === null) { return true; }
-        if (!$this->validPass($pass)) { return false; }
+        if (!ABJ_404_Solution_MaintenancePass::isValid($pass, $this->stages)) { return false; }
         if (($pass['retry_after'] ?? 0) > $this->cron->now()) { return false; }
         if ($pass['phase'] !== 'complete') { return true; }
         $completed = $pass['last_completed_at'] ?? $pass['deleted_at'];
@@ -256,7 +250,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      * @return MaintenancePass|null
      */
     private function runLockedDrain(?string $expectedId, array $context, bool $admin = false): ?array {
-        $deadline = abj_clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS;
+        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS;
         $admission = $this->readAdmission($expectedId, $context);
         if ($admission === null) { return null; }
         $before = $admission['pass'];
@@ -266,7 +260,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
             $result = $this->runAdmittedTick($before, $previousId, $admin, $deadline, $progressed);
             if ($result === null) { return null; }
             $after = $this->store->read();
-            if ($after === null || !$this->validPass($after) || $after !== $result) { return null; }
+            if ($after === null || !ABJ_404_Solution_MaintenancePass::isValid($after, $this->stages) || $after !== $result) { return null; }
             $advanced = $before['phase'] !== $after['phase']
                 || array_sum($after['removed']) > array_sum($before['removed'])
                 || ($before['duplicate_scan'] ?? null) !== ($after['duplicate_scan'] ?? null)
@@ -275,7 +269,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
                 || $this->cron->now() >= $after['deadline']) { return $after; }
             $before = $after;
             $previousId = $after['id'];
-        } while (abj_clock()->nowFloat() < $deadline);
+        } while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline);
         return $after;
     }
 
@@ -285,7 +279,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      */
     private function readAdmission(?string $expectedId, array $context): ?array {
         $stored = $this->store->read();
-        if ($stored !== null && !$this->validPass($stored)) {
+        if ($stored !== null && !ABJ_404_Solution_MaintenancePass::isValid($stored, $this->stages)) {
             $this->logger->warn('Maintenance saved pass is invalid or uses an unsupported version; preserving data.');
             return null;
         }
@@ -323,7 +317,9 @@ final class ABJ_404_Solution_MaintenanceDrain {
                 // Mail is an informational, non-replayable callout. Consume this
                 // phase while its original pass is still captured, so a checkpoint
                 // failure after mail cannot make a later continuation send it again.
-                $consumedRecord = $this->recordPhaseOutcome($pass, ['complete' => true, 'removed' => 0]);
+                $consumedRecord = ABJ_404_Solution_MaintenancePass::applyOutcome(
+                    $pass, ['complete' => true, 'removed' => 0], $this->stages, [$this->cron, 'now']
+                );
                 $pass = $consumedRecord['pass'];
                 if (!$this->store->save($pass, $phasePass['id'])) {
                     $this->logger->warn('Maintenance checkpoint refused before notification callout: ' . $phasePass['id']
@@ -331,14 +327,15 @@ final class ABJ_404_Solution_MaintenanceDrain {
                     return $phasePass;
                 }
             }
-            $deadline = $deadline ?? (abj_clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS);
-            $outcome = ($this->stages[$phasePass['phase']])($phasePass, $deadline);
-            if (!is_array($outcome) || !isset($outcome['complete']) || !is_bool($outcome['complete'])) {
-                throw new UnexpectedValueException('Maintenance phase returned no completion outcome: ' . $phasePass['phase']);
+            $outcome = $this->runStage($phasePass, $deadline);
+            $smallerBatch = $this->smallerBatchSize($outcome);
+            if ($smallerBatch !== null) {
+                $pass['log_batch_size'] = min($pass['log_batch_size'] ?? 1000, $smallerBatch);
             }
             $failure = $outcome['failure'] ?? '';
             if (!is_string($failure) || $failure !== '') {
-                return $this->holdFailedPhase($pass, $outcome, $failure);
+                return $this->holdFailedPhase($pass, $failure,
+                    $smallerBatch !== null && ($outcome['timed_out'] ?? false) === true);
             }
             $progressed = ($outcome['progressed'] ?? false) === true;
             if ($notificationConsumed) {
@@ -350,7 +347,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
             if ($phasePass['phase'] === 'schema_insurance' && $outcome['complete']) {
                 $pass = $this->retention->captureLogSizeBaseline($pass);
             }
-            $recorded = $this->recordPhaseOutcome($pass, $outcome);
+            $recorded = ABJ_404_Solution_MaintenancePass::applyOutcome($pass, $outcome, $this->stages, [$this->cron, 'now']);
             $pass = $recorded['pass'];
             if (!$this->store->save($pass, $pass['id'])) {
                 $this->logger->warn('Maintenance checkpoint refused after phase work; live rows will be re-read: ' . $pass['id']
@@ -365,34 +362,57 @@ final class ABJ_404_Solution_MaintenanceDrain {
         }
     }
 
+    /**
+     * @param MaintenancePass $pass
+     * @return array{complete:bool, ...}
+     */
+    private function runStage(array $pass, ?float $deadline): array {
+        $deadline = $deadline ?? (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS);
+        $outcome = ($this->stages[$pass['phase']])($pass, $deadline);
+        if (!is_array($outcome) || !is_bool($outcome['complete'] ?? null)) {
+            throw new UnexpectedValueException('Maintenance phase returned no completion outcome: ' . esc_html((string)$pass['phase']));
+        }
+        return $outcome;
+    }
+
+    /**
+     * A slow completion also informs the next batch. A smaller retry can be
+     * scheduled normally after a timeout because the failed unit changed size.
+     * @param array<array-key,mixed> $outcome
+     * @return int<1,500>|null
+     */
+    private function smallerBatchSize(array $outcome): ?int {
+        $batch = $outcome['batch_size'] ?? null;
+        if (!is_int($batch) || $batch <= 1 || $batch > 1000) { return null; }
+        $timedOut = ($outcome['timed_out'] ?? false) === true;
+        $elapsed = $outcome['elapsed_time'] ?? null;
+        if ($timedOut || ((is_float($elapsed) || is_int($elapsed)) && $elapsed > 5.0)) {
+            return min(500, max(1, intdiv($batch, 2)));
+        }
+        return null;
+    }
+
     /** Preserve the authoritative checkpoint after a thrown admitted unit. */
     private function checkpointThrownFailure(string $unitId, Throwable $error): void {
         try {
             $stored = $this->store->read();
-            if ($stored !== null && $this->validPass($stored) && $stored['id'] === $unitId) {
-                $this->holdFailedPhase($stored, [], $error->getMessage());
+            if ($stored !== null && ABJ_404_Solution_MaintenancePass::isValid($stored, $this->stages) && $stored['id'] === $unitId) {
+                $this->holdFailedPhase($stored, $error->getMessage());
             }
-        } catch (Throwable $ignored) {
-            // allow-silent-catch: runAdmittedTick rethrows the original unit exception;
-            // a secondary cooldown read/save failure must not replace that primary failure.
+        } catch (Throwable $checkpointError) {
+            abj404_logRuntimeWarning('Maintenance retry checkpoint failed.', $checkpointError);
         }
     }
 
     /**
-     * Keep a failed phase pending; a native log timeout reduces the next slice.
+     * Keep a failed phase pending. A smaller timeout retry need not wait for cooldown.
      * @param MaintenancePass $pass
-     * @param array<string,mixed> $outcome
      * @param mixed $failure
      * @return MaintenancePass
      */
-    private function holdFailedPhase(array $pass, array $outcome, $failure): array {
-        $batchSize = $pass['log_batch_size'] ?? 1000;
-        $shrinks = in_array($pass['phase'], ['logs_age', 'logs_size'], true)
-            && ($outcome['timed_out'] ?? false) === true && $batchSize > 1;
+    private function holdFailedPhase(array $pass, $failure, bool $smallerTimeoutRetry = false): array {
         $updated = $pass;
-        if ($shrinks) {
-            $updated['log_batch_size'] = min(1000, max(1, intdiv($batchSize, 2)));
-        } else {
+        if (!$smallerTimeoutRetry) {
             $updated['retry_after'] = max(0, $this->cron->now() + 300);
         }
         if ($this->store->save($updated, $pass['id'])) {
@@ -404,32 +424,6 @@ final class ABJ_404_Solution_MaintenanceDrain {
         $this->logger->warn('Maintenance phase held for retry: ' . $pass['phase'] . ': '
             . (is_string($failure) ? $failure : 'unreadable failure outcome'));
         return $pass;
-    }
-
-    /**
-     * Validate and apply a successful phase's progress before its durable checkpoint.
-     * @param MaintenancePass $pass
-     * @param array{complete:bool,removed?:mixed,duplicate_scan?:mixed,ngram_term_cursor?:mixed} $outcome
-     * @return array{pass:MaintenancePass,removed:non-negative-int}
-     */
-    private function recordPhaseOutcome(array $pass, array $outcome): array {
-        $removed = ABJ_404_Solution_ExactInteger::read($outcome['removed'] ?? 0, 0);
-        if ($removed === null || $removed < 0) { throw new UnexpectedValueException('Maintenance phase reported an invalid removed count.'); }
-        if (array_key_exists('duplicate_scan', $outcome)) {
-            if ($pass['phase'] !== 'duplicates' || !$this->validDuplicateScan($outcome['duplicate_scan'])) {
-                throw new UnexpectedValueException('Maintenance duplicate phase returned an invalid scan checkpoint.');
-            }
-            $pass['duplicate_scan'] = $outcome['duplicate_scan'];
-        }
-        if (array_key_exists('ngram_term_cursor', $outcome)) {
-            if ($pass['phase'] !== 'ngram_sync' || !$this->validNGramTermCursor($outcome['ngram_term_cursor'])) {
-                throw new UnexpectedValueException('Maintenance ngram phase returned an invalid term checkpoint.');
-            }
-            $pass['ngram_term_cursor'] = $outcome['ngram_term_cursor'];
-        }
-        $pass['removed'][$pass['phase']] = ($pass['removed'][$pass['phase']] ?? 0) + $removed;
-        if ($outcome['complete']) { $pass = $this->advance($pass); }
-        return ['pass' => $pass, 'removed' => $removed];
     }
 
     /**
@@ -462,75 +456,6 @@ final class ABJ_404_Solution_MaintenanceDrain {
             'last_completed_at' => $stored['deleted_at'] ?? $stored['last_completed_at'] ?? null];
     }
 
-    /**
-     * @param array<array-key,mixed> $pass
-     * @phpstan-assert-if-true =MaintenancePass $pass
-     */
-    private function validPass(array $pass): bool {
-        if (!$this->validRetryAfter($pass)) { return false; }
-        if (!$this->validPassHeader($pass) || !is_array($pass['removed'] ?? null)) { return false; }
-        if (!$this->validRemovedCounts($pass['removed'])) { return false; }
-        if (array_key_exists('duplicate_scan', $pass) && !$this->validDuplicateScan($pass['duplicate_scan'])) {
-            return false;
-        }
-        if (array_key_exists('ngram_term_cursor', $pass) && !$this->validNGramTermCursor($pass['ngram_term_cursor'])) {
-            return false;
-        }
-        return (!array_key_exists('log_batch_size', $pass) || (is_int($pass['log_batch_size'])
-                && $pass['log_batch_size'] >= 1 && $pass['log_batch_size'] <= 1000))
-            && (!isset($pass['last_completed_at']) || (is_int($pass['last_completed_at']) && $pass['last_completed_at'] >= 0))
-            && array_key_exists('log_plan', $pass)
-            && ABJ_404_Solution_RedirectsRetentionPolicy::storedSizePlanIsValid($pass['log_plan'])
-            && (($pass['phase'] === 'complete') === ($pass['deleted_at'] !== null));
-    }
-
-    /**
-     * An absent cursor is an older pass; a present malformed cursor must never restart destructive work.
-     * @param mixed $scan
-     * @phpstan-assert-if-true array{after_id:non-negative-int,max_id:non-negative-int} $scan
-     */
-    private function validDuplicateScan($scan): bool {
-        return is_array($scan) && is_int($scan['after_id'] ?? null) && is_int($scan['max_id'] ?? null)
-            && $scan['after_id'] >= 0 && $scan['max_id'] >= $scan['after_id'];
-    }
-
-    /**
-     * Older passes have no term cursor; a present cursor must be readable before any work.
-     * @param mixed $cursor
-     * @phpstan-assert-if-true NGramTermCursor $cursor
-     */
-    private function validNGramTermCursor($cursor): bool {
-        return is_array($cursor) && in_array($cursor['type'] ?? null, ['category', 'tag', 'complete'], true)
-            && is_int($cursor['after_id'] ?? null) && $cursor['after_id'] >= 0;
-    }
-
-    /** @param array<array-key,mixed> $pass Older passes may omit the failure cooldown. */
-    private function validRetryAfter(array $pass): bool {
-        return !array_key_exists('retry_after', $pass)
-            || (is_int($pass['retry_after']) && $pass['retry_after'] >= 0);
-    }
-
-    /** @param array<array-key,mixed> $removed */
-    private function validRemovedCounts(array $removed): bool {
-        foreach ($removed as $count) {
-            if (!is_int($count) || $count < 0) { return false; }
-        }
-        return true;
-    }
-
-    /** @param array<array-key,mixed> $pass Check identity and lifecycle independently of payloads. */
-    private function validPassHeader(array $pass): bool {
-        foreach (['created_at', 'updated_at', 'deadline', 'runs'] as $key) {
-            if (!is_int($pass[$key] ?? null)) { return false; }
-        }
-        return ($pass['version'] ?? null) === 1 && ($pass['type'] ?? null) === 'maintenance'
-            && is_string($pass['id'] ?? null) && $pass['id'] !== ''
-            && array_key_exists('deleted_at', $pass) && ($pass['deleted_at'] === null || is_int($pass['deleted_at']))
-            && $pass['runs'] >= 0
-            && is_string($pass['phase'] ?? null) && ($pass['phase'] === 'complete' || isset($this->stages[$pass['phase']]))
-            && is_bool($pass['manual'] ?? null);
-    }
-
     /** @param MaintenancePass $pass */
     private function arm(array $pass): bool {
         $delay = max(10, ($pass['retry_after'] ?? 0) - $this->cron->now());
@@ -539,20 +464,5 @@ final class ABJ_404_Solution_MaintenanceDrain {
             $this->logger->warn('Maintenance continuation refused before work: ' . $pass['id'] . ': ' . $this->cron->lastFailureDetail());
         }
         return $ok;
-    }
-
-    /**
-     * @param MaintenancePass $pass
-     * @return MaintenancePass
-     */
-    private function advance(array $pass): array {
-        $phases = array_keys($this->stages);
-        $index = array_search($pass['phase'], $phases, true);
-        $pass['phase'] = $phases[$index + 1] ?? 'complete';
-        if ($pass['phase'] === 'complete') {
-            $pass['deleted_at'] = $this->cron->now();
-            $pass['last_completed_at'] = $pass['deleted_at'];
-        }
-        return $pass;
     }
 }

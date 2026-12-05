@@ -58,7 +58,7 @@ final class ABJ_404_Solution_EngineProfileRepository {
      */
     private function dbCore() {
         if ($this->dbCore === null) {
-            $this->dbCore = abj_service('db_core');
+            $this->dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
         }
         return $this->dbCore;
     }

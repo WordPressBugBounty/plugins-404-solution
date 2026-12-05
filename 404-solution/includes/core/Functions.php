@@ -117,7 +117,7 @@ class ABJ_404_Solution_Functions {
         if ($this->injectedLogging !== null) {
             return $this->injectedLogging;
         }
-        return abj_service('logging');
+        return ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /**
@@ -130,7 +130,7 @@ class ABJ_404_Solution_Functions {
         if ($this->injectedRequestContext !== null) {
             return $this->injectedRequestContext;
         }
-        return abj_service('request_context');
+        return ABJ_404_Solution_ServiceLocator::get('request_context');
     }
 
     /** Uses explode() to return an array.
@@ -172,6 +172,12 @@ class ABJ_404_Solution_Functions {
     }
     
     /**
+     * str_replace() for the plugin. A scalar needle is the native call. An array of needles is ONE single
+     * pass over the haystack ({@see strtr()}), where native str_replace() runs the needles one after another
+     * and so searches the text an earlier needle inserted for every later needle: a value is inserted
+     * verbatim, whatever it contains. The reason (KD-596) and the full rules are on
+     * {@see ABJ_404_Solution_TemplateRenderer::substituteInOnePass()}.
+     *
      * @param string|array<int, string> $needle
      * @param string|array<int, mixed>|null $replacement
      * @param string $haystack
@@ -180,6 +186,9 @@ class ABJ_404_Solution_Functions {
     function str_replace($needle, $replacement, string $haystack): string {
     	if ($replacement === null) {
     		$replacement = '';
+    	}
+    	if (is_array($needle)) {
+    		return ABJ_404_Solution_TemplateRenderer::substituteInOnePass($needle, $replacement, $haystack);
     	}
     	/** @var string $result */
     	$result = str_replace($needle, $replacement, $haystack);
@@ -229,9 +238,30 @@ class ABJ_404_Solution_Functions {
     	}
     	$firstPart = implode($separatorChar, array_slice($parts, 0, count($parts) - $partsToStrip));
     	$partToHash = $parts[count($parts) - $partsToStrip];
-    	$lastPart = $separatorChar . substr(base_convert(md5($partToHash), 16,32), 0, 12);
+        $lastPart = $separatorChar . self::legacyIpHashPrefix($partToHash);
     	
     	return $firstPart . $lastPart;
+    }
+
+    /** Keep the same pseudonym as older log rows for distinct visitor counts. */
+    private static function legacyIpHashPrefix(string $value): string {
+        $digest = md5($value);
+        $number = 0;
+        foreach (str_split($digest) as $digit) {
+            // PHP promotes to float at integer overflow, as base_convert did.
+            $number = $number * 16 + hexdec($digit);
+        }
+        if (is_int($number)) {
+            return substr(base_convert($digest, 16, 32), 0, 12);
+        }
+
+        $digits = '0123456789abcdefghijklmnopqrstuv';
+        $base32 = '';
+        do {
+            $base32 = $digits[(int)fmod($number, 32)] . $base32;
+            $number /= 32;
+        } while ($number >= 1);
+        return strlen($base32) > 12 ? substr($base32, 0, 12) : $base32;
     }
 
     // =========================================================================
@@ -322,7 +352,7 @@ class ABJ_404_Solution_Functions {
     function getExecutionTime() {
         $startTime = $this->requestContext()->process_start_time;
         if ($startTime !== null) {
-            $elapsedTime = abj_clock()->nowFloat() - $startTime;
+            $elapsedTime = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startTime;
             
             return $elapsedTime;
         }
@@ -331,79 +361,24 @@ class ABJ_404_Solution_Functions {
     }
     
     /**
-     * Expand the plugin's known constants (`{ABJ404_STATUS_AUTO}`, `{PLUGIN_NAME}`,
-     * `{ABJ404_VERSION}`, ...) in a TEMPLATE. Never translates anything, which makes it
-     * the token pass that is safe to run over SQL text.
-     *
-     * ORDER MATTERS: call this on the template BEFORE any user-controlled value is bound
-     * into it. The pass cannot tell template text from data, so a value that reaches it
-     * containing `{ABJ404_VERSION}` is rewritten too. For SQL, expand tokens and table
-     * names first and bind data last (`$wpdb->prepare`, or the `query_params` option of
-     * `queryAndGetResults()`, which binds after table expansion). For HTML use
-     * {@see renderTemplate()}, which does both steps in the safe order.
+     * Expand the plugin's known constants (`{ABJ404_STATUS_AUTO}`, `{PLUGIN_NAME}`, `{ABJ404_VERSION}`, ...)
+     * in a TEMPLATE. Never translates anything, which makes it the token pass that is safe to run over SQL
+     * text. Call it on the template BEFORE any user-controlled value is bound into it; the ordering rules are
+     * on {@see ABJ_404_Solution_TemplateRenderer::expandKnownConstants()}.
      *
      * @param string $text The template. Not data.
      * @return string The template with every known constant token replaced.
      */
     public function replaceKnownConstants(string $text): string {
-        global $wpdb;
-
-        // known strings that do not exist in the translation file.
-        $knownReplacements = array(
-            '{ABJ404_STATUS_AUTO}' => ABJ404_STATUS_AUTO,
-            '{ABJ404_STATUS_MANUAL}' => ABJ404_STATUS_MANUAL,
-            '{ABJ404_STATUS_CAPTURED}' => ABJ404_STATUS_CAPTURED,
-            '{ABJ404_STATUS_IGNORED}' => ABJ404_STATUS_IGNORED,
-            '{ABJ404_STATUS_LATER}' => ABJ404_STATUS_LATER,
-            '{ABJ404_STATUS_REGEX}' => ABJ404_STATUS_REGEX,
-            '{ABJ404_TYPE_404_DISPLAYED}' => ABJ404_TYPE_404_DISPLAYED,
-            '{ABJ404_TYPE_POST}' => ABJ404_TYPE_POST,
-            '{ABJ404_TYPE_CAT}' => ABJ404_TYPE_CAT,
-            '{ABJ404_TYPE_TAG}' => ABJ404_TYPE_TAG,
-            '{ABJ404_TYPE_EXTERNAL}' => ABJ404_TYPE_EXTERNAL,
-            '{ABJ404_TYPE_HOME}' => ABJ404_TYPE_HOME,
-            '{ABJ404_HOME_URL}' => ABJ404_HOME_URL,
-            '{PLUGIN_NAME}' => PLUGIN_NAME,
-            '{ABJ404_VERSION}' => ABJ404_VERSION,
-            '{PHP_VERSION}' => phpversion(),
-            '{WP_VERSION}' => get_bloginfo('version'),
-            '{MYSQL_VERSION}' => $wpdb->db_version(),
-            '{ABJ404_MAX_AJAX_DROPDOWN_SIZE}' => ABJ404_MAX_AJAX_DROPDOWN_SIZE,
-            '{WP_MEMORY_LIMIT}' => WP_MEMORY_LIMIT,
-            '{MBSTRING}' => extension_loaded('mbstring') ? 'true' : 'false',
-            );
-        
-        // replace known strings that do not exist in the translation file.
-        return $this->str_replace(array_keys($knownReplacements), array_values($knownReplacements), $text);
+        return ABJ_404_Solution_TemplateRenderer::expandKnownConstants($text);
     }
 
     /**
-     * Render an HTML template: expand constants, translate every `{msgid}` token, and
-     * substitute the caller's values, in that order and in a single pass over the values.
-     *
-     * WHY THE ORDER IS THE CONTRACT. Constants and translations are expanded over the
-     * TEMPLATE, and `$vars` are inserted LAST with one `strtr()`. The previous shape
-     * (`str_replace(keys, values, $template)` and then a `{msgid}` pass over the finished
-     * string) ran the translation pass over user data. A visitor who requested
-     * `/a{Remove Later Status} onmouseover=alert(1) x` had that token replaced by the
-     * site's UNESCAPED translation inside the `title="..."` attribute of the admin table
-     * (a ru_RU msgstr holds a bare `"`), which breaks out of the attribute. Because
-     * `strtr()` never rescans text it has already substituted, a value that itself
-     * contains another var key, a constant token or a `{msgid}` is inserted verbatim.
-     *
-     * Translations are NOT escaped here: some msgids intentionally carry markup
-     * (`{<a>View</a> the debug file.}`, `<B>`, `&lt;ol&gt;`). The fix is ordering, not
-     * blanket escaping. Escape each VALUE for its context (`esc_html`, `esc_attr`) before
-     * putting it in `$vars`.
-     *
-     * A token whose text is exactly a key of `$vars` is a value slot: it is never handed
-     * to `translate()`, so a var key that happens to look like a msgid
-     * (`{<a>View</a> the debug file.}`) is filled with its value, not its translation.
-     * An untranslated `{x}` token renders as `x` (braces stripped), as it always did.
-     *
-     * A value that is a fragment of markup carrying its own `{msgid}` tokens (a button,
-     * a status label) must be rendered by its own renderTemplate() call first and passed
-     * in as the finished string; this method never translates values.
+     * Render an HTML template: expand constants, translate every `{msgid}` token, and substitute the caller's
+     * values, in that order and in a single pass over the values, so a value is never rescanned for tokens.
+     * Escape each value for its context before putting it in `$vars`; a value that carries its own `{msgid}`
+     * tokens must be rendered by its own call first. The full contract and the reason for the order
+     * are on {@see ABJ_404_Solution_TemplateRenderer::render()}.
      *
      * @param string               $template Template text. Never data.
      * @param array<string, mixed> $vars     Map of slot token (usually `'{name}'`) to value.
@@ -411,36 +386,9 @@ class ABJ_404_Solution_Functions {
      * @return string The rendered markup.
      */
     public function renderTemplate(string $template, array $vars = array()): string {
-        $stringVars = array();
-        foreach ($vars as $slot => $value) {
-            $slot = (string)$slot;
-            // strtr() with an empty key returns false on PHP 7.4 and ignores it on 8.x.
-            if ($slot === '') {
-                continue;
-            }
-            $stringable = is_scalar($value) || $value === null || (is_object($value) && method_exists($value, '__toString'));
-            $stringVars[$slot] = $stringable ? (string)$value : '';
-        }
-
-        $text = $this->replaceKnownConstants($template);
-
-        $translated = preg_replace_callback('/\{(.+?)\}/', static function (array $match) use ($stringVars): string {
-            if (isset($stringVars[$match[0]])) {
-                return $match[0];
-            }
-            // External HTML template placeholders are extracted and checked by
-            // HtmlTemplateTranslationCoverageTest because they do not live in PHP call sites.
-            return function_exists('translate') ? (string)translate($match[1], '404-solution') : $match[1];
-        }, $text);
-        if ($translated === null) {
-            // PCRE failure (backtrack or JIT stack limit on a huge template). Render the
-            // untranslated template rather than an empty page.
-            $this->logging()->warn('renderTemplate: the translation pass failed (preg_last_error() = '
-                . preg_last_error() . '); rendering the template untranslated.');
-            $translated = $text;
-        }
-
-        return $stringVars === array() ? $translated : strtr($translated, $stringVars);
+        return ABJ_404_Solution_TemplateRenderer::render($template, $vars, function (string $message): void {
+            $this->logging()->warn($message);
+        });
     }
 
     

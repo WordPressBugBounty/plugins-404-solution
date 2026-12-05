@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -45,7 +47,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         }
         $dbCore = $this->dbCore instanceof ABJ_404_Solution_DatabaseCore
             ? $this->dbCore
-            : abj_service('db_core');
+            : ABJ_404_Solution_ServiceLocator::get('db_core');
         $fresh = new ABJ_404_Solution_PluginUpdateMetadataRepository(
             $dbCore, $this->f, $this->logger
         );
@@ -53,117 +55,22 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         return $fresh;
     }
 
-
     /**
-     * Migrate existing redirects from absolute paths to relative paths.
-     * This is a one-time migration for upgrading from versions prior to 2.37.0.
-     * Fixes Issue #24: Redirects now survive WordPress subdirectory changes.
+     * The redirect ids a `SELECT id` result carries.
      *
-     * Uses a single atomic SQL UPDATE statement - no locks or transactions needed.
-     *
-     * @return array<string, mixed> Migration results with counts
+     * @param array<string, mixed> $result The query result envelope.
+     * @return array<int, int> Positive ids, in the order read.
      */
-    function migrateURLsToRelativePaths() {
-        global $wpdb;
-
-        $abj404logging = abj_service('logging');
-
-        // Get current WordPress subdirectory
-        $homeURL = get_home_url();
-        $urlPath = parse_url($homeURL, PHP_URL_PATH);
-
-        if ($urlPath === false || $urlPath === null) {
-            $urlPath = '';
-        }
-
-        $decodedPath = rawurldecode(rtrim($urlPath, '/'));
-        $subdirectory = preg_replace('/[\x00-\x1F\x7F]/', '', $decodedPath);
-
-        $results = array(
-            'redirects_updated' => 0,
-            'subdirectory' => $subdirectory,
-            'errors' => array()
-        );
-
-        // Skip if WordPress is at domain root (no subdirectory)
-        if (empty($subdirectory) || $subdirectory === '/') {
-            $abj404logging->debugMessage("No subdirectory detected. Migration skipped.");
-            return $results;
-        }
-
-        $startTime = abj_clock()->nowFloat();
-        $redirectsTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_redirects');
-
-        $abj404logging->infoMessage("Migrating redirects table to relative paths...");
-
-        // Single SQL UPDATE - atomic at database level, no transaction needed
-        // Uses CHAR_LENGTH() for UTF-8 multibyte character safety
-        $subdirectoryWithSlash = $subdirectory . '/';
-
-        // canonical_url stays in lockstep with url — same CASE expression
-        // applied to both columns so the captured-page JOIN keeps matching
-        // logs_hits.requested_url after the path rewrite. Wrapped in
-        // CONCAT('/', TRIM(BOTH '/' FROM ...)) to preserve the canonical form
-        // (no leading-slash duplication, no trailing slash). The CASE WHEN
-        // canonical_url IS NOT NULL guard avoids overwriting NULL rows
-        // (post-upgrade, pre-backfill) which the daily backfill will fill.
-        $canonicalCase = "CASE
-                 WHEN url = %s OR url = %s THEN '/'
-                 WHEN url LIKE %s THEN CONCAT('/', SUBSTRING(url, CHAR_LENGTH(%s) + 1))
-                 ELSE url
-             END";
-
-        // DAO-bypass-approved: One-shot path-relativization migration; $wpdb->prepare is the only safe way to bind 11 ordered placeholders for the multi-line CASE expression; result is fed to the approved $wpdb->query below.
-        $updateQuery = $wpdb->prepare(
-            "UPDATE {$redirectsTable}
-             SET url = " . $canonicalCase . ",
-                 canonical_url = CASE
-                     WHEN canonical_url IS NULL THEN NULL
-                     ELSE CONCAT('/', TRIM(BOTH '/' FROM (" . $canonicalCase . ")))
-                 END
-             WHERE url = %s OR url = %s OR url LIKE %s",
-            $subdirectory,                                  // url CASE: exact match /blog
-            $subdirectoryWithSlash,                         // url CASE: with slash /blog/
-            $wpdb->esc_like($subdirectoryWithSlash) . '%', // url CASE: with path /blog/*
-            $subdirectoryWithSlash,                         // url SUBSTRING length
-            $subdirectory,                                  // canonical CASE: exact match /blog
-            $subdirectoryWithSlash,                         // canonical CASE: with slash /blog/
-            $wpdb->esc_like($subdirectoryWithSlash) . '%', // canonical CASE: with path /blog/*
-            $subdirectoryWithSlash,                         // canonical SUBSTRING length
-            $subdirectory,                                  // WHERE: exact match
-            $subdirectoryWithSlash,                         // WHERE: with slash
-            $wpdb->esc_like($subdirectoryWithSlash) . '%'  // WHERE: with path
-        );
-
-        // DAO-bypass-approved: One-shot path-relativization migration; already prepared (multi-line CASE with prefix args), wpdb->query for rows-affected return; tightly mocked in DatabaseMigrationTest
-        $updateResult = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $updateQuery);
-
-        // Check for errors
-        if ($updateResult === false) {
-            $results['errors'][] = "Failed to update redirects: " . $wpdb->last_error;
-            if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($wpdb->last_error ?? '')) {
-                $abj404logging->errorMessage("Migration failed: " . $wpdb->last_error);
+    private static function redirectIdsOf(array $result): array {
+        $ids = array();
+        $rows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : array();
+        foreach ($rows as $row) {
+            $id = is_array($row) && isset($row['id']) && is_scalar($row['id']) ? (int)$row['id'] : 0;
+            if ($id > 0) {
+                $ids[] = $id;
             }
-        } else {
-            $results['redirects_updated'] = $updateResult;
-
-            $duration = abj_clock()->nowFloat() - $startTime;
-            $abj404logging->infoMessage(sprintf(
-                "Migrated %d redirects in %.4f seconds.",
-                $results['redirects_updated'],
-                $duration
-            ));
-
-            // Note: Log entries are intentionally NOT migrated for performance.
-            // Historical logs with absolute paths are display-only and don't affect functionality.
-
-            // Mark migration as complete
-            update_option('abj404_migrated_to_relative_paths', '1');
-            update_option('abj404_migration_results', $results);
-            $abj404logging->infoMessage("Migration to relative paths completed successfully.");
         }
-
-        return $results;
+        return $ids;
     }
 
     /**
@@ -204,14 +111,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
             $this->markEscapedDestinationRepairPending(true);
             return 0;
         }
-        $ids = array();
-        $rows = isset($found['rows']) && is_array($found['rows']) ? $found['rows'] : array();
-        foreach ($rows as $row) {
-            $id = is_array($row) && isset($row['id']) && is_scalar($row['id']) ? (int)$row['id'] : 0;
-            if ($id > 0) {
-                $ids[] = $id;
-            }
-        }
+        $ids = self::redirectIdsOf($found);
         if (empty($ids)) {
             $this->markEscapedDestinationRepairPending(false);
             return 0;
@@ -352,7 +252,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
     function shouldUpdate($pluginInfo) {
 
 
-        $options = abj_service('options_repository')->getOptions(true);
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
         $latestVersion = isset($pluginInfo['version']) && is_string($pluginInfo['version']) ? $pluginInfo['version'] : '';
 
         if (ABJ404_VERSION == $latestVersion) {
@@ -369,8 +269,9 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
             return false;
         }
         
-        $serverName = array_key_exists('SERVER_NAME', $_SERVER) ? $_SERVER['SERVER_NAME'] : (array_key_exists('HTTP_HOST', $_SERVER) ? $_SERVER['HTTP_HOST'] : '(not found)');
-        if (in_array($serverName, array('127.0.0.1', '::1', 'localhost'))) {
+        $server = RequestInput::server();
+        $serverName = $server->line('SERVER_NAME') ?? $server->line('HTTP_HOST') ?? '';
+        if (in_array($serverName, array('127.0.0.1', '::1', 'localhost'), true)) {
             $this->logger->infoMessage("Update narrowly avoided on localhost.");
             return false;
         }        
@@ -382,7 +283,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         // check the latest date to see if it's been long enough to update.
         $lastUpdated = isset($pluginInfo['last_updated']) && is_string($pluginInfo['last_updated']) ? $pluginInfo['last_updated'] : '';
         $lastReleaseDate = new DateTime($lastUpdated);
-        $todayDate = new DateTime('@' . abj_clock()->now());
+        $todayDate = new DateTime('@' . ABJ_404_Solution_ServiceLocator::clock()->now());
         $dateInterval = $lastReleaseDate->diff($todayDate);
         $daysDifference = $dateInterval->days;
         

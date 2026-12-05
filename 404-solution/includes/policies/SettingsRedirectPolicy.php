@@ -25,7 +25,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
         // during WP-CLI's plugin sandbox load before the activation hook.
         // Prepare their tables for every suggestion-initialization caller;
         // full activation/upgrade still owns schema convergence.
-        abj_service('database_upgrades')->components()
+        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()
             ->bootstrapUpgrade()->repairMissingTables();
         $policy = new self();
         $message = $policy->apply($options, array('dest404_behavior' => 'suggest'));
@@ -96,10 +96,10 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
      * @param mixed $rawDefaultRedirect
      */
     private function applyDefaultRedirect(array &$options, $rawDefaultRedirect): string {
-        $validDefaultCodes = array('301', '302', '307', '308');
-        $redirectCode = (string)(is_scalar($rawDefaultRedirect) ? $rawDefaultRedirect : '');
-        if (in_array($redirectCode, $validDefaultCodes, true)) {
-            $options['default_redirect'] = intval($redirectCode);
+        // The default applies to automatic redirects, which always send a Location header, so only those codes qualify.
+        $redirectCode = ABJ_404_Solution_RedirectCodePolicy::read($rawDefaultRedirect);
+        if ($redirectCode !== null && in_array($redirectCode, ABJ_404_Solution_RedirectCodePolicy::locationCodes(), true)) {
+            $options['default_redirect'] = $redirectCode;
             return "";
         }
 
@@ -135,6 +135,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
             $candidateUrlLegacy = $destination['dest'];
             if (strlen($candidateUrlLegacy) > ABJ404_MAX_URL_LENGTH) {
                 return sprintf(
+                    /* translators: %d: maximum URL length in characters. */
                     __('Error: 404 destination URL exceeds the maximum length of %d characters', '404-solution'),
                     ABJ404_MAX_URL_LENGTH
                 ) . ".<BR/>";
@@ -176,7 +177,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
         if (!ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($selectedId)) {
             return array('dest' => sanitize_text_field($title), 'message' => '');
         }
-        return (new ABJ_404_Solution_ExternalDestinationPolicy(abj_service('functions')))
+        return (new ABJ_404_Solution_ExternalDestinationPolicy(ABJ_404_Solution_ServiceLocator::get('functions')))
             ->validate($title);
     }
 

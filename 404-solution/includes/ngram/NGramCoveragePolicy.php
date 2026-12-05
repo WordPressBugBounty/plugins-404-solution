@@ -42,7 +42,7 @@ class ABJ_404_Solution_NGramCoveragePolicy {
      * @param ABJ_404_Solution_DatabaseCore|null $dbCore
      */
     public function __construct($dbCore = null) {
-        $this->dbCore = $dbCore !== null ? $dbCore : abj_service('db_core');
+        $this->dbCore = $dbCore !== null ? $dbCore : ABJ_404_Solution_ServiceLocator::get('db_core');
     }
 
     /**
@@ -60,7 +60,7 @@ class ABJ_404_Solution_NGramCoveragePolicy {
      */
     public function invalidateCoverageCaches() {
         // allow-cache-empty: timestamp marker versions coverage caches after invalidation; not a cached query payload.
-        set_transient(self::COVERAGE_VERSION_KEY, abj_clock()->now(), self::COVERAGE_VERSION_TTL);
+        set_transient(self::COVERAGE_VERSION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), self::COVERAGE_VERSION_TTL);
         delete_transient(self::COVERAGE_RATIO_KEY);
         $this->coverageRatioMemo = null;
     }
@@ -98,7 +98,8 @@ class ABJ_404_Solution_NGramCoveragePolicy {
     /**
      * Detect page identities missing from the post index, independently of
      * aggregate coverage counts (term rows and stale posts can mask holes).
-     * The published-post provider refreshes permalinks before this check.
+     * Unbudgeted suggestion callers refresh permalinks before this check.
+     * Automatic matching uses the existing cache until maintenance refreshes it.
      * Do not cache the answer: imports can bypass WordPress content hooks.
      * Query failure is uncertainty, so callers must preserve the full scan.
      * @return bool True when candidate restriction would be unsafe.

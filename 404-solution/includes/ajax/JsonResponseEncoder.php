@@ -58,7 +58,8 @@ final class ABJ_404_Solution_JsonResponseEncoder {
         $json = json_encode($payload);
         if (is_string($json)) {
             return new ABJ_404_Solution_EncodedJsonResponse(
-                $json, ABJ_404_Solution_EncodedJsonResponse::STRATEGY_DIRECT);
+                $json, ABJ_404_Solution_EncodedJsonResponse::STRATEGY_DIRECT,
+                JSON_ERROR_NONE, '', $payload);
         }
 
         // Captured from the FIRST failure. Every later attempt overwrites

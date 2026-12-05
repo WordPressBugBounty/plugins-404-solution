@@ -21,10 +21,10 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
      * @param ABJ_404_Solution_DataAccess|null $dataAccess Data-access aggregate root. When provided, the
      *     import/export collaborators (redirects + content repositories, view read service) are taken
      *     from it instead of the global service locator. Defaults to
-     *     abj_service('data_access') so production wiring is unchanged. This injection seam exists so
+     *     ABJ_404_Solution_ServiceLocator::get('data_access') so production wiring is unchanged. This injection seam exists so
      *     callers (WP-CLI, tests) can run the import/export workflow against an explicit DataAccess
      *     without mutating global container state.
-     * @param ABJ_404_Solution_Logging|null $logging Logger. Defaults to abj_service('logging').
+     * @param ABJ_404_Solution_Logging|null $logging Logger. Defaults to ABJ_404_Solution_ServiceLocator::get('logging').
      */
     public function __construct($dataAccess = null, $logging = null) {
         $this->dataAccess = $dataAccess instanceof ABJ_404_Solution_DataAccess ? $dataAccess : null;
@@ -44,7 +44,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->dataAccess->getRedirectsRepo();
         }
         /** @var ABJ_404_Solution_RedirectsRepository $repo */
-        $repo = abj_service('redirects_repository');
+        $repo = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
         return $repo;
     }
 
@@ -58,7 +58,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->dataAccess->getContentRepo();
         }
         /** @var ABJ_404_Solution_ContentRepository $repo */
-        $repo = abj_service('content_repository');
+        $repo = ABJ_404_Solution_ServiceLocator::get('content_repository');
         return $repo;
     }
 
@@ -72,7 +72,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->dataAccess->getViewReadService();
         }
         /** @var ABJ_404_Solution_ViewReadService $svc */
-        $svc = abj_service('view_read_service');
+        $svc = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         return $svc;
     }
 
@@ -85,7 +85,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->logging;
         }
         /** @var ABJ_404_Solution_Logging $logging */
-        $logging = abj_service('logging');
+        $logging = ABJ_404_Solution_ServiceLocator::get('logging');
         return $logging;
     }
 
@@ -134,7 +134,8 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
                 );
 
                 $rows = $parser->readRows($fileHandle, $delimiter);
-                $batchError = $svc->runImportBatches($rows, function (array $batch) use ($svc, $dryRun, &$local): bool {
+                $options = array('dryRun' => $dryRun, 'overwriteExisting' => false);
+                $batchError = $svc->runImportBatches($rows, function (array $batch) use ($svc, $options, &$local): bool {
                     foreach ($batch as $entry) {
                         $dataArray = $entry['data'];
                         if (isset($dataArray['error'])) { $local['error'] = $dataArray['error']; return false; }
@@ -143,7 +144,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
                             continue;
                         }
                         $local['processedRows']++;
-                        $issues = $svc->loadDataArrayFromFile($dataArray, $dryRun);
+                        $issues = $svc->loadDataArrayFromFile($dataArray, $options);
                         if (count($issues) > 0) { $local['invalidRows']++; }
                         else { $local['validRows']++; }
                         foreach ($issues as $issue) {
@@ -195,22 +196,17 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             $this->redirectsRepository()
         );
 
-        $serverGenerators = array(
-            'htaccess' => 'generateHtaccessRules',
-            'nginx' => 'generateNginxRules',
-            'cloudflare' => 'generateCloudflareWorkerScript',
-            'netlify' => 'generateNetlifyRedirects',
-            'vercel' => 'generateVercelRedirects',
-        );
-        if (isset($serverGenerators[$format])) {
-            $content = $svc->{$serverGenerators[$format]}();
+        $rules = $svc->serverFormatContent($format);
+        if ($rules !== null) {
+            // A redirect the format cannot write is not in the file; the export still succeeds, with a warning.
+            $warnings = $this->leftOutWarnings($format, $rules['left_out']);
             if ($output !== '') {
-                if (file_put_contents($output, $content) === false) {
+                if (file_put_contents($output, $rules['body']) === false) {
                     return $this->error("Could not write to file: {$output}");
                 }
-                return $this->success("Exported {$format} rules to: {$output}");
+                return $this->success("Exported {$format} rules to: {$output}", $warnings);
             }
-            return array('type' => 'content', 'content' => $content);
+            return $this->exportContent($rules['body'], $warnings);
         }
 
         $workspace = ABJ_404_Solution_RedirectExportWorkspace::create();
@@ -219,6 +215,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             $this->loggingService()->warn($message);
             return $this->error($message);
         }
+        $warnings = array();
         try {
             $tempFile = $workspace->csvPath($format);
             if ($format === 'redirection') {
@@ -227,10 +224,11 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
                 if ($failure instanceof WP_Error) {
                     return $this->error('Export failed (' . $failure->get_error_code() . '): ' . $failure->get_error_message());
                 }
-                $error = $svc->convertExportCsvToRedirectionFormat($nativeTemp, $tempFile);
-                if ($error !== '') {
-                    return $this->error("Export conversion failed: {$error}");
+                $converted = $svc->convertExportCsvToRedirectionFormat($nativeTemp, $tempFile);
+                if ($converted['error'] !== '') {
+                    return $this->error("Export conversion failed: {$converted['error']}");
                 }
+                $warnings = $this->leftOutWarnings($format, $converted['left_out']);
             } else {
                 $failure = $svc->writeNativeCsv($tempFile);
                 if ($failure instanceof WP_Error) {
@@ -246,17 +244,43 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
                 if (!rename($tempFile, $output) && !copy($tempFile, $output)) {
                     return $this->error("Could not write to file: {$output}");
                 }
-                return $this->success("Exported {$format} redirects to: {$output}");
+                return $this->success("Exported {$format} redirects to: {$output}", $warnings);
             }
 
             $csv = file_get_contents($tempFile);
             if ($csv === false) {
                 return $this->error('Could not read export temp file.');
             }
-            return array('type' => 'content', 'content' => $csv);
+            return $this->exportContent($csv, $warnings);
         } finally {
             $workspace->close();
         }
+    }
+
+    /**
+     * The warning for an export that is shorter than the redirect list, worded like the plugin-screen notice.
+     *
+     * @param string $format The requested export format key.
+     * @param int $leftOut How many redirects the export left out.
+     * @return array<int, string> One warning, or none when nothing was left out.
+     */
+    private function leftOutWarnings(string $format, int $leftOut): array {
+        return $leftOut > 0
+            ? array(ABJ_404_Solution_ServerRedirectRuleFormats::leftOutMessage($format, $leftOut))
+            : array();
+    }
+
+    /**
+     * An export printed to standard output, with its warnings only when there are any.
+     *
+     * @param string $content The export body.
+     * @param array<int, string> $warnings
+     * @return array<string, mixed>
+     */
+    private function exportContent(string $content, array $warnings): array {
+        return $warnings === array()
+            ? array('type' => 'content', 'content' => $content)
+            : array('type' => 'content', 'content' => $content, 'warnings' => $warnings);
     }
 
     /**

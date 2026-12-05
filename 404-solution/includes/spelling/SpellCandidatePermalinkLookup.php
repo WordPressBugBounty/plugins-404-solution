@@ -41,12 +41,12 @@ class ABJ_404_Solution_SpellCandidatePermalinkLookup {
 			foreach ($rows as $row) {
 				$row = (array)$row;
 				if (isset($row['id'], $row['url']) && is_string($row['url'])) {
-					$result[(int)$row['id']] = abj_service('sanitizer')->normalizeUrlString($row['url']);
+					$result[(int)$row['id']] = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($row['url']);
 				}
 			}
 			foreach ($intIds as $id) {
 				if (!isset($result[$id]) && isset($observedPermalinksById[$id])) {
-					$result[$id] = abj_service('sanitizer')->normalizeUrlString($observedPermalinksById[$id]);
+					$result[$id] = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($observedPermalinksById[$id]);
 				}
 			}
 			return $result;

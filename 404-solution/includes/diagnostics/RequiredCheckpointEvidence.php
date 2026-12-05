@@ -22,15 +22,9 @@ if (!defined('ABSPATH')) {
 final class ABJ_404_Solution_RequiredCheckpointEvidence {
 
     /**
-     * Dropped last: a corrupt sample proves the sink was reached, and an
-     * unmatched intent is the only record naming the checkpoint a killed
-     * worker was about to write. An unmatched intent is removed from ranking
-     * once reserved, so dropping it here loses it outright; that is why this
-     * tier is admitted before every other and newest first (the interrupted
-     * worker's intent is the newest). It is still subject to the byte
-     * allowance: a journal that lost its ordinary writes has one unmatched
-     * intent per checkpoint, and a count set by the sink cannot be exempt from
-     * a ceiling that protects the ranked section.
+     * Dropped last: corrupt samples and the newest unmatched intent. The
+     * intent can be the only record of the boundary a killed worker reached.
+     * It is still subject to the byte allowance that protects ranking.
      */
     const TIER_PROTECTED = 0;
 
@@ -44,8 +38,15 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
     /** The latest complete record of each discriminator identity (census, row progress, ...). */
     const TIER_IDENTITY = 2;
 
+    /**
+     * Older unmatched intents are still useful, newest first. Ordinary and
+     * intent journals rotate independently. Older intents left behind by
+     * rotation can fill the entire reservation and hide every identity above.
+     */
+    const TIER_OLDER_INTENT = 3;
+
     /** The last full boundary of each request that never terminated. */
-    const TIER_BOUNDARY = 3;
+    const TIER_BOUNDARY = 4;
 
     /**
      * A completed start/end pair, kept as a positive control that a normal
@@ -53,7 +54,7 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
      * failure evidence, so it is the first to go. A unit of two: half a pair
      * would read as an unmatched start.
      */
-    const TIER_EXEMPLAR = 4;
+    const TIER_EXEMPLAR = 5;
 
     /**
      * Latest complete record for every required evidence identity.
@@ -117,9 +118,11 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
         foreach (self::unmatchedQueryLines($lines) as $line) {
             $units[] = self::unit(self::TIER_UNRESOLVED, array($line));
         }
-        foreach (ABJ_404_Solution_CheckpointIntentCorrelation::unmatchedIntentLines($lines)
-            as $line) {
-            $units[] = self::unit(self::TIER_PROTECTED, array($line));
+        $unmatchedIntents = ABJ_404_Solution_CheckpointIntentCorrelation::unmatchedIntentLines($lines);
+        $newestIntent = array_key_last($unmatchedIntents);
+        foreach ($unmatchedIntents as $index => $line) {
+            $tier = $index === $newestIntent ? self::TIER_PROTECTED : self::TIER_OLDER_INTENT;
+            $units[] = self::unit($tier, array($line));
         }
         foreach (self::lastFullBoundaryLinesForIncompleteRequests($lines) as $line) {
             $units[] = self::unit(self::TIER_BOUNDARY, array($line));

@@ -6,6 +6,10 @@ if (!defined('ABSPATH')) {
 
 /**
  * Writes frontend redirect-hit log records when a compatible log writer exists.
+ *
+ * Whether a request's hit is logged at all is not decided here: the log repository decides it for every step that
+ * records a hit (a request on the "Internal Process User Agents - Do Not Log" list leaves no row; see
+ * ABJ_404_Solution_LogsRepository::logRedirectHit() and ABJ_404_Solution_RequestContext::$ignore_donotlog).
  */
 class ABJ_404_Solution_FrontendHitRecorder {
 

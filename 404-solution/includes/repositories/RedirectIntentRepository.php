@@ -59,11 +59,12 @@ final class ABJ_404_Solution_RedirectIntentRepository {
                     | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR
             );
         } catch (Throwable $exception) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 'The redirect intent could not be encoded as valid JSON.',
                 $exception
             );
+            throw $failure;
         }
         $key = hash('sha256', $encoded);
         $sql = $this->prepare(
@@ -103,7 +104,8 @@ final class ABJ_404_Solution_RedirectIntentRepository {
             if (!is_array($row) || !array_key_exists('intent_key', $row)
                     || !is_string($row['intent_key'])
                     || !preg_match('/^[a-f0-9]{64}$/', $row['intent_key'])) {
-                throw $this->corruptRecord('The pending redirect-intent result has an invalid intent_key.');
+                $failure = $this->corruptRecord('The pending redirect-intent result has an invalid intent_key.');
+                throw $failure;
             }
             $keys[] = $row['intent_key'];
         }
@@ -133,29 +135,34 @@ final class ABJ_404_Solution_RedirectIntentRepository {
         }
         $row = $result['rows'][0];
         if (!is_array($row) || !isset($row['version'], $row['spec_json'])
-                || (int)$row['version'] !== self::VERSION || !is_string($row['spec_json'])) {
-            throw $this->corruptRecord('The redirect intent row has an invalid shape.');
+                || ABJ_404_Solution_ExactInteger::read($row['version'], 0) !== self::VERSION || !is_string($row['spec_json'])) {
+            $failure = $this->corruptRecord('The redirect intent row has an invalid shape.');
+            throw $failure;
         }
         try {
             $decoded = json_decode($row['spec_json'], true, 32, JSON_THROW_ON_ERROR);
         } catch (Throwable $exception) {
-            throw $this->corruptRecord('The redirect intent row contains invalid JSON.', $exception);
+            $failure = $this->corruptRecord('The redirect intent row contains invalid JSON.', $exception);
+            throw $failure;
         }
         if (!is_array($decoded) || ($decoded['version'] ?? null) !== self::VERSION
                 || !isset($decoded['spec']) || !is_array($decoded['spec'])) {
-            throw $this->corruptRecord('The redirect intent JSON has an invalid versioned shape.');
+            $failure = $this->corruptRecord('The redirect intent JSON has an invalid versioned shape.');
+            throw $failure;
         }
         $specFields = array();
         foreach ($decoded['spec'] as $field => $value) {
             if (!is_string($field)) {
-                throw $this->corruptRecord('The redirect intent spec contains a non-string field name.');
+                $failure = $this->corruptRecord('The redirect intent spec contains a non-string field name.');
+                throw $failure;
             }
             $specFields[$field] = $value;
         }
         try {
             $spec = ABJ_404_Solution_RedirectSpec::fromArray($specFields);
         } catch (Throwable $exception) {
-            throw $this->corruptRecord('The redirect intent spec failed validation.', $exception);
+            $failure = $this->corruptRecord('The redirect intent spec failed validation.', $exception);
+            throw $failure;
         }
         return array('version' => self::VERSION, 'spec' => $spec);
     }
@@ -178,10 +185,11 @@ final class ABJ_404_Solution_RedirectIntentRepository {
         );
         $result = $this->executeStatement($sql);
         if ((int)$result['rows_affected'] !== 1) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 'The active redirect intent row was not deleted.'
             );
+            throw $failure;
         }
     }
 
@@ -189,19 +197,21 @@ final class ABJ_404_Solution_RedirectIntentRepository {
     private function requireActiveTransaction(): void {
         try {
             if (!$this->requireBoundConnection()->hasActiveTransaction()) {
-                throw new ABJ_404_Solution_DatabaseMutationFailedException(
+                $failure = $this->failure(
                     ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                     'Redirect intents require an active caller-owned transaction.');
+                throw $failure;
             }
         } catch (Throwable $exception) {
             if ($exception instanceof ABJ_404_Solution_DatabaseMutationFailedException) {
                 throw $exception;
             }
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'Redirect intents require an active caller-owned transaction.',
                 $exception
             );
+            throw $failure;
         }
     }
 
@@ -227,10 +237,11 @@ final class ABJ_404_Solution_RedirectIntentRepository {
             }
         }
         if (strcasecmp((string)$engine, 'InnoDB') !== 0) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The redirect-intent table is present but is not InnoDB.'
             );
+            throw $failure;
         }
         return true;
     }
@@ -240,10 +251,11 @@ final class ABJ_404_Solution_RedirectIntentRepository {
         $present = false;
         $engine = null;
         if (!$this->tableStatus($present, $engine)) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The redirect-intent table does not exist; schema installation is owned by upgrades.'
             );
+            throw $failure;
         }
     }
 
@@ -257,26 +269,29 @@ final class ABJ_404_Solution_RedirectIntentRepository {
     private function bindOperation(): void {
         global $wpdb;
         if (!is_object($wpdb) || !$this->isWordPressEnvelope($wpdb)) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'A current WordPress database handle is required for redirect intents.'
             );
+            throw $failure;
         }
         $table = $this->core->doTableNameReplacements('{wp_abj404_redirect_intents}');
         if (!is_string($table) || !preg_match('/^[A-Za-z0-9_]+$/', $table)) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The redirect-intent table name is not a safe identifier.'
             );
+            throw $failure;
         }
         try {
             $connection = new ABJ_404_Solution_DatabaseTransactionConnection($wpdb);
         } catch (Throwable $exception) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The redirect-intent transaction adapter could not be initialized.',
                 $exception
             );
+            throw $failure;
         }
         $this->wpdb = $wpdb;
         $this->connection = $connection;
@@ -291,25 +306,28 @@ final class ABJ_404_Solution_RedirectIntentRepository {
     private function prepare(string $sql, array $params): string {
         $wpdb = $this->wpdb;
         if (!is_object($wpdb) || !is_callable(array($wpdb, 'prepare'))) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The pinned WordPress database handle is unavailable.'
             );
+            throw $failure;
         }
         try {
             $prepared = call_user_func_array(array($wpdb, 'prepare'), array_merge(array($sql), $params));
         } catch (Throwable $exception) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 'The redirect-intent SQL could not be prepared.',
                 $exception
             );
+            throw $failure;
         }
         if (!is_string($prepared) || $prepared === '') {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 'The redirect-intent SQL preparation returned no statement.'
             );
+            throw $failure;
         }
         return $prepared;
     }
@@ -336,20 +354,25 @@ final class ABJ_404_Solution_RedirectIntentRepository {
         try {
             $result = $this->requireBoundConnection()->execute($sql);
         } catch (Throwable $exception) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $context = $exception instanceof ABJ_404_Solution_DatabaseMutationFailedException ? $exception->getContext() : array();
+            $databaseError = isset($context['database_error']) && is_string($context['database_error'])
+                ? $context['database_error'] : $exception->getMessage();
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
-                $exception->getMessage() !== '' ? $exception->getMessage() : 'Redirect-intent SQL failed.',
+                $databaseError !== '' ? $databaseError : 'Redirect-intent SQL failed.',
                 $exception
             );
+            throw $failure;
         }
         if (!$result['query_succeeded'] || trim($result['last_error']) !== '') {
             $message = $result['last_error'];
             $cause = $result['cause'];
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 $message !== '' ? $message : 'Redirect-intent SQL returned an unsuccessful result.',
                 $cause
             );
+            throw $failure;
         }
         return $result;
     }
@@ -367,10 +390,11 @@ final class ABJ_404_Solution_RedirectIntentRepository {
      */
     private function requireBoundConnection(): ABJ_404_Solution_DatabaseTransactionConnection {
         if (!$this->connection instanceof ABJ_404_Solution_DatabaseTransactionConnection) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = $this->failure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The redirect-intent transaction adapter is not bound.'
             );
+            throw $failure;
         }
         return $this->connection;
     }
@@ -381,10 +405,25 @@ final class ABJ_404_Solution_RedirectIntentRepository {
      * @return ABJ_404_Solution_DatabaseMutationFailedException
      */
     private function corruptRecord(string $message, ?Throwable $cause = null): ABJ_404_Solution_DatabaseMutationFailedException {
+        return $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message, $cause);
+    }
+
+    /**
+     * Build a mutation failure whose message is escaped for output while the
+     * database's own text stays readable for classification and logs in the
+     * context's database_error entry. Callers throw the returned variable.
+     *
+     * @param string $code A DatabaseMutationFailedException code constant.
+     * @param string $databaseError The database's own text, or this class's explanation.
+     * @param Throwable|null $cause
+     * @return ABJ_404_Solution_DatabaseMutationFailedException
+     */
+    private function failure(string $code, string $databaseError, ?Throwable $cause = null): ABJ_404_Solution_DatabaseMutationFailedException {
         return new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
-            $message,
-            $cause
+            $code,
+            \esc_html($databaseError),
+            $cause,
+            array('database_error' => $databaseError)
         );
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -246,8 +248,7 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
      * @return bool
      */
     private function evaluateReferrer(string $operator, string $value): bool {
-        $referrer = isset($_SERVER['HTTP_REFERER']) && is_string($_SERVER['HTTP_REFERER'])
-            ? $_SERVER['HTTP_REFERER'] : '';
+        $referrer = RequestInput::server()->literal('HTTP_REFERER') ?? '';
 
         return $this->matchStringValue($referrer, $operator, $value);
     }
@@ -260,8 +261,7 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
      * @return bool
      */
     private function evaluateUserAgent(string $operator, string $value): bool {
-        $userAgent = isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT'])
-            ? $_SERVER['HTTP_USER_AGENT'] : '';
+        $userAgent = RequestInput::server()->literal('HTTP_USER_AGENT') ?? '';
 
         return $this->matchStringValue($userAgent, $operator, $value);
     }
@@ -276,8 +276,7 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
      * @return bool
      */
     private function evaluateIpRange(string $value): bool {
-        $clientIp = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
-            ? $_SERVER['REMOTE_ADDR'] : '';
+        $clientIp = RequestInput::server()->literal('REMOTE_ADDR') ?? '';
 
         if ($clientIp === '') {
             return false;
@@ -336,8 +335,7 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
 
         // Convert header name to SERVER key format: e.g. "X-Custom" → "HTTP_X_CUSTOM"
         $serverKey = 'HTTP_' . strtoupper(str_replace('-', '_', $headerName));
-        $actualValue = isset($_SERVER[$serverKey]) && is_string($_SERVER[$serverKey])
-            ? $_SERVER[$serverKey] : '';
+        $actualValue = RequestInput::server()->literal($serverKey) ?? '';
 
         return $this->matchStringValue($actualValue, $operator, $expectedValue);
     }

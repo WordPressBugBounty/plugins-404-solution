@@ -410,4 +410,32 @@ class ABJ_404_Solution_ViewQueryPolicy {
         $clean = str_replace(array('*', '/', '$'), '', $label);
         return strtolower(str_replace(' ', '', trim($clean)));
     }
+
+    /**
+     * The shared WHERE body for the single-table read and count: status filter,
+     * trash (disabled) filter, score range, and the dest_for_view-aware
+     * filterText search. Identical between read and count so a filtered count
+     * always equals the unpaginated row set (i457 invariant). The filterText
+     * destination-title match drops to url/label matching when the dest_for_view
+     * column is absent (schema-drift tolerance).
+     *
+     * @param string $sub
+     * @param array<string, mixed> $tableOptions
+     * @param bool $derivedPresent
+     * @return SqlFragment
+     */
+    public function buildSingleTableWhere(string $sub, array $tableOptions, bool $derivedPresent = true): array {
+        $statusTypes = $this->resolveStatusTypeList($sub, $tableOptions);
+        $trashClause = 'AND disabled = ' . intval($this->resolveTrashValue($tableOptions));
+        $scoreRangeClause = $this->buildScoreRangeClause($tableOptions, '');
+        $filterTextClause = $this->buildFilterTextClause($sub, $tableOptions, true, $derivedPresent);
+
+        return array(
+            'sql' => "WHERE status IN (" . $statusTypes . ")\n"
+                . " " . $trashClause . "\n"
+                . " " . $scoreRangeClause . "\n"
+                . " " . $filterTextClause['sql'] . "\n",
+            'params' => $filterTextClause['params'],
+        );
+    }
 }

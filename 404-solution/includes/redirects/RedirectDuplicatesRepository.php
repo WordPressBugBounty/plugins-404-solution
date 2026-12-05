@@ -11,26 +11,42 @@ if (!defined('ABSPATH')) {
  * its deletion reaches the per-slice limit; choosing the survivor again is
  * deliberate and keeps a committed delete safe before checkpoint persistence.
  *
- * @phpstan-type DuplicateScan array{after_id:int,max_id:int}&array<string,mixed>
- * @phpstan-type DuplicateLimits array{batch_size:int,max_batches:int,timeout:int|null}
- * @phpstan-type DuplicateCandidate array{id:int,url:string}
+ * Discovery of which URLs have duplicates is read-only and lives in
+ * ABJ_404_Solution_RedirectDuplicateCandidateScanner; this class owns the slice protocol (limits, cursor, result)
+ * and everything that writes: survivor choice and deletion.
+ *
+ * @phpstan-import-type DuplicateScan from ABJ_404_Solution_RedirectDuplicateCandidateScanner
+ * @phpstan-import-type DuplicateCandidate from ABJ_404_Solution_RedirectDuplicateCandidateScanner
+ * @phpstan-type DuplicateLimits array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
  */
 // allow-no-test-found: public daily-cron duplicate convergence and replay coverage lives in tests/MaintenanceContinuationDuplicateCleanupIntegrationTest.php.
 class ABJ_404_Solution_RedirectDuplicatesRepository {
 
-    /** Empty read ranges share one checkpoint without enlarging a destructive slice. */
-    private const MAX_SCAN_RANGES_PER_SLICE = 20;
-
     /** @var ABJ_404_Solution_CleanupQuerySession */
     private $querySession;
+
+    /** @var ABJ_404_Solution_RedirectDuplicateCandidateScanner Finds the next URLs that exist more than once. */
+    private $scanner;
+
+    /** @var ABJ_404_Solution_RedirectsRepositoryInterface|null Owns the sweep that removes deleted redirects' conditions; null until a deletion needs it. */
+    private $redirectsRepo;
 
     /** @var bool DELETE execution/result failure requires conservative invalidation. */
     private $destructiveUncertain = false;
 
+    /**
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo This slot did not exist through 4.4.2, and a
+     *     request that runs while the plugin updates can still hold that release's RedirectsCleanupRepository, which
+     *     builds this with the query session alone. Without it the repository is the one the service container holds,
+     *     looked up when a deletion needs it (the one the current caller passes).
+     */
     public function __construct(
-        ABJ_404_Solution_CleanupQuerySession $querySession
+        ABJ_404_Solution_CleanupQuerySession $querySession,
+        ?ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo = null
     ) {
         $this->querySession = $querySession;
+        $this->scanner = new ABJ_404_Solution_RedirectDuplicateCandidateScanner($querySession);
+        $this->redirectsRepo = $redirectsRepo;
     }
 
     /**
@@ -80,7 +96,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
         $requestedScan = array_key_exists('scan', $request) ? $request['scan'] : null;
         $fresh = $requestedScan === null;
         if ($fresh) {
-            $maxId = $this->snapshotMaxId();
+            $maxId = $this->scanner->snapshotMaxId();
             if ($maxId === null) {
                 return $this->result(0, false, null, $this->querySession->failure());
             }
@@ -96,7 +112,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             return $this->result(0, true, $scan, '');
         }
 
-        $range = $this->readCandidateRange($scan, $limits);
+        $range = $this->scanner->readRange($scan, $limits['batch_size']);
         if ($range === null) {
             return $this->result(0, false, $fresh ? null : $originalScan, $this->querySession->failure());
         }
@@ -135,55 +151,6 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             $limits[$key] = $value;
         }
         return $limits;
-    }
-
-    /**
-     * Read ahead across empty primary-key ranges before spending a continuation
-     * and durable checkpoint. Each query still fetches at most 1000 IDs or one
-     * candidate batch; the first nonempty candidate range ends the read-ahead.
-     * A time budget and range ceiling also bound duplicate-free tables.
-     *
-     * @param DuplicateScan $scan
-     * @param DuplicateLimits $limits
-     * @return array{scan:DuplicateScan,last_id:int,candidates:list<DuplicateCandidate>}|null
-     */
-    private function readCandidateRange(array $scan, array $limits): ?array {
-        $deadline = abj_clock()->nowFloat() + ($limits['timeout'] ?? 5);
-        $urlIndexHint = $this->urlProbeIndexHint();
-        for ($range = 0; $range < self::MAX_SCAN_RANGES_PER_SLICE; $range++) {
-            $ids = $this->scanIds($scan['after_id'], $scan['max_id']);
-            if ($ids === null) { return null; }
-            if (count($ids) === 0) {
-                return ['scan' => $scan, 'last_id' => $scan['max_id'], 'candidates' => []];
-            }
-            $lastId = $ids[count($ids) - 1];
-            $candidates = $this->duplicateCandidates([
-                'after_id' => $scan['after_id'], 'last_id' => $lastId, 'batch_size' => $limits['batch_size'],
-            ], $urlIndexHint);
-            if ($candidates === null) { return null; }
-            $result = ['scan' => $scan, 'last_id' => $lastId, 'candidates' => $candidates];
-            if (count($candidates) > 0 || $lastId >= $scan['max_id']
-                    || abj_clock()->nowFloat() >= $deadline) {
-                return $result;
-            }
-            $scan['after_id'] = $lastId;
-        }
-        return $result;
-    }
-
-    /** Prefer the known URL index despite stale statistics; unreadable metadata stays optional. */
-    private function urlProbeIndexHint(): string {
-        $definitions = $this->querySession->readIndexDefinitions('{wp_abj404_redirects}');
-        $url = $definitions['url'] ?? array();
-        $firstColumn = $url['columns'][0] ?? array();
-        $prefix = $firstColumn['prefix'] ?? null;
-        if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($url)
-                || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($url)
-                || strtolower($firstColumn['column'] ?? '') !== 'url'
-                || ($prefix !== null && $prefix < 190)) {
-            return '';
-        }
-        return ' FORCE INDEX (url)';
     }
 
     /**
@@ -259,120 +226,6 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             'scan' => $nextScan,
             'failure' => '',
         );
-    }
-
-    /** @return int|null */
-    private function snapshotMaxId(): ?int {
-        $result = $this->querySession->query(
-            'SELECT id FROM {wp_abj404_redirects} ORDER BY id DESC LIMIT 1',
-            array(),
-            'duplicate scan snapshot'
-        );
-        if ($this->querySession->failure() !== '') {
-            return null;
-        }
-        $rows = $result['rows'] ?? null;
-        if (!is_array($rows)) {
-            $this->querySession->noteFailure('duplicate scan snapshot omitted rows');
-            return null;
-        }
-        if (count($rows) === 0) {
-            return 0;
-        }
-        $row = $rows[0] ?? null;
-        $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 0) : null;
-        if ($id === null) {
-            $this->querySession->noteFailure('duplicate scan snapshot omitted a valid id');
-            return null;
-        }
-        return $id;
-    }
-
-    /** @return array<int,int>|null */
-    private function scanIds(int $afterId, int $maxId): ?array {
-        $result = $this->querySession->query(
-            'SELECT id FROM {wp_abj404_redirects} FORCE INDEX (PRIMARY) WHERE id > %d AND id <= %d ORDER BY id ASC LIMIT 1000',
-            array('query_params' => array($afterId, $maxId)),
-            'duplicate scan primary-key range'
-        );
-        if ($this->querySession->failure() !== '') {
-            return null;
-        }
-        $rows = $result['rows'] ?? null;
-        if (!is_array($rows)) {
-            $this->querySession->noteFailure('duplicate scan primary-key range omitted rows');
-            return null;
-        }
-        $ids = array();
-        $previous = $afterId;
-        foreach ($rows as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
-            if ($id === null || $id <= $previous || $id > $maxId) {
-                $this->querySession->noteFailure('duplicate scan primary-key range returned an invalid id');
-                return null;
-            }
-            $ids[] = $id;
-            $previous = $id;
-        }
-        return $ids;
-    }
-
-    /**
-     * @param array{after_id:int,last_id:int,batch_size:int} $range
-     * @return list<DuplicateCandidate>|null
-     */
-    private function duplicateCandidates(array $range, string $urlIndexHint): ?array {
-        // A scalar subquery keeps the URL probe dependent on this bounded PK
-        // range. EXISTS can become a hash semijoin that scans the whole inner
-        // table before returning even one candidate.
-        // allow-unbounded-select: the statement ends with "ORDER BY r.id ASC LIMIT %d" and is also bounded by the PK range (the LIMIT lands in a separate concatenated string than SELECT/FROM)
-        $result = $this->querySession->query(
-            'SELECT r.id, r.url FROM {wp_abj404_redirects} r '
-            . 'FORCE INDEX (PRIMARY) '
-            . 'WHERE r.id > %d AND r.id <= %d '
-            . 'AND (SELECT duplicate.id FROM {wp_abj404_redirects} duplicate' . $urlIndexHint
-            . ' WHERE duplicate.url = r.url AND duplicate.id <> r.id LIMIT 1) IS NOT NULL '
-            . 'ORDER BY r.id ASC LIMIT %d',
-            array('query_params' => array($range['after_id'], $range['last_id'], $range['batch_size'])),
-            'duplicate scan candidate range'
-        );
-        if ($this->querySession->failure() !== '') {
-            return null;
-        }
-        $rows = $result['rows'] ?? null;
-        if (!is_array($rows)) {
-            $this->querySession->noteFailure('duplicate scan candidate range omitted rows');
-            return null;
-        }
-        return $this->validateCandidates($rows, $range);
-    }
-
-    /**
-     * Parse candidate boundaries before any survivor lookup or deletion.
-     *
-     * @param array<mixed> $rows
-     * @param array{after_id:int,last_id:int,batch_size:int} $range
-     * @return list<DuplicateCandidate>|null
-     */
-    private function validateCandidates(array $rows, array $range): ?array {
-        $candidates = array();
-        $candidateAfter = $range['after_id'];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                $this->querySession->noteFailure('duplicate scan candidate range returned a malformed row');
-                return null;
-            }
-            $candidateId = ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1);
-            $url = $row['url'] ?? null;
-            if ($candidateId === null || $candidateId <= $candidateAfter || $candidateId > $range['last_id']
-                    || !is_string($url)) {
-                $this->querySession->noteFailure('duplicate scan candidate was malformed or outside its primary-key range');
-                return null;
-            }
-            $candidates[] = array('id' => $candidateId, 'url' => $url);
-            $candidateAfter = $candidateId;
-        }
-        return $candidates;
     }
 
     /** @return int|null */
@@ -463,17 +316,25 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
      * @return array{removed:int,complete:bool,duplicate_scan:(DuplicateScan|null),failure:string}
      */
     private function result(int $removed, bool $complete, ?array $scan, string $failure): array {
-        // The slice's own failure is recorded whether or not the invalidation
-        // that follows a deletion succeeds; a failed invalidation then
-        // propagates to the caller unchanged.
-        try {
-            if ($removed > 0 || $this->destructiveUncertain) {
-                abj_service('view_read_service')->invalidateStatusCountsCache();
+        // The slice's own failure is recorded first, so it stays the reported one whether or not the cleanup that
+        // follows a deletion succeeds; a failed invalidation then propagates to the caller unchanged.
+        if ($failure !== '') {
+            $this->querySession->noteFailure($failure);
+        }
+        if ($removed > 0 || $this->destructiveUncertain) {
+            // Conditions leave with their redirects. A failed sweep is recorded as this slice's failure (the
+            // deletion itself committed); the next deletion's sweep removes what it missed.
+            if ($this->redirectsRepo === null) {
+                $this->redirectsRepo = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
             }
-        } finally {
-            if ($failure !== '') {
-                $this->querySession->noteFailure($failure);
+            // KD-567: a request that booted on 4.4.2 can hold that release's repository, which has no sweep; the next
+            // deletion's sweep removes what this one skips. Delete with 4.4.2 update support.
+            $sweepError = method_exists($this->redirectsRepo, 'deleteOrphanedConditions')
+                ? $this->redirectsRepo->deleteOrphanedConditions() : '';
+            if ($sweepError !== '') {
+                $this->querySession->noteFailure('orphaned redirect conditions cleanup: ' . $sweepError);
             }
+            ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
         }
         return array(
             'removed' => $removed,

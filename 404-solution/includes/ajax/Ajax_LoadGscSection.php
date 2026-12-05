@@ -12,7 +12,7 @@ class ABJ_404_Solution_Ajax_LoadGscSection {
 
     /** @return void */
     public static function loadGscSection() {
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_gsc_deferred');
+        ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_gsc_deferred');
 
         if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('load_gsc_section', 30, 60)) {
             wp_send_json_error(array('message' => __('Rate limit exceeded. Please try again later.', '404-solution')), 429);
@@ -20,7 +20,7 @@ class ABJ_404_Solution_Ajax_LoadGscSection {
         }
 
         try {
-            $gscLogger = abj_service('logging');
+            $gscLogger = ABJ_404_Solution_ServiceLocator::get('logging');
             $gsc = new ABJ_404_Solution_GoogleSearchConsole($gscLogger);
 
             $html = $gsc->renderer()->renderAdminSection();
@@ -34,7 +34,7 @@ class ABJ_404_Solution_Ajax_LoadGscSection {
             wp_send_json_success(array('html' => $html, 'refresh_scheduled' => $refreshScheduled), 200);
             return; // @phpstan-ignore deadCode.unreachable
         } catch (Throwable $e) {
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if (is_object($logger) && method_exists($logger, 'errorMessage')) {
                 $logger->errorMessage('Error loading deferred GSC section: ' . $e->getMessage());
             }

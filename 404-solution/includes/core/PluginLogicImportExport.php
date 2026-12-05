@@ -57,23 +57,30 @@ class ABJ_404_Solution_PluginLogicImportExport {
         return $this->getExportService()->getExportFilename($format);
     }
 
-    /** @return void */
-    function doExport(): void {
-        $this->getExportService()->doExport();
+    /**
+     * @param string $format The requested export format key, 'native' for the plugin's own CSV.
+     * @return void
+     */
+    function doExport(string $format): void {
+        $this->getExportService()->doExport($format);
     }
 
     /**
      * @param string $sourceFile Native export file path.
      * @param string $destinationFile Output file path.
-     * @return string Empty string on success, error message otherwise.
+     * @return array{error: string, left_out: int} `error` is empty on success; `left_out` counts the rows left out.
      */
     function convertExportCsvToRedirectionFormat($sourceFile, $destinationFile) {
         return $this->getExportService()->convertExportCsvToRedirectionFormat($sourceFile, $destinationFile);
     }
 
-    /** @return string */
-    function doImportFile(): string {
-        return $this->getImportService()->doImportFile();
+    /**
+     * @param array<string, mixed>|null $uploadFile The uploaded file as RequestInput::file() reports it.
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
+     * @return string
+     */
+    function doImportFile(?array $uploadFile, array $options): string {
+        return $this->getImportService()->doImportFile($uploadFile, $options);
     }
 
     /**
@@ -82,7 +89,7 @@ class ABJ_404_Solution_PluginLogicImportExport {
      * @return array<int, string>
      */
     function loadDataArrayFromFile(array $dataArray, bool $dryRun = false): array {
-        return $this->getImportService()->loadDataArrayFromFile($dataArray, $dryRun);
+        return $this->getImportService()->loadDataArrayFromFile($dataArray, array('dryRun' => $dryRun));
     }
 
     /** @return array<string, string> */

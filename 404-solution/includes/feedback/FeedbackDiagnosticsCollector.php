@@ -257,7 +257,8 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
     private static function normalizeStatusCountsResult(string $method, $raw): array {
         if (!is_array($raw) || !isset($raw['counts']) || !is_array($raw['counts'])
                 || !isset($raw['state']) || !is_string($raw['state']) || $raw['state'] === '') {
-            throw new \RuntimeException($method . ' returned an unexpected shape');
+            $failure = new \RuntimeException($method . ' returned an unexpected shape');
+            throw $failure;
         }
         return array('counts' => self::intMap($raw['counts']), 'state' => $raw['state']);
     }
@@ -393,10 +394,10 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
 
     /** @return array<string, mixed> */
     private function debugLogReportEvidence(): array {
-        if (!function_exists('abj_service')) {
-            throw new \RuntimeException('abj_service unavailable');
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
+            throw new \RuntimeException('ABJ_404_Solution_ServiceLocator::get unavailable');
         }
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         if (!is_object($logger)) {
             throw new \RuntimeException('Logging service unavailable');
         }
@@ -450,10 +451,10 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
     }
 
     private function viewReadService(): ?object {
-        if (!function_exists('abj_service_optional')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
             return null;
         }
-        $svc = abj_service_optional('view_read_service');
+        $svc = ABJ_404_Solution_ServiceLocator::optional('view_read_service');
         return is_object($svc) ? $svc : null;
     }
 }

@@ -8,20 +8,20 @@ if (!defined('ABSPATH')) {
 /**
  * Default values for the abj404_settings option array.
  *
- * Standalone class extracted from PluginLogic so the 80-line defaults
- * literal does not bloat the controller. ABJ_404_Solution_PluginLogic::getDefaultOptions()
- * forwards to {@see ABJ_404_Solution_PluginLogicDefaults::defaults()}.
+ * The single list of shipped setting values. Nothing else keeps a copy:
+ * a caller that needs a default reads it from {@see self::defaults()}.
  *
  * Defaults are merged into the persisted option on every read (see
- * PluginLogic::getOptions()), so adding a new key here gives every existing
- * install that key automatically without a migration.
+ * PluginLogicOptionsResolver::getOptions() and StoredSettingsReconciler), so
+ * adding a new key here gives every existing install that key automatically
+ * without a migration.
  *
  * Referenced by:
- *   - PluginLogic::getOptions() (defaults merge)
- *   - PluginLogic::updateToNewVersionAction() (defaults merge prior to upgrade)
- *   - PluginLogicSettingsUpdate (per-row default fallback)
+ *   - PluginLogicOptionsResolver / StoredSettingsReconciler (defaults merge on read)
+ *   - PluginLogicVersionUpgrader and DatabaseUpgradePluginUpdate (defaults merge prior to upgrade)
+ *   - SettingsSuggestionPolicy and MinimumAutoRedirectScore (a setting missing from the row)
  *   - Ajax_RestoreDefaults (full reset to defaults)
- *   - ViewTrait_Shared (best-effort fallback when PluginLogic is unavailable)
+ *   - View_OptionsPresenter and View_Suggestions (settings screens)
  */
 class ABJ_404_Solution_PluginLogicDefaults {
 
@@ -40,7 +40,6 @@ class ABJ_404_Solution_PluginLogicDefaults {
             'capture_404' => '1',
             'capture_deletion' => 1095,
             'manual_deletion' => '0',
-            'log_deletion' => '365',
             'admin_notification' => '0',
             'remove_matches' => '1',
             'suggest_max' => '5',
@@ -78,9 +77,7 @@ class ABJ_404_Solution_PluginLogicDefaults {
             'recognized_categories' => "",
             'folders_files_ignore' => implode("\n", array("wp-content/plugins/*", "wp-content/themes/*",
                 ".well-known/acme-challenge/*")),
-            'folders_files_ignore_usable' => "",
             'suggest_regex_exclusions' => "",
-            'suggest_regex_exclusions_usable' => "",
             'plugin_admin_users' => "",
             'debug_mode' => 0,
             'days_wait_before_major_update' => 30,

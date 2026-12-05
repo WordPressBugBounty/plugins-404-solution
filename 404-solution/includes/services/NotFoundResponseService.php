@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -15,7 +17,7 @@ class ABJ_404_Solution_NotFoundResponseService {
     /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ_404_Solution_LogWriteInterface */
     private $logsRepo;
 
     /** @var ABJ_404_Solution_Logging */
@@ -28,7 +30,7 @@ class ABJ_404_Solution_NotFoundResponseService {
     private $previousRequestCookieTracker;
 
     /** @var ABJ_404_Solution_RedirectLoopGuard */
-    private $loopGuard;
+    protected $loopGuard;
 
     /** @var ABJ_404_Solution_NearMissRecorder */
     private $nearMissRecorder;
@@ -38,20 +40,76 @@ class ABJ_404_Solution_NotFoundResponseService {
      */
     function __construct(?ABJ_404_Solution_NotFoundResponseDependencies $deps = null) {
         $deps = $deps ?? new ABJ_404_Solution_NotFoundResponseDependencies();
-        $this->f = $deps->functions !== null ? $deps->functions : abj_service('functions');
-        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : abj_service('redirects_repository');
-        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : abj_service('logs_repository');
-        $this->logger = $deps->logging !== null ? $deps->logging : abj_service('logging');
-        $this->optionsRepository = $deps->optionsRepository !== null ? $deps->optionsRepository : abj_service('options_repository');
+        $this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        $this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->optionsRepository = $deps->optionsRepository !== null ? $deps->optionsRepository : ABJ_404_Solution_ServiceLocator::get('options_repository');
         $this->previousRequestCookieTracker = $deps->previousRequestCookieTracker !== null
             ? $deps->previousRequestCookieTracker
-            : abj_service('previous_request_cookie_tracker');
+            : ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
         $this->nearMissRecorder = $deps->nearMissRecorder !== null
             ? $deps->nearMissRecorder
-            : abj_service('near_miss_recorder');
+            : ABJ_404_Solution_ServiceLocator::get('near_miss_recorder');
         $this->loopGuard = new ABJ_404_Solution_RedirectLoopGuard(
             $this->f, $this->logger, $this->previousRequestCookieTracker
         );
+    }
+
+    /**
+     * Decide where a request that no rule answered is sent: the user-specified 404 page when the admin chose
+     * one and it is published, otherwise nowhere (the theme answers 404). The one place the choice is made, so
+     * a visit and the forecast of a visit ask the same question.
+     *
+     * @param array<string, mixed>|null $optionsOverride
+     * @return array{options: array<string, mixed>, target: array{link: string, type: string, id: string, code: string}|null}
+     *     options: the options the answer was decided from. target: the page to send the visitor to, or null.
+     */
+    protected function resolve404Answer(bool $useUserSpecified404, $optionsOverride): array {
+        $options = $this->optionsAfterHealingSuggestionsPage(
+            is_array($optionsOverride) ? $optionsOverride : $this->optionsRepository->getOptions()
+        );
+
+        $dest404pageRaw = isset($options['dest404page']) ? $options['dest404page'] : null;
+        $dest404page = is_string($dest404pageRaw) ? $dest404pageRaw : (ABJ404_TYPE_404_DISPLAYED . '|' . ABJ404_TYPE_404_DISPLAYED);
+
+        if (!$useUserSpecified404 || !$this->thereIsAUserSpecified404Page($dest404page)) {
+            return array('options' => $options, 'target' => null);
+        }
+
+        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
+        if (!in_array($permalink['status'], array('publish', 'published'))) {
+            $msg = __("The user specified 404 page wasn't found. Please update the user-specified 404 page on the Options page.",
+                    '404-solution');
+            $this->logger->infoMessage($msg);
+            return array('options' => $options, 'target' => null);
+        }
+
+        return array('options' => $options, 'target' => array(
+            'type' => is_scalar($permalink['type']) ? (string)$permalink['type'] : '',
+            'id' => is_scalar($permalink['id']) ? (string)$permalink['id'] : '',
+            'link' => is_scalar($permalink['link']) ? (string)$permalink['link'] : '',
+            'code' => is_scalar($options['default_redirect']) ? (string)$options['default_redirect'] : '301',
+        ));
+    }
+
+    /**
+     * Recreates a deleted suggestions page before the choice reads the options that name it; a method of its
+     * own so the forecast of a visit, which repairs nothing, can skip it.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    protected function optionsAfterHealingSuggestionsPage(array $options): array {
+        if (($options['dest404_behavior'] ?? '') !== 'suggest') {
+            return $options;
+        }
+        $systemPage = ABJ_404_Solution_SystemPage::getInstance();
+        if ($systemPage->systemPageExists()) {
+            return $options;
+        }
+        $systemPage->handleSystemPageDeleted();
+        return $this->optionsRepository->getOptions(true);
     }
 
     /**
@@ -62,73 +120,76 @@ class ABJ_404_Solution_NotFoundResponseService {
      * @return void
      */
     function sendTo404Page(string $requestedURL, string $reason = '', bool $useUserSpecified404 = true, $optionsOverride = null): void {
-        $options = (is_array($optionsOverride) ? $optionsOverride : $this->optionsRepository->getOptions());
+        $answer = $this->resolve404Answer($useUserSpecified404, $optionsOverride);
+        $options = $answer['options'];
+        $target = $answer['target'];
 
-        $behavior = isset($options['dest404_behavior']) ? $options['dest404_behavior'] : '';
-        if ($behavior === 'suggest') {
-            $systemPage = ABJ_404_Solution_SystemPage::getInstance();
-            if (!$systemPage->systemPageExists()) {
-                $systemPage->handleSystemPageDeleted();
-                $options = $this->optionsRepository->getOptions(true);
+        if ($target !== null) {
+            $pLink = $target['link'];
+            $this->captureNotFoundIfEnabled($options, array(
+                'requestedURL' => $requestedURL,
+                'type' => $target['type'],
+                'finalDest' => $target['id'],
+                'code' => $target['code'],
+            ));
+
+            $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($requestedURL, $pLink, 'user specified 404 page. ' . $reason));
+
+            // A request that runs while the plugin updates can still hold the previous release's tracker, which sets this
+            // cookie where the caller stood (through 4.4.2) and has no method for it. That one visitor's custom 404 page
+            // then renders without the 404 status cookie; the redirect itself is unaffected.
+            if (method_exists($this->previousRequestCookieTracker, 'markSentToCustom404Page')) {
+                $this->previousRequestCookieTracker->markSentToCustom404Page();
             }
+
+            if (!$this->forceRedirect(esc_url_raw($pLink), (int)$target['code'])) {
+                // The redirect was refused (it would loop back to the page being asked for), so nothing
+                // is sent and the theme shows its own 404. The row written above says the visitor was
+                // redirected, and the log keeps one row per visit (the last hit wins), so it is replaced
+                // by the one that describes the response the visitor got.
+                $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($requestedURL, '404', trim('gave up. ' . $reason)));
+            }
+            return;
         }
 
-        $dest404pageRaw = isset($options['dest404page']) ? $options['dest404page'] : null;
-        $dest404page = is_string($dest404pageRaw) ? $dest404pageRaw : (ABJ404_TYPE_404_DISPLAYED . '|' . ABJ404_TYPE_404_DISPLAYED);
-
-        if ($useUserSpecified404 && $this->thereIsAUserSpecified404Page($dest404page)) {
-            $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
-
-            if (!in_array($permalink['status'], array('publish', 'published'))) {
-                $msg = __("The user specified 404 page wasn't found. " .
-                        "Please update the user-specified 404 page on the Options page.",
-                        '404-solution');
-                $this->logger->infoMessage($msg);
-
-            } else {
-                $redirect = $this->redirectsRepo->getExistingRedirectForURL(abj_service('query_string_helper')->routingKey($requestedURL));
-                $pType = is_scalar($permalink['type']) ? (string)$permalink['type'] : '';
-                $pId = is_scalar($permalink['id']) ? (string)$permalink['id'] : '';
-                $pLink = is_scalar($permalink['link']) ? (string)$permalink['link'] : '';
-                $defRedir = is_scalar($options['default_redirect']) ? (string)$options['default_redirect'] : '301';
-                if (!isset($redirect['id']) || $redirect['id'] == 0) {
-                    $this->redirectsRepo->setupRedirectIfSourceAbsent(
-                        $this->capturedRedirectSpec(array(
-                            'requestedURL' => $requestedURL,
-                            'type' => $pType,
-                            'finalDest' => $pId,
-                            'code' => $defRedir,
-                        )));
-                }
-
-                $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($requestedURL, $pLink, 'user specified 404 page. ' . $reason));
-
-                setcookie(ABJ404_PP . '_STATUS_404', 'true', abj_clock()->now() + 20, "/");
-
-                $this->forceRedirect(esc_url_raw($pLink), (int)$defRedir);
-                return;
-            }
-        }
-
-        if (@$options['capture_404'] == '1') {
-            $redirect = $this->redirectsRepo->getExistingRedirectForURL(abj_service('query_string_helper')->routingKey($requestedURL));
-            $defRedir2 = is_scalar($options['default_redirect']) ? (string)$options['default_redirect'] : '301';
-            if (!isset($redirect['id']) || $redirect['id'] == 0) {
-                $this->redirectsRepo->setupRedirectIfSourceAbsent($this->capturedRedirectSpec(
-                    array(
-                        'requestedURL' => $requestedURL,
-                        'type' => (string)ABJ404_TYPE_404_DISPLAYED,
-                        'finalDest' => (string)ABJ404_TYPE_404_DISPLAYED,
-                        'code' => $defRedir2,
-                    )));
-            }
-        } else {
+        $defRedir2 = is_scalar($options['default_redirect'] ?? null) ? (string)$options['default_redirect'] : '301';
+        $captureEnabled = $this->captureNotFoundIfEnabled($options, array(
+            'requestedURL' => $requestedURL,
+            'type' => (string)ABJ404_TYPE_404_DISPLAYED,
+            'finalDest' => (string)ABJ404_TYPE_404_DISPLAYED,
+            'code' => $defRedir2,
+        ));
+        if (!$captureEnabled) {
             $optionsJson = json_encode($options);
             $this->logger->debugMessage("No permalink found to redirect to. capture_404 is off. Requested URL: " . $requestedURL .
                     " | Redirect: (none)" . " | is_single(): " . is_single() . " | " .
                     "is_page(): " . is_page() . " | is_feed(): " . is_feed() . " | is_trackback(): " .
                     is_trackback() . " | is_preview(): " . is_preview() . " | options: " . wp_kses_post(is_string($optionsJson) ? $optionsJson : ''));
         }
+    }
+
+    /**
+     * The one place a frontend 404 becomes a captured row, and the one place the
+     * "Collect incoming 404 URLs" setting (`capture_404`) is honoured for it: an
+     * admin who turned capture off is asking for no captured rows at all,
+     * whether the visitor is then sent to a user-specified 404 page or shown the
+     * default 404. A URL that already has a redirect row is not captured again.
+     *
+     * @param array<string, mixed> $options
+     * @param array{requestedURL: string, type: string, finalDest: string, code: string} $fields
+     * @return bool true when capture is enabled (a row was written if the URL had none), false when it is off
+     */
+    private function captureNotFoundIfEnabled(array $options, array $fields): bool {
+        if (($options['capture_404'] ?? null) != '1') {
+            return false;
+        }
+
+        $redirect = $this->redirectsRepo->getExistingRedirectForURL(
+            ABJ_404_Solution_ServiceLocator::get('query_string_helper')->routingKey($fields['requestedURL']));
+        if (!isset($redirect['id']) || $redirect['id'] == 0) {
+            $this->redirectsRepo->setupRedirectIfSourceAbsent($this->capturedRedirectSpec($fields));
+        }
+        return true;
     }
 
     /**
@@ -173,7 +234,7 @@ class ABJ_404_Solution_NotFoundResponseService {
 
     /** @return string */
     function getCommentPartAndQueryPartOfRequest() {
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         if ($requestUri !== '' &&
                 strpos($requestUri, '?') === false &&
                 strpos($requestUri, '/comment-page-') === false) {
@@ -185,7 +246,7 @@ class ABJ_404_Solution_NotFoundResponseService {
             return '';
         }
         $queryString = $userRequest->getQueryString();
-        $queryParts = abj_service('query_string_helper')->removePageIDFromQueryString(is_string($queryString) ? $queryString : '');
+        $queryParts = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->removePageIDFromQueryString(is_string($queryString) ? $queryString : '');
         $queryParts = ($queryParts == '') ? '' : '?' . $queryParts;
         $commentPart = $userRequest->getCommentPagePart();
         return (is_string($commentPart) ? $commentPart : '') . $queryParts;
@@ -201,7 +262,7 @@ class ABJ_404_Solution_NotFoundResponseService {
      */
     function forceRedirect(string $location, int $status = 302, $type = -1, string $requestedURL = '', bool $isCustom404 = false, ?string $queryMode = null): bool {
         if ($status === 410) {
-            $this->sendGoneStatusResponse(
+            return $this->sendGoneStatusResponse(
                 410,
                 'gone410.html',
                 esc_html__('This content has been permanently removed.', '404-solution'),
@@ -210,7 +271,7 @@ class ABJ_404_Solution_NotFoundResponseService {
         }
 
         if ($status === 451) {
-            $this->sendGoneStatusResponse(
+            return $this->sendGoneStatusResponse(
                 451,
                 'gone451.html',
                 esc_html__('451 Unavailable For Legal Reasons', '404-solution'),
@@ -218,28 +279,28 @@ class ABJ_404_Solution_NotFoundResponseService {
             );
         }
 
-        $pluginLogic = abj_service('plugin_logic');
+        $pluginLogic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
         if ($status === 0) {
             $finalDestination = $location;
         } else if (is_object($pluginLogic) && method_exists($pluginLogic, 'pageOrdering')) {
             $finalDestination = $pluginLogic->pageOrdering()
                 ->buildFinalRedirectDestination($location, $requestedURL, $isCustom404, $queryMode);
         } else {
-            $suffix = $this->getCommentPartAndQueryPartOfRequest();
-            $finalDestination = (string)$location . ($queryMode === 'ignore' ? explode('?', $suffix, 2)[0] : $suffix);
+            $finalDestination = ABJ_404_Solution_DestinationUrlSuffix::appendRequestSuffix(
+                (string)$location,
+                $this->getCommentPartAndQueryPartOfRequest(),
+                $queryMode
+            );
         }
 
-        $terminatingDestination = $this->loopGuard->terminatingDestination(array(
-            'finalDestination' => $finalDestination,
-            'location' => $location,
-        ));
+        $terminatingDestination = $this->terminatingDestination($finalDestination, $location, $status);
         if ($terminatingDestination === false) {
             return false;
         }
         $finalDestination = $terminatingDestination;
 
         if ($status === 0 && $finalDestination !== '') {
-            $this->sendMetaRefreshResponse($finalDestination);
+            return $this->sendMetaRefreshResponse($finalDestination);
         }
 
         if ($type == ABJ404_TYPE_404_DISPLAYED) {
@@ -250,14 +311,72 @@ class ABJ_404_Solution_NotFoundResponseService {
         if (is_object($this->previousRequestCookieTracker)) {
             $this->previousRequestCookieTracker->setCookieWithPreviousRequest();
         }
-        if (!headers_sent()) {
+        if ($this->responseHeadersOpen()) {
             return $this->sendHeaderRedirect($finalDestination, $status);
         }
 
         return $this->sendJavaScriptRedirectFallback($finalDestination);
     }
 
-    private function sendGoneStatusResponse(int $status, string $templateFile, string $heading, string $message): void {
+    /**
+     * Emit the canonical pagination 301 ({@see ABJ_404_Solution_CanonicalPaginationRedirect}), not through
+     * forceRedirect(), which would re-attach the `?page=1` it exists to remove. True when the Location was accepted.
+     */
+    public function sendCanonicalRedirect(string $canonicalUrl): bool {
+        if (!$this->responseHeadersOpen()) {
+            $this->logger->warn('Canonical pagination redirect to "' . $canonicalUrl . '" skipped: headers were already sent.');
+            return false;
+        }
+        if (function_exists('abj404_benchmark_emit_headers')) {
+            abj404_benchmark_emit_headers();
+        }
+        if (!$this->permitsCanonicalDestination($canonicalUrl)) {
+            return false;
+        }
+        return $this->sendCanonicalLocation($canonicalUrl);
+    }
+
+    /** The loop guard's verdict on the canonical destination, with the notice a visit queues on a refusal. */
+    protected function permitsCanonicalDestination(string $canonicalUrl): bool {
+        return ABJ_404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl);
+    }
+
+    /** The write of the canonical 301, a method of its own so the forecast of a visit records it instead. */
+    protected function sendCanonicalLocation(string $canonicalUrl): bool {
+        if (wp_safe_redirect($canonicalUrl, 301, ABJ404_NAME) === false) {
+            $this->logger->warn('Canonical pagination redirect to "' . $canonicalUrl .
+                '" was rejected by WordPress; continuing normal 404 handling. Status: 301, source: ' . ABJ404_NAME . '.');
+            return false;
+        }
+        $this->logger->debugMessage('WordPress canonical redirect: ' . $canonicalUrl);
+        return true;
+    }
+
+    /**
+     * The loop guard's verdict, with what a visit says about a refusal (a log line, an admin notice); the
+     * forecast of a visit judges without saying anything.
+     *
+     * @return string|false The destination that terminates, or false when the redirect is refused.
+     */
+    protected function terminatingDestination(string $finalDestination, string $location, int $status) {
+        return $this->loopGuard->terminatingDestination(array(
+            'finalDestination' => $finalDestination,
+            'location' => $location,
+        ));
+    }
+
+    /** Whether the response head can still be written (a header redirect, else the script fallback). */
+    protected function responseHeadersOpen(): bool {
+        return !headers_sent();
+    }
+
+    /**
+     * The three protected methods that follow write the response and end the request (exit) in production;
+     * the forecast of a visit records what they would send, so the decision above them stays single.
+     *
+     * @return bool Never returns in production (the request ends).
+     */
+    protected function sendGoneStatusResponse(int $status, string $templateFile, string $heading, string $message): bool {
         status_header($status);
         $templatePath = dirname(__DIR__) . '/html/' . $templateFile;
         if (file_exists($templatePath)) {
@@ -265,44 +384,39 @@ class ABJ_404_Solution_NotFoundResponseService {
             $siteUrl  = function_exists('home_url') ? home_url('/') : '/';
             $templateContent = file_get_contents($templatePath);
             if (is_string($templateContent)) {
-                echo str_replace(
-                    array('{site_name}', '{site_url}', '{heading}', '{message}', '{back_home}'),
-                    array(
-                        esc_html($siteName),
-                        esc_url($siteUrl),
-                        $heading,
-                        $message,
-                        esc_html__('Back to home page', '404-solution'),
-                    ),
-                    $templateContent
-                );
+                // One pass (KD-596): a site name holding another token is shown as typed.
+                ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+                    '{site_name}' => esc_html($siteName),
+                    '{site_url}' => esc_url($siteUrl),
+                    '{heading}' => $heading,
+                    '{message}' => $message,
+                    '{back_home}' => esc_html__('Back to home page', '404-solution'),
+                )));
             }
         }
         exit;
     }
 
-    private function sendMetaRefreshResponse(string $location): void {
+    /** @return bool Never returns in production (the request ends). */
+    protected function sendMetaRefreshResponse(string $location): bool {
         status_header(200);
         $templatePath = dirname(__DIR__) . '/html/metaRefresh.html';
         if (file_exists($templatePath)) {
             $templateContent = file_get_contents($templatePath);
             if (is_string($templateContent)) {
-                echo str_replace(
-                    array('{url}', '{delay}', '{title}', '{message}'),
-                    array(
-                        esc_url($location),
-                        '0',
-                        esc_html__('Redirecting...', '404-solution'),
-                        esc_html__('You are being redirected. Click the link if not redirected automatically.', '404-solution'),
-                    ),
-                    $templateContent
-                );
+                // One pass (KD-596): the redirect destination in {url} is never re-scanned for {title} or {message}.
+                ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+                    '{url}' => esc_url($location),
+                    '{delay}' => '0',
+                    '{title}' => esc_html__('Redirecting...', '404-solution'),
+                    '{message}' => esc_html__('You are being redirected. Click the link if not redirected automatically.', '404-solution'),
+                )));
             }
         }
         exit;
     }
 
-    private function sendHeaderRedirect(string $finalDestination, int $status): bool {
+    protected function sendHeaderRedirect(string $finalDestination, int $status): bool {
         if (function_exists('abj404_benchmark_emit_headers')) {
             try {
                 abj404_benchmark_emit_headers();
@@ -312,9 +426,12 @@ class ABJ_404_Solution_NotFoundResponseService {
         }
 
         $allowedRedirectHostFilter = $this->addAllowedRedirectHostFilter($finalDestination);
-        wp_safe_redirect($finalDestination, $status, ABJ404_NAME);
-        if ($allowedRedirectHostFilter !== null) {
-            remove_filter('allowed_redirect_hosts', $allowedRedirectHostFilter, 10);
+        try {
+            wp_safe_redirect($finalDestination, $status, ABJ404_NAME);
+        } finally {
+            if ($allowedRedirectHostFilter !== null) {
+                remove_filter('allowed_redirect_hosts', $allowedRedirectHostFilter, 10);
+            }
         }
         if (!apply_filters('abj404_should_exit', true, array('source' => 'forceRedirect_header'))) {
             return false;
@@ -353,11 +470,15 @@ class ABJ_404_Solution_NotFoundResponseService {
             dirname(__DIR__) . '/html/notFoundRedirectFallback.html',
             false
         );
-        echo $this->f->str_replace(
+        ABJ_404_Solution_TemplateOutput::emit($this->f->str_replace(
             array('{destination_json}', '{destination_url}', '{destination_label}'),
-            array((string)wp_json_encode($finalDestination), esc_url($finalDestination), esc_html($finalDestination)),
+            array(
+                (string)wp_json_encode($finalDestination, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS),
+                esc_url($finalDestination),
+                esc_html($finalDestination),
+            ),
             $template
-        );
+        ));
         if (!apply_filters('abj404_should_exit', true, array('source' => 'forceRedirect_js'))) {
             return false;
         }

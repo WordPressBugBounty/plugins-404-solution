@@ -77,7 +77,7 @@ class ABJ_404_Solution_AdminActionRegistry {
             $instance = $reflect->newInstance($this->parent);
         }
         if (!$instance instanceof ABJ_404_Solution_AdminActionHandlerInterface) {
-            throw new RuntimeException("Handler class {$cls} does not implement AdminActionHandlerInterface.");
+            throw new RuntimeException('Handler class ' . esc_html($cls) . ' does not implement AdminActionHandlerInterface.');
         }
         return $instance;
     }

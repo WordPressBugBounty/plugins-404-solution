@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -46,6 +49,19 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
     }
 
     /**
+     * The request reader the current build retired. A verified POST source (requireAdminWithNonceOrRespond()) replaced
+     * it, so a request is never read before its nonce has passed. The 4.4.2 canary handler, still in memory while an
+     * update replaces the files, calls this to read its request, so it is refused in the error shape it already
+     * handles (KD-549) instead of being handed an object the current build no longer has. Delete with 4.4.2 update support.
+     *
+     * @return never Always sends the error and stops the request.
+     * @throws ABJ_404_Solution_AjaxContractViolationException
+     */
+    public static function getRequestReader() {
+        ABJ_404_Solution_AjaxRequestContractValidator::refuseReleasedCaller('request-reader');
+    }
+
+    /**
      * @param int $type
      * @return bool
      */
@@ -62,26 +78,21 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
      * @param array<string, mixed> $context
      * @param string $handlerName Human-readable handler label for logs.
      * @param array<string, mixed> $options Passed to AjaxSecurityGate.
-     * @return bool True when authorized.
+     * @return RequestSource|null The verified POST source when authorized, null when the failure envelope was sent.
      */
     public static function requireAdminWithNonceOrRespond(
         string $nonceAction,
         array $context,
         string $handlerName,
         array $options = array()
-    ): bool {
+    ): ?RequestSource {
         $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
-        $gate = function_exists('abj_service_optional') ? abj_service_optional('ajax_security_gate') : null;
+        $gate = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('ajax_security_gate') : null;
         if (!is_object($gate) || !method_exists($gate, 'authorizeAdminWithNonce')) {
             ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_service_unavailable_branch', array('handler' => $handlerName));
             self::safeLogAjaxFailure('AJAX authorization service unavailable in ' . $handlerName . '.', $context);
-            self::markAjaxResponseSent();
-            self::getAndClearAjaxBufferedOutput();
-            ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
-                ABJ_404_Solution_AjaxErrorEnvelope::build('Unauthorized', null, false),
-                403
-            );
-            return false;
+            self::respondToAuthorizationFailure('Unauthorized', 403);
+            return null;
         }
 
         $result = ABJ_404_Solution_AjaxCheckpointLogger::around(
@@ -89,11 +100,11 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
             'auth_check',
             static fn() => $gate->authorizeAdminWithNonce($nonceAction, $options)
         );
-        if (is_array($result) && !empty($result['ok'])) {
+        if (is_array($result) && !empty($result['ok']) && ($result['post'] ?? null) instanceof RequestSource) {
             if (isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])) {
                 $GLOBALS['abj404_ajax_context']['is_plugin_admin'] = true;
             }
-            return true;
+            return $result['post'];
         }
 
         $code = self::authResultString($result, 'code', 'unauthorized');
@@ -105,13 +116,63 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
             : 'AJAX unauthorized in ' . $handlerName . '.';
         ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_failure_branch', array('code' => $code, 'status' => $status));
         self::safeLogAjaxFailure($summary, $context);
+        self::respondToAuthorizationFailure($message, $status);
+        return null;
+    }
+
+    /** Finish the endpoint response once the cause of the refusal has been recorded. */
+    private static function respondToAuthorizationFailure(string $message, int $status): void {
         self::markAjaxResponseSent();
         self::getAndClearAjaxBufferedOutput();
         ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
             ABJ_404_Solution_AjaxErrorEnvelope::build($message, null, false),
             $status
         );
-        return false;
+    }
+
+    /**
+     * One request field as a sanitized line of text: the verified POST body first, then the query string,
+     * then $default. The handler's own reads all go through the POST source the gate returned.
+     */
+    public static function field(RequestSource $post, string $name, string $default = ''): string {
+        return $post->line($name) ?? RequestInput::query()->line($name) ?? $default;
+    }
+
+    /**
+     * The context a handler logs a refused request with: only what the transport itself states (the request-ID
+     * header, the URL, the user), because nothing in the body is read before the nonce and capability pass.
+     *
+     * @return array<string, mixed>
+     */
+    public static function preAuthContext(string $action, string $handlerClass): array {
+        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+            ABJ_404_Solution_AjaxRequestLedger::readRequestIdHeader());
+        return array(
+            'action' => $action,
+            'request_id' => $requestId,
+            'request_uri' => RequestInput::server()->text('REQUEST_URI') ?? '',
+            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
+            'handler_class' => $handlerClass,
+        );
+    }
+
+    /**
+     * Add the request's own fields to a context that was started before authorization, keeping the response
+     * headers and the request-wide context in step with it.
+     *
+     * @param array<string, mixed> $context
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     */
+    public static function extendContext(array $context, array $fields): array {
+        $context = array_merge($context, $fields);
+        if (!headers_sent() && isset($fields['subpage']) && is_string($fields['subpage']) && $fields['subpage'] !== '') {
+            header('X-ABJ404-Subpage: ' . preg_replace('/[\r\n]+/', '', $fields['subpage']));
+        }
+        $requestWide = isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])
+            ? $GLOBALS['abj404_ajax_context'] : array();
+        $GLOBALS['abj404_ajax_context'] = array_merge($requestWide, $fields);
+        return $context;
     }
 
     /**
@@ -161,8 +222,8 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         if (is_object($abj404view)) {
             return $abj404view;
         }
-        if (function_exists('abj_service_optional')) {
-            $resolved = abj_service_optional('view');
+        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+            $resolved = ABJ_404_Solution_ServiceLocator::optional('view');
             if (is_object($resolved)) {
                 $abj404view = $resolved;
                 return $abj404view;
@@ -173,11 +234,11 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
 
     /** @return ABJ_404_Solution_AjaxFailureLogger */
     private static function ajaxFailureLogger() {
-        $logger = function_exists('abj_service_optional') ? abj_service_optional('ajax_failure_logger') : null;
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('ajax_failure_logger') : null;
         if ($logger instanceof ABJ_404_Solution_AjaxFailureLogger) {
             return $logger;
         }
-        $logging = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
+        $logging = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
         return new ABJ_404_Solution_AjaxFailureLogger(is_object($logging) ? $logging : null);
     }
 
@@ -288,7 +349,7 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         // this, PHP notices print into a body every consumer parses as JSON,
         // and in a support payload that is indistinguishable from the
         // transport corruption the canary ladder is investigating.
-        $context['display_errors_suppressed'] = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::setIni(
+        $context['display_errors_suppressed'] = PhpRuntime::setIni(
             array('directive' => 'display_errors', 'value' => '0')) !== false;
         if (apply_filters('abj404_should_manage_output_buffer', true, array('source' => 'viewUpdater_startAjaxDebugContext'))) {
             @ob_start();
@@ -366,97 +427,15 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         }
     }
 
-    /** @return string */
-    public static function getAndClearAjaxBufferedOutput() {
-        // This filter dispatches foreign WordPress callbacks (named + `all`)
-        // before the output buffer is read or drained. On the instrumented
-        // table endpoint the dispatch is bracketed and every callback attributed;
-        // off it, traceDispatch() is a byte-identical pass-through.
-        $shouldManageBuffer = ABJ_404_Solution_ResponseControlFilterTracer::traceDispatch(
-            'abj404_should_manage_output_buffer',
-            static function () {
-                return apply_filters('abj404_should_manage_output_buffer', true, array('source' => 'viewUpdater_getAndClearAjaxBufferedOutput'));
-            }
-        );
-        if (!$shouldManageBuffer) {
-            return '';
-        }
-
-        $checkpointRequestId = class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
-            : '';
-        $out = '';
-        if (ob_get_level() > 0) {
-            if ($checkpointRequestId === '') {
-                $out = (string)ob_get_contents();
-            } else {
-                $out = (string)ABJ_404_Solution_AjaxCheckpointLogger::around(
-                    $checkpointRequestId,
-                    'ob_read',
-                    static function () {
-                        return ob_get_contents();
-                    },
-                    self::outputBufferCheckpointFields()
-                );
-            }
-        }
-
-        $minLevel = 0;
-        if (isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])) {
-            $minLevel = array_key_exists('ob_level_before', $GLOBALS['abj404_ajax_context'])
-                ? intval($GLOBALS['abj404_ajax_context']['ob_level_before']) : 0;
-        }
-        // Bounded with a stall check, for the same reason as the response tail:
-        // each iteration here can cost a checkpoint write, so an unbounded
-        // drain over a buffer that refuses to close burns CPU indefinitely.
-        ABJ_404_Solution_RequestFailureFrame::cleanup('started');
-        $drain = ABJ_404_Solution_OutputBufferDrain::drainTo($minLevel, static function () use ($checkpointRequestId) {
-            if ($checkpointRequestId === '') {
-                @ob_end_clean();
-                return;
-            }
-            ABJ_404_Solution_AjaxCheckpointLogger::around(
-                $checkpointRequestId,
-                'ob_clear',
-                static function () {
-                    @ob_end_clean();
-                },
-                self::outputBufferCheckpointFields()
-            );
-        });
-        ABJ_404_Solution_RequestFailureFrame::cleanup($drain['stalled'] || $drain['budget_exhausted'] ? 'failed' : 'complete');
-
-        return $out;
-    }
-
     /**
-     * Identify the active output-buffer stack before a read or clean call can
-     * invoke a foreign handler. Kept free of buffered content so diagnostics
-     * cannot expose response data.
+     * Everything the request has printed into its output buffer, discarded from the buffer stack. The work is
+     * ABJ_404_Solution_AjaxOutputBufferCapture's; this stays as the entry every endpoint handler calls, and the
+     * one a request that booted on the previous release still calls while an update replaces the files.
      *
-     * @return array{ob_level: int, ob_length: int, ob_handlers: array<int, string>}
+     * @return string
      */
-    private static function outputBufferCheckpointFields(): array {
-        $length = ob_get_length();
-        $handlers = ob_list_handlers();
-        return array(
-            'ob_level' => ob_get_level(),
-            'ob_length' => is_int($length) ? $length : 0,
-            'ob_handlers' => is_array($handlers) ? $handlers : array(),
-        );
-    }
-
-    /** @return ABJ_404_Solution_RequestInputNormalizer */
-    public static function getRequestReader() {
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
-        if ($container->has('request_input_normalizer')) {
-            /** @var ABJ_404_Solution_RequestInputNormalizer $requestReader */
-            $requestReader = $container->get('request_input_normalizer');
-            return $requestReader;
-        }
-        /** @var ABJ_404_Solution_RequestInputNormalizer $requestReader */
-        $requestReader = abj_service('request_input_normalizer');
-        return $requestReader;
+    public static function getAndClearAjaxBufferedOutput() {
+        return ABJ_404_Solution_AjaxOutputBufferCapture::readAndClear();
     }
 
     /**

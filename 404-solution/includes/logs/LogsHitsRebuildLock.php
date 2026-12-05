@@ -66,7 +66,7 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
     public function acquire(): bool {
         $lockName = $this->optionName();
         $lockRow = $this->lockRow();
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
         if ($lockRow->claim(array('optionName' => $lockName, 'value' => $claimValue))) {
             $this->heldValue = $claimValue;
@@ -106,7 +106,7 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
             return false;
         }
         $replacementValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue(
-            (string)abj_clock()->now()
+            (string)ABJ_404_Solution_ServiceLocator::clock()->now()
         );
         $renewed = $this->lockRow()->replaceValueIfMatches(array(
             'optionName' => $this->optionName(),
@@ -136,7 +136,7 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
         }
         $timestamp = ABJ_404_Solution_ExactInteger::read(explode(':', $this->heldValue, 2)[0], 1);
         if ($timestamp === null) { return false; }
-        return abj_clock()->now() - $timestamp < self::RENEW_AFTER_SECONDS || $this->renew();
+        return ABJ_404_Solution_ServiceLocator::clock()->now() - $timestamp < self::RENEW_AFTER_SECONDS || $this->renew();
     }
 
     /** Whether a live (non-expired) holder currently has the lock.
@@ -184,7 +184,7 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
         $timestampPart = explode(':', $lockValue, 2)[0];
         $timestamp = ABJ_404_Solution_ExactInteger::read($timestampPart, 1);
         return $timestamp === null
-            || (abj_clock()->now() - $timestamp) > self::TTL_SECONDS;
+            || (ABJ_404_Solution_ServiceLocator::clock()->now() - $timestamp) > self::TTL_SECONDS;
     }
 
     /** The option row that holds the lock. Stateless, so a fresh instance

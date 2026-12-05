@@ -164,7 +164,7 @@ class ABJ_404_Solution_SpellPostListeners {
 	 * @param string $saveOrDelete
 	 */
 	function savePostHandler($post_id, $post, $update, $saveOrDelete): void {
-		$options = abj_service('options_repository')->getOptions();
+		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		if (!is_object($post) || !isset($post->post_type) || !isset($post->post_status) || !isset($post->post_name)) {
 			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
 				": Invalid post object for ID: " . $post_id . " (skipped).");
@@ -175,32 +175,20 @@ class ABJ_404_Solution_SpellPostListeners {
 		$recognizedPostTypesRaw = isset($options['recognized_post_types']) ? $options['recognized_post_types'] : '';
 		$acceptedPostTypes = $this->f->explodeNewlineOrComma(is_string($recognizedPostTypesRaw) ? $recognizedPostTypesRaw : '');
 
-		$deleteSpellingCache = false;
-		$deleteFromPermalinkCache = false;
-		$invalidateNGramCache = false;
+		$refreshExisting = false;
 		$reason = '';
 
-		/** @var array<string, mixed> $cacheRow */
-		$cacheRow = $this->contentRepository->getPermalinkEtcFromCache($post_id) ?: array();
-		$cacheUrlRaw = (array_key_exists('url', $cacheRow)) ? $cacheRow['url'] : null;
-		$oldSlug = (is_string($cacheUrlRaw)) ?
-			rtrim(ltrim($cacheUrlRaw, '/'), '/') : '(not found)';
+		$cached = $this->readCachedPostIdentity($post_id);
+		$oldSlug = $cached['slug'];
+		$oldStatus = $cached['status'];
+		$oldPostType = $cached['type'];
 		$newSlug = $post->post_name;
-		$matches = array();
-		$metaRowRaw = array_key_exists('meta', $cacheRow) ? $cacheRow['meta'] : '';
-		$metaRow = is_string($metaRowRaw) ? $metaRowRaw : '';
-		preg_match('/s:(\\w+?),/', $metaRow, $matches);
-		$oldStatus = count($matches) > 1 ? $matches[1] : '(not found)';
-		preg_match('/t:(\\w+?),/', $metaRow, $matches);
-		$oldPostType = count($matches) > 1 ? $matches[1] : '(not found)';
 		if ($update && $saveOrDelete == 'save' &&
 				($oldSlug != $newSlug ||
 				$oldStatus != $post->post_status ||
 				$oldPostType != $post->post_type)
 			) {
-			$deleteSpellingCache = true; // TODO only delete where the page is referenced.
-			$deleteFromPermalinkCache = true;
-			$invalidateNGramCache = true;
+			$refreshExisting = true; // TODO only delete where the page is referenced.
 			$reason = 'change. slug (' . $oldSlug . '(to)' . $newSlug . '), status (' .
 				$oldStatus . '(to)' . $post->post_status . '), type (' . $oldPostType .
 				'(to)' . $post->post_type . ')';
@@ -209,15 +197,10 @@ class ABJ_404_Solution_SpellPostListeners {
 		if (!in_array($oldPostType, $acceptedPostTypes) &&
 			!in_array($post->post_type, $acceptedPostTypes)) {
 
-			$httpUserAgent = "(none)";
-			if (array_key_exists("HTTP_USER_AGENT", $_SERVER)) {
-				$httpUserAgent = $_SERVER['HTTP_USER_AGENT'];
-			}
 			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
 				": Ignored savePost change (uninteresting post types). " .
 				"Action: " . $saveOrDelete . ", ID: " . $post_id . ", types: " .
-				$oldPostType . "/" . $post->post_type . ", agent: " .
-					$httpUserAgent);
+				$oldPostType . "/" . $post->post_type);
 			return;
 		}
 
@@ -225,34 +208,57 @@ class ABJ_404_Solution_SpellPostListeners {
 		if (!in_array($oldStatus, $interestingStatuses) &&
 			!in_array($post->post_status, $interestingStatuses)) {
 
-			$httpUserAgent = "(none)";
-			if (array_key_exists("HTTP_USER_AGENT", $_SERVER)) {
-				$httpUserAgent = $_SERVER['HTTP_USER_AGENT'];
-			}
 			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
 				": Ignored savePost change (uninteresting post statuses). " .
 				"Action: " . $saveOrDelete . ", ID: " . $post_id . ", statuses: " .
-				$oldStatus . "/" . $post->post_status . ", agent: " .
-				$httpUserAgent);
+				$oldStatus . "/" . $post->post_status);
 			return;
 		}
 
 		if (!$update && $saveOrDelete == 'save') {
-			$deleteSpellingCache = true;
-			$deleteFromPermalinkCache = false;
-			$invalidateNGramCache = false;
 			$reason = 'new page';
 		}
 
 		if ($saveOrDelete == 'delete') {
-			$deleteSpellingCache = true; // TODO only delete where the page is referenced.
-			$deleteFromPermalinkCache = true;
-			$invalidateNGramCache = true;
+			$refreshExisting = true; // TODO only delete where the page is referenced.
 			$reason = 'deleted page';
 		}
 
-		if ($deleteFromPermalinkCache) {
-			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
+		$this->applyPostCacheChanges($post_id, $post, array(
+			'action' => $saveOrDelete, 'reason' => $reason, 'refresh_existing' => $refreshExisting,
+			'post_type' => $postType,
+		));
+	}
+
+	/** @return array{slug:string,status:string,type:string} */
+	private function readCachedPostIdentity(int $post_id): array {
+		/** @var array<string, mixed> $cacheRow */
+		$cacheRow = $this->contentRepository->getPermalinkEtcFromCache($post_id) ?: array();
+		$cacheUrlRaw = (array_key_exists('url', $cacheRow)) ? $cacheRow['url'] : null;
+		$oldSlug = (is_string($cacheUrlRaw)) ?
+			rtrim(ltrim($cacheUrlRaw, '/'), '/') : '(not found)';
+		$matches = array();
+		$metaRowRaw = array_key_exists('meta', $cacheRow) ? $cacheRow['meta'] : '';
+		$metaRow = is_string($metaRowRaw) ? $metaRowRaw : '';
+		preg_match('/s:(\\w+?),/', $metaRow, $matches);
+		$oldStatus = count($matches) > 1 ? $matches[1] : '(not found)';
+		preg_match('/t:(\\w+?),/', $metaRow, $matches);
+		$oldPostType = count($matches) > 1 ? $matches[1] : '(not found)';
+
+		return array('slug' => $oldSlug, 'status' => $oldStatus, 'type' => $oldPostType);
+	}
+
+	/**
+	 * Keep invalidation and warming in the same order as the save/delete decision.
+	 * @param array{action:string,reason:string,refresh_existing:bool,post_type:mixed} $change
+	 */
+	private function applyPostCacheChanges(int $post_id, object $post, array $change): void {
+		$saveOrDelete = $change['action'];
+		$reason = $change['reason'];
+		$refreshExisting = $change['refresh_existing'];
+		$postType = is_scalar($change['post_type']) ? (string)$change['post_type'] : '';
+		if ($refreshExisting) {
+			$this->logger->debugMessage(__CLASS__ . "/savePostHandler" .
 				": Delete from permalink cache: " . $post_id . ", action: " .
 				$saveOrDelete . ", reason: " . $reason);
 
@@ -260,75 +266,69 @@ class ABJ_404_Solution_SpellPostListeners {
 				$this->contentRepository->removeFromPermalinkCache($post_id);
 				$this->permalinkCache->updatePermalinkCache(1);
 			} catch (Exception $e) {
-				$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+				$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 					": Exception while updating permalink cache for post ID " . $post_id .
 					": " . $e->getMessage());
 			}
 		}
 
-		if ($invalidateNGramCache) {
-			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
+		if ($refreshExisting) {
+			$this->logger->debugMessage(__CLASS__ . "/savePostHandler" .
 				": Invalidate N-gram cache entry: " . $post_id . ", action: " .
 				$saveOrDelete . ", reason: " . $reason);
 
 			try {
 				$result = $this->ngramFilter->invalidatePage($post_id);
 				if (!$result) {
-					$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+					$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 						": Failed to invalidate N-gram cache for post ID " . $post_id .
 						". The cache may be out of sync until next daily maintenance.");
 				}
 			} catch (Exception $e) {
-				$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+				$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 					": Exception while invalidating N-gram cache for post ID " . $post_id .
 					": " . $e->getMessage());
 			}
 		}
 
-		if ($deleteSpellingCache) {
+		if ($reason !== '') {
 			// TODO only delete the items from the cache that refer
 			// to the post ID that was deleted?
 			try {
 				$this->contentRepository->deleteSpellingCache();
 			} catch (Exception $e) {
-				$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+				$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 					": Exception while deleting spelling cache: " . $e->getMessage());
 			}
 
 			// The line itself is not gated on isDebug(): debugMessage() already
 			// writes at once in debug mode and otherwise buffers it for the next
 			// error, and "the spelling cache was emptied by this post change" is
-			// what explains a suggestion list that suddenly changed. Only the
-			// visitor-side user agent stays debug-only, so the held line carries
-			// no client identity.
-			$agentNote = '';
-			if ($this->logger->isDebug() && array_key_exists("HTTP_USER_AGENT", $_SERVER)) {
-				$agentNote = ", agent: " . $_SERVER['HTTP_USER_AGENT'];
-			}
+			// what explains a suggestion list that suddenly changed.
 
-			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
+			$this->logger->debugMessage(__CLASS__ . "/savePostHandler" .
 				": Spelling cache deleted (post change). Action: " . $saveOrDelete .
 				", ID: " . $post_id . ", type: " . $postType . ", reason: " .
-				$reason . $agentNote);
+				$reason);
 		}
 
-		if ($saveOrDelete == 'save' && in_array($post->post_status, array('publish', 'published'))) {
+		if ($saveOrDelete == 'save' && in_array($post->post_status ?? null, array('publish', 'published'))) {
 			try {
 				$this->permalinkCache->updatePermalinkCache(1);
 
 				$stats = $this->ngramFilter->updateNGramsForPages(array($post_id));
 
 				if ($stats['success'] > 0) {
-					$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
+					$this->logger->debugMessage(__CLASS__ . "/savePostHandler" .
 						": Incrementally updated N-grams for post ID: " . $post_id .
 						" (processed: {$stats['processed']}, success: {$stats['success']}, failed: {$stats['failed']})");
 				} else if ($stats['failed'] > 0) {
-					$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+					$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 						": Failed to update N-grams for post ID: " . $post_id .
 						" (stats: " . json_encode($stats) . ")");
 				}
 			} catch (Exception $e) {
-				$this->logger->errorMessage(__CLASS__ . "/" . __FUNCTION__ .
+				$this->logger->errorMessage(__CLASS__ . "/savePostHandler" .
 					": Exception while updating N-grams for post ID " . $post_id .
 					": " . $e->getMessage());
 			}
@@ -368,7 +368,12 @@ class ABJ_404_Solution_SpellPostListeners {
 			$this->publishedPostsProvider =
 				new ABJ_404_Solution_PublishedPostsProvider($this->contentRepository);
 		}
-		$this->permalinkCache->updatePermalinkCache(1);
+		// Automatic matching has a request deadline. The rebuild's full-table
+		// writes run before its own deadline checks, so only unbudgeted callers
+		// may refresh the permalink cache here.
+		if (ABJ_404_Solution_MatchingTimeBudget::current() === null) {
+			$this->permalinkCache->updatePermalinkCache(1);
+		}
 	}
 
 }

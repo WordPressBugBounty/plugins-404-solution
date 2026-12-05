@@ -38,6 +38,9 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
      */
     const START_DELAY_SECONDS = 30;
 
+    /** Limit repeated attempts to schedule the same incremental backlog. */
+    const BACKLOG_REBUILD_COOLDOWN_KEY = 'abj404_ngram_backlog_rebuild_cooldown';
+
     /** @var ABJ_404_Solution_DatabaseCore */
     private $dbCore;
 
@@ -62,7 +65,48 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
         $this->optionStore = $optionStore;
         $this->cronScheduler = $cronScheduler instanceof ABJ_404_Solution_CronScheduler
             ? $cronScheduler
-            : abj_cron_scheduler();
+            : ABJ_404_Solution_ServiceLocator::cronScheduler();
+    }
+
+    /**
+     * Hand a backlog incremental reconciliation cannot close to the bulk
+     * rebuild, which processes 1,000 rows per cron run until it catches up.
+     * The caller's scheduling entry point acquires the scheduler lock and
+     * no-ops for an armed chain. The existing one-hour cooldown also limits
+     * attempts when a chain cannot make progress.
+     *
+     * @param mixed $remainingCount Reconciler's remaining post count, if known.
+     * @param ABJ_404_Solution_Logging $logger
+     * @param callable():bool $schedule
+     */
+    public static function scheduleBackloggedRebuild($remainingCount, $logger, callable $schedule): void {
+        $cooldownKey = self::BACKLOG_REBUILD_COOLDOWN_KEY;
+        if (function_exists('get_transient') && get_transient($cooldownKey)) {
+            $logger->debugMessage(
+                "N-gram backlog rebuild already armed within the cooldown window. Skipping.");
+            return;
+        }
+
+        $count = ABJ_404_Solution_ExactInteger::read($remainingCount, 0);
+        $remaining = $count === null ? 'an unknown number of' : (string)$count;
+        $logger->infoMessage(
+            "N-gram cache backlog of {$remaining} posts is beyond incremental sync capacity. "
+            . "Handing off to the bulk rebuild.");
+
+        $scheduled = $schedule();
+
+        if (function_exists('set_transient')) {
+            $ttl = defined('HOUR_IN_SECONDS') ? (int) HOUR_IN_SECONDS : 3600;
+            // @cache-write-audit: opt-out - escalation cooldown marker, not query result data.
+            // allow-cache-empty: fixed rate-limit marker, not a cached query payload.
+            set_transient($cooldownKey, 1, $ttl);
+        }
+
+        if (!$scheduled) {
+            $logger->warn(
+                "N-gram cache backlog rebuild could not be scheduled; the incremental sync "
+                . "keeps draining it until the next attempt.");
+        }
     }
 
     /**
@@ -282,8 +326,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             return;
         }
 
-        global $wpdb;
-
+        $dbError = ABJ_404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
         $cronDisabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
         // Asked through the armed check rather than probed directly: WP-Cron
         // identifies an event by hook AND args, and a resumed chain carries its
@@ -292,7 +335,6 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
         // defect, same hook, as production report 294 on the batch runner's own
         // refusal report.
         $alreadyScheduled = $this->armedRebuildTimestamp();
-        $dbError = !empty($wpdb->last_error) ? $wpdb->last_error : 'none';
         $rawRebuildOffset = $this->optionStore->getOption('abj404_ngram_rebuild_offset', 'not set');
         $rebuildOffset = is_scalar($rawRebuildOffset) ? (string)$rawRebuildOffset : 'not set';
         $rawCacheInit = $this->optionStore->getOption('abj404_ngram_cache_initialized', 'not set');
@@ -312,7 +354,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
                 ? ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
                 : 'no',
             $cronDisabled ? 'yes' : 'no',
-            $dbError,
+            $dbError ?? 'none',
             $rebuildOffset,
             $cacheInitialized,
             is_multisite() ? 'yes' : 'no',
@@ -324,8 +366,8 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
         // contributed to wp_schedule_single_event() failing: surface
         // the hosting cause as an admin notice while keeping the cron
         // failure ERROR level so the user must act on it.
-        if (!empty($wpdb->last_error)) {
-            $this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($wpdb->last_error);
+        if ($dbError !== null) {
+            $this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($dbError);
         }
 
         $this->logger->errorMessage($errorMsg);

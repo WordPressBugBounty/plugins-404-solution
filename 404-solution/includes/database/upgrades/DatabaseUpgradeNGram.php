@@ -162,12 +162,6 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
     }
 
     /**
-     * Transient key for the backlog-escalation cooldown. Mirrors the
-     * self-healing cooldown pattern used by the logsv2 auto-trim.
-     */
-    const BACKLOG_REBUILD_COOLDOWN_KEY = 'abj404_ngram_backlog_rebuild_cooldown';
-
-    /**
      * Sync entries that exist in the source but are missing from the
      * cache. Same lock as rebuild to keep mutations serialized.
      *
@@ -196,7 +190,9 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         // 'ngram_schedule' lock and the batch driver this arms takes
         // 'ngram_rebuild' itself.
         if (is_array($stats) && !empty($stats['posts_backlogged'])) {
-            $this->escalateBacklogToBulkRebuild($stats);
+            ABJ_404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
+                $stats['posts_remaining'] ?? null, $this->logger, [$this, 'scheduleNGramCacheRebuild']
+            );
         }
 
         return $stats;
@@ -216,8 +212,10 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
             } finally {
                 $this->syncUtils->synchronizerReleaseLock($lock, 'ngram_rebuild');
             }
-            if (!empty($outcome['posts_backlogged']) && abj_clock()->nowFloat() < $deadline) {
-                $this->escalateBacklogToBulkRebuild(['posts_remaining' => null]);
+            if (!empty($outcome['posts_backlogged']) && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
+                ABJ_404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
+                    null, $this->logger, [$this, 'scheduleNGramCacheRebuild']
+                );
             }
             return $outcome;
         }
@@ -228,53 +226,6 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         $added = ABJ_404_Solution_ExactInteger::read($stats['posts_added'] ?? null, 0);
         return ['complete' => !$failed && $remaining === 0 && $added !== null,
             'progressed' => !$failed && $added !== null && $added > 0];
-    }
-
-    /**
-     * Hand a backlog the incremental reconciler cannot close to the bulk
-     * rebuild path, which processes 1,000 rows per cron run and reschedules
-     * itself until the whole content set is covered.
-     *
-     * Idempotent by construction -- scheduleNGramCacheRebuild() no-ops while a
-     * rebuild chain is already armed -- and additionally rate limited by a
-     * one-hour transient cooldown so a rebuild that cannot make progress
-     * cannot be re-armed in a hot loop by repeated sync calls.
-     *
-     * @param array<string, mixed> $stats Reconciler stats for this run.
-     * @return void
-     */
-    private function escalateBacklogToBulkRebuild(array $stats): void {
-        $cooldownKey = self::BACKLOG_REBUILD_COOLDOWN_KEY;
-        if (function_exists('get_transient') && get_transient($cooldownKey)) {
-            $this->logger->debugMessage(
-                "N-gram backlog rebuild already armed within the cooldown window. Skipping.");
-            return;
-        }
-
-        $remainingCount = ABJ_404_Solution_ExactInteger::read(
-            $stats['posts_remaining'] ?? null,
-            0
-        );
-        $remaining = $remainingCount === null ? 'an unknown number of' : (string)$remainingCount;
-
-        $this->logger->infoMessage(
-            "N-gram cache backlog of {$remaining} posts is beyond incremental sync capacity. "
-            . "Handing off to the bulk rebuild.");
-
-        $scheduled = $this->scheduleNGramCacheRebuild();
-
-        if (function_exists('set_transient')) {
-            $ttl = defined('HOUR_IN_SECONDS') ? (int) HOUR_IN_SECONDS : 3600;
-            // @cache-write-audit: opt-out - escalation cooldown marker, not query result data.
-            // allow-cache-empty: fixed rate-limit marker, not a cached query payload.
-            set_transient($cooldownKey, 1, $ttl);
-        }
-
-        if (!$scheduled) {
-            $this->logger->warn(
-                "N-gram cache backlog rebuild could not be scheduled; the incremental sync "
-                . "keeps draining it until the next attempt.");
-        }
     }
 
     /**
@@ -442,7 +393,6 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         return new ABJ_404_Solution_NGramCacheRepository(
             $this->dbCore,
             $this->logger,
-            new ABJ_404_Solution_NGramSimilarity(),
             function() {
                 return $this->resolveConcreteNGramCoveragePolicy();
             }
@@ -514,7 +464,6 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         return new ABJ_404_Solution_NGramCacheRepository(
             $this->dbCore,
             $this->logger,
-            new ABJ_404_Solution_NGramSimilarity(),
             function() {
                 return $this->resolveConcreteNGramCoveragePolicy();
             }

@@ -67,7 +67,8 @@ final class ABJ_404_Solution_AdminTableReadRepository {
         if (!$this->isDegraded()) {
             $plan = $this->explain($statement);
             if (empty($request['sortPending']) && ($this->indexOrdered($plan) || $this->withinCandidateWindow($plan))) {
-                $result = $this->execute($statement, $timeout);
+                $result = $this->execute($statement, ABJ_404_Solution_StatementTimeout::interactiveRead($timeout,
+                    'First page of bounded matching rows while the requested sort is unavailable'));
                 if (!$this->failed($result)) { return $this->rows($result); }
                 $failure = $this->failure($request, $result, $plan);
                 if (empty($result['timed_out'])) { throw $failure; }
@@ -80,16 +81,19 @@ final class ABJ_404_Solution_AdminTableReadRepository {
             }
             $this->recordDegradation($request['subpage'], $failure, $reason);
         }
-        $result = $this->execute($request['fallback'], 1);
+        $result = $this->execute($request['fallback'], ABJ_404_Solution_StatementTimeout::interactiveRead(1,
+            'The browser retains the displayed table when replacement rows are unavailable'));
         if ($this->failed($result)) {
             $diagnostics = $this->degradation['diagnostics'];
             $diagnostics = is_array($diagnostics) ? $diagnostics : array();
             $diagnostics['fallback_failure'] = array('last_error' => $result['last_error'] ?? '',
                 'timed_out' => !empty($result['timed_out']), 'elapsed_time' => $result['elapsed_time'] ?? null);
             $this->degradation['diagnostics'] = $diagnostics;
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            // Built before the throw: the message carries the database's own text and the second argument is the diagnostics array, neither of which can be escaped at the throw (docs/exception-escaping.md, rule 3).
+            $fallbackFailure = new ABJ_404_Solution_ViewQueryFailureException(
                 (new ABJ_404_Solution_ViewDiagnostics($this->database()))->formatViewQueryFailureMessage(
                     'Bounded admin table read', $request['fallback']['sql'], $result), $diagnostics);
+            throw $fallbackFailure;
         }
         $rows = $this->rows($result);
         if ($request['subpage'] === 'abj404_logs' && empty($request['tableOptions']['logsid'])) {
@@ -112,7 +116,8 @@ final class ABJ_404_Solution_AdminTableReadRepository {
         if (array_key_exists($key, $this->counts)) { return $this->counts[$key]; }
         $timeout = ABJ_404_Solution_ExactInteger::readOr(
             $request['tableOptions']['_abj404_query_timeout'] ?? null, 1, 20);
-        $result = $this->execute($request['statement'], $timeout);
+        $result = $this->execute($request['statement'], ABJ_404_Solution_StatementTimeout::interactiveRead($timeout,
+            'Use the cached count when present and omit page totals otherwise'));
         if ($this->failed($result)) {
             $plan = $this->explain($request['statement']);
             $failure = $this->failure($request, $result, $plan);
@@ -124,8 +129,10 @@ final class ABJ_404_Solution_AdminTableReadRepository {
         $value = isset($rows[0]) && $rows[0] !== array() ? reset($rows[0]) : null;
         $count = ABJ_404_Solution_ExactInteger::read($value, 0);
         if ($count === null) {
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            // Built before the throw for the same reason (docs/exception-escaping.md, rule 3).
+            $noAggregate = new ABJ_404_Solution_ViewQueryFailureException(
                 $request['operation'] . ' returned no nonnegative integer aggregate.', $result);
+            throw $noAggregate;
         }
         $this->counts[$key] = $count;
         return $count;
@@ -144,7 +151,7 @@ final class ABJ_404_Solution_AdminTableReadRepository {
      * @param SqlFragment $statement
      * @return array<string, mixed>
      */
-    private function execute(array $statement, int $timeout): array {
+    private function execute(array $statement, ABJ_404_Solution_StatementTimeout $timeout): array {
         return $this->database()->queryAndGetResults($statement['sql'], array(
             'query_params' => $statement['params'], 'timeout' => $timeout,
             'skip_repair' => true,
@@ -166,12 +173,16 @@ final class ABJ_404_Solution_AdminTableReadRepository {
         $records = array();
         foreach ($rows as $row) {
             if (!is_array($row)) {
-                throw new ABJ_404_Solution_ViewQueryFailureException('Admin query returned a malformed row.', $result);
+                // Built before the throw for the same reason (docs/exception-escaping.md, rule 3).
+                $malformedRow = new ABJ_404_Solution_ViewQueryFailureException('Admin query returned a malformed row.', $result);
+                throw $malformedRow;
             }
             $record = array();
             foreach ($row as $column => $value) {
                 if (!is_string($column)) {
-                    throw new ABJ_404_Solution_ViewQueryFailureException('Admin query returned an unnamed column.', $result);
+                    // Built before the throw for the same reason (docs/exception-escaping.md, rule 3).
+                    $unnamedColumn = new ABJ_404_Solution_ViewQueryFailureException('Admin query returned an unnamed column.', $result);
+                    throw $unnamedColumn;
                 }
                 $record[$column] = $value;
             }
@@ -183,13 +194,15 @@ final class ABJ_404_Solution_AdminTableReadRepository {
     /**
      * Request the tabular contract parsed below instead of inheriting a MySQL
      * session's TREE/JSON default. MariaDB's bare EXPLAIN is already tabular.
+     * If the plan cannot be read, the live query's ordering is unproven.
      * @param SqlFragment $statement
      * @return array<string,mixed>
      */
     private function explain(array $statement): array {
         $prefix = $this->database()->queryTimeoutManager()->isMariaDB()
             ? 'EXPLAIN ' : 'EXPLAIN FORMAT=TRADITIONAL ';
-        return $this->execute(array('sql' => $prefix . $statement['sql'], 'params' => $statement['params']), 1);
+        return $this->execute(array('sql' => $prefix . $statement['sql'], 'params' => $statement['params']),
+            ABJ_404_Solution_StatementTimeout::diagnostic(1));
     }
 
     /** @param array<string, mixed> $plan */

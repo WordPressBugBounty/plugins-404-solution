@@ -89,7 +89,7 @@ class ABJ_404_Solution_ScheduledEventInspector {
                 : null;
             if ($eventTimestamp === null) {
                 throw new UnexpectedValueException(
-                    'wp_get_scheduled_event returned a malformed event for cron hook ' . $hook
+                    'wp_get_scheduled_event returned a malformed event for cron hook ' . esc_html($hook)
                     . ': expected an object with a numeric timestamp.'
                 );
             }
@@ -130,7 +130,7 @@ class ABJ_404_Solution_ScheduledEventInspector {
 
         $cron = _get_cron_array();
         if (!is_array($cron)) {
-            throw new UnexpectedValueException('WordPress returned a malformed cron array for hook ' . $hook . '.');
+            throw new UnexpectedValueException('WordPress returned a malformed cron array for hook ' . esc_html($hook) . '.');
         }
 
         $targetArgs = $this->listArgs($args);
@@ -140,15 +140,15 @@ class ABJ_404_Solution_ScheduledEventInspector {
                 continue;
             }
             if (!is_array($eventsByHook[$hook])) {
-                throw new UnexpectedValueException('WordPress returned malformed events for cron hook ' . $hook . '.');
+                throw new UnexpectedValueException('WordPress returned malformed events for cron hook ' . esc_html($hook) . '.');
             }
             foreach ($eventsByHook[$hook] as $event) {
                 if (!is_array($event)) {
-                    throw new UnexpectedValueException('WordPress returned a malformed event for cron hook ' . $hook . '.');
+                    throw new UnexpectedValueException('WordPress returned a malformed event for cron hook ' . esc_html($hook) . '.');
                 }
                 if (!isset($event['args']) || !is_array($event['args'])) {
                     throw new UnexpectedValueException(
-                        'WordPress returned an event with malformed args for cron hook ' . $hook . '.'
+                        'WordPress returned an event with malformed args for cron hook ' . esc_html($hook) . '.'
                     );
                 }
                 $eventArgs = $this->listArgs($event['args']);
@@ -177,19 +177,19 @@ class ABJ_404_Solution_ScheduledEventInspector {
     public function nextEventWithArgs(string $hook): ?array {
         if (!function_exists('_get_cron_array')) { return null; }
         $cron = _get_cron_array();
-        if (!is_array($cron)) { throw new UnexpectedValueException('WordPress returned a malformed cron array for hook ' . $hook); }
+        if (!is_array($cron)) { throw new UnexpectedValueException('WordPress returned a malformed cron array for hook ' . esc_html($hook)); }
         $next = null;
         foreach ($cron as $timestamp => $hooks) {
             if (!is_numeric($timestamp) || !is_array($hooks) || !isset($hooks[$hook])) { continue; }
-            if (!is_array($hooks[$hook])) { throw new UnexpectedValueException('Malformed cron events for hook ' . $hook); }
+            if (!is_array($hooks[$hook])) { throw new UnexpectedValueException('Malformed cron events for hook ' . esc_html($hook)); }
             foreach ($hooks[$hook] as $event) {
                 if (!is_array($event) || !is_array($event['args'] ?? null)) {
-                    throw new UnexpectedValueException('Malformed cron arguments for hook ' . $hook);
+                    throw new UnexpectedValueException('Malformed cron arguments for hook ' . esc_html($hook));
                 }
                 $args = array_values($event['args']);
                 foreach ($args as $argument) {
                     if (!is_string($argument) && !is_int($argument)) {
-                        throw new UnexpectedValueException('Unsupported cron argument type for hook ' . $hook);
+                        throw new UnexpectedValueException('Unsupported cron argument type for hook ' . esc_html($hook));
                     }
                 }
                 if ($next === null || (int)$timestamp < $next['timestamp']) {
@@ -353,15 +353,15 @@ class ABJ_404_Solution_ScheduledEventInspector {
      */
     public function hookIsAbsent(string $hook): bool {
         if (!function_exists('_get_cron_array')) {
-            throw new UnexpectedValueException('_get_cron_array unavailable while verifying removal of cron hook ' . $hook);
+            throw new UnexpectedValueException('_get_cron_array unavailable while verifying removal of cron hook ' . esc_html($hook));
         }
         $crons = _get_cron_array();
         if (!is_array($crons)) {
-            throw new UnexpectedValueException('_get_cron_array returned malformed data while verifying removal of cron hook ' . $hook);
+            throw new UnexpectedValueException('_get_cron_array returned malformed data while verifying removal of cron hook ' . esc_html($hook));
         }
         foreach ($crons as $eventsByHook) {
             if (!is_array($eventsByHook)) {
-                throw new UnexpectedValueException('Malformed cron event bucket while verifying removal of hook ' . $hook);
+                throw new UnexpectedValueException('Malformed cron event bucket while verifying removal of hook ' . esc_html($hook));
             }
             if (array_key_exists($hook, $eventsByHook) && $eventsByHook[$hook] !== []) {
                 return false;
@@ -405,7 +405,7 @@ class ABJ_404_Solution_ScheduledEventInspector {
         if (!is_array($crons)) {
             throw new UnexpectedValueException(
                 '_get_cron_array returned malformed data while verifying removal of cron hook '
-                . $hook . ' at timestamp ' . $timestamp . '.'
+                . esc_html($hook) . ' at timestamp ' . esc_html((string)$timestamp) . '.'
             );
         }
         $argsKey = md5(serialize($this->listArgs($args)));
@@ -452,14 +452,14 @@ class ABJ_404_Solution_ScheduledEventInspector {
     private function assertExactEventShape($event, string $hook, int $timestamp): void {
         if (!is_object($event) || !isset($event->timestamp) || !is_numeric($event->timestamp)) {
             throw new UnexpectedValueException(
-                'wp_get_scheduled_event returned a malformed exact event for cron hook ' . $hook
-                . ' at timestamp ' . $timestamp . ': expected an object with a numeric timestamp.'
+                'wp_get_scheduled_event returned a malformed exact event for cron hook ' . esc_html($hook)
+                . ' at timestamp ' . esc_html((string)$timestamp) . ': expected an object with a numeric timestamp.'
             );
         }
         if ((int)$event->timestamp !== $timestamp) {
             throw new UnexpectedValueException(
                 'wp_get_scheduled_event returned timestamp ' . (int)$event->timestamp
-                . ' for exact cron hook lookup ' . $hook . ' at timestamp ' . $timestamp . '.'
+                . ' for exact cron hook lookup ' . esc_html($hook) . ' at timestamp ' . esc_html((string)$timestamp) . '.'
             );
         }
     }

@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -19,26 +22,34 @@ class ABJ_404_Solution_LegacyImportActionHandler {
 
     /** @return void */
     public function handleActionChangeItemsPerRow(): void {
-        $userIsPluginAdmin = abj_service('admin_access_policy')->isPluginAdmin();
-        if (ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('action') == 'changeItemsPerRow' && $userIsPluginAdmin) {
+        $userIsPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
+        if ((RequestInput::request()->line('action') ?? '') === 'changeItemsPerRow' && $userIsPluginAdmin) {
             check_admin_referer('abj404_changeItemsPerRow');
-            $this->parent->updatePerPageOption(absint(ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('perpage')));
+            $this->parent->updatePerPageOption(absint(RequestInput::request()->line('perpage') ?? ''));
         }
     }
 
     /** @return void */
     public function handleActionExport(): void {
-        if ((ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('action') == 'exportRedirects') && abj_service('admin_access_policy')->isPluginAdmin()) {
+        if (((RequestInput::request()->line('action') ?? '') === 'exportRedirects') && ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             check_admin_referer('abj404_exportRedirects');
-            $this->parent->getPluginLogic()->importExport()->doExport();
+            $format = RequestInput::request()->line('export_format') ?? '';
+            $this->parent->getPluginLogic()->importExport()->doExport($format === '' ? 'native' : $format);
         }
     }
 
     /** @return string|null */
     public function handleActionImportFile() {
-        if ((ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('action') == 'importRedirectsFile') && abj_service('admin_access_policy')->isPluginAdmin()) {
+        if (((RequestInput::request()->line('action') ?? '') === 'importRedirectsFile') && ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             check_admin_referer('abj404_importRedirectsFile');
-            $result = $this->parent->getPluginLogic()->importExport()->doImportFile();
+            $post = RequestInput::post();
+            $result = $this->parent->getPluginLogic()->importExport()->doImportFile(
+                RequestInput::file('import_file'),
+                array(
+                    'dryRun' => $post->line('dry_run') === '1',
+                    'overwriteExisting' => $post->line('overwrite_existing') === '1',
+                )
+            );
             return $result;
         }
 
@@ -51,8 +62,8 @@ class ABJ_404_Solution_LegacyImportActionHandler {
     public function handleActionImportRedirects(): string {
         $message = "";
 
-        if (ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('action') == 'importRedirects') {
-            if (ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('sanity_404redirected') != '1') {
+        if ((RequestInput::request()->line('action') ?? '') === 'importRedirects') {
+            if (RequestInput::request()->line('sanity_404redirected') !== '1') {
                 return __("Error: You didn't check the I understand checkbox. No importing for you!", '404-solution');
             }
 
@@ -63,11 +74,13 @@ class ABJ_404_Solution_LegacyImportActionHandler {
                 if ($result['last_error'] != '') {
                     $rowsAffected = is_scalar($result['rows_affected']) ? (string)$result['rows_affected'] : '0';
                     $lastErrorJson = json_encode($result['last_error']);
+                    /* translators: %s: the number of records imported. */
                     $message = sprintf(__("Records imported: %s", '404-solution'), esc_html($rowsAffected));
                     $message .= ' ' . __('Error:', '404-solution') . ' ' .
                             wp_kses_post(is_string($lastErrorJson) ? $lastErrorJson : '');
                 } else {
                     $rowsAffected = is_scalar($result['rows_affected']) ? (string)$result['rows_affected'] : '0';
+                    /* translators: %s: the number of records imported. */
                     $message = sprintf(__("Records imported: %s", '404-solution'), esc_html($rowsAffected));
                     if (isset($result['errors']) && is_array($result['errors']) && !empty($result['errors'])) {
                         $issues = array();
@@ -122,11 +135,19 @@ class ABJ_404_Solution_LegacyImportActionHandler {
     }
 
     /**
+     * KD-549: $post is optional because the 4.4.2 admin dispatcher, still in memory while an update replaces the files,
+     * reaches this method through its own handleActionImportFromPlugin() with no argument. That call carries no verified
+     * request, so the import takes the POST source from the same nonce check the dispatcher already ran and reads
+     * nothing before it passes. Delete the fallback with 4.4.2 update support.
+     *
      * @return string Human-readable result message.
      */
-    public function handleActionImportFromPlugin(): string {
-        $source = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'import_source'));
+    public function handleActionImportFromPlugin(?RequestSource $post = null): string {
+        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost(new ABJ_404_Solution_ImportFromPluginHandler($this->parent));
+        if ($post === null) {
+            return '';
+        }
+        $source = $post->line('import_source') ?? '';
 
         if ($source === '') {
             return __('Error: No source plugin specified.', '404-solution');
@@ -146,10 +167,10 @@ class ABJ_404_Solution_LegacyImportActionHandler {
         $issues = $importer->getLastIssues();
         if (!empty($issues)) {
             return sprintf(
-                /* translators: %d = number imported, %s = skipped row issues */
+                /* translators: 1: number imported. 2: skipped row issues. */
                 _n(
-                    '%d redirect imported successfully; skipped row: %s',
-                    '%d redirects imported successfully; skipped rows: %s',
+                    '%1$d redirect imported successfully; skipped row: %2$s',
+                    '%1$d redirects imported successfully; skipped rows: %2$s',
                     count($issues),
                     '404-solution'
                 ),

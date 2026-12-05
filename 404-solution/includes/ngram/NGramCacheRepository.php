@@ -7,21 +7,18 @@ if (!defined('ABSPATH')) {
 /**
  * Repository for the abj404_ngram_cache table.
  *
- * Owns reads (per-page lookup, full-table load with guard, two-range filtered
- * load, count, stats) and writes (REPLACE on store, DELETE on invalidate)
+ * Owns reads (per-page lookup, full-table load with guard, windowed chunk
+ * read, count, stats) and writes (REPLACE on store, DELETE on invalidate)
  * for stored N-gram entries. After every write, calls the coverage policy
  * (lazily resolved to avoid construction-time circular dependency, since
  * the policy can also call back into repository-shaped helpers) so the
  * coverage transient is invalidated in one place.
- *
- * The two-range query strategy in getCachedNGramsFiltered() avoids filesort
- * from ORDER BY ABS() by splitting into ASC and DESC halves and merging via
- * the proximity-merge primitive.
  */
 class ABJ_404_Solution_NGramCacheRepository {
 
     /** Maximum entries to load from N-gram cache to prevent memory exhaustion.
-     * JSON decode of N-gram data is memory-intensive; 1000 entries is safe for 128MB limit. */
+     * JSON decode of N-gram data is memory-intensive; 1000 entries is safe for 128MB limit.
+     * Also the number of rows one windowed chunk read returns. */
     const CACHE_LOAD_LIMIT = 1000;
 
     /** @var ABJ_404_Solution_DatabaseCore */
@@ -30,14 +27,14 @@ class ABJ_404_Solution_NGramCacheRepository {
     /** @var ABJ_404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramSimilarity */
-    private $similarity;
-
     /** @var ABJ_404_Solution_NGramCacheRowDecoder */
     private $rowDecoder;
 
     /** @var callable|null Lazily resolves the NGramCoveragePolicy for write-path invalidation. */
     private $coveragePolicyResolver;
+
+    /** The reason a DELETE that neither confirmed success nor named an error is reported with. */
+    private const UNCONFIRMED_DELETE = 'query did not confirm success.';
 
     /** @var int|null Per-request memoized cache count */
     private $cacheCountMemo = null;
@@ -45,16 +42,16 @@ class ABJ_404_Solution_NGramCacheRepository {
     /**
      * @param ABJ_404_Solution_DatabaseCore|null $dbCore
      * @param ABJ_404_Solution_Logging|null $logging
-     * @param ABJ_404_Solution_NGramSimilarity|null $similarity
      * @param callable|null $coveragePolicyResolver Called on write to fetch the coverage policy. Lazy to break ctor cycle.
+     * @param callable|null $releasedCoveragePolicyResolver The resolver's place through 4.4.2, behind a similarity that
+     *     is no longer passed. A request that runs while the plugin updates can still hold that release's callers, which
+     *     pass the similarity third and the resolver fourth; the resolver is read from whichever of the two slots
+     *     holds a callable, so a released caller's write still invalidates the coverage caches.
      */
-    public function __construct($dbCore = null, $logging = null, $similarity = null, $coveragePolicyResolver = null) {
-        $this->dbCore = $dbCore !== null ? $dbCore : abj_service('db_core');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
-        $this->similarity = $similarity instanceof ABJ_404_Solution_NGramSimilarity
-            ? $similarity
-            : new ABJ_404_Solution_NGramSimilarity();
-        $this->coveragePolicyResolver = $coveragePolicyResolver;
+    public function __construct($dbCore = null, $logging = null, $coveragePolicyResolver = null, $releasedCoveragePolicyResolver = null) {
+        $this->dbCore = $dbCore !== null ? $dbCore : ABJ_404_Solution_ServiceLocator::get('db_core');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->coveragePolicyResolver = is_callable($coveragePolicyResolver) ? $coveragePolicyResolver : $releasedCoveragePolicyResolver;
         $this->rowDecoder = new ABJ_404_Solution_NGramCacheRowDecoder($this->logger);
     }
 
@@ -105,7 +102,7 @@ class ABJ_404_Solution_NGramCacheRepository {
                 $urlNormalized,
                 $ngramJson,
                 $ngramCount,
-                abj_clock()->wpNow(),
+                ABJ_404_Solution_ServiceLocator::clock()->wpNow(),
             ]]
         );
 
@@ -177,7 +174,7 @@ class ABJ_404_Solution_NGramCacheRepository {
      * Get all cached N-grams for similarity queries.
      *
      * Loads entire table into memory; only safe for small caches. Above
-     * CACHE_LOAD_LIMIT (1000) callers should use getCachedNGramsFiltered().
+     * CACHE_LOAD_LIMIT (1000) callers should scan with readWindowChunk().
      *
      * @param string|null $type When non-null, restrict the load to a single
      *        entity type ('post', 'category', 'tag', ...). Null preserves the
@@ -220,97 +217,50 @@ class ABJ_404_Solution_NGramCacheRepository {
     }
 
     /**
-     * Get cached N-grams with database-side range filtering.
+     * Read one chunk of the rows whose ngram_count falls in a window, in
+     * primary-key order, after an optional cursor.
      *
-     * Two-range strategy avoids filesort from ORDER BY ABS(): splits the
-     * query into below-target (DESC) and above-target (ASC), then merges
-     * by proximity to target in PHP.
+     * Returns the URL text instead of the gram JSON: the large-cache scan
+     * tests overlap against url_normalized (see
+     * NGramSimilarity::similarityFromText()), so the JSON column never
+     * leaves the database. Primary-key order needs no sort, and the cursor
+     * makes each statement read at most $window->limit() rows however deep
+     * the scan is. The window bounds, not a sample of it, decide membership:
+     * a caller that reads chunks until a short one has seen every row.
      *
-     * @param ABJ_404_Solution_NGramCountRangeQuery $query The ngram_count window,
-     *        row limit, order target and optional single entity type. A null type
-     *        preserves the all-types scan.
-     * @param ABJ_404_Solution_MatchingTimeBudget|null $budget Request time budget (null = unbounded).
-     * @return array<int, array<string, mixed>>
+     * 'succeeded' is false when the statement failed or timed out. An empty
+     * 'rows' list with 'succeeded' true is the end of the window, so a
+     * failed read is never mistaken for "no more rows".
+     *
+     * @param ABJ_404_Solution_NGramCountRangeQuery $window ngram_count range, chunk size and optional type.
+     * @param array{id: int, type: string}|null $after Cursor: the last row of the previous chunk, or null for the first chunk.
+     * @return array{rows: array<int, mixed>, succeeded: bool}
      */
-    public function getCachedNGramsFiltered(ABJ_404_Solution_NGramCountRangeQuery $query, ?ABJ_404_Solution_MatchingTimeBudget $budget = null) {
+    public function readWindowChunk(ABJ_404_Solution_NGramCountRangeQuery $window, ?array $after = null): array {
         $table = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
-        $limit = $query->limit();
-
-        $halfLimit = (int)ceil($limit / 2);
-
-        $resultsBelow = $this->fetchBelowTarget($table, $query, $halfLimit, 0);
-        $belowCount = count($resultsBelow);
-        $aboveLimit = $limit - $belowCount;
-        $resultsAbove = $this->fetchAboveTarget($table, $query, $aboveLimit, 0);
-        $aboveCount = count($resultsAbove);
-
-        $totalFetched = $belowCount + $aboveCount;
-        // Balance for skewed distributions: if one side hit its cap and the
-        // other has headroom, pull more from the saturated side.
-        if ($totalFetched < $limit && $belowCount === $halfLimit) {
-            $extra = $this->fetchBelowTarget($table, $query, $limit - $totalFetched, $belowCount);
-            $resultsBelow = array_merge($resultsBelow, $extra);
-            $totalFetched = count($resultsBelow) + $aboveCount;
+        $where = "ngram_count >= %d AND ngram_count <= %d";
+        $params = [$window->minCount(), $window->maxCount()];
+        if ($window->type() !== null) {
+            $where .= " AND type = %s";
+            $params[] = $window->type();
         }
-        if ($totalFetched < $limit && $aboveCount === $aboveLimit) {
-            $extra = $this->fetchAboveTarget($table, $query, $limit - $totalFetched, $aboveCount);
-            $resultsAbove = array_merge($resultsAbove, $extra);
+        if ($after !== null) {
+            $where .= " AND (id > %d OR (id = %d AND type > %s))";
+            array_push($params, $after['id'], $after['id'], $after['type']);
         }
+        $params[] = $window->limit();
 
-        $merged = $this->similarity->mergeByProximity($resultsBelow, $resultsAbove, $query->orderTarget(), $limit);
-        return $this->rowDecoder->decodeFilteredRows($merged, $budget);
-    }
-
-    /**
-     * Rows in [minCount, orderTarget], nearest the target first.
-     *
-     * @param string $table
-     * @param ABJ_404_Solution_NGramCountRangeQuery $query
-     * @param int $limit
-     * @param int $offset
-     * @return array<int, mixed>
-     */
-    private function fetchBelowTarget($table, ABJ_404_Solution_NGramCountRangeQuery $query, $limit, $offset) {
-        $type = $query->type();
-        $typeClause = ($type !== null) ? " AND type = %s" : '';
-        $params = ($type !== null)
-            ? [$query->minCount(), $query->orderTarget(), $type, $limit, $offset]
-            : [$query->minCount(), $query->orderTarget(), $limit, $offset];
         $result = $this->dbCore->queryAndGetResults(
-            "SELECT id, url, url_normalized, ngrams, ngram_count
+            "SELECT id, type, url_normalized, ngram_count
              FROM {$table}
-             WHERE ngram_count >= %d AND ngram_count <= %d{$typeClause}
-             ORDER BY ngram_count DESC, id DESC
-             LIMIT %d OFFSET %d",
+             WHERE {$where}
+             ORDER BY id ASC, type ASC
+             LIMIT %d",
             ['query_params' => $params]
         );
-        return isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : [];
-    }
-
-    /**
-     * Rows in (orderTarget, maxCount], nearest the target first.
-     *
-     * @param string $table
-     * @param ABJ_404_Solution_NGramCountRangeQuery $query
-     * @param int $limit
-     * @param int $offset
-     * @return array<int, mixed>
-     */
-    private function fetchAboveTarget($table, ABJ_404_Solution_NGramCountRangeQuery $query, $limit, $offset) {
-        $type = $query->type();
-        $typeClause = ($type !== null) ? " AND type = %s" : '';
-        $params = ($type !== null)
-            ? [$query->orderTarget(), $query->maxCount(), $type, $limit, $offset]
-            : [$query->orderTarget(), $query->maxCount(), $limit, $offset];
-        $result = $this->dbCore->queryAndGetResults(
-            "SELECT id, url, url_normalized, ngrams, ngram_count
-             FROM {$table}
-             WHERE ngram_count > %d AND ngram_count <= %d{$typeClause}
-             ORDER BY ngram_count ASC, id ASC
-             LIMIT %d OFFSET %d",
-            ['query_params' => $params]
-        );
-        return isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : [];
+        $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
+        $rows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : [];
+        return ['rows' => $rows, 'succeeded' => $lastError === '' && $this->querySucceeded($result)];
     }
 
     /**
@@ -321,29 +271,62 @@ class ABJ_404_Solution_NGramCacheRepository {
      * @return bool
      */
     public function invalidatePage($pageId, $type = 'post') {
-        $table = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
-        $queryResult = $this->dbCore->queryAndGetResults(
-            "DELETE FROM {$table} WHERE id = %d AND type = %s",
-            ['query_params' => [(int)$pageId, $type]]
-        );
-
-        $lastError = isset($queryResult['last_error']) && is_string($queryResult['last_error']) ? $queryResult['last_error'] : '';
-        $success = $lastError === '' && $this->querySucceeded($queryResult);
-        if (!$success) {
-            // A DELETE can commit before a false native return. Do not claim
-            // deletion, but clear derived cache state so a committed delete is
-            // not hidden by this request's memo or coverage ratio.
-            $this->cacheCountMemo = null;
-            $this->invalidateCoverageCaches();
-            if ($lastError === '') {
-                $this->logger->warn("N-gram invalidation did not confirm success for page ID {$pageId}.");
-            }
-        } else {
-            $this->cacheCountMemo = null;
-            $this->invalidateCoverageCaches();
+        $error = $this->deleteEntry((int)$pageId, (string)$type)['error'];
+        // A DELETE can commit before a false native return. Do not claim
+        // deletion, but clear derived cache state so a committed delete is
+        // not hidden by this request's coverage ratio.
+        $this->invalidateCoverageCaches();
+        if ($error === self::UNCONFIRMED_DELETE) {
+            $this->logger->warn("N-gram invalidation did not confirm success for page ID {$pageId}.");
         }
+        return $error === '';
+    }
 
-        return $success;
+    /**
+     * Delete one page's n-gram row of one type and report what the database confirmed. This is the one place an
+     * n-gram row is deleted by id; coverage caches are left to the caller, which invalidates them once per page
+     * (invalidatePage) or once per batch (deleteOrphans' callers).
+     *
+     * @return array{error:string, rows_affected:int|null} error is '' only when the DELETE confirmed success.
+     */
+    public function deleteEntry(int $id, string $type): array {
+        $table = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
+        $result = $this->dbCore->queryAndGetResults(
+            "DELETE FROM {$table} WHERE id = %d AND type = %s",
+            ['query_params' => [$id, $type]]
+        );
+        // Cleared whether or not the DELETE confirmed: an unconfirmed one may still have committed.
+        $this->cacheCountMemo = null;
+        return [
+            'error' => ABJ_404_Solution_DatabaseMutationResultValidator::errorOf($result, self::UNCONFIRMED_DELETE),
+            'rows_affected' => ABJ_404_Solution_ExactInteger::read($result['query_rows_affected'] ?? null, 0),
+        ];
+    }
+
+    /**
+     * Delete the orphaned n-gram rows of one type, one DELETE per id. A failed DELETE is counted, not retried; its
+     * error goes through the infrastructure classifier and is logged unless it is a handled server-side issue.
+     * A caller that sees errors > 0 must treat the cache as changed, because an unconfirmed DELETE may have committed.
+     *
+     * @param string $type 'post', 'category' or 'tag'.
+     * @param array<int,int> $ids
+     * @return array{deleted:int, errors:int}
+     */
+    public function deleteOrphans(string $type, array $ids): array {
+        $deleted = 0;
+        $errors = 0;
+        foreach ($ids as $id) {
+            $error = $this->deleteEntry($id, $type)['error'];
+            if ($error === '') {
+                $deleted++;
+                continue;
+            }
+            if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($error)) {
+                $this->logger->errorMessage("Failed to delete orphaned {$type} ngram entry ID {$id}: " . $error);
+            }
+            $errors++;
+        }
+        return ['deleted' => $deleted, 'errors' => $errors];
     }
 
     /**

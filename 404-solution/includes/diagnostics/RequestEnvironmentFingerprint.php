@@ -1,5 +1,10 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PcntlSignals;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -46,29 +51,29 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
         $cacheProbe = $this->timedCacheProbe($cacheProbeKey);
         $cronDue = $this->cronDueEvents();
         $obInventory = function_exists('ob_get_status') ? ob_get_status(true) : array();
-        $rusage = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage();
-        $hostname = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::hostname();
-        $pid = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId();
+        $rusage = PhpRuntime::resourceUsage();
+        $hostname = PhpRuntime::hostname();
+        $pid = PhpRuntime::processId();
 
         return array_merge(self::bootDelta($this->clock->nowFloat()), array(
             'sapi' => PHP_SAPI,
             'hostname' => $hostname !== null
                 ? $hostname
-                : (is_scalar($_SERVER['SERVER_NAME'] ?? null) ? (string)$_SERVER['SERVER_NAME'] : ''),
+                : (RequestInput::server()->line('SERVER_NAME') ?? ''),
             'pid' => $pid,
             'pid_status' => $pid !== null ? 'available'
-                : (ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('getmypid')
+                : (PhpRuntime::isFunctionAvailable('getmypid')
                     ? 'invalid_result' : 'function_unavailable'),
-            'process_token' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken(),
+            'process_token' => ABJ_404_Solution_ProcessIdentity::processToken(),
             // The union across every capability boundary, composed here rather
             // than inside one of them: a host that removed the pcntl or OPcache
             // extension is exactly the host whose report needs to say so, and
             // asking only the main adapter would silently drop five names.
-            'disabled_functions' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::disabledAmong(
+            'disabled_functions' => PhpRuntime::disabledAmong(
                 array_merge(
-                    ABJ_404_Solution_PhpRuntimeCapabilityAdapter::ownedFunctions(),
-                    ABJ_404_Solution_PcntlSignalAdapter::ownedFunctions(),
-                    ABJ_404_Solution_OpcacheAdapter::ownedFunctions()
+                    PhpRuntime::ownedFunctions(),
+                    PcntlSignals::ownedFunctions(),
+                    Opcache::ownedFunctions()
                 )
             ),
             'diagnostic_build_id' => defined('ABJ404_DIAGNOSTIC_BUILD_ID')
@@ -108,8 +113,7 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
      * @return array{request_time_float: float|null, boot_delta_ms: int|null}
      */
     public static function bootDelta(float $nowFloat): array {
-        $requestTimeFloatRaw = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
-        $requestTimeFloat = is_numeric($requestTimeFloatRaw) ? (float)$requestTimeFloatRaw : null;
+        $requestTimeFloat = RequestInput::server()->float('REQUEST_TIME_FLOAT');
         return array(
             'request_time_float' => $requestTimeFloat,
             'boot_delta_ms' => $requestTimeFloat !== null
@@ -275,10 +279,8 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
     private function requestShape(): array {
         $headerBytes = 0;
         $headerCount = 0;
-        foreach ($_SERVER as $key => $value) {
-            if (!is_string($key) || !is_scalar($value)) {
-                continue;
-            }
+        $server = RequestInput::server();
+        foreach ($server->names() as $key) {
             if (strpos($key, 'HTTP_') === 0) {
                 $name = str_replace(' ', '-', ucwords(strtolower(str_replace('_', ' ', substr($key, 5)))));
             } elseif ($key === 'CONTENT_TYPE' || $key === 'CONTENT_LENGTH') {
@@ -286,12 +288,15 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
             } else {
                 continue;
             }
-            $headerBytes += strlen($name . ': ' . (string)$value . "\r\n");
+            $value = $server->literal($key);
+            if ($value === null) {
+                continue;
+            }
+            $headerBytes += strlen($name . ': ' . $value . "\r\n");
             $headerCount++;
         }
 
-        $cookieHeader = is_scalar($_SERVER['HTTP_COOKIE'] ?? null)
-            ? (string)$_SERVER['HTTP_COOKIE'] : '';
+        $cookieHeader = $server->literal('HTTP_COOKIE') ?? '';
         $cookieCount = 0;
         foreach (explode(';', $cookieHeader) as $cookiePair) {
             if (trim($cookiePair) !== '') {

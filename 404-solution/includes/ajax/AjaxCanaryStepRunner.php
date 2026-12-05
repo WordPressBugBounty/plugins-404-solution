@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -37,7 +39,7 @@ if (!defined('ABSPATH')) {
  * out at each one: a shape repeated eleven times is a shape that eventually
  * disagrees with itself.
  *
- * @phpstan-type CanaryStepRequest array{step: string, request_reader: ABJ_404_Solution_RequestInputNormalizer, request_id: string, subpage: string}
+ * @phpstan-type CanaryStepRequest array{step: string, post: RequestSource, request_id: string, subpage: string}
  */
 final class ABJ_404_Solution_AjaxCanaryStepRunner {
 
@@ -64,7 +66,16 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      * scattering them across ten files would hide the very comparison they
      * exist to make (modularity-extraction: over-decomposed family).
      *
-     * @param CanaryStepRequest $stepRequest
+     * A step request without "post" is refused before any step runs. The 4.4.2 canary handler hands the runner the request
+     * reader it retired (under "request_reader") where the current handler hands the verified POST source, and an
+     * ajaxRunCanaryStep request that booted on 4.4.2 loads this class only when its released handler reaches the dispatch,
+     * after the plugin files were swapped. That request holds the released request reader, so there is no verified source to
+     * give a step, and the sized, baseline and interpreting steps read a field from it. The refusal is the 400 error JSON the
+     * released handler's callers understand; the visitor's next request runs entirely on the current handler. One rule for
+     * every step, not a per-step check of what each reads. Delete with 4.4.2 update support: drop the guard and the
+     * "request_reader" arm of the parameter type.
+     *
+     * @param CanaryStepRequest|array{step: string, request_reader: object, request_id: string, subpage: string} $stepRequest
      *        Keyed rather than positional: `step`, `request_id` and `subpage`
      *        are all strings, so positionally any two could be transposed to
      *        produce a type-correct call that probes one thing and labels it
@@ -75,6 +86,9 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      * @return array<string, mixed>
      */
     public static function dispatchStep(array $stepRequest, array &$context): array {
+        if (!array_key_exists('post', $stepRequest)) {
+            ABJ_404_Solution_AjaxRequestContractValidator::refuseReleasedCaller('ajax-run-canary-step-handler');
+        }
         switch ($stepRequest['step']) {
             case ABJ_404_Solution_CanaryLadderStep::CONCURRENT_CONTROL:
             case ABJ_404_Solution_CanaryLadderStep::AUTH_ONLY:
@@ -159,7 +173,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runBaselineControlStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $rawOrdinal = $stepRequest['request_reader']->getPostOrGetSanitize('baselineOrdinal', '0');
+        $rawOrdinal = ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'baselineOrdinal', '0');
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage(
             $context,
             'canary_baseline_control',
@@ -206,7 +220,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_summary',
             static function () use ($subpage) {
                 /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-                $viewReadService = abj_service('view_read_service');
+                $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
                 $counts = $subpage === 'abj404_captured'
                     ? $viewReadService->getCapturedStatusCounts()
                     : $viewReadService->getRedirectStatusCounts();
@@ -223,13 +237,13 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runSizeProbeStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $requestReader = $stepRequest['request_reader'];
+        $post = $stepRequest['post'];
         $options = ABJ_404_Solution_AjaxCanaryPayloadFactory::normalizeSizeProbeOptions(
             $requestId,
-            $requestReader->getPostOrGetSanitize('payloadBytes', ''),
-            $requestReader->getPostOrGetSanitize('payloadVariant', ''),
-            $requestReader->getPostOrGetSanitize('payloadRungPercent', ''),
-            $requestReader->getPostOrGetSanitize('targetBytesSource', '')
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadBytes'),
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadVariant'),
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadRungPercent'),
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'targetBytesSource')
         );
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_size_probe',
             static function () use ($options) {
@@ -250,7 +264,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
     private static function runInertStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
         $bytes = ABJ_404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
-            $stepRequest['request_reader']->getPostOrGetSanitize('payloadBytes', ''));
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'payloadBytes'));
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_inert',
             static function () use ($requestId, $bytes) {
                 return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
@@ -273,7 +287,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
         $requestId = $stepRequest['request_id'];
         $step = $stepRequest['step'];
         $bytes = ABJ_404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
-            $stepRequest['request_reader']->getPostOrGetSanitize('payloadBytes', ''));
+            ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'payloadBytes'));
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_' . $step,
             static function () use ($requestId, $step, $bytes) {
                 $fields = array('compressionMode' => $step);
@@ -423,16 +437,14 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runInterpretStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $requestReader = $stepRequest['request_reader'];
-        // Read AND bounded by the normalizer, so the ceiling reaches the raw
-        // payload before any per-byte normalization does. Why that ordering
-        // matters is on decodeBoundedJsonRequestValue() itself.
-        $parsed = ABJ_404_Solution_RequestInputNormalizer::decodeBoundedJsonRequestValue(array(
-            'name' => 'observations',
-            'max_bytes' => self::MAX_INTERPRETATION_BYTES,
-            'unavailable_label' => 'Interpretation unavailable: observations',
-        ));
-        $realFailed = (string)$requestReader->getPostOrGetSanitize('realRequestFailed', '1') !== '0';
+        $post = $stepRequest['post'];
+        // Read AND bounded by the shared reader, so the ceiling reaches the raw
+        // payload before any per-byte normalization does.
+        $parsed = ABJ_404_Solution_CanaryLadderVerdicts::observationsFromField(
+            $post->json('observations', self::MAX_INTERPRETATION_BYTES),
+            'Interpretation unavailable: observations'
+        );
+        $realFailed = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'realRequestFailed', '1') !== '0';
         $sessionId = self::sessionIdFrom($context);
 
         return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_interpret',

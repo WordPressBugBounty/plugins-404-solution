@@ -59,18 +59,18 @@ class ABJ_404_Solution_SlugChangeHandler {
     public function __construct($contentRepository = null, $redirectsRepository = null, $logging = null, $redirectDelivery = null) {
         $this->contentRepository = $contentRepository;
         $this->redirectsRepository = $redirectsRepository;
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->redirectDelivery = $redirectDelivery;
     }
 
     /** @return mixed */
     private function getContentRepository() {
-        return $this->contentRepository !== null ? $this->contentRepository : abj_service('content_repository');
+        return $this->contentRepository !== null ? $this->contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
     }
 
     /** @return mixed */
     private function getRedirectsRepository() {
-        return $this->redirectsRepository !== null ? $this->redirectsRepository : abj_service('redirects_repository');
+        return $this->redirectsRepository !== null ? $this->redirectsRepository : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
     }
 
     /** @return ABJ_404_Solution_RemovedPostParentResolver */
@@ -139,7 +139,7 @@ class ABJ_404_Solution_SlugChangeHandler {
      */
     public static function getInstance() {
         if (self::$instance == null) {
-            self::$instance = abj_service('slug_change_handler');
+            self::$instance = ABJ_404_Solution_ServiceLocator::get('slug_change_handler');
         }
         return self::$instance;
     }
@@ -149,7 +149,7 @@ class ABJ_404_Solution_SlugChangeHandler {
      * @return void
      */
     static function init() {
-        $me = abj_service('slug_change_handler');
+        $me = ABJ_404_Solution_ServiceLocator::get('slug_change_handler');
         add_action('save_post', array($me, 'save_postHandler'), 10, 3);
         add_action('transition_post_status', array($me, 'postStatusTransitionHandler'), 10, 3);
         add_action('before_delete_post', array($me, 'beforeDeletePostHandler'), 10, 2);
@@ -220,20 +220,13 @@ class ABJ_404_Solution_SlugChangeHandler {
             return;
         }
 
-        // Check if we should create a redirect (respects per-post override from editor)
-        $options = abj_service('options_repository')->getOptions();
-
-        // Check for per-post override from Quick Edit, Classic Editor, or Gutenberg
-        if (class_exists('ABJ_404_Solution_PostEditorIntegration')) {
-            $shouldCreate = ABJ_404_Solution_PostEditorIntegration::shouldCreateRedirect($post_id, $options);
-        } else {
-            // Fallback to global setting if PostEditorIntegration not loaded
-            $shouldCreate = @$options['auto_slugs'] == '1';
-        }
+        // Automatic slug redirects follow the global setting.
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+        $shouldCreate = @$options['auto_slugs'] == '1';
 
         if (!$shouldCreate) {
             $abj404logging->debugMessage(__CLASS__ . "/" . __FUNCTION__ . ": Auto slug redirects off " .
-                "or disabled for this post (skipped) (post ID " . $post_id . ").");
+                "(skipped) (post ID " . $post_id . ").");
             return;
         }
 
@@ -442,7 +435,7 @@ class ABJ_404_Solution_SlugChangeHandler {
      * @return void
      */
     private function redirectRemovedPostToParent($post, int $postId, string $event): void {
-        $options = abj_service('options_repository')->getOptions();
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
         if (!isset($options['auto_trash_redirect']) || $options['auto_trash_redirect'] != '1') {
             return;
         }

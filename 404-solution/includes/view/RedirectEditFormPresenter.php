@@ -87,17 +87,19 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
             $typeLabel = $this->functions->str_replace('{type_label}', esc_html($suggestion['type_label']), $typeLabel);
         }
 
-        $html = $this->readTemplate('editRedirectSuggestionBlock.html');
-        $html = $this->functions->str_replace('{suggestion_label}', esc_html__('Suggested destination', '404-solution'), $html);
-        $html = $this->functions->str_replace('{suggestion_title}', esc_html($suggestion['title']), $html);
-        $html = $this->functions->str_replace('{suggestion_title_attr}', esc_attr($suggestion['title']), $html);
-        $html = $this->functions->str_replace('{suggestion_type_label}', $typeLabel, $html);
-        $html = $this->functions->str_replace('{suggestion_score_bucket}', $bucket, $html);
-        $html = $this->functions->str_replace('{suggestion_score}', esc_html((string)$suggestion['score']), $html);
-        $html = $this->functions->str_replace('{suggestion_id_and_type}', esc_attr($suggestion['id_and_type']), $html);
-        $html = $this->functions->str_replace('{match_text}', esc_html__('match', '404-solution'), $html);
-        $html = $this->functions->str_replace('{accept_label}', esc_html__('Accept Suggestion', '404-solution'), $html);
-        return $this->functions->str_replace('{pick_different_label}', esc_html__('Pick a Different Page', '404-solution'), $html);
+        // One pass (KD-596): the post title is author-supplied data and is not re-scanned for the later tokens.
+        return strtr($this->readTemplate('editRedirectSuggestionBlock.html'), array(
+            '{suggestion_label}' => esc_html__('Suggested destination', '404-solution'),
+            '{suggestion_title}' => esc_html($suggestion['title']),
+            '{suggestion_title_attr}' => esc_attr($suggestion['title']),
+            '{suggestion_type_label}' => $typeLabel,
+            '{suggestion_score_bucket}' => $bucket,
+            '{suggestion_score}' => esc_html((string)$suggestion['score']),
+            '{suggestion_id_and_type}' => esc_attr($suggestion['id_and_type']),
+            '{match_text}' => esc_html__('match', '404-solution'),
+            '{accept_label}' => esc_html__('Accept Suggestion', '404-solution'),
+            '{pick_different_label}' => esc_html__('Pick a Different Page', '404-solution'),
+        ));
     }
 
     /**
@@ -186,6 +188,29 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
     }
 
     /**
+     * Build the notice shown when a POST named redirects but its nonce no longer verifies.
+     *
+     * An admin who left the list open past the nonce lifetime (WordPress keeps a nonce for 24 hours) and
+     * then used Edit or the bulk Edit Redirects action did nothing wrong, so the notice says what
+     * WordPress's own expired-link page says (core's "The link you followed has expired." and
+     * "Please try again.", kept as one sentence pair so a translation reads as one message) and offers the
+     * way back, in the stock warning notice the other dead ends use. WordPress's page itself
+     * (wp_nonce_ays) ends the request with a full-page wp_die(), which cannot be called from the middle
+     * of an admin screen that has already printed its header.
+     *
+     * @param string $backUrl Where the "back to the list" link points.
+     * @param string $backLabel Visible text of that link.
+     * @return string
+     */
+    public function buildExpiredLinkNoticeHtml(string $backUrl, string $backLabel): string {
+        return $this->buildEditScreenNoticeHtml(
+            __('The link you followed has expired. Please try again.', '404-solution'),
+            $backUrl,
+            $backLabel
+        );
+    }
+
+    /**
      * Shared renderer for every edit-screen dead end, so a second one cannot
      * drift into a different shape or a different severity than the first.
      *
@@ -195,10 +220,11 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
      * @return string
      */
     private function buildEditScreenNoticeHtml(string $message, string $backUrl, string $backLabel): string {
-        $html = $this->readTemplate('editRedirectMissingNotice.html');
-        $html = $this->functions->str_replace('{message}', esc_html($message), $html);
-        $html = $this->functions->str_replace('{back_url}', esc_url($backUrl), $html);
-        return $this->functions->str_replace('{back_label}', esc_html($backLabel), $html);
+        return strtr($this->readTemplate('editRedirectMissingNotice.html'), array(
+            '{message}' => esc_html($message),
+            '{back_url}' => esc_url($backUrl),
+            '{back_label}' => esc_html($backLabel),
+        ));
     }
 
     /**
@@ -209,13 +235,17 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
     public function buildUrlRowHtml(string $redirectUrl, string $redirectEngine): string {
         $matchedByNote = '';
         if ($redirectEngine !== '') {
-            $matchedByNote = $this->readTemplate('editRedirectMatchedByNote.html');
-            $matchedByNote = $this->functions->str_replace('{matched_by_label}', esc_html__('Auto-matched by:', '404-solution'), $matchedByNote);
-            $matchedByNote = $this->functions->str_replace('{engine_name}', esc_html($this->engineLabeler->humanize($redirectEngine)), $matchedByNote);
+            $matchedByNote = strtr($this->readTemplate('editRedirectMatchedByNote.html'), array(
+                '{matched_by_label}' => esc_html__('Auto-matched by:', '404-solution'),
+                '{engine_name}' => esc_html($this->engineLabeler->humanize($redirectEngine)),
+            ));
         }
-        $urlBody = $this->readTemplate('editRedirectUrlRowBody.html');
-        $urlBody = $this->functions->str_replace('{url_value}', esc_attr($redirectUrl), $urlBody);
-        $urlBody = $this->functions->str_replace('{matched_by_note}', $matchedByNote, $urlBody);
+        // One pass (KD-596): the redirect URL is the visitor's request and must not pull the note's markup
+        // into the value="..." attribute by spelling {matched_by_note}.
+        $urlBody = strtr($this->readTemplate('editRedirectUrlRowBody.html'), array(
+            '{url_value}' => esc_attr($redirectUrl),
+            '{matched_by_note}' => $matchedByNote,
+        ));
         return $this->buildFieldRowHtml('url', $this->buildRequiredLabel(__('URL', '404-solution')), $urlBody);
     }
 
@@ -304,25 +334,27 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
      * @return string
      */
     public function buildAdvancedOptionsHtml(string $startDate, string $endDate, string $conditionsHtml, bool $isOpen, ?string $queryMode = null, bool $showQueryMode = true): string {
-        $html = $this->readTemplate('editRedirectAdvancedOptions.html');
         $labels = array('default' => __('Routing parameters, pass query (default)', '404-solution'), 'exact' => __('Exact URL, pass query', '404-solution'), 'ignore' => __('Routing parameters, discard query', '404-solution'), 'pass' => __('Path only, pass query', '404-solution'));
-        $html = $this->functions->str_replace('{query_mode_label}', esc_html__('Query strings', '404-solution'), $html);
-        $html = $this->functions->str_replace('{query_mode_hidden}', $showQueryMode ? '' : ' hidden', $html);
-        $html = $this->functions->str_replace('{query_mode_disabled}', $showQueryMode ? '' : ' disabled', $html);
+        // One pass (KD-596): the stored dates and the conditions markup are never re-scanned for tokens.
+        $slots = array(
+            '{query_mode_label}' => esc_html__('Query strings', '404-solution'),
+            '{query_mode_hidden}' => $showQueryMode ? '' : ' hidden',
+            '{query_mode_disabled}' => $showQueryMode ? '' : ' disabled',
+            '{advanced_options_label}' => esc_html__('Advanced Options', '404-solution'),
+            '{open_attr}' => $isOpen ? ' open' : '',
+            '{start_date_label}' => esc_html__('Active From (optional)', '404-solution'),
+            '{start_date_value}' => esc_attr($startDate),
+            '{start_date_help}' => esc_html__('Leave blank to activate immediately', '404-solution'),
+            '{end_date_label}' => esc_html__('Active Until (optional)', '404-solution'),
+            '{end_date_value}' => esc_attr($endDate),
+            '{end_date_help}' => esc_html__('Leave blank to never expire', '404-solution'),
+            '{conditions_section}' => $conditionsHtml,
+        );
         foreach ($labels as $mode => $label) {
-            $html = $this->functions->str_replace('{query_mode_' . $mode . '_label}', esc_html($label), $html);
-            $selected = ($queryMode ?? 'default') === $mode ? ' selected' : '';
-            $html = $this->functions->str_replace('{query_mode_' . $mode . '_selected}', $selected, $html);
+            $slots['{query_mode_' . $mode . '_label}'] = esc_html($label);
+            $slots['{query_mode_' . $mode . '_selected}'] = ($queryMode ?? 'default') === $mode ? ' selected' : '';
         }
-        $html = $this->functions->str_replace('{advanced_options_label}', esc_html__('Advanced Options', '404-solution'), $html);
-        $html = $this->functions->str_replace('{open_attr}', $isOpen ? ' open' : '', $html);
-        $html = $this->functions->str_replace('{start_date_label}', esc_html__('Active From (optional)', '404-solution'), $html);
-        $html = $this->functions->str_replace('{start_date_value}', esc_attr($startDate), $html);
-        $html = $this->functions->str_replace('{start_date_help}', esc_html__('Leave blank to activate immediately', '404-solution'), $html);
-        $html = $this->functions->str_replace('{end_date_label}', esc_html__('Active Until (optional)', '404-solution'), $html);
-        $html = $this->functions->str_replace('{end_date_value}', esc_attr($endDate), $html);
-        $html = $this->functions->str_replace('{end_date_help}', esc_html__('Leave blank to never expire', '404-solution'), $html);
-        return $this->functions->str_replace('{conditions_section}', $conditionsHtml, $html);
+        return strtr($this->readTemplate('editRedirectAdvancedOptions.html'), $slots);
     }
 
     /**

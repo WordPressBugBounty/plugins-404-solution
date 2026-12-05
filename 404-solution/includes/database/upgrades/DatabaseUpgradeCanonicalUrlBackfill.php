@@ -99,17 +99,17 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
 
     /** Drain redirects first, then logsv2, under one fifteen-second deadline. */
     public function continueCanonicalUrlBackfills(): void {
-        $deadline = abj_clock()->nowFloat() + (float)$this->getLogsv2CanonicalUrlBackfillTimeBudgetSec();
+        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + (float)$this->getLogsv2CanonicalUrlBackfillTimeBudgetSec();
         $redirects = $this->runCanonicalUrlBackfill(
             'redirects',
-            max(0.0, $deadline - abj_clock()->nowFloat())
+            max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat())
         );
         if ($redirects['state'] === 'failed') {
             return;
         }
         $logs = $this->runCanonicalUrlBackfill(
             'logsv2',
-            max(0.0, $deadline - abj_clock()->nowFloat())
+            max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat())
         );
         if ($logs['state'] === 'failed') {
             return;
@@ -226,7 +226,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
     }
 
     private function scheduleCanonicalUrlContinuation(): void {
-        $cron = $this->cronScheduler ?? abj_cron_scheduler();
+        $cron = $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler();
         $hook = ABJ_404_Solution_CronScheduler::HOOK_LOGSV2_CANONICAL_BACKFILL;
         if ($cron->nextScheduled($hook) === false && !$cron->scheduleSingle($hook, 60)) {
             $this->logger->warn('Canonical URL backfill continuation could not be scheduled.');
@@ -259,13 +259,13 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             'initial_size' => (int)$this->getCanonicalUrlBackfillChunkSize(),
             'maximum_size' => 20000,
         ));
-        $start = abj_clock()->nowFloat();
+        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $cursor = $this->readCursorOption($cursorOption);
         $wrapped = false;
         $totalUpdated = 0;
 
-        while ((abj_clock()->nowFloat() - $start) < max(0.0, $timeBudgetSec)) {
-            $iterationStart = abj_clock()->nowFloat();
+        while ((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) < max(0.0, $timeBudgetSec)) {
+            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
             $chunkSize = $batchSizer->limit();
             $result = $this->dbCore->queryAndGetResults(
                 "SELECT id FROM " . $tableName .
@@ -303,7 +303,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             $cursor = $lastId;
             $this->writeCursorOption($cursorOption, $cursor);
             $totalUpdated += $rowsAffected;
-            $batchSizer->observe($boundedIds, abj_clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($boundedIds, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
         }
 
         if ($totalUpdated > 0) {
@@ -311,7 +311,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
                 '%s: populated canonical_url on %d rows in %.2fs.',
                 $label,
                 $totalUpdated,
-                abj_clock()->nowFloat() - $start
+                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
         return array('updated' => $totalUpdated, 'failed' => false);

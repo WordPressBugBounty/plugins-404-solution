@@ -26,7 +26,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Invalid --status value. Choose one of: ' . implode(', ', $this->validStatusLabels()));
         }
 
-        $rows = $this->fetchRedirectRows(abj_service('db_core'), $this->statusStringToTypes($status), 2000);
+        $rows = $this->fetchRedirectRows(ABJ_404_Solution_ServiceLocator::get('db_core'), $this->statusStringToTypes($status), 2000);
         if (empty($rows)) {
             return $this->line('No redirects found.');
         }
@@ -50,14 +50,23 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
     /**
      * @param string $from
      * @param string $to
-     * @param int $code
+     * @param string|int $codeText The --code value as typed; a value that is not a supported redirect code is refused, never
+     *     rewritten. An int is a released caller's: see the comment at the check below.
      * @param bool $regex
      * @param array{query_mode?: mixed} $options
      * @return array<string, mixed>
      */
-    public function createRedirect(string $from, string $to, int $code, bool $regex, array $options = array()): array {
+    public function createRedirect(string $from, string $to, $codeText, bool $regex, array $options = array()): array {
         if ($from === '') {
             return $this->error('--from is required.');
+        }
+        // Release 4.4.2's `wp abj404 create` reads --code with (int), so a --code that is not a whole number reaches this
+        // method as 0, and 4.4.2 had no code 0 (it rewrote an unsupported code to 301). The meta-refresh page is a code
+        // now, asked for by typing 0, so a released caller's 0 is a value it could not read: it is refused like any other.
+        // Delete with 4.4.2 update support.
+        if ($codeText === 0) {
+            return $this->error('Redirect code is not supported. Use one of: '
+                . implode(', ', array_merge(ABJ_404_Solution_RedirectCodePolicy::locationCodes(), ABJ_404_Solution_RedirectCodePolicy::terminalCodes())) . '.');
         }
 
         try {
@@ -70,13 +79,12 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             $warnings[] = "--from '{$from}' does not start with '/'. Incoming requests are matched against the path (e.g. /old-page), so this redirect may never fire.";
         }
 
-        $validCodes = array(301, 302, 307, 308, 410, 451);
-        if (!in_array($code, $validCodes, true)) {
-            $warnings[] = 'Invalid redirect code; defaulting to 301. Valid codes: ' . implode(', ', $validCodes);
-            $code = 301;
+        $code = ABJ_404_Solution_RedirectCodePolicy::read($codeText);
+        if ($code === null) {
+            return $this->error(ABJ_404_Solution_RedirectCodePolicy::refusal($codeText), $warnings);
         }
 
-        $isTerminalCode = in_array($code, array(410, 451), true);
+        $isTerminalCode = ABJ_404_Solution_RedirectCodePolicy::isTerminal($code);
         if ($to === '' && !$isTerminalCode) {
             return $this->error('--to is required (omit only when --code is 410 or 451).', $warnings);
         }
@@ -95,7 +103,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
 
         $status = $regex ? (string)ABJ404_STATUS_REGEX : (string)ABJ404_STATUS_MANUAL;
         try {
-            $insertedId = abj_service('redirects_repository')->setupRedirect(
+            $insertedId = ABJ_404_Solution_ServiceLocator::get('redirects_repository')->setupRedirect(
                 ABJ_404_Solution_RedirectSpec::fromArray(array(
                     'fromURL' => $from,
                     'status' => $status,
@@ -111,8 +119,8 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error($e->getMessage(), $warnings);
         }
         if (!$insertedId) {
-            $cycleError = method_exists(abj_service('redirects_repository'), 'getLastWriteError')
-                ? (string)abj_service('redirects_repository')->getLastWriteError() : '';
+            $cycleError = method_exists(ABJ_404_Solution_ServiceLocator::get('redirects_repository'), 'getLastWriteError')
+                ? (string)ABJ_404_Solution_ServiceLocator::get('redirects_repository')->getLastWriteError() : '';
             if ($cycleError !== '') {
                 return $this->error($cycleError, $warnings);
             }
@@ -132,7 +140,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Please provide a redirect ID or source URL.');
         }
 
-        $redirectsRepository = abj_service('redirects_repository');
+        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
         $messages = array();
         if (ctype_digit($idOrUrl)) {
             $id = (int)$idOrUrl;
@@ -176,31 +184,61 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
     }
 
     /**
-     * @param int $count
+     * Permanently delete every live captured, ignored and later row, in LIMIT-bounded batches.
+     *
+     * The operator asked for every one of those rows, so the command keeps deleting batches
+     * (ABJ_404_Solution_BoundedWriteSweep: 1,000 rows, halved after a slow statement) until a batch comes back short.
+     * A table too large for the sweep's time budget is not an error: the rows not reached keep their state, the
+     * message says some remain, and running the command again continues, because the statement matches only live rows
+     * (`disabled = 0`). One DELETE over every captured row would hold its row locks until it finished and be killed
+     * half way by a host's statement limit (KD-510).
+     *
      * @return array<string, mixed>
      */
-    public function purgeCaptured(int $count): array {
-        $deleteResult = abj_service('db_core')->queryAndGetResults(
-            "DELETE FROM `{$this->redirectsTable()}` WHERE status IN ({$this->capturedStatusSql()}) AND disabled = 0"
+    public function purgeCaptured(): array {
+        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
+        // The rows this command deletes, named once for the count snapshot, the DELETE and the count sync.
+        $purgedRows = "status IN ({$this->capturedStatusSql()}) AND disabled = 0";
+        $counts = new ABJ_404_Solution_StatusCountsMutationSync($dbCore);
+        $before = $counts->snapshot($purgedRows);
+
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($dbCore);
+        $purged = $sweep->drain(
+            "DELETE FROM {wp_abj404_redirects} WHERE {$purgedRows} LIMIT %d",
+            array(),
+            'captured entries purge'
         );
+        $deleted = $purged['affected'];
 
-        $deleteError = isset($deleteResult['last_error']) && is_string($deleteResult['last_error']) ? $deleteResult['last_error'] : '';
-        if ($deleteError !== '') {
-            return $this->error('Database error: ' . $deleteError);
-        }
-        if (!array_key_exists('query_succeeded', $deleteResult) || $deleteResult['query_succeeded'] !== true
-                || (array_key_exists('timed_out', $deleteResult) && $deleteResult['timed_out'] !== false)) {
-            return $this->error('Database purge did not confirm success (query_unconfirmed). Deleting captured entries is safe to repeat: '
-                . 'check what remains with `wp abj404 list --status=captured`, then run the purge again.');
-        }
+        // The admin tab badges are cache-only reads, so the rows this purge removed must leave them now, whether the
+        // purge finished, spent its budget or stopped on an error: the delta is measured between two reads of the
+        // same rows, not assumed from the outcome.
+        ABJ_404_Solution_RedirectMutationCompletion::complete(array(
+            'status-count-invalidation' => static function (): void {
+                ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
+            },
+            'count-sync' => static function () use ($counts, $before, $purgedRows): void {
+                $counts->syncSince($before, $purgedRows);
+            },
+        ));
 
-        $deleted = isset($deleteResult['rows_affected']) && is_scalar($deleteResult['rows_affected'])
-            ? (int)$deleteResult['rows_affected']
-            : $count;
+        if ($purged['error'] !== '') {
+            return $this->error('Database error: ' . rtrim($purged['error'], '. ') . '.'
+                . ($deleted > 0 ? " {$deleted} captured 404 entries were purged before it stopped." : '')
+                . ' Deleting captured entries is safe to repeat: check what remains with `wp abj404 list --status=captured`, '
+                . 'then run the purge again.');
+        }
+        if (!$purged['complete']) {
+            return $this->success("Purged {$deleted} captured 404 entries, and more remain. Deleting captured entries is safe to repeat: "
+                . 'run the purge again to remove the rest.');
+        }
         return $this->success("Purged {$deleted} captured 404 entries.");
     }
 
     /**
+     * Report what a visit to the address would get, as the front end would answer it
+     * ({@see ABJ_404_Solution_RedirectForecast}).
+     *
      * @param string $url
      * @return array<string, mixed>
      */
@@ -209,59 +247,42 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Please provide a URL to test. Usage: wp abj404 test <url>');
         }
 
-        $exactResult = $this->findExactRedirectMatch($url);
-        if ($exactResult !== null) {
-            return $exactResult;
+        $forecaster = ABJ_404_Solution_ServiceLocator::get('redirect_forecast');
+        // A process that booted on the release before this one cannot forecast without sending (Delete with 4.4.2 update support).
+        if (!$forecaster->canAnswerInThisRequest()) {
+            return $this->error('The plugin was updated while this command was starting, so the address could not be tested. Run the command again.');
         }
-
-        $regexResult = $this->findRegexRedirectMatch($url);
-        if ($regexResult !== null) {
-            return $regexResult;
+        $forecast = $forecaster->forUrl($url);
+        if ($forecast['reason'] === 'loop') {
+            return $this->line("Redirect refused because it would loop (ID: {$forecast['ruleId']}): {$url} " . "\xE2\x86\x92" . " {$forecast['to']}");
         }
-
-        return $this->line("No redirect found for: {$url}");
-    }
-
-    /**
-     * @param string $url
-     * @return array{type: string, message: string, warnings: array<int, string>, lines: array<int, string>}|null
-     */
-    private function findExactRedirectMatch(string $url) {
-        $exact = abj_service('redirects_repository')->getExistingRedirectForURL($url);
-        if (isset($exact['id']) && (int)(is_scalar($exact['id']) ? $exact['id'] : 0) !== 0) {
-            $dest = isset($exact['final_dest']) && is_scalar($exact['final_dest']) ? (string)$exact['final_dest'] : '';
-            $code = isset($exact['code']) && is_scalar($exact['code']) ? (string)$exact['code'] : '301';
-            $exactId = is_scalar($exact['id']) ? (string)$exact['id'] : '?';
-            return $this->success("Exact match found (ID: {$exactId}): {$url} " . "\xE2\x86\x92" . " {$dest} [{$code}]");
-        }
-        return null;
-    }
-
-    /**
-     * @param string $url
-     * @return array{type: string, message: string, warnings: array<int, string>, lines: array<int, string>}|null
-     */
-    private function findRegexRedirectMatch(string $url) {
-        $f = abj_service('functions');
-        foreach (abj_service('view_read_service')->getRedirectsWithRegEx() as $row) {
-            $pattern = isset($row['url']) && is_scalar($row['url']) ? (string)$row['url'] : '';
-            if ($pattern === '') {
-                continue;
+        if (!$forecast['matched']) {
+            if ($forecast['reason'] === 'ignored') {
+                return $this->line("No redirect found for: {$url} (the address is on the ignore list)");
             }
-            $matches = array();
-            if ($f->regexMatch($pattern, $url, $matches)) {
-                $dest = isset($row['final_dest']) && is_scalar($row['final_dest']) ? (string)$row['final_dest'] : '';
-                $code = isset($row['code']) && is_scalar($row['code']) ? (string)$row['code'] : '301';
-                $id = isset($row['id']) && is_scalar($row['id']) ? (string)$row['id'] : '?';
-                return $this->success("Regex match found (ID: {$id}, pattern: {$pattern}): {$url} " . "\xE2\x86\x92" . " {$dest} [{$code}]");
+            if ($forecast['reason'] === 'served') {
+                return $this->line("No redirect found for: {$url} (WordPress finds a page at this address, so a visit is not redirected)");
             }
+            $customPage = $forecast['to'] !== '' ? "; a visit is sent on to the custom 404 page: {$forecast['to']} [{$forecast['code']}]" : '';
+            return $this->line("No redirect found for: {$url}{$customPage}");
         }
-        return null;
+
+        $labels = array(
+            'stored' => "Exact match found (ID: {$forecast['ruleId']})",
+            'regex' => "Regex match found (ID: {$forecast['ruleId']}, pattern: {$forecast['pattern']})",
+            'canonical' => 'WordPress canonical redirect',
+            'auto' => 'Automatic redirect (a visit would file it)',
+            'wp_guess' => "WordPress's own guess",
+            'page_id' => 'Post ID redirect',
+        );
+        $label = $labels[$forecast['kind']] ?? $forecast['kind'];
+        $destination = $forecast['to'] !== '' ? $forecast['to'] : '(no destination)';
+        return $this->success("{$label}: {$url} " . "\xE2\x86\x92" . " {$destination} [{$forecast['code']}]");
     }
 
     /** @return int */
     private function countCapturedRows(): int {
-        return abj_service('db_core')->queryScalarInt(
+        return ABJ_404_Solution_ServiceLocator::get('db_core')->queryScalarInt(
             "SELECT COUNT(*) AS c FROM `{$this->redirectsTable()}` WHERE status IN ({$this->capturedStatusSql()}) AND disabled = 0"
         );
     }
@@ -353,7 +374,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
     }
 
     private function redirectsTable(): string {
-        return abj_service('db_core')->doTableNameReplacements('{wp_abj404_redirects}');
+        return ABJ_404_Solution_ServiceLocator::get('db_core')->doTableNameReplacements('{wp_abj404_redirects}');
     }
 
     private function capturedStatusSql(): string {

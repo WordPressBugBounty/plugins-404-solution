@@ -44,11 +44,10 @@ class ABJ_404_Solution_Ajax_PrivacyExport {
 
     /** @return void */
     public function handleRequest(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-privacy-export')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-privacy-export', $post)) {
             return;
         }
-
-        abj_service('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
 
         $token = ABJ_404_Solution_FeedbackSiteTokenStore::storedToken();
         if ($token === '') {

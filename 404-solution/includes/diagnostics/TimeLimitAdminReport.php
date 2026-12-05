@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -47,15 +49,15 @@ final class ABJ_404_Solution_TimeLimitAdminReport {
         if (!defined('ABJ404_PP') || !abj404_current_user_is_plugin_admin()) {
             return;
         }
-        if (ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'page')) !== ABJ404_PP
-                || ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'subpage')) === 'abj404_tools') {
+        $query = RequestInput::query();
+        if ($query->line('page') !== ABJ404_PP || $query->line('subpage') === 'abj404_tools') {
             return;
         }
         if (!ABJ_404_Solution_TimeLimitFatalStore::hasUnseen()) {
             return;
         }
-        echo ABJ_404_Solution_TimeLimitReportView::notice(
-            '?page=' . ABJ404_PP . '&subpage=abj404_tools#' . ABJ_404_Solution_TimeLimitReportView::ANCHOR);
+        ABJ_404_Solution_TemplateOutput::emit(ABJ_404_Solution_TimeLimitReportView::notice(
+            '?page=' . ABJ404_PP . '&subpage=abj404_tools#' . ABJ_404_Solution_TimeLimitReportView::ANCHOR));
     }
 
     /**

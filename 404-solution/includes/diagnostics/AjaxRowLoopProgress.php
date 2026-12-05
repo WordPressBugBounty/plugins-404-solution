@@ -119,7 +119,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
         $this->label = substr($label, 0, 64);
         $this->total = max(0, $totalRows);
         $this->interval = max(1, (int)ceil($this->total / self::MAX_PROGRESS_RECORDS));
-        $this->startedAt = abj_clock()->nowFloat();
+        $this->startedAt = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $this->activityStartedAt = $this->startedAt;
         $this->requestId = self::resolveRequestId();
         if ($this->requestId !== '') {
@@ -245,7 +245,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
     }
 
     private static function elapsedMs(float $startedAt): int {
-        return max(0, (int)round((abj_clock()->nowFloat() - $startedAt) * 1000));
+        return max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000));
     }
 
     /**
@@ -259,7 +259,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
      * @return array<string, mixed>
      */
     private function activityFields(int $completedRows, string $phase): array {
-        $sampledAt = abj_clock()->nowFloat();
+        $sampledAt = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $currentHooks = self::currentHookCounts();
         $hookDeltas = array();
         foreach ($currentHooks as $hook => $count) {

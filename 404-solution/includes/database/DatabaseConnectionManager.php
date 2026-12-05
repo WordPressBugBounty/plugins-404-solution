@@ -142,12 +142,13 @@ class ABJ_404_Solution_DatabaseConnectionManager {
     }
 
     /**
-     * The reason a reconnect failed, from the best evidence still readable.
+     * The reason a reconnect failed, from the evidence wpdb's public API keeps.
      *
-     * wpdb::db_connect(false) leaves last_error untouched on a refused
-     * connect and drops its handle, so the mysqli client's own record of the
-     * last connect attempt in this process is the only cause left. A drop-in
-     * that is not mysqli-backed may leave neither, and the text says so.
+     * wpdb::db_connect(false) leaves last_error untouched on a refused connect
+     * and drops its handle, so a reconnect that fails with no last_error has no
+     * readable cause: the database server being down, unreachable, out of
+     * connections or refusing the credentials all look the same from here. The
+     * log line says that instead of reaching into the driver for a guess.
      *
      * @param object $wpdb
      * @return array{error: string, description: string} The raw error text
@@ -159,19 +160,11 @@ class ABJ_404_Solution_DatabaseConnectionManager {
         if ($wpdbError !== '') {
             return array('error' => $wpdbError, 'description' => 'wpdb last_error: ' . $wpdbError);
         }
-        $connectErrno = function_exists('mysqli_connect_errno') ? mysqli_connect_errno() : 0;
-        if ($connectErrno !== 0) {
-            $connectError = function_exists('mysqli_connect_error') ? mysqli_connect_error() : null;
-            $connectError = is_string($connectError) ? trim($connectError) : '';
-            return array(
-                'error' => $connectError,
-                'description' => 'wpdb reported no last_error; last mysqli connect error ' . $connectErrno
-                    . ($connectError !== '' ? ': ' . $connectError : ''),
-            );
-        }
         return array(
             'error' => '',
-            'description' => 'wpdb reported no last_error and the mysqli client recorded no connect error',
+            'description' => 'wpdb reported no last_error: wpdb::db_connect() records no cause for a failed connect, '
+                . 'so a database server that is down, unreachable, out of connections or refusing the credentials '
+                . 'cannot be told apart here',
         );
     }
 

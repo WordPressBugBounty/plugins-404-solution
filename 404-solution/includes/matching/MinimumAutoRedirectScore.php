@@ -18,13 +18,18 @@ if (!defined('ABSPATH')) {
  * same shipped default when the stored value is missing, blank, or not a
  * number, so neither sentence can render with a hole in it.
  *
- * Display-only. The matcher itself reads auto_score through
- * {@see ABJ_404_Solution_MatchRequest::getMinScore()}, which additionally
- * applies the per-engine overrides; those overrides are deliberately not
- * reflected here, because the number being explained to the admin is the
- * global bar they can go and change.
+ * The owner of the global bar for every reader, not only the screens: the
+ * matching engines read it through
+ * {@see ABJ_404_Solution_MatchRequest::getMinScore()} (which additionally
+ * applies the per-engine overrides), the spelling lookup reads it directly,
+ * and the Advanced settings field falls back to it. A reader that did its own
+ * fallback once disagreed with the screens (0 in the engines, "accept
+ * everything" in the spelling lookup, 90 on screen) when the stored value was
+ * missing. The per-engine overrides are deliberately not reflected here,
+ * because the number being explained to the admin is the global bar they can
+ * go and change.
  *
- * // allow-no-test-found: exercised by SimpleModeMatchScoreHelpTextTest
+ * // allow-no-test-found: exercised by SimpleModeMatchScoreHelpTextTest and MinimumAutoRedirectScoreSourceTest
  */
 class ABJ_404_Solution_MinimumAutoRedirectScore {
 

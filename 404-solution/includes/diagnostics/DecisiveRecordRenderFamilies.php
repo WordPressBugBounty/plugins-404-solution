@@ -154,6 +154,16 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
 
         $routineIdentity = array('operation_id', 'operation');
         $routineRequirements = array();
+        // A debug line written at once goes to the shared log writer, which stamps its own time, so the
+        // plugin resolves a timestamp only for a breadcrumb it buffers (LoggingMessageWriter::breadcrumbPrefix()
+        // runs immediately before buffer_append). The timestamp record is therefore promised exactly when a
+        // buffer_append record is present; requiring it on every run failed the debug-on evidence run (KD-620).
+        $routineActivation = array(
+            'timestamp_resolution' => array(
+                'event' => 'routine_log_operation_start',
+                'match' => array('operation' => 'buffer_append'),
+            ),
+        );
         foreach (array('message', 'timestamp_resolution', 'debug_state_resolution') as $operation) {
             foreach (array('start', 'end') as $edge) {
                 $required = $edge === 'end'
@@ -166,7 +176,7 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
                     'required_fields' => $required,
                     'non_empty_fields' => $required,
                     'all_matches' => true,
-                    'activation' => array('always' => true),
+                    'activation' => $routineActivation[$operation] ?? array('always' => true),
                 );
             }
         }

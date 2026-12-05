@@ -56,11 +56,11 @@ class ABJ_404_Solution_StorageOptionContracts {
                 $migration = self::loadMigration($optionName, $version);
                 $migrated = $migration($value);
                 if (!is_array($migrated)) {
-                    throw new RuntimeException('migration returned ' . gettype($migrated) . ', expected array');
+                    throw new RuntimeException('migration returned ' . esc_html(gettype($migrated)) . ', expected array');
                 }
                 $nextVersion = self::readVersion($migrated);
                 if ($nextVersion !== $version + 1) {
-                    throw new RuntimeException('migration advanced from v' . $version . ' to invalid version ' . var_export($nextVersion, true));
+                    throw new RuntimeException('migration advanced from v' . esc_html((string)$version) . ' to invalid version ' . esc_html(var_export($nextVersion, true)));
                 }
                 $value = $migrated;
                 $version = $nextVersion;
@@ -102,7 +102,7 @@ class ABJ_404_Solution_StorageOptionContracts {
         $violations = self::validateCurrentValue($optionName, $value);
         if (!empty($violations)) {
             throw new InvalidArgumentException(
-                'Invalid wp_options storage payload for ' . $optionName . ': ' . implode('; ', $violations)
+                'Invalid wp_options storage payload for ' . esc_html($optionName) . ': ' . esc_html(implode('; ', $violations))
             );
         }
 
@@ -210,12 +210,12 @@ class ABJ_404_Solution_StorageOptionContracts {
         }
 
         if (!is_string($file) || !file_exists($file)) {
-            throw new RuntimeException('missing migration for ' . $optionName . ' v' . $fromVersion . '-to-v' . ($fromVersion + 1));
+            throw new RuntimeException('missing migration for ' . esc_html($optionName) . ' v' . esc_html((string)$fromVersion) . '-to-v' . esc_html((string)($fromVersion + 1)));
         }
 
         $migration = require $file;
         if (!is_callable($migration)) {
-            throw new RuntimeException('migration file is not callable: ' . $file);
+            throw new RuntimeException('migration file is not callable: ' . esc_html($file));
         }
 
         return $migration;

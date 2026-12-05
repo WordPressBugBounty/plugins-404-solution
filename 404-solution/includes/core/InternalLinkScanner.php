@@ -85,8 +85,10 @@ class ABJ_404_Solution_InternalLinkScanner {
                         continue;
                     }
 
-                    // Check if this relative path is a captured 404.
-                    if (!isset($capturedUrls[$relative])) {
+                    // Check if this relative path is a captured 404: the same page, whichever trailing-slash
+                    // spelling or letter case the link or the captured row uses.
+                    $pageKey = ABJ_404_Solution_RedirectPageSpelling::pageKey($relative);
+                    if (!isset($capturedUrls[$pageKey])) {
                         continue;
                     }
 
@@ -94,7 +96,7 @@ class ABJ_404_Solution_InternalLinkScanner {
                         'post_id'    => $postId,
                         'post_title' => $postTitle,
                         'broken_url' => $relative,
-                        'hit_count'  => $capturedUrls[$relative],
+                        'hit_count'  => $capturedUrls[$pageKey],
                     );
                 }
             }
@@ -125,7 +127,7 @@ class ABJ_404_Solution_InternalLinkScanner {
      * @return array{complete:bool,progressed:bool,failure?:string}
      */
     public function runMaintenanceScan(string $passId, float $deadline): array {
-        if (abj_clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
         $stored = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
         if ($stored['status'] === 'failed') { return $this->maintenanceFailure('Internal link build read failed'); }
         $build = ['pass_id' => $passId, 'after_id' => 0, 'results' => []];
@@ -147,7 +149,7 @@ class ABJ_404_Solution_InternalLinkScanner {
             $posts = $this->maintenancePosts($build['after_id']);
             if ($posts === null) { return $this->maintenanceFailure('Internal link post read failed'); }
             foreach ($posts as $post) {
-                if ($processed > 0 && abj_clock()->nowFloat() >= $deadline) { break; }
+                if ($processed > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
                 $build['pending_post'] = $this->maintenancePostSnapshot($post);
                 $finished = $this->maintenancePostChunk($build['pending_post'], $build['results'], $deadline);
                 if ($finished === null) { return $this->maintenanceFailure('Internal link redirect read failed'); }
@@ -222,7 +224,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         global $wpdb;
         $table = $wpdb->posts;
         if (!is_string($table) || preg_match('/\A[A-Za-z0-9_]+\z/D', $table) !== 1) { return null; }
-        $result = abj_service('db_core')->queryAndGetResults(
+        $result = ABJ_404_Solution_ServiceLocator::get('db_core')->queryAndGetResults(
             "SELECT ID, post_title, post_content FROM `" . $table . "` WHERE ID > %d AND post_status = 'publish'"
                 . " AND post_type IN ('post','page') ORDER BY ID ASC LIMIT %d",
             ['query_params' => [$afterId, self::MAINTENANCE_PAGE_SIZE]]
@@ -263,7 +265,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         $offset = 0;
         $total = count($post['hrefs']);
         while ($offset < $total) {
-            if ($offset > 0 && abj_clock()->nowFloat() >= $deadline) { break; }
+            if ($offset > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
             $hrefs = array_slice($post['hrefs'], $offset, self::MAINTENANCE_PAGE_SIZE);
             $matches = $this->maintenanceCapturedUrls(array_values(array_unique($hrefs)));
             if ($matches === null) { return null; }
@@ -284,12 +286,22 @@ class ABJ_404_Solution_InternalLinkScanner {
      * @return array<int,string>|null
      */
     private function maintenanceCapturedUrls(array $urls): ?array {
-        $parts = array_fill(0, count($urls), 'SELECT %s AS url');
-        $exact = ABJ_404_Solution_StoredValueMatch::equals('r.url', 'candidate.url');
-        $sql = 'SELECT candidate.url FROM (' . implode(' UNION ALL ', $parts) . ') candidate WHERE EXISTS ('
-            . 'SELECT 1 FROM {wp_abj404_redirects} r WHERE r.url = candidate.url AND ' . $exact
-            . ' AND r.status = %d AND r.disabled = 0)';
-        $result = abj_service('db_core')->queryAndGetResults($sql, ['query_params' => array_merge($urls, [intval(ABJ404_STATUS_CAPTURED)])]);
+        $parts = array_fill(0, count($urls), 'SELECT %s AS url, %s AS twin');
+        $candidateParams = [];
+        foreach ($urls as $url) {
+            array_push($candidateParams, $url, ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url));
+        }
+        // A link to "/CASE/" reaches the same missing page as a captured "/Case": neither letter case nor the
+        // trailing slash makes a different URL (the redirect lookup agrees). The plain IN list is the index
+        // prefilter; the byte compare keeps the rows that differ from either spelling at most in letter case.
+        $exact = ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.url')
+            . ' OR ' . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.twin');
+        $match = sprintf(
+            'SELECT 1 FROM {wp_abj404_redirects} r WHERE r.url IN (candidate.url, candidate.twin) AND (%s) AND r.status = %%d AND r.disabled = 0 LIMIT 1',
+            $exact
+        );
+        $sql = 'SELECT candidate.url FROM (' . implode(' UNION ALL ', $parts) . ') candidate WHERE EXISTS (' . $match . ')';
+        $result = ABJ_404_Solution_ServiceLocator::get('db_core')->queryAndGetResults($sql, ['query_params' => array_merge($candidateParams, [intval(ABJ404_STATUS_CAPTURED)])]);
         if (!$this->maintenanceQuerySucceeded($result)) { return null; }
         $found = [];
         foreach ($result['rows'] as $row) {
@@ -322,47 +334,27 @@ class ABJ_404_Solution_InternalLinkScanner {
     /**
      * Build a map of captured-404 URLs to their hit counts from the redirects table.
      *
-     * @return array<string, int>  Keyed by relative URL, value = hit count estimate.
+     * @return array<string, int>  Keyed by RedirectPageSpelling::pageKey() of the relative URL (one key per page,
+     *         whatever its trailing slash or letter case), value = hit count estimate.
      */
     private function getCapturedUrlSet(): array {
-        global $wpdb;
-
+        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
         $capturedStatus = intval(ABJ404_STATUS_CAPTURED);
-
-        // Use the plugin's DatabaseCore if available, otherwise fall back to strtolower prefix.
-        $dbCore = null;
-        if (class_exists('ABJ_404_Solution_DatabaseCore')) {
-            $dbCore = abj_service('db_core');
-            $redirectsTable = $dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        } else {
-            $redirectsTable = strtolower($wpdb->prefix) . 'abj404_redirects';
-        }
 
         $urlSet = array();
         $pageSize = self::CAPTURED_URL_PAGE_SIZE;
         $offset = 0;
 
         while (true) {
-            $sql = "SELECT `url` FROM `{$redirectsTable}` WHERE `status` = %d AND `disabled` = 0 "
-                . "ORDER BY `id` ASC LIMIT %d OFFSET %d";
-
-            if ($dbCore !== null) {
-                $result = $dbCore->queryAndGetResults($sql, array(
-                    'query_params' => array($capturedStatus, $pageSize, $offset),
-                ));
-                if (!empty($result['timed_out']) ||
-                    (isset($result['last_error']) && $result['last_error'] != '')) {
-                    return $urlSet;
-                }
-                $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
-            } else {
-                $prepared = $wpdb->prepare($sql, $capturedStatus, $pageSize, $offset);
-                // DAO-bypass-approved: Test-environment fallback. Primary path goes through queryAndGetResults above.
-                $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
-                if (!is_array($rows)) {
-                    return $urlSet;
-                }
+            $result = $dbCore->queryAndGetResults(
+                "SELECT `url` FROM `{wp_abj404_redirects}` WHERE `status` = %d AND `disabled` = 0 ORDER BY `id` ASC LIMIT %d OFFSET %d",
+                array('query_params' => array($capturedStatus, $pageSize, $offset))
+            );
+            if (!empty($result['timed_out']) ||
+                (isset($result['last_error']) && $result['last_error'] != '')) {
+                return $urlSet;
             }
+            $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
 
             if (count($rows) === 0) {
                 return $urlSet;
@@ -374,7 +366,7 @@ class ABJ_404_Solution_InternalLinkScanner {
                 }
                 $url = (string)$row['url'];
                 if ($url !== '') {
-                    $urlSet[$url] = 0;
+                    $urlSet[ABJ_404_Solution_RedirectPageSpelling::pageKey($url)] = 0;
                 }
             }
 

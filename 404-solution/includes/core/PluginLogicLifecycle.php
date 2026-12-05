@@ -11,11 +11,6 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_PluginLogicLifecycle {
 
-    /** Remove cron jobs. @return void */
-    static function doUnregisterCrons(): void {
-        abj_cron_scheduler()->clearRegisteredHooks();
-    }
-
     /**
      * Create database tables. Register crons. etc.
      *
@@ -31,7 +26,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             update_site_option('abj404_pending_network_activation', $sites);
             update_site_option('abj404_network_activation_total', count($sites));
 
-            abj_cron_scheduler()->scheduleSingle(
+            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
                 ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION
             );
 
@@ -47,11 +42,10 @@ class ABJ_404_Solution_PluginLogicLifecycle {
                         dirname(__DIR__) . '/html/networkActivationNotice.html',
                         false
                     );
-                    echo str_replace(
-                        array('{completed}', '{total}'),
-                        array(esc_html((string)$completed), esc_html((string)$total)),
-                        $template
-                    );
+                    echo wp_kses_post(strtr($template, array(
+                        '{completed}' => esc_html((string)$completed),
+                        '{total}' => esc_html((string)$total),
+                    )));
                 }
             });
         } else {
@@ -69,14 +63,14 @@ class ABJ_404_Solution_PluginLogicLifecycle {
         // left over from an earlier deactivation must not survive into this
         // activation and outvote the next one.
         delete_option(ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES);
-        $upgradesEtc = abj_service('database_upgrades');
+        $upgradesEtc = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
         $upgradesEtc->components()->bootstrapUpgrade()->createDatabaseTables();
 
         $upgradesEtc->components()->selfHealUpgrade()->runSelfHealPrologue();
 
         self::doRegisterCrons();
 
-        abj_service('version_upgrade')->stampDbVersion();
+        ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
     }
 
     /**
@@ -105,7 +99,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             $errorLine = '404 Solution: Network activation failed for site ' . $blog_id_int .
                 ': ' . $e->getMessage() . '. Remaining sites=' . $remaining .
                 '. Action: skipping this site, continuing with next.';
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->errorMessage($errorLine, $e);
             }
@@ -115,7 +109,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
         update_site_option('abj404_pending_network_activation', $pending);
 
         if (!empty($pending)) {
-            abj_cron_scheduler()->scheduleSingle(
+            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
                 ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION,
                 10
             );
@@ -145,7 +139,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             try {
                 self::activateSingleSite();
             } catch (\Throwable $e) {
-                $logger = abj_service('logging');
+                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
                 if ($logger !== null && method_exists($logger, 'warn')) {
                     $logger->warn(sprintf(
                         '404 Solution: subsite activation failed for blog_id=%d: %s',
@@ -180,7 +174,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             try {
                 self::activateSingleSite();
             } catch (\Throwable $e) {
-                $logger = abj_service('logging');
+                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
                 if ($logger !== null && method_exists($logger, 'warn')) {
                     $logger->warn(sprintf(
                         '404 Solution: subsite activation failed for blog_id=%d: %s',
@@ -201,170 +195,49 @@ class ABJ_404_Solution_PluginLogicLifecycle {
      * @return void
      */
     static function runOnPluginDeactivation(bool $network_wide = false): void {
-        if (is_multisite() && $network_wide) {
-            $sites = get_sites(array('fields' => 'ids', 'number' => 0));
-
-            foreach ($sites as $blog_id) {
-                switch_to_blog($blog_id);
-                self::deactivateSingleSite();
-                restore_current_blog();
-            }
-        } else {
-            self::deactivateSingleSite();
+        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        if ($runtime !== null) {
+            $runtime->clearVolatile($network_wide);
+            $outbox = $runtime->outbox();
+            add_action('shutdown', static function () use ($network_wide, $outbox): void {
+                self::finishReportDelivery($network_wide, $outbox);
+            }, PHP_INT_MAX, 0);
         }
     }
 
     /**
-     * Deactivate plugin for a single site.
-     * @return void
+     * The survey AJAX request is deferred. After the deactivation redirect
+     * this is the last request that still has the plugin's sending job loaded.
      */
-    private static function deactivateSingleSite(): void {
-        self::doUnregisterCrons();
-    }
-
-    /**
-     * Clean up when a blog is deleted in multisite.
-     *
-     * @global wpdb $wpdb WordPress database object
-     * @param int $blog_id Blog ID being deleted
-     * @param bool $drop Whether to drop the tables
-     * @return void
-     */
-    static function deleteBlogData($blog_id, $drop = false): void {
-        // CRON GUARD: refuse cron context as a structural backstop so
-        // CronReachableDestructiveSqlLintTest can prove the DROP TABLE below
-        // is never reachable from a daily cron tick.
-        if (function_exists('wp_doing_cron') && wp_doing_cron()) {
-            return;
-        }
-
-        if ($drop) {
-            switch_to_blog($blog_id);
-
-            global $wpdb;
-            $dbCore = abj_service('db_core');
-            $prefix = $dbCore->tableNameResolver()->getLowercasePrefix();
-
-            foreach (self::pluginTablesUnderPrefix($prefix) as $tblName) {
-                // DAO-bypass-approved: deleteBlogData(), DDL drop during blog teardown
-                ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "DROP TABLE IF EXISTS `{$tblName}`");
+    private static function finishReportDelivery(
+        bool $networkWide,
+        \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox $outbox
+    ): void {
+        try {
+            try {
+                $option = ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES;
+                $prefs = $networkWide ? ABJ_404_Solution_OptionShapeRead::networkArrayValue($option)
+                    : ABJ_404_Solution_OptionShapeRead::arrayValue($option);
+                if (is_array($prefs) && ($prefs['send_feedback'] ?? false) === true) {
+                    ABJ_404_Solution_ResponseDetach::detach();
+                    $outbox->drain();
+                }
+            } finally {
+                // The package can rearm on shutdown even when no attempt ran.
+                // The inactive site keeps the rows, and can retry on reactivation.
+                ABJ_404_Solution_ServiceLocator::cronScheduler()->clearHook(ABJ_404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT);
             }
-
-            $plugin_options = array(
-                'abj404_settings',
-                'abj404_db_version',
-                'abj404_migrated_to_relative_paths',
-                'abj404_migration_results',
-                'abj404_ngram_cache_initialized',
-                'abj404_ngram_rebuild_offset',
-                'abj404_ngram_usage_stats',
-                'abj404_installed_time',
-                'abj404_user_feedback',
-                'abj404_uninstall_preferences',
-                ABJ_404_Solution_SchemaHighWaterMark::OPTION
+        } catch (Throwable $failure) {
+            ABJ_404_Solution_FeedbackTransportLog::log(
+                'warn', 'abj404_transport: deactivation report drain failed (deactivation_drain_failed; '
+                    . get_class($failure) . ' code ' . $failure->getCode() . ').'
             );
-
-            foreach ($plugin_options as $option) {
-                delete_option($option);
-            }
-
-            // DAO-bypass-approved: deleteBlogData() runs wp_options cleanup during blog teardown
-            ABJ_404_Solution_DatabaseDriverCall::query($wpdb,
-                // DAO-bypass-approved: prepare() argument to the query above
-                $wpdb->prepare(
-                    "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-                    $wpdb->esc_like('abj404_sync_') . '%'
-                )
-            );
-
-            $cron_hooks = array(
-                'abj404_cleanupCronAction',
-                'abj404_updateLogsHitsTableAction',
-                'abj404_updatePermalinkCacheAction',
-                'abj404_rebuild_ngram_cache_hook',
-                'abj404_rebuildViewDone',
-                'abj404_gsc_fetch_cron',
-                'abj404_gsc_background_refresh',
-                'abj404_send_digest',
-                'abj404_logsv2_canonical_backfill',
-                'abj404_redirects_denorm_backfill',
-                'abj404_redirects_denorm_reconcile_resume',
-                'abj404_redirects_sort_key_backfill',
-                'abj404_send_queued_report',
-                'abj404_repair_collations',
-                'abj404_legacy_page_recovery',
-                'abj404_logsv2_min_log_id_backfill',
-            );
-
-            foreach ($cron_hooks as $hook) {
-                abj_cron_scheduler()->clearHook($hook);
-            }
-
-            $legacy_hooks = array(
-                'abj404_duplicateCronAction',
-                'abj404_updatePermalinkCache',
-                'abj404_cleanupCron',
-                'removeDuplicatesCron',
-                'deleteOldRedirectsCron',
-            );
-
-            foreach ($legacy_hooks as $hook) {
-                abj_cron_scheduler()->clearHook($hook);
-            }
-
-            restore_current_blog();
         }
-    }
-
-    /**
-     * wpmu_drop_tables filter (WordPress 5.1+): add the deleted site's plugin
-     * tables to the tables core drops when it uninitializes the site, so
-     * they leave with the site's own tables and its options table.
-     *
-     * @param mixed $tables Table names core is about to drop.
-     * @param mixed $siteId Id of the site being deleted.
-     * @return array<int,mixed>
-     */
-    static function addPluginTablesToDrop($tables, $siteId): array {
-        global $wpdb;
-        $tables = is_array($tables) ? array_values($tables) : array();
-        $blogId = ABJ_404_Solution_ExactInteger::read($siteId, 1);
-        if ($blogId === null) {
-            return $tables;
-        }
-        // Plugin tables are created under the lowercased prefix (see
-        // DatabaseTableNameResolver::getLowercasePrefix()).
-        return array_merge($tables, self::pluginTablesUnderPrefix(strtolower($wpdb->get_blog_prefix($blogId))));
-    }
-
-    /**
-     * Every plugin table that exists under one site's table prefix, found
-     * by asking the database so a table added in any release is included.
-     *
-     * @param string $prefix A site's lowercased table prefix, e.g. wp_3_.
-     * @return array<int,string>
-     */
-    private static function pluginTablesUnderPrefix(string $prefix): array {
-        global $wpdb;
-        // DAO-bypass-approved: site teardown, discovering the site's plugin tables by prefix
-        $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb,
-            // DAO-bypass-approved: prepare() argument to the get_results above
-            $wpdb->prepare("SHOW TABLES LIKE %s", $wpdb->esc_like($prefix . 'abj404_') . '%'),
-            ARRAY_N
-        );
-        $tables = array();
-        foreach (is_array($rows) ? $rows : array() as $row) {
-            $name = is_array($row) && isset($row[0]) && is_string($row[0]) ? $row[0] : '';
-            if (preg_match('/^[a-zA-Z0-9_]+$/', $name) && strpos($name, $prefix . 'abj404_') === 0) {
-                $tables[] = $name;
-            }
-        }
-        return $tables;
     }
 
     /** @return void */
     static function doRegisterCrons(): void {
-        $scheduler = abj_cron_scheduler();
+        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
         $scheduler->scheduleDailyInWindowIfMissing(ABJ_404_Solution_CronScheduler::HOOK_CLEANUP, 0, 5);
         $scheduler->scheduleDailyInWindowIfMissing(ABJ_404_Solution_CronScheduler::HOOK_GSC_FETCH, 1, 4);
     }

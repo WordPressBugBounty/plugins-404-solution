@@ -55,7 +55,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
         $this->presenter()->present($this->redirectService()->createRedirect(
             isset($assocArgs['from']) ? trim((string)$assocArgs['from']) : '',
             isset($assocArgs['to']) ? trim((string)$assocArgs['to']) : '',
-            isset($assocArgs['code']) ? (int)$assocArgs['code'] : 301,
+            $this->assocString($assocArgs, 'code', '301'),
             isset($assocArgs['regex']),
             array('query_mode' => $assocArgs['query-mode'] ?? null)
         ));
@@ -163,7 +163,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
             "This will permanently delete {$count} captured 404 entr" . ($count === 1 ? 'y' : 'ies') . '. Continue?',
             $assocArgs
         );
-        $this->presenter()->present($this->redirectService()->purgeCaptured($count));
+        $this->presenter()->present($this->redirectService()->purgeCaptured());
     }
 
     /**
@@ -215,32 +215,45 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
             return;
         }
 
-        $dbCore = abj_service('db_core');
-        $contentRepository = abj_service('content_repository');
+        $contentRepository = ABJ_404_Solution_ServiceLocator::get('content_repository');
         $flushed = array();
+        $failed = array();
 
         if ($type === 'spelling' || $type === 'all') {
-            $contentRepository->deleteSpellingCache();
-            $flushed[] = 'spelling';
+            $error = $contentRepository->deleteSpellingCache();
+            if ($error === '') {
+                $flushed[] = 'spelling';
+            } else {
+                $failed[] = 'spelling (' . $error . ')';
+            }
         }
 
         if ($type === 'permalink' || $type === 'all') {
-            $contentRepository->truncatePermalinkCacheTable();
-            $flushed[] = 'permalink';
+            $error = $contentRepository->truncatePermalinkCacheTable();
+            if ($error === '') {
+                $flushed[] = 'permalink';
+            } else {
+                $failed[] = 'permalink (' . $error . ')';
+            }
         }
 
         if ($type === 'ngram' || $type === 'all') {
-            $ngramTable = $dbCore->doTableNameReplacements('{wp_abj404_ngram_cache}');
-            $dbCore->queryAndGetResults(
-                "TRUNCATE TABLE `{$ngramTable}`",
-                array('skip_repair' => true)
-            );
-            delete_option('abj404_ngram_cache_initialized');
-            delete_option(ABJ_404_Solution_NGramRebuildProgressState::OPTION_REBUILD_PAGE_ID);
-            delete_option('abj404_ngram_rebuild_offset');
-            $flushed[] = 'ngram';
+            $error = ABJ_404_Solution_ServiceLocator::get('ngram_cache_emptier')->emptyCache();
+            if ($error === '') {
+                // The table is empty, so nothing is built and no walk is part way through. A refusal leaves the
+                // rows, and the records that describe them stay as they are.
+                (new ABJ_404_Solution_NGramRebuildProgressState(new ABJ_404_Solution_NGramNetworkOptionStore()))->markEmpty();
+                $flushed[] = 'ngram';
+            } else {
+                $failed[] = 'ngram (' . $error . ')';
+            }
         }
 
+        if ($failed !== array()) {
+            $this->presenter()->present(array('type' => 'error', 'message' => 'Could not flush caches: '
+                . implode(', ', $failed) . ($flushed === array() ? '' : '. Flushed: ' . implode(', ', $flushed))));
+            return;
+        }
         $this->presenter()->present(array('type' => 'success', 'message' => 'Flushed caches: ' . implode(', ', $flushed)));
     }
 

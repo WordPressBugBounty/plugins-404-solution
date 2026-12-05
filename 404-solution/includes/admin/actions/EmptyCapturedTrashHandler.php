@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -30,8 +32,9 @@ class ABJ_404_Solution_EmptyCapturedTrashHandler implements ABJ_404_Solution_Adm
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $this->parent->doEmptyTrash('abj404_captured');
-        return __('All trashed URLs have been deleted!', '404-solution');
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. This handler does not read it. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        return ABJ_404_Solution_EmptyTrashMessage::describe($this->parent->doEmptyTrash('abj404_captured'));
     }
 }

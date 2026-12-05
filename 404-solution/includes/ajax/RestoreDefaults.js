@@ -1,7 +1,7 @@
 /**
  * Restore Defaults Handler
  * Confirms with the admin, then calls the AJAX endpoint that overwrites
- * abj404_settings with PluginLogic::getDefaultOptions().
+ * abj404_settings with PluginLogicDefaults::defaults().
  */
 
 (function($) {

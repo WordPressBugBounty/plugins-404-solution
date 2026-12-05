@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -20,7 +22,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
      */
     public function renderSuggestionsHTML(array $suggestionsPacket, string $requestedURL = '',
             ?array $options = null, bool $adminDebugModal = false): string {
-        $options = $options ?? abj_service('options_repository')->getOptions(true);
+        $options = $options ?? ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         $permalinkSuggestions = isset($suggestionsPacket[0]) ? (array)$suggestionsPacket[0] : [];
         $rowType = isset($suggestionsPacket[1]) && is_string($suggestionsPacket[1])
@@ -29,7 +31,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
         $showExtraAdminData = $this->shouldShowAdminData();
         $adminDebugPresenter = new ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter();
         $extraDataById = ($showExtraAdminData && $adminDebugModal)
-            ? $adminDebugPresenter->collectExtraData($permalinkSuggestions, abj_service('view_read_service'), abj_service('functions'))
+            ? $adminDebugPresenter->collectExtraData($permalinkSuggestions, ABJ_404_Solution_ServiceLocator::get('view_read_service'), ABJ_404_Solution_ServiceLocator::get('functions'))
             : [];
         $adminDebugData = [];
 
@@ -71,8 +73,8 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
         $body = '';
         $displayed = 0;
         $bestScore = 0.0;
-        $currentSlug = $this->currentSlug(abj_service('plugin_logic'), abj_service('functions'));
-        $commentPartRaw = abj_service('not_found_response')->getCommentPartAndQueryPartOfRequest();
+        $currentSlug = $this->currentSlug(ABJ_404_Solution_ServiceLocator::get('plugin_logic'), ABJ_404_Solution_ServiceLocator::get('functions'));
+        $commentPartRaw = ABJ_404_Solution_ServiceLocator::get('not_found_response')->getCommentPartAndQueryPartOfRequest();
         $commentPartAndQueryPart = is_string($commentPartRaw) ? $commentPartRaw : '';
 
         foreach ($permalinkSuggestions as $idAndType => $linkScore) {
@@ -141,7 +143,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
 
         return array('html' => $this->fillTemplate('shortcodeSuggestionRow.html', array(
             'entry_before' => wp_kses_post($this->optionString($options, 'suggest_entrybefore')),
-            'href' => esc_url($permLink . $commentPartAndQueryPart),
+            'href' => esc_url(ABJ_404_Solution_DestinationUrlSuffix::appendRequestSuffix($permLink, $commentPartAndQueryPart)),
             'title_attr' => esc_attr($permTitle),
             'title_text' => esc_attr($permTitle),
             'score_html' => $scoreHtml,
@@ -279,8 +281,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
      * @return string
      */
     private function noscriptSuggestUrl(): string {
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-            ? wp_unslash($_SERVER['REQUEST_URI']) : '';
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         return esc_url(add_query_arg(ABJ_404_Solution_QueryStringHelper::SUGGEST_OPT_IN_QUERY_ARG, '1', $requestUri));
     }
 
@@ -291,7 +292,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
         if (!is_user_logged_in()) {
             return false;
         }
-        $policy = abj_service('admin_access_policy');
+        $policy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
         return is_object($policy)
             && method_exists($policy, 'isPluginAdmin')
             && (bool)$policy->isPluginAdmin();
@@ -327,7 +328,8 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
      * @return string
      */
     private function currentSlug($abj404logic, $functions): string {
-        if (!isset($_SERVER['REQUEST_URI']) || !is_string($_SERVER['REQUEST_URI']) ||
+        $rawRequestUri = RequestInput::server()->literal('REQUEST_URI');
+        if ($rawRequestUri === null ||
                 !is_object($abj404logic) || !is_object($functions) ||
                 !method_exists($abj404logic, 'urlNormalization') || !method_exists($functions, 'regexReplace')) {
             return '';
@@ -336,7 +338,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
         if (!is_object($normalizer) || !method_exists($normalizer, 'removeHomeDirectory')) {
             return '';
         }
-        $requestUri = abj_service('sanitizer')->normalizeUrlString($_SERVER['REQUEST_URI']);
+        $requestUri = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawRequestUri);
         $slugWithHome = $functions->regexReplace('\?.*', '', $requestUri);
         return is_string($slugWithHome) ? $normalizer->removeHomeDirectory($slugWithHome) : '';
     }
@@ -359,26 +361,28 @@ class ABJ_404_Solution_ShortcodeSuggestionsPresenter {
      * @return string
      */
     private function replaceSuggestionTemplateToken(string $template, string $tokenNameWithoutBraces, string $replacement): string {
-        return str_replace(
-            array('{' . $tokenNameWithoutBraces . '}', $tokenNameWithoutBraces),
-            $replacement,
-            $template
-        );
+        return strtr($template, array(
+            '{' . $tokenNameWithoutBraces . '}' => $replacement,
+            $tokenNameWithoutBraces => $replacement,
+        ));
     }
 
     /**
+     * Fill an HTML template in ONE pass: a value is inserted verbatim and never searched for another
+     * placeholder, so a requested URL that spells "{before}" cannot pull the site's markup into the
+     * data-requested-url attribute (KD-596). A slot filled with markup that has its own placeholders is
+     * rendered by its own fillTemplate() call first.
+     *
      * @param string $name
      * @param array<string, string> $vars
      * @return string
      */
     private function fillTemplate(string $name, array $vars): string {
         $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
-        $search = [];
-        $replace = [];
+        $slots = [];
         foreach ($vars as $key => $value) {
-            $search[] = '{' . $key . '}';
-            $replace[] = $value;
+            $slots['{' . $key . '}'] = $value;
         }
-        return str_replace($search, $replace, $template);
+        return $slots === [] ? $template : strtr($template, $slots);
     }
 }

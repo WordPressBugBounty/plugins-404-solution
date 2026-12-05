@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -40,8 +42,9 @@ if (!defined('ABSPATH')) {
  *   - priority        : int          (0 when absent or non-numeric)
  *   - status          : int          (0 or 1; default 1 = enabled)
  *
- * Construct via `fromPost($_POST)`. The VO accepts a raw payload array so
- * tests can build a fixture without round-tripping through PHP superglobals.
+ * Construct via `fromRequest()`, which reads the POST fields from the nonce-verified POST source the security gate
+ * returns (Forethought\WpPluginShared\Input\RequestSource), the one place request input is unslashed and sanitized.
+ * The URL pattern and the engine list are read with literal(): a regex pattern keeps its `<` and every other byte.
  */
 final class ABJ_404_Solution_EngineProfileSaveRequest {
 
@@ -85,26 +88,22 @@ final class ABJ_404_Solution_EngineProfileSaveRequest {
     }
 
     /**
-     * Normalize a $_POST payload (or any associative array of the same
-     * shape) into a typed VO. Always returns a VO; missing or malformed
-     * fields are filled with their documented defaults so callers can rely
-     * on the typed accessors without further null checks.
+     * Read the verified POST request into a typed VO through the shared request reader. Always returns a
+     * VO; missing or malformed fields are filled with their documented defaults so callers can rely on
+     * the typed accessors without further null checks.
      *
-     * Validation of business rules (name non-empty, regex parses) is the
-     * caller's job: the VO is the type boundary, not the policy boundary.
-     *
-     * @param array<mixed, mixed>|null $post
+     * Validation of business rules (name non-empty, regex parses) is the caller's job: the VO is the
+     * type boundary, not the policy boundary.
      */
-    public static function fromPost($post): self {
-        $payload = is_array($post) ? $post : array();
-
-        $id             = self::coerceAbsInt($payload, 'id');
-        $name           = self::coerceSanitizedText($payload, 'name');
-        $urlPattern     = self::coerceUnslashedString($payload, 'url_pattern');
-        $isRegex        = self::coerceBoolInt($payload, 'is_regex', 0);
-        $enabledEngines = self::coerceEnabledEnginesJson($payload);
-        $priority       = self::coerceInt($payload, 'priority');
-        $status         = self::coerceBoolInt($payload, 'status', 1);
+    public static function fromRequest(RequestSource $post): self {
+        $id             = abs($post->int('id') ?? 0);
+        $name           = $post->line('name') ?? '';
+        $urlPattern     = $post->literal('url_pattern') ?? '';
+        $isRegex        = ($post->flag('is_regex') ?? false) ? 1 : 0;
+        $engines        = $post->literal('enabled_engines') ?? '';
+        $enabledEngines = $engines === '' ? '[]' : $engines;
+        $priority       = $post->int('priority') ?? 0;
+        $status         = ($post->flag('status') ?? true) ? 1 : 0;
 
         return new self($id, $name, $urlPattern, $isRegex, $enabledEngines, $priority, $status);
     }
@@ -166,104 +165,5 @@ final class ABJ_404_Solution_EngineProfileSaveRequest {
             'priority'        => $this->priority,
             'status'          => $this->status,
         );
-    }
-
-    /**
-     * The enabled-engines payload is a JSON string on the wire. Absent or
-     * malformed (non-scalar) inputs fall back to the documented default
-     * '[]' so the resolver always receives a parseable string.
-     *
-     * @param array<mixed, mixed> $payload
-     */
-    private static function coerceEnabledEnginesJson(array $payload): string {
-        if (!isset($payload['enabled_engines'])) {
-            return '[]';
-        }
-        $v = $payload['enabled_engines'];
-        if (!is_scalar($v)) {
-            return '[]';
-        }
-        $s = (string)$v;
-        if (function_exists('wp_unslash')) {
-            $u = wp_unslash($s);
-            $s = is_string($u) ? $u : $s;
-        }
-        return $s === '' ? '[]' : $s;
-    }
-
-    /**
-     * @param array<mixed, mixed> $raw
-     */
-    private static function coerceAbsInt(array $raw, string $key): int {
-        if (!isset($raw[$key])) {
-            return 0;
-        }
-        $value = ABJ_404_Solution_ExactInteger::read($raw[$key], -PHP_INT_MAX);
-        return $value === null ? 0 : abs($value);
-    }
-
-    /**
-     * @param array<mixed, mixed> $raw
-     */
-    private static function coerceInt(array $raw, string $key): int {
-        if (!isset($raw[$key])) {
-            return 0;
-        }
-        return ABJ_404_Solution_ExactInteger::readOr($raw[$key], PHP_INT_MIN, 0);
-    }
-
-    /**
-     * Returns 0 or 1, never anything else. `$default` is what to return
-     * when the key is absent (status defaults to 1 = enabled; is_regex
-     * defaults to 0 = literal pattern).
-     *
-     * @param array<mixed, mixed> $raw
-     */
-    private static function coerceBoolInt(array $raw, string $key, int $default): int {
-        if (!isset($raw[$key])) {
-            return $default;
-        }
-        $v = $raw[$key];
-        if (!is_scalar($v)) {
-            return 0;
-        }
-        return (int)(bool)$v;
-    }
-
-    /**
-     * Strings flow through wp_unslash to undo WP's magic-quotes pretence,
-     * then sanitize_text_field for length/control-char hardening. Both
-     * functions exist on real WP; in tests we degrade to identity.
-     *
-     * @param array<mixed, mixed> $raw
-     */
-    private static function coerceSanitizedText(array $raw, string $key): string {
-        $s = self::coerceUnslashedString($raw, $key);
-        if (function_exists('sanitize_text_field')) {
-            return (string)sanitize_text_field($s);
-        }
-        return $s;
-    }
-
-    /**
-     * Pulls a string out of the raw payload, applying wp_unslash if
-     * available, and returns '' for missing / non-scalar values.
-     *
-     * @param array<mixed, mixed> $raw
-     */
-    private static function coerceUnslashedString(array $raw, string $key): string {
-        if (!isset($raw[$key])) {
-            return '';
-        }
-        $v = $raw[$key];
-        if (!is_scalar($v)) {
-            return '';
-        }
-        $s = (string)$v;
-        if (function_exists('wp_unslash')) {
-            $u = wp_unslash($s);
-            return is_string($u) ? $u : $s;
-        }
-        return $s;
     }
 }

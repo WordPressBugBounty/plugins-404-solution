@@ -67,7 +67,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
      */
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logging = null) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->readiness = new ABJ_404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
@@ -109,13 +109,41 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
             return false;
         }
 
+        // One sweep per call: every statement goes through the shared pacer, which cuts the id list into batches,
+        // halves the batch after a slow statement and stops on its database-seconds budget. A post or term that
+        // thousands of redirects point at would otherwise be one UPDATE over all of them (KD-510).
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $pending = array_values($cleanIds);
+        while (!empty($pending)) {
+            if ($sweep->isSpent()) {
+                // Stopping on the budget is not an error, but the caller must know the projection is unfinished:
+                // the content hook retries on the next save and the nightly Step 3d reconcile finishes the rest.
+                $this->logger->debugMessage(__FUNCTION__ . ' stopped on its budget with ' . count($pending)
+                    . ' redirect(s) left for the next recompute or the nightly reconcile.');
+                return false;
+            }
+            if (!$this->recomputeBatch(array_splice($pending, 0, $sweep->batchSize()), $sweep)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Send the dest_for_view + published_status statements for one batch of redirect ids.
+     *
+     * @param array<int, int> $batchIds The batch, at most the sweep's batch size.
+     * @param ABJ_404_Solution_BoundedWriteSweep $sweep The run's pacer, which sends and times each statement.
+     * @return bool True when every statement of the batch succeeded.
+     */
+    private function recomputeBatch(array $batchIds, ABJ_404_Solution_BoundedWriteSweep $sweep): bool {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
         // Gate the narrow sort-key UPDATEs on column presence: those columns are
         // added by a separate ALTER that can lag the dest_for_view add, and an
         // UPDATE against a missing column would error (logged as a warning by
         // queryAndGetResults) and skip the rest of the recompute for this id.
         $columns = $this->redirectsColumnSet();
-        $idClause = ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses(array_values($cleanIds))['aliased'];
+        $idClause = ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses($batchIds)['aliased'];
         $statements = ABJ_404_Solution_RedirectsDenormColumnSql::buildDestPublishedStatements(array(
             'redirects_table' => $redirectsTable,
             'id_clause' => $idClause,
@@ -137,13 +165,13 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
             // unlike RedirectConditionsRepository/RedirectWriteService, a
             // partial write just means a stale sort key until the next
             // recompute, not lost or hybrid user data.
-            $result = $this->dbCore->queryAndGetResults($statement);
+            $result = $sweep->send($statement, array());
             $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
             if (($result['query_succeeded'] ?? false) !== true || $lastError !== '') {
                 $reason = $lastError !== ''
                     ? 'a write error: ' . $lastError
                     : 'the driver refused the write without exposing an error';
-                $this->logger->debugMessage(__FUNCTION__ . ' stopped after ' . $reason . '.');
+                $this->logger->debugMessage('recomputeByRedirectIds stopped after ' . $reason . '.');
                 return false;
             }
         }
@@ -243,7 +271,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         }
         $cursor = 0;
         while (true) {
-            $result = ABJ_404_Solution_RedirectsDenormChunkResolver::writeHitsChunk(
+            $result = ABJ_404_Solution_RedirectsHitsWriteBack::writeHitsChunk(
                 $this->dbCore,
                 $this->logger,
                 array(
@@ -291,7 +319,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
                 $this->logger->debugMessage(__FUNCTION__ . ' skipped: the rollup cannot be advanced in place now (not foldable yet, or a rebuild pass holds its lease).');
                 return false;
             }
-            $error = ABJ_404_Solution_RedirectsDenormChunkResolver::writeHitsForRedirectIds(
+            $error = ABJ_404_Solution_RedirectsHitsWriteBack::writeHitsForRedirectIds(
                 $this->dbCore, $this->logger, $redirectIds);
         } catch (Throwable $e) {
             $this->logger->warnCaught(__FUNCTION__ . ' failed; the next rollup pass covers these redirects.', $e);
@@ -310,13 +338,10 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
      * (probed via the dest_for_view sentinel column). Derived from the memoized
      * column-set probe.
      *
-     * @param callable|null $beforeQuery
-     * @param-out string $error
      * @return bool
      */
-    private function denormColumnsPresent(?callable $beforeQuery = null, ?string &$error = null): bool {
-        $error = '';
-        return isset($this->redirectsColumnSet($beforeQuery, $error)['dest_for_view']);
+    private function denormColumnsPresent(): bool {
+        return isset($this->redirectsColumnSet()['dest_for_view']);
     }
 
     /**
@@ -327,43 +352,23 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
      * presence check (dest_for_view, dest_sort_key, url_sort_key) degrades to
      * false -- the safe schema-drift fallback (skip the write / omit the UPDATE).
      *
-     * @param callable|null $beforeQuery
-     * @param-out string $error
      * @return array<string, bool>
      */
-    private function redirectsColumnSet(?callable $beforeQuery = null, ?string &$error = null): array {
-        $error = '';
+    private function redirectsColumnSet(): array {
         if ($this->redirectsColumnSetCache !== null) {
             return $this->redirectsColumnSetCache;
-        }
-        if ($beforeQuery !== null) {
-            $queryOptions = $beforeQuery();
-            if (!is_array($queryOptions)) {
-                $error = 'before_query must return query options.';
-                return array();
-            }
         }
         if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
             return array();
         }
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        $queryOptions = array('log_errors' => false);
-        if ($beforeQuery !== null) {
-            $queryOptions = $beforeQuery();
-            if (!is_array($queryOptions)) {
-                $error = 'before_query must return query options.';
-                return array();
-            }
-            $queryOptions['log_errors'] = false;
-        }
         $result = $this->dbCore->queryAndGetResults(
             "SHOW COLUMNS FROM " . $table,
-            $queryOptions
+            array('log_errors' => false)
         );
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
         if ($lastError !== '' || !empty($result['timed_out'])) {
-            $error = $lastError !== '' ? $lastError : 'Database query timed out.';
             return array();
         }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();

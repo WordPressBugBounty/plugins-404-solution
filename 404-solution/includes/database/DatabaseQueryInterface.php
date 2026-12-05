@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) {
  * The centralized query pipeline every DAO uses: the error-handling
  * queryAndGetResults wrapper, the scalar-int helper, table-name placeholder
  * replacement, and the transaction harness with deadlock retry.
+ * @phpstan-type QueryOptions array{timeout?: ABJ_404_Solution_StatementTimeout, ...}
  */
 interface ABJ_404_Solution_DatabaseQueryInterface {
 
@@ -22,19 +23,27 @@ interface ABJ_404_Solution_DatabaseQueryInterface {
      *     @type array  $query_params  Parameters for wpdb::prepare().
      *     @type bool   $skip_repair   Skip missing-table auto-repair.
      *     @type string $result_type   ARRAY_A or OBJECT.
-     *     @type int    $timeout       Query timeout in seconds (0 = default 60s).
+     *     @type ABJ_404_Solution_StatementTimeout $timeout Explicit statement execution policy.
      * }
+     * @phpstan-param QueryOptions $options
      * @return array<string, mixed> {
      *     @type array       $rows         Result rows (empty array on non-SELECT).
      *     @type string      $last_error   MySQL error string ('' on success).
      *     @type array       $last_result  wpdb last_result.
      *     @type int         $rows_affected Rows affected.
-     *     @type int         $insert_id    Last INSERT ID.
+     *     @type int         $insert_id    Id this statement inserted; 0 when it
+     *                                        inserted none or when the id cannot be
+     *                                        established (never an earlier
+     *                                        statement's id), so a caller that needs
+     *                                        an id treats 0 as "no id".
      *     @type bool        $query_succeeded True only when the raw driver
      *                                        return was an accepted success.
      *     @type int|null    $query_rows_affected Driver mutation count (including
      *                                        timeout-wrapped statements),
-     *                                        or null for reads and malformed returns.
+     *                                        or null for reads, malformed returns
+     *                                        and a succeeded mutation whose effect
+     *                                        cannot be established (rows_affected
+     *                                        and insert_id are then 0).
      *     @type float       $elapsed_time Seconds elapsed.
      *     @type bool        $timed_out    True when query timed out.
      * }
@@ -46,6 +55,7 @@ interface ABJ_404_Solution_DatabaseQueryInterface {
      *
      * @param string $query
      * @param array<string, mixed> $options
+     * @phpstan-param QueryOptions $options
      * @return int
      */
     public function queryScalarInt($query, $options = array()): int;

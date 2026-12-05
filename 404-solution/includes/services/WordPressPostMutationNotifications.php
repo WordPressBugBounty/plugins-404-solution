@@ -23,12 +23,14 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         $key = $event['key'];
         $rawValue = $event['rawValue'];
         if (function_exists('apply_filters')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own add_post_metadata filter, replayed after the guarded write so listeners see what core's writer would have fired.
             $check = apply_filters('add_post_metadata', null, $postId, $key, $rawValue, false);
             if ($check !== null) {
                 return array('allowed' => false, 'reason' => 'add_post_metadata short-circuit: ' . $this->describe($check));
             }
         }
         if (function_exists('do_action')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own add_post_meta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('add_post_meta', $postId, $key, $rawValue);
         }
         return array('allowed' => true, 'reason' => '');
@@ -45,13 +47,16 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         $rawValue = $event['rawValue'];
         $serializedValue = $event['serializedValue'];
         if (function_exists('apply_filters')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own update_post_metadata filter, replayed after the guarded write so listeners see what core's writer would have fired.
             $check = apply_filters('update_post_metadata', null, $postId, $key, $rawValue, '');
             if ($check !== null) {
                 return array('allowed' => false, 'reason' => 'update_post_metadata short-circuit: ' . $this->describe($check));
             }
         }
         if (function_exists('do_action')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own update_post_meta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('update_post_meta', $metaId, $postId, $key, $rawValue);
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own update_postmeta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('update_postmeta', $metaId, $postId, $key, $serializedValue);
         }
         return array('allowed' => true, 'reason' => '');
@@ -69,6 +74,7 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
             wp_cache_delete($postId, 'post_meta');
         }
         if (function_exists('do_action')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own added_post_meta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('added_post_meta', $metaId, $postId, $key, $rawValue);
         }
     }
@@ -86,7 +92,9 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
             wp_cache_delete($postId, 'post_meta');
         }
         if (function_exists('do_action')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own updated_post_meta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('updated_post_meta', $metaId, $postId, $key, $rawValue);
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own updated_postmeta action, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action('updated_postmeta', $metaId, $postId, $key, $serializedValue);
         }
     }
@@ -98,9 +106,12 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         clean_post_cache((int)$before->ID);
         wp_transition_post_status('draft', 'publish', $after);
         foreach (array('edit_post_page', 'edit_post', 'save_post_page', 'save_post', 'wp_insert_post') as $hook) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- WordPress core's own post-save actions, replayed after the guarded write so listeners see what core's writer would have fired.
             do_action($hook, (int)$before->ID, $after, true);
         }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own post_updated action, replayed after the guarded write so listeners see what core's writer would have fired.
         do_action('post_updated', (int)$before->ID, $after, $before);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own wp_after_insert_post action, replayed after the guarded write so listeners see what core's writer would have fired.
         do_action('wp_after_insert_post', (int)$before->ID, $after, true, $before);
     }
 
@@ -141,10 +152,12 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         if ($value === null) { return ''; }
         if (is_bool($value)) { return $value ? '1' : ''; }
         if (is_int($value) || is_float($value) || is_string($value)) { return (string)$value; }
-        throw new ABJ_404_Solution_DatabaseMutationFailedException(
+        // Built before the throw: the failure kind is a class constant and the sniff reads one as output (docs/exception-escaping.md, rule 3).
+        $unsupported = new ABJ_404_Solution_DatabaseMutationFailedException(
             ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
-            'metadata serialization returned an unsupported value of type ' . $this->describe($value)
+            'metadata serialization returned an unsupported value of type ' . esc_html($this->describe($value))
         );
+        throw $unsupported;
     }
 
     /** @param mixed $value */

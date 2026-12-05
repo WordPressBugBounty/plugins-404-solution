@@ -40,8 +40,8 @@ function abj404_logRuntimeWarning(string $context, ?\Throwable $throwable = null
     $loggerFailure = null;
     try {
         $logger = null;
-        if (function_exists('abj_service_optional')) {
-            $logger = abj_service_optional('logging');
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
         }
         if (!is_object($logger) && class_exists('ABJ_404_Solution_Logging', false)) {
             $logger = ABJ_404_Solution_Logging::getInstance();
@@ -154,8 +154,8 @@ function abj404_resolve_clock() {
 	static $fallbackClock = null;
 
 		try {
-			if (function_exists('abj_clock')) {
-				return abj_clock();
+			if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+				return ABJ_404_Solution_ServiceLocator::clock();
 			}
 		if (is_object($fallbackClock)) {
 			return $fallbackClock;

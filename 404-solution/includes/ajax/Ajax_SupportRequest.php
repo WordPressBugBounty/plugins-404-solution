@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -7,7 +9,7 @@ if (!defined('ABSPATH')) {
 /**
  * AJAX handler for "Send debug log to developer" buttons.
  *
- * Builds a `support_request` payload via FeedbackTransport and dispatches it
+ * Prepares a `support_request` and dispatches it through the shared outbox
  * synchronously so the caller can be told which transport (HTTP or wp_mail
  * fallback) carried the message. The handler is rate-limited per site (one
  * request per 5 minutes) to prevent a frustrated admin (or a malicious one)
@@ -91,25 +93,29 @@ class ABJ_404_Solution_Ajax_SupportRequest {
     /**
      * Handle the AJAX request. Validates nonce + capability, applies the
      * per-site cooldown, validates inputs, builds the payload, dispatches
-     * via FeedbackTransport::sendNow(), and returns the transport result.
+     * through the shared outbox, and returns the transport result.
      *
      * @return void
      */
     public function handleRequest(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request')) {
+        // Preserve the plugin-admin policy, including delegated administrators.
+        $gate = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate');
+        $auth = $gate->authorizeAdminWithNonce(self::NONCE_ACTION);
+        $post = $auth['post'];
+        if (!$auth['ok'] || $post === null) {
+            wp_send_json_error(array('message' => $auth['message']), $auth['status']);
+            return; // @phpstan-ignore deadCode.unreachable
+        }
+        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request', $post)) {
             return;
         }
-
-        // Nonce + manage_options gate. requireAdminWithNonce() reads from
-        // POST first, then GET; the matching JS posts a 'nonce' field.
-        abj_service('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
 
         // Cooldown check (per site, cheap transient read). 'manage_options'
         // already gated above so the cooldown is purely about endpoint-spam
         // prevention, not abuse from random users.
         $cooldownStartedAt = get_transient(self::COOLDOWN_TRANSIENT);
         if (is_scalar($cooldownStartedAt) && (int)$cooldownStartedAt > 0) {
-            $remaining = self::COOLDOWN_SECONDS - (abj_clock()->now() - (int)$cooldownStartedAt);
+            $remaining = self::COOLDOWN_SECONDS - (ABJ_404_Solution_ServiceLocator::clock()->now() - (int)$cooldownStartedAt);
             if ($remaining > 0) {
                 wp_send_json_error(array(
                     'message' => __('Please wait before sending another support request.', '404-solution'),
@@ -121,9 +127,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
 
         // Validate triggered_from. Reject unknown values so we never silently
         // accept a typo / drift from the JS side.
-        $triggeredFromRaw = isset($_POST['triggered_from']) && is_scalar($_POST['triggered_from'])
-            ? (string)$_POST['triggered_from'] : '';
-        $triggeredFrom = sanitize_key($triggeredFromRaw);
+        $triggeredFrom = $post->key('triggered_from') ?? '';
         if (!in_array($triggeredFrom, self::ALLOWED_TRIGGER_SOURCES, true)) {
             wp_send_json_error(array(
                 'message' => __('Invalid support request source.', '404-solution'),
@@ -132,18 +136,14 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         }
 
         // Validate optional reply_email. Empty string is allowed (anonymous).
-        $replyEmailRaw = isset($_POST['reply_email']) && is_scalar($_POST['reply_email'])
-            ? (string)$_POST['reply_email'] : '';
-        $replyEmail = $replyEmailRaw !== '' ? sanitize_email($replyEmailRaw) : '';
+        $replyEmail = $post->email('reply_email') ?? '';
 
         // Validate optional user_message. Cap length at the source so we
         // never POST a multi-MB blob to the developer endpoint by accident.
-        // Read through the normalizer so wp_magic_quotes()' slashes are gone
-        // before sanitizing: sanitize_textarea_field() does not remove them,
-        // and report 282 stored "couldn\'t" because this call site used to
-        // sanitize the raw superglobal.
-        $userMessage = ABJ_404_Solution_RequestInputNormalizer::readTextarea(
-            $_POST, array('name' => 'user_message'));
+        // The shared reader unslashes before sanitizing: sanitize_textarea_field()
+        // does not remove wp_magic_quotes()' slashes, and report 282 stored
+        // "couldn\'t" because this call site used to sanitize the raw superglobal.
+        $userMessage = $post->textarea('user_message') ?? '';
         if (strlen($userMessage) > self::MAX_USER_MESSAGE_LENGTH) {
             $userMessage = substr($userMessage, 0, self::MAX_USER_MESSAGE_LENGTH);
         }
@@ -152,9 +152,9 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         // unavailable diagnostics are reported inside the excerpt, never by
         // blocking the support request the admin is waiting on.
         $debugLogExcerpt = ABJ_404_Solution_SupportEvidenceExcerpt::assemble(array(
-            'telemetry' => self::readClientTelemetry(),
-            'session_id' => self::readClientSessionId(),
-            'reported_attempt_id' => ABJ_404_Solution_AjaxRequestLedger::normalizeId($_POST['reportedAttemptId'] ?? '', ''),
+            'telemetry' => self::readClientTelemetry($post),
+            'session_id' => self::readClientSessionId($post),
+            'reported_attempt_id' => ABJ_404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', ''),
         ));
 
         $extras = array(
@@ -165,16 +165,14 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         );
 
         try {
-            $payload = ABJ_404_Solution_FeedbackTransport::buildPayload('support_request', $extras);
+            $report = ABJ_404_Solution_FeedbackSubmitter::submitSupport($extras);
         } catch (\Throwable $e) {
-            // buildPayload() throws if the assembled payload fails its
-            // schema contract. The user is actively waiting on this
-            // request, so surface the real detail rather than failing
-            // silently or letting an uncaught exception reach them as a
-            // generic PHP error.
+            $code = $e->getCode();
+            $code = is_string($code) && $code !== '' ? $code : 'report_prepare_failed';
+            $detail = $e instanceof ABJ_404_Solution_FeedbackReportError ? $e->getMessage() : get_class($e);
             wp_send_json_error(array(
-                /* translators: %s = the underlying error message. */
-                'message' => sprintf(__('Could not prepare the report (%s).', '404-solution'), $e->getMessage()),
+                /* translators: %s = the underlying error code and detail. */
+                'message' => sprintf(__('Could not prepare the report (%s).', '404-solution'), $code . ': ' . $detail),
             ), 500);
             return; // @phpstan-ignore deadCode.unreachable
         }
@@ -183,30 +181,44 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         // can't be exploited to bypass the rate limit by a user mashing
         // the button while the request is in flight.
         // allow-cache-empty: timestamp marker starts a support-request cooldown; not a cached fetch result.
-        set_transient(self::COOLDOWN_TRANSIENT, abj_clock()->now(), self::COOLDOWN_SECONDS);
+        set_transient(self::COOLDOWN_TRANSIENT, ABJ_404_Solution_ServiceLocator::clock()->now(), self::COOLDOWN_SECONDS);
 
-        $ok = ABJ_404_Solution_FeedbackTransport::sendNow($payload, 'support_request');
-        $fallbackUsed = ABJ_404_Solution_FeedbackTransport::lastSendUsedFallback();
+        $this->dispatch($gate, $report);
+    }
 
-        if (!$ok) {
-            $diag = ABJ_404_Solution_FeedbackTransport::lastSendDiagnostics();
-            wp_send_json_error(array(
-                'message' => self::buildFailureMessage($diag),
-                'fallback_used' => $fallbackUsed,
-                'http_status'   => $diag['http_status'],
-                'http_reason'   => $diag['http_reason'],
-                'http_detail'   => $diag['http_detail'],
-                'email_attempted' => $diag['email_attempted'],
-                'email_ok'      => $diag['email_ok'],
-            ), 502);
+    /** Report the result of the one synchronous support dispatch. */
+    private function dispatch(
+        ABJ_404_Solution_AjaxSecurityGate $gate,
+        \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report $report
+    ): void {
+        $receipt = null;
+        $failure = null;
+        try {
+            // The stronger plugin-admin gate already ran. WordPress's base
+            // capability here accommodates delegated plugin administrators.
+            $act = $gate->proveReportAct(self::NONCE_ACTION, 'exist');
+            $outbox = ABJ_404_Solution_FeedbackSubmitter::outbox();
+            ABJ_404_Solution_FeedbackDeliveryOutcome::watch($report->id);
+            $receipt = $outbox->sendNow($report, $act);
+        } catch (\Throwable $cause) {
+            $failure = $cause;
+        } finally {
+            $email = ABJ_404_Solution_FeedbackDeliveryOutcome::take();
+        }
+        $diag = ABJ_404_Solution_FeedbackReceiptDiagnostics::read($receipt, $failure) + array(
+            'fallback_used' => $email !== null,
+            'email_attempted' => $email !== null,
+            'email_ok' => $email,
+        );
+        if (($receipt === null || $receipt->status !== 'sent') && $email !== true) {
+            wp_send_json_error(array('message' => self::buildFailureMessage($diag)) + $diag, 502);
             return; // @phpstan-ignore deadCode.unreachable
         }
 
         wp_send_json_success(array(
             'ok' => true,
             'reference_id' => self::generateReferenceId(),
-            'fallback_used' => $fallbackUsed,
-        ));
+        ) + $diag);
     }
 
     /**
@@ -239,13 +251,14 @@ class ABJ_404_Solution_Ajax_SupportRequest {
                 $status
             );
         } elseif ($reason === 'wp_error') {
-            $httpPhrase = __('the request never reached the developer endpoint', '404-solution');
-        } elseif ($reason === 'json_encode_failed' || $reason === 'gzencode_failed') {
+            $httpPhrase = __('WordPress could not complete the request to the developer endpoint', '404-solution');
+        } elseif (in_array($reason, ['SENDING_SIGNER_FAILED', 'SENDING_RECORD_INVALID'], true)) {
             $httpPhrase = sprintf(
-                /* translators: %s = internal reason slug, e.g. json_encode_failed. */
+                /* translators: %s = report packaging error code and detail. */
                 __('the report could not be packaged (%s)', '404-solution'),
-                $reason
+                $detail === '' ? $reason : $reason . ': ' . $detail
             );
+            $detail = '';
         } elseif ($reason !== '') {
             $httpPhrase = sprintf(
                 /* translators: %s = internal reason slug from the HTTP transport. */
@@ -260,11 +273,8 @@ class ABJ_404_Solution_Ajax_SupportRequest {
             $httpPhrase .= ' (' . $detail . ')';
         }
 
-        // sendNow() only routes here when HTTP failed AND the wp_mail()
-        // fallback ALSO returned false. We surface that explicitly so the
-        // admin knows both transports were exhausted, not just one.
         if (!empty($diag['email_attempted'])) {
-            $emailPhrase = __('Email fallback via wp_mail() also failed. Check that this site can send mail.', '404-solution');
+            $emailPhrase = __('Email fallback via wp_mail() did not confirm a send. Check that this site can send mail.', '404-solution');
         } else {
             $emailPhrase = __('No email fallback was attempted.', '404-solution');
         }
@@ -280,11 +290,11 @@ class ABJ_404_Solution_Ajax_SupportRequest {
     /**
      * The browser's drained transport-attempt buffer as it was actually sent.
      *
-     * Read through RequestInputNormalizer for the same reason
-     * RequestInputNormalizer::getPostOrGetSanitize() always is: WordPress escapes every superglobal
-     * at boot, so a JSON buffer taken straight out of $_POST can never parse
+     * Read through the shared request reader, which unslashes: WordPress escapes every
+     * superglobal at boot, so a JSON buffer taken straight out of $_POST can never parse
      * and every real support request would report its own telemetry as
-     * unparseable.
+     * unparseable. The reader also strips markup, so SupportRequest.js sends the buffer
+     * with every "<" written as "\u003c".
      *
      * The request boundary stays here rather than inside
      * ABJ_404_Solution_SupportEvidenceExcerpt: reading it once and passing it
@@ -292,9 +302,8 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * at all, and it guarantees the attempt ids the manifest reconciles are the
      * ids in the buffer the payload actually carries.
      */
-    private static function readClientTelemetry(): string {
-        return isset($_POST['client_telemetry'])
-            ? ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_POST['client_telemetry']) : '';
+    private static function readClientTelemetry(RequestSource $post): string {
+        return $post->text('client_telemetry') ?? '';
     }
 
     /**
@@ -311,10 +320,8 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * never echoed, never queried with, and only ever hashed into a session
      * key, so bounding it is the whole of the sanitization it needs.
      */
-    private static function readClientSessionId(): string {
-        return isset($_POST['sessionId'])
-            ? substr(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_POST['sessionId']), 0, 64)
-            : '';
+    private static function readClientSessionId(RequestSource $post): string {
+        return substr($post->line('sessionId') ?? '', 0, 64);
     }
 
     /**
@@ -333,7 +340,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * @return string
      */
     private static function generateReferenceId(): string {
-        $timestamp = gmdate('Y-m-d-H-i-s', abj_clock()->now());
+        $timestamp = gmdate('Y-m-d-H-i-s', ABJ_404_Solution_ServiceLocator::clock()->now());
         try {
             $suffix = substr(bin2hex(random_bytes(4)), 0, 7);
             return $timestamp . '-' . $suffix;

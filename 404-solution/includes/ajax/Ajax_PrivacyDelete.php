@@ -44,14 +44,13 @@ class ABJ_404_Solution_Ajax_PrivacyDelete {
 
     /** @return void */
     public function handleRequest(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-privacy-delete')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
+        if ($post === null
+            || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-privacy-delete', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
-
-        $confirm = $_POST['confirm'] ?? null;
-        if (!is_scalar($confirm) || (string)$confirm !== '1') {
+        if ($post->line('confirm') !== '1') {
             wp_send_json_error(array(
                 'message' => __('Confirm diagnostic data deletion before continuing.', '404-solution'),
             ), 400);

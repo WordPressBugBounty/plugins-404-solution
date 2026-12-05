@@ -33,8 +33,8 @@ class ABJ_404_Solution_NGramExtractor {
      * @param ABJ_404_Solution_Logging|null $logging
      */
     public function __construct($functions = null, $logging = null) {
-        $this->f = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /**

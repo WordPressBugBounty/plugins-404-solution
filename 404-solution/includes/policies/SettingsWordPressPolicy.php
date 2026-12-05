@@ -80,9 +80,12 @@ class ABJ_404_Solution_SettingsWordPressPolicy {
      * @param array<string, mixed> $postData
      */
     private function applyDarkModePreference(array &$options, array $postData): string {
-        $options['disable_auto_dark_mode'] = (
-            isset($postData['disable_auto_dark_mode']) && $postData['disable_auto_dark_mode'] == '1'
-        ) ? '1' : '0';
+        // The browser posts this checkbox as 1 or 0 whenever the form renders it (the advanced form only), so a
+        // payload without the key is a form that never showed it, not a cleared checkbox.
+        if (!isset($postData['disable_auto_dark_mode'])) {
+            return "";
+        }
+        $options['disable_auto_dark_mode'] = $postData['disable_auto_dark_mode'] == '1' ? '1' : '0';
 
         return "";
     }
@@ -110,6 +113,7 @@ class ABJ_404_Solution_SettingsWordPressPolicy {
         }
 
         return sprintf(
+            /* translators: %d: the largest number of days the setting accepts. */
             __('Error: The time to wait before an automatic update must be a number between 0 and something around %d.', '404-solution'),
             PHP_INT_MAX
         ) . "<BR/>";

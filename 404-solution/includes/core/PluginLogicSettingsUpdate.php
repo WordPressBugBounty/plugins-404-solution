@@ -4,6 +4,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/../settings/BoundSettingsRead.php';
 require_once __DIR__ . '/../settings/SettingsFieldValidator.php';
 require_once __DIR__ . '/../view/TableViewOptionsResolver.php';
 require_once __DIR__ . '/../policies/SettingsAdminExcludedPagesPolicy.php';
@@ -12,10 +13,10 @@ require_once __DIR__ . '/../policies/SettingsNotificationPolicy.php';
 require_once __DIR__ . '/../policies/SettingsRedirectPolicy.php';
 require_once __DIR__ . '/../policies/SettingsRegexPatternPolicy.php';
 require_once __DIR__ . '/../policies/SettingsRetentionPolicy.php';
+require_once __DIR__ . '/../policies/SettingsSpellingCachePolicy.php';
 require_once __DIR__ . '/../policies/SettingsSuggestionPolicy.php';
 require_once __DIR__ . '/../policies/SettingsWordPressPolicy.php';
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
-require_once __DIR__ . '/../services/OptionCacheInvalidator.php';
 
 /** Signals a miswired settings persistence dependency. */
 class ABJ_404_Solution_SettingsPersistenceException extends \RuntimeException {}
@@ -77,7 +78,7 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
         $this->pluginLogic = $pluginLogic;
         $this->tableViewOptionsResolver = $tableViewOptionsResolver;
         $this->fieldValidator = $fieldValidator !== null ? $fieldValidator : new ABJ_404_Solution_SettingsFieldValidator();
-        $this->regexPatternPolicy = $regexPatternPolicy !== null ? $regexPatternPolicy : new ABJ_404_Solution_SettingsRegexPatternPolicy($f);
+        $this->regexPatternPolicy = $regexPatternPolicy !== null ? $regexPatternPolicy : new ABJ_404_Solution_SettingsRegexPatternPolicy();
     }
 
     /**
@@ -130,28 +131,21 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
     }
 
     /**
+     * Save the settings form.
+     *
+     * @param array<mixed, mixed> $postData The decoded form payload of a request whose nonce and capability the
+     *        AJAX gate already verified. It is a plain argument: nothing here reads or rewrites a superglobal.
      * @return array<string, mixed>
      */
-    function updateOptionsFromPOST() {
-        $decodedRequest = $this->decodeSettingsPost($_POST);
-        if (!$decodedRequest['success']) {
-            return $decodedRequest;
-        }
-        if (!isset($decodedRequest['postData']) || !is_array($decodedRequest['postData'])) {
-            $this->logger->errorMessage('Settings request decode returned success without postData array');
-            return array('success' => false, 'status' => 400, 'message' => 'Missing form data');
-        }
-
-        $_POST = $decodedRequest['postData'];
-        if (array_key_exists('deleteDebugFile', $_POST) && $_POST['deleteDebugFile'] == true) {
+    function updateOptionsFromPayload(array $postData) {
+        if (array_key_exists('deleteDebugFile', $postData) && $postData['deleteDebugFile'] == true) {
             $returnData = $this->baseSettingsUpdateData();
             $returnData['error'] = '';
-            $sub = '';
-            $returnData['message'] = $this->pluginLogic->adminActions()->handlePluginAction('updateOptions', $sub);
+            $returnData['message'] = $this->pluginLogic->adminActions()->deleteDebugFile();
             return $this->successResult($returnData);
         }
 
-        $repository = abj_service('options_repository');
+        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         $checkedWriter = is_callable(array($repository, 'getRawSettingsSnapshot'))
             && is_callable(array($repository, 'updateOptionsChecked'));
         if (!$checkedWriter) {
@@ -159,38 +153,26 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
                 __('Settings could not be saved because the checked storage writer is unavailable. Reload this page and try again.', '404-solution') . ' [ABJ404_SETTINGS_WRITER_UNAVAILABLE]');
         }
         $expected = null;
+        $staleCacheInputs = array();
         $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
         if (!$lock->acquire()) {
             return $this->settingsRequestFailure(409,
                 __('Settings could not be saved because another update is in progress. Reload this page and try again.', '404-solution') . ' [ABJ404_SETTINGS_WRITE_BUSY]');
         }
         try {
-            ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-            if (is_callable(array($repository, 'clearCache'))) {
-                call_user_func(array($repository, 'clearCache'));
+            // The form base is bound to the exact raw row which produced it, so the checked write below
+            // refuses if another save lands in between.
+            $bound = ABJ_404_Solution_BoundSettingsRead::read($repository, fn(): array => $this->loadCurrentOptions());
+            if ($bound === null) {
+                throw new ABJ_404_Solution_SettingsPersistenceException(
+                    'Settings changed while establishing the form write authority.');
             }
-            // Bind the form base to the exact raw row which produced it. A
-            // getOptions() read may normalize/default-persist, so if its raw
-            // authority changes, discard that object and load once more from
-            // the new exact row before accepting a checked write.
-            $before = call_user_func(array($repository, 'getRawSettingsSnapshot'));
-            $options = $this->loadCurrentOptions();
-            $expected = call_user_func(array($repository, 'getRawSettingsSnapshot'));
-            if (!$this->sameRawSnapshot($before, $expected)) {
-                if (is_callable(array($repository, 'clearCache'))) {
-                    call_user_func(array($repository, 'clearCache'));
-                }
-                ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-                $before = $expected;
-                $options = $this->loadCurrentOptions();
-                $expected = call_user_func(array($repository, 'getRawSettingsSnapshot'));
-                if (!$this->sameRawSnapshot($before, $expected)) {
-                    throw new ABJ_404_Solution_SettingsPersistenceException(
-                        'Settings changed while establishing the form write authority.');
-                }
-            }
-            $message = $this->applySettingsSections($options, $_POST);
+            $options = $bound['options'];
+            $expected = $bound['expected'];
+            $optionsBefore = $options;
+            $message = $this->applySettingsSections($options, $postData);
             $this->persistOptions($options, $expected, $lock);
+            $staleCacheInputs = $this->spellingCachePolicy()->changedInputs($optionsBefore, $options);
         } catch (Throwable $e) {
             $this->logger->warn('Settings persistence refused: ' . $e->getMessage());
             return $this->settingsRequestFailure(409,
@@ -199,45 +181,34 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
             $lock->release();
         }
 
+        // Only now are the new values the stored ones, so a request that rebuilds the cache from here on
+        // reads them; clearing before the write let a request in between refill it from the old settings.
+        if (!empty($staleCacheInputs)) {
+            $this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
+                ": Truncating the spelling cache because these settings changed: " . implode(', ', $staleCacheInputs));
+            $this->contentRepo->deleteSpellingCache();
+        }
+
+        $this->syncDigestScheduleAfterStore($postData);
+
         return $this->successResult($this->settingsSaveData($message));
     }
 
     /**
-     * Decode a settings POST array into the actual form payload.
+     * Point the digest cron at the newly stored frequency. The settings are already saved at this point, so a
+     * scheduler failure is logged and does not turn the save into an error; the daily maintenance run still
+     * sends due digests.
      *
-     * @param array<string, mixed> $post
-     * @return array<string, mixed>
+     * @param array<mixed, mixed> $postData
+     * @return void
      */
-    private function decodeSettingsPost(array $post): array {
-        if (!isset($post['encodedData'])) {
-            $this->logger->errorMessage('Missing encodedData in POST');
-            return $this->settingsRequestFailure(400, 'Missing form data');
-        }
-
-        $encodedData = $post['encodedData'];
-        $encodedData = is_scalar($encodedData) ? (string)$encodedData : '';
-
+    private function syncDigestScheduleAfterStore(array $postData): void {
         try {
-            $postData = call_user_func(array(abj_service('query_string_helper'), 'decodeComplicatedData'), $encodedData);
-        } catch (\Throwable $e) {
-            $this->logger->errorMessage('Invalid JSON encodedData in POST: ' . $e->getMessage());
-            return $this->settingsRequestFailure(400, 'Missing form data');
+            $this->notificationPolicy()->syncDigestScheduleAfterStore($postData);
+        } catch (Throwable $e) {
+            $this->logger->warn('Settings were saved but the digest schedule could not be updated ('
+                . get_class($e) . '): ' . $e->getMessage());
         }
-
-        if (!is_array($postData)) {
-            $this->logger->errorMessage('Invalid JSON encodedData in POST');
-            return $this->settingsRequestFailure(400, 'Missing form data');
-        }
-
-        $nonce = isset($postData['nonce']) && is_scalar($postData['nonce']) ? (string)$postData['nonce'] : '';
-        if (!wp_verify_nonce($nonce, 'abj404UpdateOptions') || !is_admin()) {
-            return $this->settingsRequestFailure(403, 'Invalid security token');
-        }
-
-        return array(
-            'success' => true,
-            'postData' => $postData,
-        );
     }
 
     /**
@@ -255,21 +226,12 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
 
     /** @return array<string, mixed> */
     private function loadCurrentOptions(): array {
-        $repository = abj_service('options_repository');
+        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (!is_callable(array($repository, 'getOptions'))) {
             throw new ABJ_404_Solution_SettingsPersistenceException('Options repository cannot load settings options.');
         }
         $options = call_user_func(array($repository, 'getOptions'));
         return is_array($options) ? $options : array();
-    }
-
-    /**
-     * @param array{status:string,value:string} $left
-     * @param array{status:string,value:string} $right
-     */
-    private function sameRawSnapshot(array $left, array $right): bool {
-        return isset($left['status'], $left['value'], $right['status'], $right['value'])
-            && $left['status'] === $right['status'] && $left['value'] === $right['value'];
     }
 
     /**
@@ -284,13 +246,18 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
         ?ABJ_404_Solution_SiteResourceLock $lock = null): array {
         $excludedPages = isset($options['excludePages[]']) ? $options['excludePages[]'] : '';
 
-        $newOptions = $this->sanitizePostData($options, true);
+        // The native option writer binds the serialized row. SQL escaping here
+        // would store the escape characters as part of the settings values.
+        $newOptions = $options;
+        array_walk_recursive($newOptions, static function (&$value): void {
+            $value = is_scalar($value) ? wp_kses_post((string)$value) : '';
+        });
 
         $excludedPages = ($excludedPages == null || !is_scalar($excludedPages)) ? '' : trim((string)$excludedPages);
         $excludedPages = preg_replace('/[^\[\",\]a-zA-Z\d\|\\\\ ]/', '', $excludedPages);
         $newOptions['excludePages[]'] = is_string($excludedPages) ? $excludedPages : '';
 
-        $repository = abj_service('options_repository');
+        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (!is_callable(array($repository, 'updateOptionsChecked'))) {
             throw new ABJ_404_Solution_SettingsPersistenceException('Checked options repository cannot persist settings options.');
         }
@@ -303,7 +270,7 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
                 'The settings row or selected destination changed before the save completed.');
         }
 
-        $permalinkCache = abj_service('permalink_cache');
+        $permalinkCache = ABJ_404_Solution_ServiceLocator::get('permalink_cache');
         if (!is_callable(array($permalinkCache, 'updatePermalinkCache'))) {
             throw new ABJ_404_Solution_SettingsPersistenceException('Permalink cache cannot refresh after settings save.');
         }
@@ -332,6 +299,8 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
     private function baseSettingsUpdateData(): array {
         return array(
             'newURL' => admin_url() . "options-general.php?page=" . ABJ404_PP . '&subpage=abj404_options',
+            // Proves the message the page posts back to itself (AdminActionNonce::postedMessage()).
+            'messageNonce' => wp_create_nonce(ABJ_404_Solution_AdminActionNonce::MESSAGE_ACTION),
         );
     }
 
@@ -397,7 +366,18 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
 
     /** @param array<string, mixed> $options @param array<string, mixed> $postData @return string */
     public function updateBooleanToggles(array &$options, array $postData): string {
-        return $this->booleanModePolicy()->apply($options, $postData);
+        return $this->booleanModePolicy()->apply($options, $postData, $this->savedFromSimpleForm());
+    }
+
+    /**
+     * Whether the form being saved is the simple one. The simple form renders only a few of the settings, so
+     * a setting it never showed is absent from its payload and must be left as it is, not treated as cleared.
+     * The mode is the saving user's stored preference, the same one that chose which form they were shown.
+     */
+    private function savedFromSimpleForm(): bool {
+        $preference = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference');
+        return is_callable(array($preference, 'getMode'))
+            && (string)call_user_func(array($preference, 'getMode')) === 'simple';
     }
 
     /** @param array<string, mixed> $options @param array<string, mixed> $postData @return string */
@@ -417,6 +397,9 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
 
     /** @param array<string, mixed> $options @param array<string, mixed> $postData @return string */
     private function updateExcludedPages(array &$options, array $postData): string {
+        if ($this->savedFromSimpleForm()) {
+            return "";
+        }
         return $this->adminExcludedPagesPolicy()->applyExcludedPages($options, $postData);
     }
 
@@ -464,21 +447,28 @@ class ABJ_404_Solution_PluginLogicSettingsUpdate {
     /** @return ABJ_404_Solution_SettingsSuggestionPolicy */
     private function suggestionPolicy(): ABJ_404_Solution_SettingsSuggestionPolicy {
         return $this->policy('suggestion', ABJ_404_Solution_SettingsSuggestionPolicy::class, function () {
-            return new ABJ_404_Solution_SettingsSuggestionPolicy($this->logger, $this->contentRepo);
+            return new ABJ_404_Solution_SettingsSuggestionPolicy();
         });
     }
 
     /** @return ABJ_404_Solution_SettingsBooleanModePolicy */
     private function booleanModePolicy(): ABJ_404_Solution_SettingsBooleanModePolicy {
         return $this->policy('booleanMode', ABJ_404_Solution_SettingsBooleanModePolicy::class, function () {
-            return new ABJ_404_Solution_SettingsBooleanModePolicy($this->contentRepo);
+            return new ABJ_404_Solution_SettingsBooleanModePolicy();
         });
     }
 
     /** @return ABJ_404_Solution_SettingsAdminExcludedPagesPolicy */
     private function adminExcludedPagesPolicy(): ABJ_404_Solution_SettingsAdminExcludedPagesPolicy {
         return $this->policy('adminExcludedPages', ABJ_404_Solution_SettingsAdminExcludedPagesPolicy::class, function () {
-            return new ABJ_404_Solution_SettingsAdminExcludedPagesPolicy($this->f, $this->logger, $this->contentRepo);
+            return new ABJ_404_Solution_SettingsAdminExcludedPagesPolicy($this->f, $this->logger);
+        });
+    }
+
+    /** @return ABJ_404_Solution_SettingsSpellingCachePolicy */
+    private function spellingCachePolicy(): ABJ_404_Solution_SettingsSpellingCachePolicy {
+        return $this->policy('spellingCache', ABJ_404_Solution_SettingsSpellingCachePolicy::class, function () {
+            return new ABJ_404_Solution_SettingsSpellingCachePolicy();
         });
     }
 

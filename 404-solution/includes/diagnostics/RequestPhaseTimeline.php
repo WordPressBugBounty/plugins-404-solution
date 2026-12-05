@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -117,9 +120,8 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
             return;
         }
         self::$bootNs = self::nowNs();
-        $requestStart = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
-        self::$requestStartMs = is_numeric($requestStart)
-            ? (int)round((float)$requestStart * 1000) : null;
+        $requestStart = RequestInput::server()->float('REQUEST_TIME_FLOAT');
+        self::$requestStartMs = $requestStart !== null ? (int)round($requestStart * 1000) : null;
         self::$booted = true;
         self::$stamps['boot'] = 0;
     }
@@ -251,8 +253,8 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
         if (!self::$booted) {
             return;
         }
-        $current = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage();
-        $snapshot = ABJ_404_Solution_ErrorHandler::bootResourceSnapshot();
+        $current = PhpRuntime::resourceUsage();
+        $snapshot = ABJ_404_Solution_BootResourceSnapshot::read();
         $boot = isset($snapshot['usage']) && is_array($snapshot['usage'])
             ? $snapshot['usage'] : null;
         $delta = self::cpuDeltaMs($current, $boot);

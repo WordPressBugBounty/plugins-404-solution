@@ -38,7 +38,7 @@ if (!defined('ABSPATH')) {
  * spelling cache, emptying it first) while the response to "agrees" is nothing
  * at all. "Could not be established" therefore belongs with "agrees".
  *
- * Everything here is pure: two in-memory shapes in, a string or a verdict out.
+ * Everything here compares in-memory index and column definitions.
  * No queries, no DDL, no formatting for humans.
  */
 class ABJ_404_Solution_IndexDefinitionComparator {
@@ -144,6 +144,22 @@ class ABJ_404_Solution_IndexDefinitionComparator {
             return false;
         }
         return $liveSignature !== $goalSignature;
+    }
+
+    /**
+     * The columns an index spec names that the table does not have. The
+     * same comparison serves both the read-only pending-work check and repair.
+     *
+     * @param array{name: string, columns: string, unique: bool} $spec
+     * @param array<int, string> $existingColumns
+     * @return array<int, string>
+     */
+    public static function missingIndexColumns(array $spec, array $existingColumns): array {
+        $indexColNames = [];
+        foreach (ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']) as $column) {
+            $indexColNames[] = $column['column'];
+        }
+        return array_values(array_diff($indexColNames, $existingColumns));
     }
 
     /**

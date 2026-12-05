@@ -114,12 +114,12 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
         $error = self::queryErrorMessage($result);
         $rows = $result['rows'] ?? null;
         if (($result['query_succeeded'] ?? null) !== true || !is_array($rows) || $error !== '') {
-            throw new ABJ_404_Solution_ImportSourceReadException($error !== '' ? $error : self::unconfirmedReadMessage());
+            throw new ABJ_404_Solution_ImportSourceReadException(\esc_html($error !== '' ? $error : self::unconfirmedReadMessage()));
         }
         $normalized = array();
         foreach ($rows as $row) {
             if (!is_array($row)) {
-                throw new ABJ_404_Solution_ImportSourceReadException(self::unconfirmedReadMessage());
+                throw new ABJ_404_Solution_ImportSourceReadException(\esc_html(self::unconfirmedReadMessage()));
             }
             $normalized[] = array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
         }

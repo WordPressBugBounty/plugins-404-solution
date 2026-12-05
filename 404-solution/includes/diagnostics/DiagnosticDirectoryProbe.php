@@ -47,7 +47,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
                 return;
             }
             $path = $directory . self::FILE_PREFIX . $requestId . '_'
-                . ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken() . '.tmp';
+                . ABJ_404_Solution_ProcessIdentity::processToken() . '.tmp';
             $payload = 'abj404-selftest-' . $requestId;
 
             $open = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'wb');

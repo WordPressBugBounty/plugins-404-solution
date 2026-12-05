@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -227,36 +229,20 @@ class ABJ_404_Solution_FileSystemService {
         $warningDetails = self::formatFileReadWarnings($readResult['warnings']);
 
         // if we can't read the file that way then try curl.
-        if (!function_exists('curl_init')) {
+        if (!PhpRuntime::isFunctionAvailable('curl_init')) {
             throw new Exception("Error: Can't read file: " . esc_html($path) .
-                    "\n   file_get_contents didn't work and curl is not installed." . $warningDetails);
+                    "\n   file_get_contents didn't work and curl is not installed." . esc_html($warningDetails));
         }
         $output = self::traceFileOperation(
             'curl_fallback',
             (string)$path,
             array('timeout_seconds' => self::CURL_FILE_READ_TIMEOUT_SECONDS),
-            static function () use ($path) {
-                $ch = curl_init();
-                if ($ch === false) {
-                    return false;
-                }
-                try {
-                    curl_setopt($ch, CURLOPT_URL, 'file://' . $path);
-                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, self::CURL_FILE_READ_TIMEOUT_SECONDS);
-                    curl_setopt($ch, CURLOPT_TIMEOUT, self::CURL_FILE_READ_TIMEOUT_SECONDS);
-                    if (defined('CURLOPT_NOSIGNAL')) {
-                        curl_setopt($ch, CURLOPT_NOSIGNAL, true);
-                    }
-                    return curl_exec($ch);
-                } finally {
-                    curl_close($ch);
-                }
-            }
+            static fn() => PhpRuntime::curlFetch(
+                'file://' . $path, self::CURL_FILE_READ_TIMEOUT_SECONDS)
         );
 
         if (!is_string($output)) {
-            throw new Exception("Error: Can't read file, even with cURL: " . esc_html($path) . $warningDetails);
+            throw new Exception("Error: Can't read file, even with cURL: " . esc_html($path) . esc_html($warningDetails));
         }
 
         if ($warningDetails !== '') {
@@ -441,7 +427,7 @@ class ABJ_404_Solution_FileSystemService {
     }
 
     private static function logWarning(string $message): void {
-        $logger = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;

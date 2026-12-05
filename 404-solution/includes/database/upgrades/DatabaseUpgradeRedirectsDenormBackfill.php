@@ -54,7 +54,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
     private function backfillSynchronizer(): ABJ_404_Solution_SynchronizationUtils {
         return $this->syncUtils instanceof ABJ_404_Solution_SynchronizationUtils
             ? $this->syncUtils
-            : abj_service('sync_utils');
+            : ABJ_404_Solution_ServiceLocator::get('sync_utils');
     }
 
     /**
@@ -72,7 +72,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      *   - the dest_for_view column is missing (column add has not happened yet,
      *     e.g. immediately after upgrade before verifyColumns ran).
      *
-     * @param ?float $deadlineFloat Absolute wall-clock deadline (abj_clock
+     * @param ?float $deadlineFloat Absolute wall-clock deadline (ABJ_404_Solution_ServiceLocator::clock
      *   nowFloat seconds) to stop by. When null, the method uses its own
      *   REDIRECTS_DENORM_BACKFILL_TIME_BUDGET_SEC budget. A shared deadline lets
      *   {@see runDeferredDenormBackfillPass()} bound the whole three-drain pass
@@ -140,7 +140,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             'maximum_size' => 5000,
             'maximum_sparse_size' => 1000,
         ));
-        $start = abj_clock()->nowFloat();
+        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $deadline = $deadlineFloat ?? ($start + (float)$this->getRedirectsDenormBackfillTimeBudgetSec());
         $totalResolved = 0;
         if (is_callable(array(ABJ_404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
@@ -158,8 +158,8 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             };
         }
 
-        while (abj_clock()->nowFloat() < $deadline) {
-            $iterationStart = abj_clock()->nowFloat();
+        while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
+            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextBackfillChunkIds($redirectsTable, $requestedLimit);
             if ($ids === null) {
@@ -182,7 +182,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
                 (int)max($ids)
             );
             $totalResolved += count($ids);
-            $batchSizer->observe($ids, abj_clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($ids, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
             if ($lastChunk) {
                 break;
             }
@@ -192,7 +192,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             $this->logger->infoMessage(sprintf(
                 "backfillRedirectsDenormColumns: resolved %d redirect rows in %.2fs.",
                 $totalResolved,
-                abj_clock()->nowFloat() - $start
+                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
 
@@ -234,7 +234,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
 
         try {
             $budget = $timeBudgetSec ?? (float)$this->getRedirectsDenormBackfillTimeBudgetSec();
-            $deadline = abj_clock()->nowFloat() + $budget;
+            $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + $budget;
             $this->backfillLockHeld = true;
             $written = $this->backfillRedirectsDenormColumns($deadline);
             $sortKey = $this->upgrades()->redirectsSortKeyBackfillUpgrade();
@@ -243,7 +243,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             // Initial rows receive canonical_url in the same atomic write as
             // their other derived fields. Repair older completed rows with
             // canonical holes under this same owner and remaining deadline.
-            $remaining = max(0.0, $deadline - abj_clock()->nowFloat());
+            $remaining = max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
             $written += $this->upgrades()->canonicalUrlBackfillUpgrade()->backfillRedirectsCanonicalUrl($remaining);
             return $written;
         } finally {

@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -61,10 +64,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
             'cloudlinux_markers' => array(),
             'matched_marker'     => '',
         );
-        $sw = '';
-        if (isset($_SERVER['SERVER_SOFTWARE']) && is_scalar($_SERVER['SERVER_SOFTWARE'])) {
-            $sw = strtolower((string)$_SERVER['SERVER_SOFTWARE']);
-        }
+        $sw = strtolower(RequestInput::server()->literal('SERVER_SOFTWARE') ?? '');
         $out['server_class'] = $this->classifyServerClass($sw);
 
         $phpSapi = isset($runtime['php_sapi']) && is_scalar($runtime['php_sapi'])
@@ -228,7 +228,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
         $documentRoot = $this->normalizedDirectory(
             array_key_exists('document_root', $runtime)
                 ? $runtime['document_root']
-                : ($_SERVER['DOCUMENT_ROOT'] ?? '')
+                : (RequestInput::server()->literal('DOCUMENT_ROOT') ?? '')
         );
         $installPath = $this->normalizedDirectory(
             array_key_exists('abspath', $runtime)
@@ -285,8 +285,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
             return array_key_exists($name, $environment) && is_scalar($environment[$name])
                 ? (string)$environment[$name] : null;
         }
-        $value = getenv($name);
-        return $value === false ? null : (string)$value;
+        return PhpRuntime::environmentValue($name);
     }
 
     /**

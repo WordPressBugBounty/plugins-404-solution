@@ -231,7 +231,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                 // the best candidate lost only on the threshold, and that score is
                 // what tells the admin why the URL was captured instead of
                 // redirected. Record it before phase 1 falls through and drops it.
-                abj_service('near_miss_recorder')->record(array(
+                ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
                     'requestedURL' => $request->getRequestedURL(), 'score' => (float)$bestScore,
                     'engineName' => $this->getName()));
             }
@@ -340,7 +340,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
             $this->logger->debugMessage("Category/tag engine Phase 2: time budget exhausted, skipping near-miss record");
             return;
         }
-        abj_service('near_miss_recorder')->record(array(
+        ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
             'requestedURL' => $request->getRequestedURL(), 'score' => (float)$bestScore,
             'engineName' => $this->getName()));
     }

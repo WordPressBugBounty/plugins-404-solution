@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -54,7 +56,7 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
         if (!function_exists('abj404_benchmark_record_redirect_lookup')) {
             return;
         }
-        $elapsedMs = (abj_clock()->nowFloat() - (float)$startTime) * 1000.0;
+        $elapsedMs = (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - (float)$startTime) * 1000.0;
         abj404_benchmark_record_redirect_lookup($elapsedMs);
     }
 
@@ -83,7 +85,8 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
 
         $debugOptionsMsg = $this->optionsSnapshot($options);
 
-        $remoteAddressRaw = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+        $server = RequestInput::server();
+        $remoteAddressRaw = $server->literal('REMOTE_ADDR') ?? '';
         $remoteAddress = esc_sql($remoteAddressRaw);
         if (!is_string($remoteAddress)) {
             $remoteAddress = '';
@@ -92,14 +95,11 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
             $remoteAddress = $this->f->md5lastOctet($remoteAddress);
         }
 
-        $httpUserAgent = '';
-        if (array_key_exists('HTTP_USER_AGENT', $_SERVER) && is_string($_SERVER['HTTP_USER_AGENT'])) {
-            $httpUserAgent = $_SERVER['HTTP_USER_AGENT'];
-        }
+        $httpUserAgent = $server->literal('HTTP_USER_AGENT') ?? '';
 
-        $requestUriStr = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+        $requestUriStr = $server->literal('REQUEST_URI') ?? '';
         $debugServerMsg = esc_html('HTTP_USER_AGENT: ' . $httpUserAgent . ', REMOTE_ADDR: ' .
-                $remoteAddress . ', REQUEST_URI: ' . abj_service('sanitizer')->normalizeUrlString($requestUriStr));
+                $remoteAddress . ', REQUEST_URI: ' . ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUriStr));
         $isSingle = $this->callWpFunction('is_single', array(), false);
         $isPage = $this->callWpFunction('is_page', array(), false);
         $isFeed = $this->callWpFunction('is_feed', array(), false);

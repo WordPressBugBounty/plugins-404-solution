@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -18,7 +20,8 @@ class ABJ_404_Solution_DeleteRedirectActionHandler {
 
     /** @return string */
     public function handle(): string {
-        if (!array_key_exists('remove', $_GET) || $_GET['remove'] != 1) {
+        $query = RequestInput::query();
+        if ($query->int('remove') !== 1) {
             return '';
         }
 
@@ -26,9 +29,13 @@ class ABJ_404_Solution_DeleteRedirectActionHandler {
             return '';
         }
 
-        $id = ABJ_404_Solution_ExactInteger::readOr($_GET['id'] ?? null, 1, 0);
+        $id = ABJ_404_Solution_ExactInteger::readOr($query->line('id'), 1, 0);
         if ($id > 0) {
-            $this->parent->getRedirectsRepo()->deleteRedirect($id);
+            // The row is still there when the database refused the delete, so say why instead of claiming it is gone.
+            $error = $this->parent->getRedirectsRepo()->deleteRedirect($id);
+            if ($error !== '') {
+                return __('Error:', '404-solution') . ' ' . esc_html($error);
+            }
             return __('Redirect Removed Successfully!', '404-solution');
         }
 

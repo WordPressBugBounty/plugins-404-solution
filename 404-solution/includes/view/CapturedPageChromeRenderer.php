@@ -47,7 +47,7 @@ class ABJ_404_Solution_CapturedPageChromeRenderer {
         $sub = 'abj404_captured';
 
         $tableOptions = $this->logic->settingsUpdate()->getTableOptions($sub);
-        $isSimpleMode = abj_service('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
 
         $subsubsubHtml = $this->buildSubsubsubHtml($sub, $isSimpleMode, $tableOptions);
         $display = $this->readDisplayOptions($tableOptions);

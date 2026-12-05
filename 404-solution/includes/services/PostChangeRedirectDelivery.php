@@ -116,15 +116,19 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
                 $id = $this->redirects->setupRedirect($intent['spec']);
                 $error = $this->redirects->getLastWriteError();
                 if (!$isOwned() || !$connection->hasActiveTransaction()) {
-                    throw new ABJ_404_Solution_DatabaseMutationFailedException(
+                    // Built before the throw: the failure kind is a class constant and the sniff reads one as output (docs/exception-escaping.md, rule 3).
+                    $lostOwnership = new ABJ_404_Solution_DatabaseMutationFailedException(
                         ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                         'Redirect graph or transaction ownership was lost before intent acknowledgment; the intent was retained.');
+                    throw $lostOwnership;
                 }
                 if ($id <= 0 && $error !== ''
                         && $this->redirects->getLastWriteRefusalReason() !== 'source-owned') {
-                    throw new ABJ_404_Solution_DatabaseMutationFailedException(
+                    // Built before the throw: the message is the database's own text, which callers pattern-match, so it stays unescaped (docs/exception-escaping.md, rule 3).
+                    $refused = new ABJ_404_Solution_DatabaseMutationFailedException(
                         ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                         $error);
+                    throw $refused;
                 }
                 // A live source owner wins; an automatic destination that no
                 // longer exists is obsolete. Neither may overwrite a rule.
@@ -133,8 +137,10 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
             });
         });
         if ($error !== '') {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            // Built before the throw: the message is the database's own text, which callers pattern-match, so it stays unescaped (docs/exception-escaping.md, rule 3).
+            $refused = new ABJ_404_Solution_DatabaseMutationFailedException(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $error);
+            throw $refused;
         }
     }
 }

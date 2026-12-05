@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -18,7 +19,7 @@ class ABJ_404_Solution_Ajax_ViewLogs {
         $f = ABJ_404_Solution_Ajax_ServiceResolver::required('functions');
         $feedback = new ABJ_404_Solution_Ajax_SearchFeedback();
 
-        $authResult = abj_service('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
+        $authResult = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
         if (!$authResult['ok']) {
             self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
             return;
@@ -29,8 +30,7 @@ class ABJ_404_Solution_Ajax_ViewLogs {
             return;
         }
 
-        $term = $f->strtolower(ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => 'term')));
+        $term = $f->strtolower(RequestInput::query()->line('term') ?? '');
         $term = substr($term, 0, 100);
 
         self::sendJson(self::autocompletePayload($logsRepository, $feedback, $term), 200);

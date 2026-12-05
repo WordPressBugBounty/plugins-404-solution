@@ -112,7 +112,7 @@ class ABJ_404_Solution_RedirectsTablePagePresenter {
     }
 
     private function subtitleHtml(): string {
-        if (abj_service('settings_mode_preference')->getMode() !== 'simple') {
+        if (ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() !== 'simple') {
             return '';
         }
         return $this->functions->str_replace(

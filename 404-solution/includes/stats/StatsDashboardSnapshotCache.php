@@ -42,7 +42,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         $cached = $this->published();
         try {
             if ($cached === null || !$allowStale
-                || abj_clock()->now() - $cached['refreshed_at'] >= self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
+                || ABJ_404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] >= self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
                 $this->refresh(false);
             } else {
                 $this->armContinuation();
@@ -66,14 +66,14 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
     public function refresh($force = false): array {
         $cached = $this->published();
         if (!$force && $this->pending() === null && $cached !== null
-            && abj_clock()->now() - $cached['refreshed_at'] < self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
+            && ABJ_404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] < self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
             return $cached;
         }
         $request = $this->pending();
         if ($request === null) {
             $request = array('version' => 2, 'generation' => substr(hash('sha256',
-                ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)abj_clock()->now())), 0, 16),
-                'created_at' => abj_clock()->now());
+                ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)ABJ_404_Solution_ServiceLocator::clock()->now())), 0, 16),
+                'created_at' => ABJ_404_Solution_ServiceLocator::clock()->now());
             // Concurrent forced callers join one outstanding generation; nobody can supersede an unbuilt request.
             $encoded = json_encode($request);
             $row = new ABJ_404_Solution_ExclusiveOptionRow();
@@ -168,7 +168,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         $payload['version'] = 2;
         $payload['state'] = 'ready';
         $payload['published_generation'] = $payload['generation'];
-        $payload['refreshed_at'] = abj_clock()->now();
+        $payload['refreshed_at'] = ABJ_404_Solution_ServiceLocator::clock()->now();
         $payload['hash'] = $this->hash($payload['data']);
         $this->writeRecord($this->getCacheKey(), $payload);
         $row = new ABJ_404_Solution_ExclusiveOptionRow();
@@ -267,7 +267,10 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         $saved = $current === '' && $row->claim(array('optionName' => $key, 'value' => $encoded));
         if (!$saved) { $saved = $row->replaceValueIfMatches(array('optionName' => $key,
             'currentValue' => $current, 'replacementValue' => $encoded)); }
-        if (!$saved) { throw new RuntimeException('Could not persist statistics record: ' . $key, 503); }
+        if (!$saved) {
+            $failure = new RuntimeException('Could not persist statistics record: ' . $key, 503);
+            throw $failure;
+        }
     }
 
     private function getCacheKey(): string {

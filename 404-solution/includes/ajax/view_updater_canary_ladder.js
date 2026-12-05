@@ -411,7 +411,9 @@
                 // per-step receipts already delivered above are the
                 // durable floor under it, not a replacement for it.
                 return post('interpret', {
-                    observations: JSON.stringify(measurements().interpretationInput(observations)),
+                    // The server reads this field with markup removed, so a raw "<" must never travel:
+                    // "\u003c" is the same JSON string once decoded.
+                    observations: JSON.stringify(measurements().interpretationInput(observations)).replace(/</g, '\\u003c'),
                     realRequestFailed: '1'
                 }, streamStage.requestId);
             })

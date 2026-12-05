@@ -33,7 +33,7 @@ class ABJ_404_Solution_StatsRefreshLock {
     public function acquire(string $cacheKey): bool {
         $lockKey = $this->getOptionName($cacheKey);
         $lockRow = $this->lockRow();
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
 
         if ($lockRow->claim(array('optionName' => $lockKey, 'value' => $claimValue))) {

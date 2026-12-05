@@ -43,7 +43,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
 
         $bufferedOutput = $this->captureAndClearBufferedOutput($context);
         $details = $this->buildDetails($lasterror, $context, $bufferedOutput);
-        $line = date('c', abj_clock()->now()) . ' (ERROR): AJAX fatal error in ajaxUpdatePaginationLinks. Details: ' .
+        $line = date('c', ABJ_404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): AJAX fatal error in ajaxUpdatePaginationLinks. Details: ' .
             $this->diagnostics->safeJsonEncode($details);
         $this->diagnostics->writeLine($line);
 
@@ -118,7 +118,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         $isPluginAdmin = array_key_exists('is_plugin_admin', $context) ? (bool)$context['is_plugin_admin'] : null;
         if ($isPluginAdmin === null) {
             try {
-                $adminAccessPolicy = abj_service('admin_access_policy');
+                $adminAccessPolicy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
                 if (is_object($adminAccessPolicy) && method_exists($adminAccessPolicy, 'isPluginAdmin')) {
                     $isPluginAdmin = $adminAccessPolicy->isPluginAdmin();
                 }
@@ -180,7 +180,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         // would answer an unencodable payload with an empty 200 -- the
         // diagnostic path going dark exactly when it is needed. See
         // ABJ_404_Solution_JsonResponseEncoder.
-        echo ABJ_404_Solution_JsonResponseEncoder::encode($payload)->json();
+        ABJ_404_Solution_JsonResponseEncoder::encode($payload)->emit();
         $shouldExit = function_exists('apply_filters')
             ? apply_filters('abj404_should_exit', true, array('source' => 'errorHandler_emitJson'))
             : true;

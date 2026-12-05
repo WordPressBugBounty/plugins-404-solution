@@ -27,8 +27,8 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
     /** @var mixed */
     private $rebuilder;
 
-    /** @var mixed */
-    private $coveragePolicy;
+    /** @var ABJ_404_Solution_NGramCacheEmptier */
+    private $emptier;
 
     /** @var ABJ_404_Solution_Logging */
     private $logger;
@@ -36,13 +36,14 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
     /**
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param mixed $rebuilder Object exposing rebuildCache().
-     * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches().
+     * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches(); handed to the emptier, which
+     *     refuses a policy without it before any table is touched.
      * @param ABJ_404_Solution_Logging $logger
      */
     public function __construct($dbCore, $rebuilder, $coveragePolicy, $logger) {
         $this->dbCore = $dbCore;
         $this->rebuilder = $rebuilder;
-        $this->coveragePolicy = $coveragePolicy;
+        $this->emptier = new ABJ_404_Solution_NGramCacheEmptier($dbCore, $coveragePolicy, $logger);
         $this->logger = $logger;
     }
 
@@ -66,9 +67,9 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
 
         $this->logger->debugMessage("Starting N-gram cache rebuild...");
 
-        $truncateError = $this->truncateAndInvalidate($ngramTable);
-        if ($truncateError !== null) {
-            return $truncateError;
+        $truncateError = $this->emptier->emptyCache();
+        if ($truncateError !== '') {
+            return ['total_pages' => 0, 'processed' => 0, 'success' => 0, 'failed' => 1, 'error' => $truncateError];
         }
 
         $totalPagesOrError = $this->countTotalPages($permalinkCacheTable);
@@ -123,34 +124,6 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
     }
 
     /**
-     * TRUNCATE the cache table and invalidate coverage caches.
-     *
-     * @return array<string, mixed>|null error-result payload when truncate fails, or null on success
-     */
-    private function truncateAndInvalidate(string $ngramTable): ?array {
-        // skip_repair: TRUNCATE itself is the recovery path during
-        // rebuild; we must not recurse into the missing-table
-        // repairer here.
-        $truncateResult = $this->dbCore->queryAndGetResults(
-            "TRUNCATE TABLE {$ngramTable}",
-            ['skip_repair' => true]
-        );
-        $truncateError = isset($truncateResult['last_error']) && is_string($truncateResult['last_error']) ? $truncateResult['last_error'] : '';
-        if ($truncateError !== '') {
-            if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($truncateError)) {
-                $this->logger->errorMessage("Failed to truncate N-gram cache table: " . $truncateError);
-            }
-            return ['total_pages' => 0, 'processed' => 0, 'success' => 0, 'failed' => 1, 'error' => $truncateError];
-        }
-
-        // Invalidate coverage ratio caches immediately after truncate
-        // so SpellChecker does not see stale transient data while the
-        // cache is empty.
-        $this->invalidateCoverageCaches();
-        return null;
-    }
-
-    /**
      * @return int|array<string, mixed> int on success, error-result payload on failure
      */
     private function countTotalPages(string $permalinkCacheTable) {
@@ -197,15 +170,6 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
         }
 
         return $totalStats;
-    }
-
-    /** @return void */
-    private function invalidateCoverageCaches(): void {
-        $coveragePolicy = $this->coveragePolicy;
-        if (!is_object($coveragePolicy) || !method_exists($coveragePolicy, 'invalidateCoverageCaches')) {
-            throw new RuntimeException('NGramCacheSyncRebuilder requires a coverage policy with invalidateCoverageCaches().');
-        }
-        $coveragePolicy->invalidateCoverageCaches();
     }
 
     /**

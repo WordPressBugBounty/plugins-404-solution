@@ -92,7 +92,7 @@ final class ABJ_404_Solution_ShutdownEnvironmentInventory {
      * Loaded PHP extensions, sorted. An extension's request-shutdown handler
      * is one of the named cause-class-G suspects and cannot be timed or
      * enumerated from userland at all; listing what is loaded at least lets a
-     * reader name the candidates (Redis object cache, ionCube, Monarx, APM
+     * reader name the candidates (Redis object cache, PHP code encoders, Monarx, APM
      * agents) behind an unexplained non_wp_shutdown_ms.
      *
      * @return array<int, string>

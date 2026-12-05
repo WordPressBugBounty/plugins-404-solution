@@ -73,14 +73,15 @@ final class ABJ_404_Solution_DatabaseUpgradesDependencies {
     private function resolveService(array $overrides, string $key, string $serviceName, string $expectedClass) {
         $service = array_key_exists($key, $overrides) && $overrides[$key] !== null
             ? $overrides[$key]
-            : abj_service($serviceName);
+            : ABJ_404_Solution_ServiceLocator::get($serviceName);
 
         if ($service instanceof $expectedClass) {
             return $service;
         }
 
         $actual = is_object($service) ? get_class($service) : gettype($service);
-        throw new InvalidArgumentException("DatabaseUpgradesDependencies {$key} must resolve to {$expectedClass}; got {$actual}.");
+        $failure = new InvalidArgumentException("DatabaseUpgradesDependencies {$key} must resolve to {$expectedClass}; got {$actual}.");
+        throw $failure;
     }
 
     /** @return ABJ_404_Solution_DataAccess */
@@ -121,7 +122,7 @@ final class ABJ_404_Solution_DatabaseUpgradesDependencies {
 
     /**
      * Optional cron scheduler override. Null in production so the n-gram
-     * rebuild scheduler falls back to abj_cron_scheduler(); tests inject a
+     * rebuild scheduler falls back to ABJ_404_Solution_ServiceLocator::cronScheduler(); tests inject a
      * recording double to assert (or suppress) WP-Cron scheduling without
      * touching the WordPress cron API.
      *

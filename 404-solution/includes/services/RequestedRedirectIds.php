@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Which redirects one Edit Redirect request named, as one of three states.
+ * Which redirects one Edit Redirect request named, as one of four states.
  *
  * The states are mutually exclusive and were previously carried as five
  * independent array keys -- a nullable single id, a list, a source string, a
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
  * those combinations, but nothing stopped the next edit from doing so either,
  * and a consumer branching on the wrong key would act on the wrong redirects.
  *
- * Three named constructors and a private one, so the only reachable shapes are:
+ * Four named constructors and a private one, so the only reachable shapes are:
  *
  *   - SINGLE:  exactly one id, from the GET or POST `id` parameter.
  *   - BULK:    one or more ids from `idnum`, within the plugin's ceiling.
@@ -24,9 +24,12 @@ if (!defined('ABSPATH')) {
  *              of what the admin selected, with no way to see which was
  *              dropped, is worse than refusing (see
  *              ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS).
+ *   - EXPIRED: a POST named redirects but its nonce did not verify (a page left open past the nonce
+ *              lifetime), so it was not read and names NO ids. Deliberately not "nothing was selected":
+ *              the admin did select redirects, and the screen tells them the link expired.
  *
- * `requestedCount` survives on every state, including REFUSED, because the
- * refusal has to name the real number back to the admin.
+ * `requestedCount` survives on every state that read the request, including REFUSED, because the
+ * refusal has to name the real number back to the admin. EXPIRED reads nothing, so its count is 0.
  */
 final class ABJ_404_Solution_RequestedRedirectIds {
 
@@ -39,8 +42,11 @@ final class ABJ_404_Solution_RequestedRedirectIds {
     /** More than the ceiling, so no ids at all. */
     const KIND_REFUSED_TOO_MANY = 'refused_too_many';
 
+    /** A POST named redirects but its nonce did not verify, so it was not read and names no ids. */
+    const KIND_REFUSED_EXPIRED_LINK = 'refused_expired_link';
+
     /**
-     * @var string Which of the three states this is.
+     * @var string Which of the four states this is.
      *
      * Explicit rather than inferred from the id count. A bulk selection of one
      * (`idnum[]=5`) and a single-id request both hold one id, and they render
@@ -106,6 +112,20 @@ final class ABJ_404_Solution_RequestedRedirectIds {
             'ids' => array(), 'requested_count' => $requestedCount));
     }
 
+    /**
+     * A POST that named redirects through `source` but whose nonce did not verify.
+     *
+     * Only the PRESENCE of the field was noticed: WordPress.org's rule is that no request value is read
+     * before its nonce verifies, so there are no ids and no count. The screen says the link expired and
+     * sends the admin back, as WordPress's own expired-link page does for a failed check_admin_referer().
+     *
+     * @param string $source Which of ABJ_404_Solution_RedirectEditRequest's POST sources was present.
+     */
+    public static function refusedAsExpiredLink(string $source): self {
+        return new self(array('kind' => self::KIND_REFUSED_EXPIRED_LINK, 'source' => $source,
+            'ids' => array(), 'requested_count' => 0));
+    }
+
     /** Which request parameter the answer came from. */
     public function source(): string {
         return $this->source;
@@ -123,8 +143,8 @@ final class ABJ_404_Solution_RequestedRedirectIds {
 
     /**
      * Every id to act on. Empty when the request was refused, which is why
-     * callers must check wasRefusedAsTooMany() first: an empty list here means
-     * "nothing to edit", and the reason matters to the admin.
+     * callers must check wasRefusedAsTooMany() and wasRefusedAsExpiredLink() first: an empty
+     * list here means "nothing to edit", and the reason matters to the admin.
      *
      * @return array<int, int>
      */
@@ -132,7 +152,7 @@ final class ABJ_404_Solution_RequestedRedirectIds {
         return $this->ids;
     }
 
-    /** How many redirects the request named, before the ceiling was applied. */
+    /** How many redirects the request named, before the ceiling was applied; 0 when it was not read. */
     public function requestedCount(): int {
         return $this->requestedCount;
     }
@@ -140,5 +160,10 @@ final class ABJ_404_Solution_RequestedRedirectIds {
     /** Whether the request named more redirects than one screen may carry. */
     public function wasRefusedAsTooMany(): bool {
         return $this->kind === self::KIND_REFUSED_TOO_MANY;
+    }
+
+    /** Whether the request was a POST naming redirects whose nonce did not verify, so it was not read. */
+    public function wasRefusedAsExpiredLink(): bool {
+        return $this->kind === self::KIND_REFUSED_EXPIRED_LINK;
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\JsonField;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -56,7 +58,7 @@ if (!defined('ABSPATH')) {
  * reads of a key that is not there and discard the narrowing that proves the
  * unavailable payload is all scalars.
  *
- * @phpstan-type ParsedObservations array{status: 'available', observations: array<mixed>}|array{status: 'unavailable', unavailable: array{code: string, message: string, payloadBytes: int, maxBytes: int}}
+ * @phpstan-type ParsedObservations array{status: 'available', observations: array<mixed>}|array{status: 'unavailable', unavailable: array{code: string, message: string, payloadBytes: int|null, maxBytes: int}}
  * @phpstan-type VerdictPayload array{interpretationStatus: string, interpretation: array<string, mixed>|null, interpretationUnavailable: array<string, mixed>|null, detachAb: array<string, mixed>, bodyDelivery: array<string, mixed>}
  */
 final class ABJ_404_Solution_CanaryLadderVerdicts {
@@ -66,6 +68,40 @@ final class ABJ_404_Solution_CanaryLadderVerdicts {
 
     /** They did not, and `interpretationUnavailable` says why. */
     const INTERPRETATION_UNAVAILABLE = 'unavailable';
+
+    /**
+     * The observations the ladder's closing step reads, as the verdict join's parsed-observations
+     * union: the decoded document, or the refusal with an English line composed from the reader's
+     * code and this step's label.
+     *
+     * @return ParsedObservations
+     */
+    public static function observationsFromField(JsonField $field, string $label): array {
+        $document = $field->value();
+        if ($field->isAvailable() && $document !== null) {
+            return array('status' => 'available', 'observations' => $document);
+        }
+        $code = $field->code() ?? JsonField::INVALID_SHAPE;
+        switch ($code) {
+            case JsonField::PAYLOAD_MISSING:
+                $message = $label . ' payload is missing.';
+                break;
+            case JsonField::PAYLOAD_TRUNCATED:
+                $message = $label . ' payload truncated at ' . $field->maxBytes() . ' bytes.';
+                break;
+            case JsonField::INVALID_JSON:
+                $message = $label . ' JSON is invalid (' . ($field->detail() ?? 'unknown error') . ').';
+                break;
+            default:
+                $message = $label . ' JSON must decode to an array.';
+        }
+        return array('status' => 'unavailable', 'unavailable' => array(
+            'code' => $code,
+            'message' => $message,
+            'payloadBytes' => $field->payloadBytes(),
+            'maxBytes' => $field->maxBytes(),
+        ));
+    }
 
     /**
      * Read all three verdicts and build the closing step's response payload.

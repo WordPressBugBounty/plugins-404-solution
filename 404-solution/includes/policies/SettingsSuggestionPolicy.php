@@ -9,21 +9,6 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_SettingsSuggestionPolicy {
 
-    /** @var ABJ_404_Solution_Logging */
-    private $logger;
-
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
-    private $contentRepo;
-
-    /**
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
-     */
-    public function __construct($logger, $contentRepo) {
-        $this->logger = $logger;
-        $this->contentRepo = $contentRepo;
-    }
-
     /**
      * @param array<string, mixed> $options
      * @param array<string, mixed> $postData
@@ -74,8 +59,7 @@ class ABJ_404_Solution_SettingsSuggestionPolicy {
      * Repair malformed suggestion template options.
      *
      * Pure and static on purpose: it never uses $this, so the settings read
-     * path calls it directly without constructing the policy (and its logger
-     * / content-repo dependencies).
+     * path calls it directly without constructing the policy.
      *
      * @param array<string, mixed> $options
      * @return bool True when any option was changed.
@@ -115,14 +99,6 @@ class ABJ_404_Solution_SettingsSuggestionPolicy {
             return __('Error: Maximum number of suggest value must be a number greater than or equal to 1', '404-solution') . ".<BR/>";
         }
 
-        if ($options['suggest_max'] != absint($rawSuggestMax)) {
-            $oldSuggestMax = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ?
-                (string)$options['suggest_max'] : '';
-            $this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
-                ": Truncating spelling cache because the max suggestions # changed from " .
-                $oldSuggestMax . ' to ' . absint($rawSuggestMax));
-            $this->contentRepo->deleteSpellingCache();
-        }
         $options['suggest_max'] = absint($rawSuggestMax);
         return "";
     }

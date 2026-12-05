@@ -39,12 +39,12 @@ class ABJ_404_Solution_NGramRebuilder {
      */
     public function __construct(?ABJ_404_Solution_NGramRebuilderDependencies $deps = null) {
         $deps = $deps ?? new ABJ_404_Solution_NGramRebuilderDependencies();
-        $this->dbCore = $deps->dbCore !== null ? $deps->dbCore : abj_service('db_core');
-        $loggingResolved = $deps->logging !== null ? $deps->logging : abj_service('logging');
-        $functionsResolved = $deps->functions !== null ? $deps->functions : abj_service('functions');
-        $extractorResolved = $deps->extractor !== null ? $deps->extractor : abj_service('ngram_extractor');
-        $repoResolved = $deps->repo !== null ? $deps->repo : abj_service('ngram_cache_repository');
-        $coverageResolved = $deps->coveragePolicy !== null ? $deps->coveragePolicy : abj_service('ngram_coverage_policy');
+        $this->dbCore = $deps->dbCore !== null ? $deps->dbCore : ABJ_404_Solution_ServiceLocator::get('db_core');
+        $loggingResolved = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $functionsResolved = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $extractorResolved = $deps->extractor !== null ? $deps->extractor : ABJ_404_Solution_ServiceLocator::get('ngram_extractor');
+        $repoResolved = $deps->repo !== null ? $deps->repo : ABJ_404_Solution_ServiceLocator::get('ngram_cache_repository');
+        $coverageResolved = $deps->coveragePolicy !== null ? $deps->coveragePolicy : ABJ_404_Solution_ServiceLocator::get('ngram_coverage_policy');
         if (!$loggingResolved instanceof ABJ_404_Solution_Logging
             || !$functionsResolved instanceof ABJ_404_Solution_Functions
             || !$extractorResolved instanceof ABJ_404_Solution_NGramExtractor
@@ -86,7 +86,7 @@ class ABJ_404_Solution_NGramRebuilder {
         $stats = ['processed' => 0, 'success' => 0, 'failed' => 0];
 
         foreach ($pages as $page) {
-            if ($deadline !== null && $stats['processed'] > 0 && abj_clock()->nowFloat() >= $deadline) {
+            if ($deadline !== null && $stats['processed'] > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                 $stats['deadline_reached'] = true;
                 break;
             }
@@ -137,7 +137,8 @@ class ABJ_404_Solution_NGramRebuilder {
         );
         $confirmed = ABJ_404_Solution_DatabaseReadResultValidator::confirm($batchResult, 'Permalink cache batch');
         if ($confirmed['last_error'] !== '') {
-            throw new RuntimeException('Could not read permalink cache batch: ' . $confirmed['last_error']);
+            $failure = new RuntimeException('Could not read permalink cache batch: ' . $confirmed['last_error']);
+            throw $failure;
         }
         $pages = $confirmed['rows'];
 

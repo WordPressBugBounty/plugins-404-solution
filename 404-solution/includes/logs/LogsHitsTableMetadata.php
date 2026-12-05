@@ -13,6 +13,7 @@ require_once dirname(__DIR__) . '/database/DatabaseQueryTimeoutException.php';
  * publication marker. Managed hosts may refuse information_schema, so SHOW
  * remains an independent read path. Generation checks require an answered
  * status query rather than treating a storage failure as an absent table.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_LogsHitsTableMetadata {
 
@@ -36,7 +37,7 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
      * timezone: one instant reads as "2026-08-13 21:52:51" at +00:00 and
      * "2026-08-14 06:52:51" at +09:00. Only the epoch form is timezone-invariant,
      * and it is the form the caller needs, since it compares this against
-     * abj_clock()->now(), a true UTC epoch.
+     * ABJ_404_Solution_ServiceLocator::clock()->now(), a true UTC epoch.
      *
      * @return int|null Epoch seconds, or null when the server has no usable
      *                  answer (no such table, or the read was refused and the
@@ -111,7 +112,7 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
      * A status query that ran out of time throws
      * {@see ABJ_404_Solution_DatabaseQueryTimeoutException}: a timeout says nothing
      * about the table, and the publisher retries it later.
-     * @param array<string,mixed> $options Optional bounded query execution policy.
+     * @param QueryOptions $options Optional bounded query execution policy.
      * @return array<string,mixed>
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When the status query timed out.
      */
@@ -122,7 +123,8 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
         ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The logs-hits table status query');
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
         if ($error !== '') {
-            throw new RuntimeException($error);
+            $failure = new RuntimeException($error);
+            throw $failure;
         }
         $rows = $result['rows'] ?? null;
         if (!is_array($rows)) { throw new UnexpectedValueException('Malformed logs-hits table status result.'); }

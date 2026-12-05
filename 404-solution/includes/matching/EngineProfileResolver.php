@@ -196,7 +196,7 @@ class ABJ_404_Solution_EngineProfileResolver {
 
         // preg_last_error_msg() is PHP 8+ only; this plugin still supports 7.4.
         $reason = $pcreWarning !== '' ? $pcreWarning : 'preg_last_error code ' . preg_last_error();
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn('Engine profile ' . $profileId . ' has a regex that could not be evaluated and never matches: '
                 . 'pattern "' . substr($pattern, 0, 200) . '", PCRE: ' . substr($reason, 0, 200));

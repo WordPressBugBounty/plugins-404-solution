@@ -64,6 +64,8 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         'ajax/AjaxSecurityGate.php',
         'ajax/Ajax_Php.php',
         'ajax/AjaxAdminEndpointSupport.php',
+        // The output-buffer read and clean that Support's getAndClearAjaxBufferedOutput() forwards to (ob_read, ob_clear).
+        'ajax/AjaxOutputBufferCapture.php',
         'ajax/Ajax_GetPaginationLinks.php',
         'ajax/AdminTableResponseParts.php',
         'ajax/Ajax_RefreshHealthBar.php',
@@ -72,7 +74,7 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         // The report-only beacon branch of the table endpoint.
         'ajax/AjaxClientReportBeaconResponder.php',
         // Fatal observation and the original-request crash-beacon capture.
-        'core/ErrorHandler.php',
+        'core/BootCapture.php',
         'services/FatalErrorProcessor.php',
         // Response emission and connection detach.
         'ajax/AjaxResponseEmitter.php',
@@ -84,16 +86,17 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         'ajax/AjaxCanaryStepRunner.php',
         'ajax/Ajax_SupportRequest.php',
         'ajax/Ajax_SupportRequestPreview.php',
-        // Request parsing is part of the canary interpretation boundary.
-        'services/RequestInputNormalizer.php',
+        'feedback/LegacyLogLine.php',
         // Local template I/O boundary used by the table renderers.
         'core/FileSystemService.php',
         // The host-probe filesystem boundary every diagnostics journal calls.
         'core/HostFilesystemCall.php',
+        'core/UploadsDirectory.php',
         // Pre-query sort-readiness schema and option/cache authority.
         'view-build/RedirectsDenormSchemaReadiness.php',
         'view-build/AdminTableReadRepository.php',
         'view-build/ViewQueryBuilder.php',
+        'view-build/ViewQueryPolicy.php',
         'view-build/ViewSortResolver.php',
         'logs/LogsReadQueries.php',
         'logs/LogsUrlSortRepository.php',

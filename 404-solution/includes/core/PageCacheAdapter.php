@@ -113,8 +113,14 @@ final class ABJ_404_Solution_PageCacheAdapter {
             ),
             'litespeed-cache' => array(
                 'active' => static function (): bool { return defined('LSCWP_V'); },
-                'url' => static function (string $url): void { do_action('litespeed_purge_url', $url); },
-                'site' => static function (): void { do_action('litespeed_purge_all'); },
+                'url' => static function (string $url): void {
+                    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache owns this purge action.
+                    do_action('litespeed_purge_url', $url);
+                },
+                'site' => static function (): void {
+                    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache owns this purge action.
+                    do_action('litespeed_purge_all');
+                },
             ),
         );
     }
@@ -124,7 +130,7 @@ final class ABJ_404_Solution_PageCacheAdapter {
         try {
             $purge();
         } catch (Throwable $e) {
-            $logger = $this->logger !== null ? $this->logger : abj_service('logging');
+            $logger = $this->logger !== null ? $this->logger : ABJ_404_Solution_ServiceLocator::get('logging');
             $logger->warnCaught('Page cache purge via ' . $id . ' failed; the redirect was saved, but '
                 . $id . ' may serve the old response until its cache entry expires.', $e);
         }

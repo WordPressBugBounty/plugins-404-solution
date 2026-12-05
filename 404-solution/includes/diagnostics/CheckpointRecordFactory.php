@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -166,10 +168,9 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
         }
         if (is_string($intent['reason'] ?? null) && $intent['reason'] !== '') {
             $details['intent_reason'] = $intent['reason'];
-            // A host that withholds its temp directory leaves the ordinary
-            // uploads journal usable. Preserve the skipped independent sink
-            // as a warning there, without resolving WordPress paths inside it.
-            if ($intent['reason'] === 'temp_directory_unavailable') {
+            // The ordinary journal may resolve a path later, including an
+            // operator override, even when healthy boot prepared no path.
+            if ($intent['reason'] === 'uploads_directory_unavailable') {
                 $details['intent_level'] = 'warning';
             }
         }
@@ -190,7 +191,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
      */
     private static function resourceUsage(): ?array {
         return self::normalizeResourceUsage(
-            ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage()
+            PhpRuntime::resourceUsage()
         );
     }
 
@@ -241,7 +242,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
         if ($current === null) {
             return null;
         }
-        $snapshot = ABJ_404_Solution_ErrorHandler::bootResourceSnapshot();
+        $snapshot = ABJ_404_Solution_BootResourceSnapshot::read();
         $boot = self::normalizeResourceUsage($snapshot['usage']);
         if ($boot === null) {
             return null;
@@ -297,7 +298,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
      * @return array{utime_delta_us: int|null, stime_delta_us: int|null}
      */
     private static function intentCpuDelta(string $requestId): array {
-        $rusage = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage();
+        $rusage = PhpRuntime::resourceUsage();
         if (!is_array($rusage)) {
             return array('utime_delta_us' => null, 'stime_delta_us' => null);
         }

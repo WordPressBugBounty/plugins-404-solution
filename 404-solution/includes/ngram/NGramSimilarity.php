@@ -7,13 +7,12 @@ if (!defined('ABSPATH')) {
 /**
  * N-gram set similarity primitives.
  *
- * Owns the Dice coefficient (set-overlap similarity) and the proximity-merge
- * routine that interleaves two pre-sorted result arrays by distance to a
- * target ngram count. Pure computation; no I/O.
+ * Owns the Dice coefficient (set-overlap similarity), both from decoded gram
+ * sets and from a stored URL's text. Pure computation; no I/O.
  *
- * Used by NGramFilter::findSimilarPages() during candidate selection and by
- * NGramCacheRepository::getCachedNGramsFiltered() to merge below/above-target
- * query halves. Algorithm tests exercise these directly.
+ * Used by NGramFilter during candidate selection and by
+ * NGramOverlapScanner for the large-cache window scan. Algorithm tests
+ * exercise these directly.
  */
 class ABJ_404_Solution_NGramSimilarity {
 
@@ -57,49 +56,52 @@ class ABJ_404_Solution_NGramSimilarity {
     }
 
     /**
-     * Merge two arrays sorted by proximity to target, interleaving results.
+     * Dice similarity between a query gram set and a stored URL, computed from
+     * the URL text instead of its decoded gram JSON.
      *
-     * Both input arrays must be pre-sorted by proximity to the target:
-     * - $below: ngram_count <= target, ordered DESC by ngram_count (closest first)
-     * - $above: ngram_count > target, ordered ASC by ngram_count (closest first)
+     * Every stored gram set is extracted from its row's url_normalized (the
+     * two columns are written together by NGramCacheRepository::storeNGrams()),
+     * so a query gram belongs to the stored set exactly when it occurs in that
+     * text. Substring tests over a short string are far cheaper than decoding
+     * and intersecting a JSON gram list, which is what lets a whole candidate
+     * window be scanned inside a request budget.
      *
-     * @param array<int, mixed> $below
-     * @param array<int, mixed> $above
-     * @param int $targetNgramCount
-     * @param int $limit
-     * @return array<int, mixed>
+     * Returns the same value diceCoefficient() gives for the decoded sets,
+     * except that a URL longer than the extractor's truncation limit may count
+     * a gram found only past that limit, which can only add a candidate, never
+     * drop one.
+     *
+     * @param array<int, string> $queryGrams Deduplicated bigrams and trigrams of the query.
+     * @param string $text The row's url_normalized.
+     * @param int $storedGramCount The row's ngram_count (stored bigrams plus trigrams).
+     * @param float $minSimilarity Minimum Dice coefficient to report.
+     * @return float|null The similarity when it reaches $minSimilarity, otherwise null.
      */
-    public function mergeByProximity($below, $above, $targetNgramCount, $limit) {
-        $result = [];
-        $i = 0;
-        $j = 0;
-        $belowCount = count($below);
-        $aboveCount = count($above);
+    public function similarityFromText(array $queryGrams, string $text, int $storedGramCount, float $minSimilarity): ?float {
+        $queryCount = count($queryGrams);
+        if ($queryCount === 0 || $storedGramCount <= 0) {
+            return null;
+        }
+        $denominator = $queryCount + $storedGramCount;
 
-        while (count($result) < $limit && ($i < $belowCount || $j < $aboveCount)) {
-            $belowEntry = $below[$i] ?? null;
-            $aboveEntry = $above[$j] ?? null;
-            $belowNgramRaw = (is_array($belowEntry) && isset($belowEntry['ngram_count'])) ? $belowEntry['ngram_count'] : 0;
-            $belowNgramCount = is_scalar($belowNgramRaw) ? (int)$belowNgramRaw : 0;
-            $aboveNgramRaw = (is_array($aboveEntry) && isset($aboveEntry['ngram_count'])) ? $aboveEntry['ngram_count'] : 0;
-            $aboveNgramCount = is_scalar($aboveNgramRaw) ? (int)$aboveNgramRaw : 0;
-            $distBelow = ($i < $belowCount)
-                ? abs($belowNgramCount - $targetNgramCount)
-                : PHP_INT_MAX;
-            $distAbove = ($j < $aboveCount)
-                ? abs($aboveNgramCount - $targetNgramCount)
-                : PHP_INT_MAX;
-
-            // Prefer below on tie (includes exact matches)
-            if ($distBelow <= $distAbove) {
-                $result[] = $below[$i];
-                $i++;
-            } else {
-                $result[] = $above[$j];
-                $j++;
+        // Dice >= t needs at least t * (q + p) / 2 shared grams; stop counting
+        // once even a hit on every remaining gram could not reach that.
+        $needed = $minSimilarity * $denominator / 2 - 1.0E-9;
+        if ($needed > min($queryCount, $storedGramCount)) {
+            return null;
+        }
+        $shared = 0;
+        $remaining = $queryCount;
+        foreach ($queryGrams as $gram) {
+            $remaining--;
+            if (strpos($text, $gram) !== false) {
+                $shared++;
+            } elseif ($shared + $remaining < $needed) {
+                return null;
             }
         }
 
-        return $result;
+        $similarity = (2.0 * min($shared, $storedGramCount)) / $denominator;
+        return $similarity >= $minSimilarity ? $similarity : null;
     }
 }

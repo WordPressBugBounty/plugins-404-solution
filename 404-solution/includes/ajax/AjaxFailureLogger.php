@@ -4,8 +4,6 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once dirname(__DIR__) . '/root-boot/EarlySettingsAccess.php';
-
 /**
  * AJAX failure-logging utilities used by the AJAX handler classes.
  */
@@ -66,8 +64,7 @@ class ABJ_404_Solution_AjaxFailureLogger {
         // Normalize whitespace and cap length (shape only).
         $out = preg_replace('~\\s+~', ' ', trim($out)) ?? $out;
         if (strlen($out) > 4000) {
-            // allow-em-dash: 1-char ellipsis as truncation marker (existing convention)
-            $out = substr($out, 0, 4000) . '…';
+            $out = substr($out, 0, 4000) . '...';
         }
         return $out;
     }
@@ -96,7 +93,7 @@ class ABJ_404_Solution_AjaxFailureLogger {
     public function safeLogAjaxFailure($summary, $details = null, $throwable = null) {
         $line = $this->traceOperation(
             'line_construction',
-            static fn() => date('c', abj_clock()->now()) . ' (ERROR): ' . $summary
+            static fn() => date('c', ABJ_404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): ' . $summary
         );
         if ($details !== null) {
             $encodedDetails = $this->traceOperation(
@@ -114,7 +111,8 @@ class ABJ_404_Solution_AjaxFailureLogger {
             );
         }
 
-        // Always attempt to write to the plugin debug file.
+        $cause = 'AJAX failure logger unavailable';
+        $loggingFailure = null;
         $logger = $this->resolveLogger();
         if (is_object($logger) && method_exists($logger, 'writeLineToDebugFile')) {
             try {
@@ -125,16 +123,15 @@ class ABJ_404_Solution_AjaxFailureLogger {
                 if ($result !== false) {
                     return;
                 }
-                $this->reportFailure('primary logger returned false');
+                $cause = 'AJAX failure logger returned false';
             } catch (Throwable $error) {
-                $this->reportFailure(
-                    'primary logger threw ' . get_class($error) . ' code ' . (int)$error->getCode()
-                );
+                $loggingFailure = $error;
             }
         }
+        if ($loggingFailure !== null) {
+            $cause = 'AJAX failure logger threw ' . get_class($loggingFailure) . ' code ' . $loggingFailure->getCode();
+        }
 
-        // Last-resort fallback (should be rare): write next to the plugin.
-        // This ensures we still capture the error even if options/services are broken.
         if (is_object($logger) && method_exists($logger, 'sanitizeLogLine')) {
             try {
                 $line = $this->traceOperation(
@@ -148,13 +145,15 @@ class ABJ_404_Solution_AjaxFailureLogger {
                 );
             }
         }
-        $fallbackPath = $this->traceOperation(
-            'fallback_path_resolution',
-            static fn() => ABJ_404_Solution_FallbackStateDirectory::path() . 'abj404_debug_fallback.txt'
-        );
         $this->traceOperation(
             'fallback_write_flush_return',
-            fn() => $this->writeFallbackLine($fallbackPath, (string)$line)
+            function () use ($line, $cause): void {
+                if (is_callable(array(ABJ_404_Solution_Logging::class, 'recordEmergencyLine'))) {
+                    ABJ_404_Solution_Logging::recordEmergencyLine((string)$line, $cause);
+                    return;
+                }
+                $this->reportFailure($cause . ' (logger loaded before update): ' . $line);
+            }
         );
     }
 
@@ -184,8 +183,8 @@ class ABJ_404_Solution_AjaxFailureLogger {
         if (is_object($this->logger)) {
             return $this->logger;
         }
-        if (function_exists('abj_service_optional')) {
-            $resolved = abj_service_optional('logging');
+        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+            $resolved = ABJ_404_Solution_ServiceLocator::optional('logging');
             return is_object($resolved) ? $resolved : null;
         }
         return null;
@@ -203,45 +202,10 @@ class ABJ_404_Solution_AjaxFailureLogger {
         return call_user_func($this->operationTracer, $operation, $work);
     }
 
-    private function writeFallbackLine(string $path, string $line): bool {
-        $this->clearLastError();
-        $handle = @fopen($path, 'ab');
-        if ($handle === false) {
-            $this->reportFailure('fallback file could not be opened' . $this->lastErrorSuffix());
-            return false;
-        }
-        try {
-            $written = @fwrite($handle, $line . "\n");
-            $flushed = @fflush($handle);
-            if ($written !== strlen($line) + 1 || !$flushed) {
-                $this->reportFailure(
-                    'fallback file append/flush failed' . $this->lastErrorSuffix()
-                );
-                return false;
-            }
-            return true;
-        } finally {
-            @fclose($handle);
-        }
-    }
-
     private function reportFailure(string $message): void {
         if (function_exists('abj404_logPhpFallback')) {
             abj404_logPhpFallback('ajax-failure-logger', $message);
         }
     }
 
-    private function clearLastError(): void {
-        if (function_exists('error_clear_last')) {
-            error_clear_last();
-        }
-    }
-
-    private function lastErrorSuffix(): string {
-        $error = error_get_last();
-        if (!is_array($error)) {
-            return '';
-        }
-        return ': ' . (string)$error['message'];
-    }
 }

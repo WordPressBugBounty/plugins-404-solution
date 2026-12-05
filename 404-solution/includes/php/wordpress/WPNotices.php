@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -59,8 +60,7 @@ class ABJ_404_Solution_WPNotices {
      * @return string Source and destination of the stopped redirect.
      */
     public static function redirectRefusalMessage(string $destination): string {
-        $source = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-            ? $_SERVER['REQUEST_URI'] : '';
+        $source = RequestInput::server()->literal('REQUEST_URI') ?? '';
         return __('A redirect loop was stopped:', '404-solution') . ' '
             . $source . ' -> ' . $destination . ' -> ' . $source;
     }
@@ -79,14 +79,8 @@ class ABJ_404_Solution_WPNotices {
             status_header(508, 'Loop Detected');
             wp_die(esc_html(self::redirectRefusalMessage($destination)), '', array('response' => 508));
         }
-        $query = parse_url($destination, PHP_URL_QUERY);
-        if (is_string($query)) {
-            $parts = array();
-            parse_str($query, $parts);
-            if (isset($parts['subpage']) && is_string($parts['subpage'])) {
-                $_GET['subpage'] = $parts['subpage'];
-            }
-        }
+        // The page that keeps rendering shows the refused destination's screen.
+        RequestInput::followRoute($destination, array('subpage'));
     }
 
     /**
@@ -148,10 +142,10 @@ class ABJ_404_Solution_WPNotices {
      * @return string the messages to display.
      */
     static function echoAdminNotices() {
-    	$f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
 
     	$allHTML = '';
-        if (!abj_service('admin_access_policy')->isPluginAdmin()) {
+        if (!ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             return '';
         }
 
@@ -166,8 +160,8 @@ class ABJ_404_Solution_WPNotices {
             $allHTML .= $html;
         }
         
-        echo $allHTML;
-        
+        ABJ_404_Solution_TemplateOutput::emit($allHTML);
+
         return $allHTML;
     }
 
@@ -196,6 +190,7 @@ class ABJ_404_Solution_WPNotices {
                 self::registerAdminMessage(
                     ABJ_404_Solution_WPNotice::WARNING,
                     sprintf(
+                        /* translators: %s: the pages of the redirect loop, joined by arrows */
                         __('A redirect loop was stopped: %s. Edit these rules in Page Redirects.', '404-solution'),
                         implode(' -> ', $display)
                     )

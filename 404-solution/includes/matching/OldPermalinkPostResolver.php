@@ -294,7 +294,8 @@ class ABJ_404_Solution_OldPermalinkPostResolver {
         if (!function_exists('has_category')) {
             return false;
         }
-        $segments = array_values(array_filter(explode('/', $categoryPath)));
+        // Drop only empty segments: a bare array_filter() would also drop a segment that is just "0".
+        $segments = array_values(array_filter(explode('/', $categoryPath), static fn(string $segment): bool => $segment !== ''));
         if (empty($segments)) {
             return false;
         }

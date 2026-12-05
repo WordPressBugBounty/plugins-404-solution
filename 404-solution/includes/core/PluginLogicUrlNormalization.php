@@ -146,7 +146,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
      * @return string
      */
     function sanitizeRedirectSource($url): string {
-        return abj_service('sanitizer')->normalizeUrlString($url);
+        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
     }
 
     /**
@@ -183,7 +183,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
      * @return string
      */
     function normalizeExternalDestinationUrl($url) {
-        return abj_service('sanitizer')->normalizeUrlString($url, array('decode' => false));
+        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url, array('decode' => false));
     }
 
     /**
@@ -205,7 +205,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
             $candidates[] = $lower;
         }
 
-        $encoded = $this->normalizeToRelativePath(abj_service('url_encoder')->encodeUrlForLegacyMatch($decoded));
+        $encoded = $this->normalizeToRelativePath(ABJ_404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($decoded));
         if ($encoded !== $decoded) {
             $candidates[] = $encoded;
         }
@@ -296,6 +296,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
             return trp_translate_url($url, $language);
         }
 
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- TranslatePress owns this integration hook.
         return apply_filters('trp_translate_url', $url, $language);
     }
 
@@ -356,6 +357,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
     /** @return mixed */
     private function wpmlTranslateUrl(string $url, string $language) {
         if (has_filter('wpml_permalink')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML owns this integration hook.
             return apply_filters('wpml_permalink', $url, $language);
         }
 
@@ -366,6 +368,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
         $fullRequestedUrl = $this->buildFullUrlFromRequest($requestedURL);
 
         if (has_filter('wpml_language_from_url')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML owns this integration hook.
             $language = apply_filters('wpml_language_from_url', '', $fullRequestedUrl);
             if (is_string($language) && $language !== '') {
                 return $language;
@@ -380,6 +383,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
         }
 
         if (has_filter('wpml_current_language')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML owns this integration hook.
             $language = apply_filters('wpml_current_language', null);
             if (is_string($language) && $language !== '') {
                 return $language;

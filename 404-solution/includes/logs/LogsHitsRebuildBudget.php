@@ -25,9 +25,8 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
     const SLICE_SECONDS = 5.0;
     const REQUEST_SECONDS = 20.0;
     const BOOKKEEPING_RESERVE_SECONDS = 0.5;
-    const MAX_TIMEOUT_SECONDS = 4;
-    // Dispatch stops before the nominal slice ends. An admitted statement
-    // retains its full allowance, finishing by 7.5s plus checkpoint overhead.
+    // Slices control admission. An admitted statement can finish using the
+    // remaining request allowance without being killed at the slice boundary.
     const MIN_SLICE_HEADROOM_SECONDS = 1.5;
     const MAX_WORK_UNITS = 12;
     const INITIAL_LOG_CHUNK_SIZE = 5000;
@@ -72,14 +71,21 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
         return max(0.0, $this->deadline - $this->clock->nowFloat());
     }
 
+    /** Absolute SQL deadline with time reserved to checkpoint or release ownership. */
+    public function statementDeadline(): float {
+        return $this->requestDeadline - self::BOOKKEEPING_RESERVE_SECONDS;
+    }
+
     /**
-     * Whether another unit has scheduling and full atomic SQL headroom.
+     * Whether another unit has scheduling and SQL headroom.
      *
      * @return bool
      */
-    public function canStart(): bool {
+    public function canStart(float $estimatedSeconds = 0.0): bool {
         if ($this->workUnitsLeft <= 0) { return false; }
-        return $this->hasQueryHeadroom();
+        $now = $this->clock->nowFloat();
+        return $this->deadline - $now >= max(self::MIN_SLICE_HEADROOM_SECONDS, $estimatedSeconds)
+            && $this->requestDeadline - $now >= max(1.0, $estimatedSeconds) + self::BOOKKEEPING_RESERVE_SECONDS;
     }
 
     /** Account for one successfully completed replay-safe phase unit. */
@@ -97,25 +103,32 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
     /**
      * Return a bounded SQL timeout, reserving time to persist the checkpoint.
      *
-     * @return int
      * @throws ABJ_404_Solution_LogsHitsRebuildYield
      */
-    public function timeoutSeconds(): int {
+    public function statementTimeout(): ABJ_404_Solution_StatementTimeout {
         // Recheck after lease checks and earlier statements in the same unit.
-        if (!$this->hasQueryHeadroom()) {
+        $timeout = ABJ_404_Solution_StatementTimeout::safetyNet()->beforeDeadline(
+            $this->statementDeadline(), $this->clock);
+        if ($this->remainingSeconds() < self::MIN_SLICE_HEADROOM_SECONDS || $timeout === null) {
             throw new ABJ_404_Solution_LogsHitsRebuildYield(
                 'Logs-hits rebuild budget exhausted before the next query.',
                 408
             );
         }
-        return self::MAX_TIMEOUT_SECONDS;
+        return $timeout;
     }
 
-    /** Keep the scheduling target separate from the atomic statement limit. */
-    private function hasQueryHeadroom(): bool {
-        $now = $this->clock->nowFloat();
-        return $this->deadline - $now >= self::MIN_SLICE_HEADROOM_SECONDS
-            && $this->requestDeadline - $now >= self::MAX_TIMEOUT_SECONDS
-                + self::BOOKKEEPING_RESERVE_SECONDS;
+    /**
+     * The seconds a statement may run, as a plain int.
+     *
+     * Release 4.4.2 answered this question with a fixed 4 second kill, and its statistics rollup service and repository
+     * ask it that way. A rollup pass that booted on 4.4.2 builds this class from the swapped files and asks it here; the
+     * answer is the current budget's own limit (the safety net or less, never the old short kill), and the gate is the
+     * same one statementTimeout() applies. Delete with 4.4.2 update support.
+     *
+     * @throws ABJ_404_Solution_LogsHitsRebuildYield
+     */
+    public function timeoutSeconds(): int {
+        return $this->statementTimeout()->seconds();
     }
 }

@@ -219,7 +219,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
      */
     private function rowDestination(array $row): ?array {
         $code = isset($row['code']) && is_scalar($row['code']) ? (int)$row['code'] : 0;
-        if ($code === 410 || $code === 451) {
+        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return null;
         }
 
@@ -298,7 +298,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
     /** @return bool|string The setting, or why it could not be read. */
     private function redirectAllRequestsEnabled() {
         try {
-            $optionsService = abj_service('options_repository');
+            $optionsService = ABJ_404_Solution_ServiceLocator::get('options_repository');
         } catch (\Throwable $e) {
             return self::unavailableReason('options_repository', $e);
         }
@@ -317,7 +317,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
             return $this->lookup;
         }
         $functions = $this->functions();
-        $dbCore = abj_service('db_core');
+        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
         $homePath = parse_url((string)home_url('/'), PHP_URL_PATH);
         $homeDirectory = is_string($homePath) ? rtrim($homePath, '/') : '';
         $this->lookup = new ABJ_404_Solution_RedirectLookupService(
@@ -336,7 +336,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
             return $this->spellChecker;
         }
         try {
-            $resolved = abj_service('spell_checker');
+            $resolved = ABJ_404_Solution_ServiceLocator::get('spell_checker');
         } catch (\Throwable $e) {
             return self::unavailableReason('spell_checker', $e);
         }
@@ -363,7 +363,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
     /** @return ABJ_404_Solution_Functions */
     private function functions() {
         if ($this->functions === null) {
-            $this->functions = abj_service('functions');
+            $this->functions = ABJ_404_Solution_ServiceLocator::get('functions');
         }
         return $this->functions;
     }

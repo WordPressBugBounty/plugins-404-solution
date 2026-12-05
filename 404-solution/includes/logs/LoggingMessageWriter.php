@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -8,11 +9,11 @@ if (!defined('ABSPATH')) {
 // allow-no-test-found: covered by tests/LoggingTest.php through public ABJ_404_Solution_Logging message entry points.
 
 /**
- * Formats and writes severity-tagged debug log messages.
+ * Formats structured severity-tagged debug log events.
  *
  * Owns the DEBUG/INFO/WARN/ERROR line shapes and the stored-debug-message
- * buffer used when debug mode is disabled. It deliberately receives its time,
- * debug-mode, and file-write dependencies as callables so the public
+ * buffer used when debug mode is disabled. It deliberately receives the
+ * breadcrumb timestamp, debug-mode, and write dependencies as callables so the public
  * ABJ_404_Solution_Logging facade remains the only production entry point.
  */
 class ABJ_404_Solution_LoggingMessageWriter {
@@ -50,9 +51,17 @@ class ABJ_404_Solution_LoggingMessageWriter {
     private static bool $writingLine = false;
 
     /**
-     * @param callable $timestampProvider Returns the formatted current timestamp.
+     * How many {@see self::whileMuted()} calls are open. Static, like the re-entry guard, so every writer
+     * instance obeys the one mute.
+     *
+     * @var int
+     */
+    private static int $mutedDepth = 0;
+
+    /**
+     * @param callable $timestampProvider Returns the formatted breadcrumb timestamp.
      * @param callable $debugModeProvider Returns true when debug mode is enabled.
-     * @param callable $lineWriter Receives one fully-formatted log line.
+     * @param callable $lineWriter Receives one lowercase severity and event text.
      * @param array<int, string|callable(): string> $storedDebugMessages Shared debug buffer from the facade.
      * @param callable(string,array<string,mixed>,callable):mixed|null $operationTracer
      */
@@ -71,6 +80,25 @@ class ABJ_404_Solution_LoggingMessageWriter {
     }
 
     /**
+     * Runs $work with the diary silent: debug, info and warn lines are neither written nor buffered for a later
+     * error line. A caller that answers a question about a request (what would a visit to this address get?)
+     * walks code that narrates a visit, and those lines would describe a visit that never happened. An error is
+     * a failure, not narration, so it is still written. Opened and closed in pairs, also when $work throws.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T What $work returns.
+     */
+    public static function whileMuted(callable $work) {
+        self::$mutedDepth++;
+        try {
+            return $work();
+        } finally {
+            self::$mutedDepth--;
+        }
+    }
+
+    /**
      * Write immediately when debug mode is enabled; otherwise buffer for the
      * next error log entry.
      *
@@ -79,6 +107,9 @@ class ABJ_404_Solution_LoggingMessageWriter {
      * @return void
      */
     public function debugMessage(string $message, $e = null): void {
+        if (self::$mutedDepth > 0) {
+            return;
+        }
         $this->traceOperation('message', function () use ($message, $e): void {
             $this->writeDebugMessage($message, $e);
         }, array('level' => 'debug'));
@@ -91,16 +122,17 @@ class ABJ_404_Solution_LoggingMessageWriter {
             $stacktrace = ", Stacktrace: " . $e->getTraceAsString();
         }
 
-        $line = $this->timestampPrefix('DEBUG') . $message . $stacktrace;
+        $event = $message . $stacktrace;
         $debugEnabled = (bool)$this->traceOperation(
             'debug_state_resolution',
             fn() => call_user_func($this->debugModeProvider)
         );
         if ($debugEnabled) {
-            $this->writeLine($line);
+            $this->writeLine('debug', $event);
             return;
         }
 
+        $line = $this->breadcrumbPrefix() . $event;
         $this->traceOperation('buffer_append', function () use ($line): void {
             $this->storedDebugMessages[] = $line;
         });
@@ -147,22 +179,32 @@ class ABJ_404_Solution_LoggingMessageWriter {
      * @return void
      */
     public function debugMessageLazy(callable $build): void {
+        if (self::$mutedDepth > 0) {
+            return;
+        }
         $this->traceOperation('message', function () use ($build): void {
             $debugEnabled = (bool)$this->traceOperation(
                 'debug_state_resolution',
                 fn() => call_user_func($this->debugModeProvider)
             );
             if ($debugEnabled) {
-                $this->writeLine($this->timestampPrefix('DEBUG') . $this->resolveBufferedLine($build));
+                $this->writeLine('debug', $this->resolveBufferedLine($build));
                 return;
             }
-            $prefix = $this->timestampPrefix('DEBUG');
+            $prefix = $this->breadcrumbPrefix();
             $this->traceOperation('buffer_append', function () use ($build, $prefix): void {
-                $this->storedDebugMessages[] = static function () use ($build, $prefix): string {
-                    return $prefix . (string)call_user_func($build);
-                };
+                $this->storedDebugMessages[] = fn(): string => $prefix . $this->resolveBufferedLine($build);
             });
         }, array('level' => 'debug'));
+    }
+
+    /** Format the legacy prefix for a breadcrumb embedded inside an error event. */
+    private function breadcrumbPrefix(): string {
+        $timestamp = $this->traceOperation(
+            'timestamp_resolution',
+            fn() => call_user_func($this->timestampProvider)
+        );
+        return (string)$timestamp . ' (DEBUG): ';
     }
 
     /**
@@ -178,8 +220,7 @@ class ABJ_404_Solution_LoggingMessageWriter {
         try {
             return (string)call_user_func($entry);
         } catch (\Throwable $t) {
-            return $this->timestampPrefix('DEBUG') . 'breadcrumb builder failed: '
-                . get_class($t) . ': ' . $t->getMessage();
+            return 'breadcrumb builder failed: ' . get_class($t) . ': ' . $t->getMessage();
         }
     }
 
@@ -188,8 +229,11 @@ class ABJ_404_Solution_LoggingMessageWriter {
      * @return void
      */
     public function infoMessage(string $message): void {
+        if (self::$mutedDepth > 0) {
+            return;
+        }
         $this->traceOperation('message', function () use ($message): void {
-            $this->writeLine($this->timestampPrefix('INFO') . $message);
+            $this->writeLine('info', $message);
         }, array('level' => 'info'));
     }
 
@@ -198,8 +242,11 @@ class ABJ_404_Solution_LoggingMessageWriter {
      * @return void
      */
     public function warn(string $message): void {
+        if (self::$mutedDepth > 0) {
+            return;
+        }
         $this->traceOperation('message', function () use ($message): void {
-            $this->writeLine($this->timestampPrefix('WARN') . $message);
+            $this->writeLine('warn', $message);
         }, array('level' => 'warn'));
     }
 
@@ -230,16 +277,10 @@ class ABJ_404_Solution_LoggingMessageWriter {
         ));
         $this->storedDebugMessages = array();
 
-        $referrer = '';
-        if (array_key_exists('HTTP_REFERER', $_SERVER) && !empty($_SERVER['HTTP_REFERER'])) {
-            $referrer = $_SERVER['HTTP_REFERER'];
-        }
-        $requestedURL = '';
-        if (array_key_exists('REQUEST_URI', $_SERVER) && !empty($_SERVER['REQUEST_URI'])) {
-            $requestedURL = $_SERVER['REQUEST_URI'];
-        }
+        $referrer = RequestInput::server()->literal('HTTP_REFERER') ?? '';
+        $requestedURL = RequestInput::server()->literal('REQUEST_URI') ?? '';
 
-        $this->writeLine($this->timestampPrefix('ERROR') . $message . ", PHP version: " . PHP_VERSION .
+        $this->writeLine('error', $message . ", PHP version: " . PHP_VERSION .
             ", WP ver: " . get_bloginfo('version') . ", Plugin ver: " . ABJ404_VERSION .
             ", Referrer: " . $referrer . ", Requested URL: " . $requestedURL .
             ", \nStored debug messages: \n" . $savedDebugMessages . ", \nTrace: " . $stacktrace);
@@ -247,31 +288,20 @@ class ABJ_404_Solution_LoggingMessageWriter {
 
     /**
      * @param string $level
-     * @return string
-     */
-    private function timestampPrefix(string $level): string {
-        $timestamp = $this->traceOperation(
-            'timestamp_resolution',
-            fn() => call_user_func($this->timestampProvider)
-        );
-        return (string)$timestamp . ' (' . $level . '): ';
-    }
-
-    /**
-     * @param string $line
+     * @param string $event
      * @return void
      */
-    private function writeLine(string $line): void {
+    private function writeLine(string $level, string $event): void {
         if (self::$writingLine) {
             if (function_exists('abj404_logPhpFallback')) {
-                abj404_logPhpFallback('logger-reentry', $line);
+                abj404_logPhpFallback('logger-reentry', strtoupper($level) . ': ' . $event);
             }
             return;
         }
         self::$writingLine = true;
         try {
-            $this->traceOperation('line_writer_dispatch', function () use ($line): void {
-                call_user_func($this->lineWriter, $line);
+            $this->traceOperation('line_writer_dispatch', function () use ($level, $event): void {
+                call_user_func($this->lineWriter, $level, $event);
             });
         } finally {
             self::$writingLine = false;

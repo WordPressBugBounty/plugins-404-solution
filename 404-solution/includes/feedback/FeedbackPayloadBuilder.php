@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -10,7 +12,6 @@ require_once __DIR__ . '/FeedbackDiagnosticsCollector.php';
 require_once __DIR__ . '/FeedbackEnvironmentExtras.php';
 require_once __DIR__ . '/FeedbackPluginSettingsSnapshot.php';
 require_once __DIR__ . '/FeedbackPayloadSchemaGuard.php';
-require_once __DIR__ . '/FeedbackReportUuid.php';
 require_once __DIR__ . '/FeedbackRuntimeEnvironment.php';
 require_once __DIR__ . '/FeedbackWordPressInventory.php';
 
@@ -62,9 +63,7 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             'object_cache' => $inventory->objectCacheStatus(),
             'table_prefix' => $inventory->tablePrefix(isset($wpdb) ? $wpdb : null),
             'wp_debug' => defined('WP_DEBUG') && WP_DEBUG,
-            'server_software' => $environment->sanitizeServerSoftware(
-                isset($_SERVER['SERVER_SOFTWARE']) && is_scalar($_SERVER['SERVER_SOFTWARE']) ? (string)$_SERVER['SERVER_SOFTWARE'] : ''
-            ),
+            'server_software' => $environment->sanitizeServerSoftware(RequestInput::server()->literal('SERVER_SOFTWARE') ?? ''),
         );
 
         $payload += (new ABJ_404_Solution_FeedbackDiagnosticsCollector())->collect($type);
@@ -183,12 +182,5 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
         ABJ_404_Solution_FeedbackPayloadSchemaGuard::assert($payload, $type, 'buildMinimalPayload');
 
         return $payload;
-    }
-
-    /**
-     * Generate a random UUID v4 string for queueing.
-     */
-    public static function generateUuid(): string {
-        return ABJ_404_Solution_FeedbackReportUuid::generate();
     }
 }

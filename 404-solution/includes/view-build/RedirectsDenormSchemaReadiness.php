@@ -109,7 +109,7 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
      * to order by must also be the one the header disables, and vice versa.
      *
      * Ready requires ALL THREE, because a filesort on the captured majority can
-     * exceed a shared host's max_statement_time:
+     * exceed a shared host's statement time limit:
      *   1. the column exists (the column-add ALTER ran);
      *   2. EVERY composite index backing it exists (the index-add ALTER ran -- it
      *      can fail or lag independently of the column-add and the drain, e.g.

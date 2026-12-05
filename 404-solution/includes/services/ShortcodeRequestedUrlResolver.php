@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -16,36 +18,36 @@ class ABJ_404_Solution_ShortcodeRequestedUrlResolver {
     public function resolve($functions): array {
         $urlRequest = '';
         $cookieScripts = '';
-        $urlEncoder = abj_service('url_encoder');
+        $urlEncoder = ABJ_404_Solution_ServiceLocator::get('url_encoder');
 
         $cookieName = ABJ404_PP . '_REQUEST_URI';
-        $cookieVal = isset($_COOKIE[$cookieName]) && is_string($_COOKIE[$cookieName]) ? $_COOKIE[$cookieName] : '';
+        $cookieVal = RequestInput::cookie()->literal($cookieName) ?? '';
         if ($cookieVal !== '') {
-            $urlRequest = $urlEncoder->normalizeURLForCacheKey(abj_service('sanitizer')->normalizeUrlString($cookieVal));
+            $urlRequest = $urlEncoder->normalizeURLForCacheKey(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($cookieVal));
             $cookieScripts .= $this->renderCookieDeleteScript($cookieName, false);
         }
 
         $updateURLCookieName = ABJ404_PP . '_REQUEST_URI_UPDATE_URL';
-        $updateCookieVal = isset($_COOKIE[$updateURLCookieName]) && is_string($_COOKIE[$updateURLCookieName]) ? $_COOKIE[$updateURLCookieName] : '';
+        $updateCookieVal = RequestInput::cookie()->literal($updateURLCookieName) ?? '';
         if ($updateCookieVal !== '') {
             if ($urlRequest == '') {
-                $urlRequest = $urlEncoder->normalizeURLForCacheKey(abj_service('sanitizer')->normalizeUrlString($updateCookieVal));
+                $urlRequest = $urlEncoder->normalizeURLForCacheKey(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($updateCookieVal));
             }
             $cookieScripts .= $this->renderCookieDeleteScript($updateURLCookieName, true);
         }
 
-        $requestContext = abj_service('request_context');
+        $requestContext = ABJ_404_Solution_ServiceLocator::get('request_context');
         $ctxUrlRaw = is_object($requestContext) && property_exists($requestContext, 'requested_url')
             ? $requestContext->requested_url : '';
         $ctxUrl = is_string($ctxUrlRaw) ? $ctxUrlRaw : '';
         if ($ctxUrl !== '') {
-            $urlRequest = $urlEncoder->normalizeURLForCacheKey(abj_service('sanitizer')->normalizeUrlString($ctxUrl));
+            $urlRequest = $urlEncoder->normalizeURLForCacheKey(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($ctxUrl));
         }
 
         $queryParamName = ABJ404_PP . '_ref';
-        $getParamVal = isset($_GET[$queryParamName]) && is_string($_GET[$queryParamName]) ? $_GET[$queryParamName] : '';
+        $getParamVal = RequestInput::query()->literal($queryParamName) ?? '';
         if ($urlRequest == '' && $getParamVal !== '') {
-            $urlRequest = $urlEncoder->normalizeURLForCacheKey(abj_service('sanitizer')->normalizeUrlString($getParamVal));
+            $urlRequest = $urlEncoder->normalizeURLForCacheKey(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($getParamVal));
         }
 
         return array('url' => $urlRequest, 'cookieScripts' => $cookieScripts);
@@ -61,10 +63,9 @@ class ABJ_404_Solution_ShortcodeRequestedUrlResolver {
             dirname(__DIR__) . '/html/shortcodeCookieDeleteScript.html',
             false
         );
-        return str_replace(
-            array('{delete_comment}', '{cookie_name}'),
-            array($includeDeleteComment ? ' /* delete the cookie */' : '', $cookieName),
-            $template
-        ) . "\n";
+        return strtr($template, array(
+            '{delete_comment}' => $includeDeleteComment ? ' /* delete the cookie */' : '',
+            '{cookie_name}' => $cookieName,
+        )) . "\n";
     }
 }

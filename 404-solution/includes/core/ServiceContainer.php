@@ -15,11 +15,8 @@ if (!defined('ABSPATH')) {
  *   $container = ABJ_404_Solution_ServiceContainer::getInstance();
  *   $service = $container->get('service_name');
  *
- * Or use the helper function:
- *   $service = abj_service('service_name');
- *
- * The global abj_service() helper is defined in
- * includes/bootstrap/service-locator.php.
+ * For bootstrap-aware lookups, use the service locator:
+ *   $service = ABJ_404_Solution_ServiceLocator::get('service_name');
  */
 class ABJ_404_Solution_ServiceNotRegisteredException extends RuntimeException {
 
@@ -41,7 +38,7 @@ class ABJ_404_Solution_ServiceNotRegisteredException extends RuntimeException {
         $this->serviceName = (string)$serviceName;
         $this->registrationClass = (string)$registrationClass;
         $this->hint = 'Register service "' . $this->serviceName . '" in ' . $this->registrationClass
-            . ' or use abj_service_optional() when absence is an intentional bootstrap probe.';
+            . ' or use ABJ_404_Solution_ServiceLocator::optional() when absence is an intentional bootstrap probe.';
 
         parent::__construct($this->hint, 0, $previous);
     }
@@ -110,7 +107,7 @@ class ABJ_404_Solution_ServiceContainer {
     private static $instance = null;
 
     /**
-     * Most recent Throwable suppressed by safeGet() / abj_service_optional(), or
+     * Most recent Throwable suppressed by safeGet() / ABJ_404_Solution_ServiceLocator::optional(), or
      * null when the last resolution succeeded. Recovered by diagnostic
      * code via getLastSuppressedError().
      *
@@ -178,7 +175,8 @@ class ABJ_404_Solution_ServiceContainer {
      */
     public function set($name, $factory) {
         if (!is_callable($factory)) {
-            throw new InvalidArgumentException("Factory for service '$name' must be callable");
+            $failure = new InvalidArgumentException("Factory for service '$name' must be callable");
+            throw $failure;
         }
         if ($this->preserveExistingRegistrations && isset($this->services[$name])) {
             return;
@@ -216,7 +214,8 @@ class ABJ_404_Solution_ServiceContainer {
 
         // Check if service is registered
         if (!isset($this->services[$name])) {
-            throw new Exception("Service '$name' is not registered in the container"); // allow-raw-error: programmer assertion, callers either expect the throw or use safeGet()/abj_service_optional() which catch it
+            $failure = new Exception("Service '$name' is not registered in the container");
+            throw $failure; // allow-raw-error: programmer assertion, callers either expect the throw or use safeGet()/ABJ_404_Solution_ServiceLocator::optional() which catch it
         }
 
         // Detect a resolution cycle before it recurses into a stack overflow.
@@ -225,7 +224,8 @@ class ABJ_404_Solution_ServiceContainer {
         // forever (a structural sibling of the 4.3.0 logging<->options OOM).
         if (isset($this->resolving[$name])) {
             $chain = implode(' -> ', array_keys($this->resolving)) . ' -> ' . $name;
-            throw new ABJ_404_Solution_ServiceResolutionCycleException($name, $chain);
+            $failure = new ABJ_404_Solution_ServiceResolutionCycleException($name, $chain);
+            throw $failure;
         }
 
         // Create the instance using the factory
@@ -322,10 +322,10 @@ class ABJ_404_Solution_ServiceContainer {
 
     /**
      * Returns the most recent Throwable that was suppressed by safeGet() or
-     * by the abj_service_optional() helper, or null if the last resolution succeeded.
+     * by the ABJ_404_Solution_ServiceLocator::optional() helper, or null if the last resolution succeeded.
      *
      * Diagnostic code should call this immediately after a null-return from
-     * safeGet()/abj_service_optional() to recover the full exception chain. The wrappers
+     * safeGet()/ABJ_404_Solution_ServiceLocator::optional() to recover the full exception chain. The wrappers
      * intentionally return null instead of throwing, but the underlying error
      * is preserved here for inspection.
      *
@@ -373,7 +373,7 @@ class ABJ_404_Solution_ServiceContainer {
     }
 
     /**
-     * Public seam for the abj_service_optional() helper.
+     * Public seam for the ABJ_404_Solution_ServiceLocator::optional() helper.
      * Code outside the class cannot reach private statics, so this delegates
      * to recordSuppressedError() and is otherwise identical. Not intended
      * for call sites elsewhere in the codebase: use safeGet() instead.
@@ -398,9 +398,6 @@ class ABJ_404_Solution_ServiceContainer {
     }
 }
 
-// Preserve the historical contract that loading core/ServiceContainer.php
-// makes the global abj_service() helper available. Many tests require the
-// container file directly to get that helper without also booting the
-// production bootstrap.php. Production callers reach the same require via
-// bootstrap.php; require_once makes either path safe.
+// Direct loads of the container also make the locator available. Standalone
+// callers rely on this without running the full production bootstrap.
 require_once __DIR__ . '/../bootstrap/service-locator.php';

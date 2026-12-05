@@ -43,7 +43,7 @@ final class ABJ_404_Solution_Utf8SafeRecord {
      * @return string
      */
     public static function clip(string $text, int $maxChars): string {
-        $adapter = abj_service('mb_string_adapter');
+        $adapter = ABJ_404_Solution_ServiceLocator::get('mb_string_adapter');
         $clean = $adapter->sanitizeInvalidUTF8($text);
         return $adapter->sanitizeInvalidUTF8($adapter->substr($clean, 0, max(0, $maxChars)));
     }
@@ -77,7 +77,7 @@ final class ABJ_404_Solution_Utf8SafeRecord {
         $message = $context . ' could not be JSON-encoded and was dropped (json error '
             . $failure->getCode() . ': ' . $failure->getMessage() . ')';
         try {
-            $logger = function_exists('abj_service') ? abj_service('logging') : null;
+            $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
             if (is_object($logger) && method_exists($logger, 'warnCaught')) {
                 $logger->warnCaught($message, $failure);
                 return;

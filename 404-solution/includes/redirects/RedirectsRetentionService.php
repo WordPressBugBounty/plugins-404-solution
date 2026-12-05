@@ -15,7 +15,8 @@ require_once __DIR__ . '/RedirectsCleanupRepository.php';
  * by RedirectsRetentionServiceInterface, but that
  * interface had a single implementer and no narrowing consumer, so it was
  * inlined to remove the unrealized abstraction.
- * @phpstan-import-type MaintenancePass from ABJ_404_Solution_MaintenanceDrain
+ * @phpstan-import-type MaintenancePass from ABJ_404_Solution_MaintenancePass
+ * @phpstan-type CleanupLimits array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout}
  */
 class ABJ_404_Solution_RedirectsRetentionService {
 
@@ -51,11 +52,11 @@ class ABJ_404_Solution_RedirectsRetentionService {
         ?ABJ_404_Solution_RedirectsRetentionPolicy $retentionPolicy = null,
         ?ABJ_404_Solution_RedirectsCleanupRepository $cleanupRepository = null
     ) {
-        $this->f = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->tableStorage = new ABJ_404_Solution_TableStorageRepository($dbCore);
         $this->spaceReclaimer = new ABJ_404_Solution_TableSpaceReclaimer(
-            $this->tableStorage, $this->logger, abj_clock()
+            $this->tableStorage, $this->logger, ABJ_404_Solution_ServiceLocator::clock()
         );
         $this->retentionPolicy = $retentionPolicy !== null
             ? $retentionPolicy
@@ -99,23 +100,24 @@ class ABJ_404_Solution_RedirectsRetentionService {
 
     /**
      * @param mixed $passId
+     * @param bool $manual True only for the administrator's own Run Maintenance action, whose handler verified its nonce.
      * @return string Human-readable progress from one bounded cron slice.
      */
-    function deleteOldRedirectsCron($passId = null): string {
-        $pass = abj_service('maintenance_drain')->tick($passId, ['manual' => $this->isManualMaintenanceRun()]);
+    function deleteOldRedirectsCron($passId = null, bool $manual = false): string {
+        $pass = ABJ_404_Solution_ServiceLocator::get('maintenance_drain')->tick($passId, ['manual' => $manual]);
         return $this->reportMaintenancePass($pass);
     }
 
     /** @param mixed $passId @return string Progress from a bounded scheduled drain. */
     public function runScheduledMaintenance($passId = null): string {
-        $pass = abj_service('maintenance_drain')->runScheduled($passId);
+        $pass = ABJ_404_Solution_ServiceLocator::get('maintenance_drain')->runScheduled($passId);
         return $this->reportMaintenancePass($pass);
     }
 
     /** @param MaintenancePass|null $pass */
     private function reportMaintenancePass(?array $pass): string {
         if ($pass === null) { return ''; }
-        $viewRead = abj_service('view_read_service');
+        $viewRead = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         $manually_fired = $pass['manual'];
         $removed = $pass['removed'];
         $logsSizeBytes = $viewRead->getLogDiskUsage();
@@ -140,25 +142,26 @@ class ABJ_404_Solution_RedirectsRetentionService {
 
     /** @return array<string,callable> Independent, bounded retention phases. */
     public function maintenanceStages(): array {
-        $limits = ['batch_size' => 1000, 'max_batches' => 1, 'timeout' => 5];
-        $counted = function (int $count, int $batch = 1000): array {
-            return ['removed' => $count, 'complete' => $count < $batch,
-                'failure' => $this->cleanupRepository->lastCleanupFailure()];
+        /** @param MaintenancePass $pass @return CleanupLimits */
+        $limits = static fn(array $pass, int $ceiling = 1000): array => [
+            'batch_size' => min($ceiling, ABJ_404_Solution_ExactInteger::readOr($pass['log_batch_size'] ?? null, 1, $ceiling)),
+            'max_batches' => 1, 'timeout' => ABJ_404_Solution_StatementTimeout::safetyNet(),
+        ];
+        $counted = function (int $count, int $batch): array {
+            return $this->measuredCleanupOutcome(['removed' => $count, 'complete' => $count < $batch], $batch);
         };
         return [
             'tables' => static function (): array {
-                abj_service('database_upgrades')->components()->bootstrapUpgrade()->repairMissingTables();
+                ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->bootstrapUpgrade()->repairMissingTables();
                 return ['complete' => true];
             },
             'logs_age' => function (array $pass) use ($limits, $counted): array {
-                $logLimits = array_replace($limits, ['batch_size' => $pass['log_batch_size'] ?? 1000, 'timeout' => 20]);
+                $logLimits = $limits($pass);
                 $days = $this->retentionPolicy->daysFromOptions($this->currentMaintenanceOptions(), 'capture_deletion');
-                $outcome = $counted($this->cleanupRepository->deleteOldLogsByAge($days, abj_clock()->now(), $logLimits), $logLimits['batch_size']);
-                $outcome['timed_out'] = $this->cleanupRepository->lastCleanupTimedOut();
-                return $outcome;
+                return $counted($this->cleanupRepository->deleteOldLogsByAge($days, ABJ_404_Solution_ServiceLocator::clock()->now(), $logLimits), $logLimits['batch_size']);
             },
             'logs_size' => function (array $pass) use ($limits): array {
-                $logLimits = array_replace($limits, ['batch_size' => $pass['log_batch_size'] ?? 1000, 'timeout' => 20]);
+                $logLimits = $limits($pass);
                 $plan = $pass['log_plan'];
                 if ($plan === null) {
                     $outcome = ['complete' => true];
@@ -167,9 +170,8 @@ class ABJ_404_Solution_RedirectsRetentionService {
                     if (($current['maximum_log_disk_usage'] ?? null) !== $plan['cap_raw']) {
                         return ['complete' => false];
                     }
-                    $outcome = $this->cleanupRepository->trimOldestLogsToCount($plan['target_keep'], $logLimits);
-                    $outcome['timed_out'] = $this->cleanupRepository->lastCleanupTimedOut();
-                    $outcome['failure'] = $this->cleanupRepository->lastCleanupFailure();
+                    $outcome = $this->measuredCleanupOutcome(
+                        $this->cleanupRepository->trimOldestLogsToCount($plan['target_keep'], $logLimits), $logLimits['batch_size']);
                 }
                 if (($outcome['complete'] ?? false) !== true || !empty($outcome['failure'])) { return $outcome; }
                 $options = $this->currentMaintenanceOptions();
@@ -183,50 +185,77 @@ class ABJ_404_Solution_RedirectsRetentionService {
                 }
                 return $outcome;
             },
-            'captured' => fn() => $this->redirectRetentionSlice(['key' => 'capture_deletion',
+            'captured' => fn(array $pass) => $this->redirectRetentionSlice(['key' => 'capture_deletion',
                 'statuses' => ABJ404_STATUS_CAPTURED . ', ' . ABJ404_STATUS_IGNORED . ', ' . ABJ404_STATUS_LATER,
-                'label' => 'Captured 404', 'limits' => $limits]),
-            'automatic' => fn() => $this->redirectRetentionSlice(['key' => 'auto_deletion',
-                'statuses' => (string)ABJ404_STATUS_AUTO, 'label' => 'Automatic redirect', 'limits' => $limits]),
-            'manual' => fn() => $this->redirectRetentionSlice(['key' => 'manual_deletion',
-                'statuses' => ABJ404_STATUS_MANUAL . ', ' . ABJ404_STATUS_REGEX, 'label' => 'Manual redirect', 'limits' => $limits]),
-            'orphaned' => fn() => $counted($this->cleanupRepository->cleanupOrphanedAutoRedirects($limits)),
-            'junk' => fn() => $counted($this->cleanupRepository->autoTrashJunkCapturedUrls($this->currentMaintenanceOptions(), $limits)),
-            'duplicates' => fn(array $pass) => $this->cleanupRepository->removeDuplicatesSlice([
-                'scan' => $pass['duplicate_scan'] ?? null,
-                'limits' => ['batch_size' => 20, 'max_batches' => 1, 'timeout' => 5],
-            ]),
-            'auto_expiration' => function () use ($counted): array {
+                'label' => 'Captured 404', 'limits' => $limits($pass)]),
+            'automatic' => fn(array $pass) => $this->redirectRetentionSlice(['key' => 'auto_deletion',
+                'statuses' => (string)ABJ404_STATUS_AUTO, 'label' => 'Automatic redirect', 'limits' => $limits($pass)]),
+            'manual' => fn(array $pass) => $this->redirectRetentionSlice(['key' => 'manual_deletion',
+                'statuses' => ABJ404_STATUS_MANUAL . ', ' . ABJ404_STATUS_REGEX, 'label' => 'Manual redirect', 'limits' => $limits($pass)]),
+            'orphaned' => function (array $pass) use ($limits, $counted): array {
+                $batch = $limits($pass);
+                return $counted($this->cleanupRepository->cleanupOrphanedAutoRedirects($batch), $batch['batch_size']);
+            },
+            'junk' => function (array $pass) use ($limits, $counted): array {
+                $batch = $limits($pass);
+                return $counted($this->cleanupRepository->autoTrashJunkCapturedUrls($this->currentMaintenanceOptions(), $batch), $batch['batch_size']);
+            },
+            'duplicates' => function (array $pass) use ($limits): array {
+                $batch = $limits($pass, 20);
+                return $this->measuredCleanupOutcome($this->cleanupRepository->removeDuplicatesSlice([
+                    'scan' => $pass['duplicate_scan'] ?? null, 'limits' => $batch,
+                ]), $batch['batch_size']);
+            },
+            'auto_expiration' => function (array $pass) use ($limits, $counted): array {
                 $days = $this->retentionPolicy->daysFromOptions($this->currentMaintenanceOptions(), 'auto_302_expiration_days');
-                $outcome = $counted($this->cleanupRepository->expireOldAutoRedirects($days, abj_clock()->now(),
-                    ['batch_size' => 100, 'max_batches' => 1, 'timeout' => 5]), 100);
+                $batch = $limits($pass, 100);
+                $outcome = $counted($this->cleanupRepository->expireOldAutoRedirects($days, ABJ_404_Solution_ServiceLocator::clock()->now(),
+                    $batch), $batch['batch_size']);
                 if ($outcome['complete'] && empty($outcome['failure'])) { $this->spaceReclaimer->run('redirects'); }
                 return $outcome;
             },
-            'files' => function (): array {
-                $this->deleteTempExportFile(abj_service('plugin_logic'));
+            'files' => function (array $pass, float $deadline): array {
+                $this->deleteTempExportFile(ABJ_404_Solution_ServiceLocator::get('plugin_logic'));
                 $this->limitDebugFileSize();
-                $this->spaceReclaimer->run('spelling_cache');
-                return ['complete' => true];
+                $exportsComplete = ABJ_404_Solution_RedirectExportWorkspace::removeExpired(
+                    ABJ_404_Solution_UploadsDirectory::path(), ABJ_404_Solution_ServiceLocator::clock()->now() - 3600, $deadline
+                );
+                $migration = ABJ_404_Solution_LegacyFileLocations::migrate($deadline);
+                $complete = $exportsComplete && $migration['complete'];
+                if ($complete) {
+                    $this->spaceReclaimer->run('spelling_cache');
+                }
+                return ['complete' => $complete];
             },
             'notifications' => function (array $pass): array {
                 $options = $this->currentMaintenanceOptions();
-                $message = $this->appendAdminNotificationMessage('', $options, $pass['manual'], abj_service('plugin_logic'));
+                $message = $this->appendAdminNotificationMessage('', $options, $pass['manual'], ABJ_404_Solution_ServiceLocator::get('plugin_logic'));
                 $this->logger->infoMessage($this->appendDeveloperLogMessage($message, $options));
                 return ['complete' => true];
             },
             'permalinks' => function (array $pass, float $deadline): array {
-                $outcome = abj_service('permalink_cache')->runMaintenanceSlice($deadline);
+                $outcome = ABJ_404_Solution_ServiceLocator::get('permalink_cache')->runMaintenanceSlice($deadline);
                 if (($outcome['complete'] ?? false) === true && empty($outcome['failure'])) {
                     $this->spaceReclaimer->run('permalink_cache');
                 }
                 return $outcome;
             },
             'updates' => static function (): array {
-                abj_service('database_upgrades')->components()->pluginUpdateUpgrade()->updatePluginCheck();
+                ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->pluginUpdateUpgrade()->updatePluginCheck();
                 return ['complete' => true];
             },
         ];
+    }
+
+    /**
+     * @param array{removed:int,complete:bool,duplicate_scan?:array<string,mixed>|null,failure?:string} $outcome
+     * @return array{removed:int,complete:bool,duplicate_scan?:array<string,mixed>|null,batch_size:int,elapsed_time:float,timed_out:bool,failure:string}
+     */
+    private function measuredCleanupOutcome(array $outcome, int $batch): array {
+        return $outcome + ['batch_size' => $batch,
+            'elapsed_time' => $this->cleanupRepository->lastCleanupSlowestSeconds(),
+            'timed_out' => $this->cleanupRepository->lastCleanupTimedOut(),
+            'failure' => $this->cleanupRepository->lastCleanupFailure()];
     }
 
     /**
@@ -238,7 +267,7 @@ class ABJ_404_Solution_RedirectsRetentionService {
         if ($phase !== 'logs_size' || $pass['log_plan'] === null) { return $pass; }
         $pass['log_plan'] = $this->retentionPolicy->retargetSizePlan(
             $this->currentMaintenanceOptions(), $pass['log_plan'],
-            abj_service('view_read_service')->getLogsCount(0, ['_abj404_throw_on_view_query_error' => 1]), $pass['removed']);
+            ABJ_404_Solution_ServiceLocator::get('view_read_service')->getLogsCount(0, ['_abj404_throw_on_view_query_error' => 1]), $pass['removed']);
         return $pass;
     }
 
@@ -248,7 +277,7 @@ class ABJ_404_Solution_RedirectsRetentionService {
      */
     public function captureLogSizeBaseline(array $pass): array {
         $options = $this->currentMaintenanceOptions();
-        $view = abj_service('view_read_service');
+        $view = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         $metadata = null;
         $size = -1;
         try {
@@ -267,7 +296,7 @@ class ABJ_404_Solution_RedirectsRetentionService {
 
     /** @return array<string,mixed> Re-read settings before every destructive slice. */
     private function currentMaintenanceOptions(): array {
-        $repository = abj_service('options_repository');
+        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         $repository->clearCache();
         $options = $repository->getOptions(true);
         foreach (['capture_deletion', 'auto_deletion', 'manual_deletion', 'maximum_log_disk_usage',
@@ -278,19 +307,14 @@ class ABJ_404_Solution_RedirectsRetentionService {
     }
 
     /**
-     * @param array{key:string,statuses:string,label:string,limits:array<string,int>} $request
-     * @return array{removed:int,complete:bool,failure:string}
+     * @param array{key:string,statuses:string,label:string,limits:CleanupLimits} $request
+     * @return array{removed:int,complete:bool,duplicate_scan?:array<string,mixed>|null,batch_size:int,elapsed_time:float,timed_out:bool,failure:string}
      */
     private function redirectRetentionSlice(array $request): array {
-        $count = $this->cleanupRepository->deleteOldRedirectsByType($this->currentMaintenanceOptions(), abj_clock()->now(),
+        $count = $this->cleanupRepository->deleteOldRedirectsByType($this->currentMaintenanceOptions(), ABJ_404_Solution_ServiceLocator::clock()->now(),
             $request['key'], $request['statuses'], $request['label'], $request['limits']);
-        return ['removed' => $count, 'complete' => $count < $request['limits']['batch_size'],
-            'failure' => $this->cleanupRepository->lastCleanupFailure()];
-    }
-
-    private function isManualMaintenanceRun(): bool {
-        $manuallyFired = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('manually_fired', 'false');
-        return $this->f->strtolower($manuallyFired) == 'true';
+        $batch = $request['limits']['batch_size'];
+        return $this->measuredCleanupOutcome(['removed' => $count, 'complete' => $count < $batch], $batch);
     }
 
     /**
@@ -348,6 +372,11 @@ class ABJ_404_Solution_RedirectsRetentionService {
      * @return string
      */
     private function appendDeveloperLogMessage(string $message, array $options): string {
+        try {
+            ABJ_404_Solution_FeedbackHeartbeat::advance(ABJ_404_Solution_LoggingStateStore::resolve());
+        } catch (Throwable $cause) {
+            $this->logger->warn('Could not reconcile the weekly heartbeat (' . get_class($cause) . ' code ' . $cause->getCode() . ').');
+        }
         if (!isset($options['send_error_logs']) || $options['send_error_logs'] != '1') {
             return $message;
         }
@@ -356,15 +385,15 @@ class ABJ_404_Solution_RedirectsRetentionService {
         // home at the time is the highest-value signal, and it is independent of
         // whether there is also a fresh error line to email this run.
         if ($this->logger->drainCrashBeaconIfNecessary()) {
-            $message .= ", Crash beacon reported to developer.";
+            $message .= ", Crash beacon queued for developer.";
         }
 
         if ($this->logger->emailErrorLogIfNecessary()) {
-            return $message . ", Log file emailed to developer.";
+            return $message . ", Error report queued for developer.";
         }
 
         if ($this->logger->sendHeartbeatIfDueWeekly()) {
-            return $message . ", Heartbeat log emailed to developer.";
+            return $message . ", Heartbeat delivery confirmed.";
         }
 
         return $message;
@@ -402,8 +431,8 @@ class ABJ_404_Solution_RedirectsRetentionService {
      * @return int Number of redirects moved to trash.
      */
     public function expireOldAutoRedirects(): int {
-        $options = abj_service('options_repository')->getOptions();
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
         $days = $this->retentionPolicy->daysFromOptions(is_array($options) ? $options : array(), 'auto_302_expiration_days');
-        return $this->cleanupRepository->expireOldAutoRedirects($days, abj_clock()->now());
+        return $this->cleanupRepository->expireOldAutoRedirects($days, ABJ_404_Solution_ServiceLocator::clock()->now());
     }
 }

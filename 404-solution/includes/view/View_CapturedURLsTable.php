@@ -32,7 +32,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
 
     /** @return void */
     public function echoAdminCapturedURLsPage() {
-        echo $this->pageChromeRenderer()->render();
+        ABJ_404_Solution_AdminOutput::emit($this->pageChromeRenderer()->render());
     }
 
     private function pageChromeRenderer(): ABJ_404_Solution_CapturedPageChromeRenderer {

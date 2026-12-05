@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -60,12 +62,11 @@ class ABJ_404_Solution_AdminThemeManager {
     static function outputCriticalThemeCSS() {
         try {
             if (!array_key_exists('abj404_settingsPageName', $GLOBALS) ||
-                !array_key_exists('page', $_GET) ||
-                $_GET['page'] != ABJ404_PP) {
+                RequestInput::query()->line('page') !== ABJ404_PP) {
                 return;
             }
 
-            $options = abj_service('options_repository')->getOptions();
+            $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
             $theme = (isset($options['admin_theme']) && is_string($options['admin_theme'])) ? $options['admin_theme'] : 'default';
 
             $auto_dark_mode = !isset($options['disable_auto_dark_mode']) || $options['disable_auto_dark_mode'] != '1';
@@ -81,14 +82,14 @@ class ABJ_404_Solution_AdminThemeManager {
 
             if ($theme === 'default') {
                 $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeRemoverScript.html");
-                echo $html;
+                self::echoTemplate($html);
                 return;
             }
 
             $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeSetterScript.html");
-            $f = abj_service('functions');
+            $f = ABJ_404_Solution_ServiceLocator::get('functions');
             $html = $f->str_replace('{theme}', esc_js($theme), $html);
-            echo $html;
+            self::echoTemplate($html);
 
             $themeVariables = array(
             'mono' => array(
@@ -186,12 +187,26 @@ class ABJ_404_Solution_AdminThemeManager {
                 }
 
                 $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/criticalThemeCSS.html");
-                $f = abj_service('functions');
+                $f = ABJ_404_Solution_ServiceLocator::get('functions');
                 $html = $f->str_replace('{css_variables}', $cssVars, $html);
-                echo $html;
+                self::echoTemplate($html);
             }
         } catch (Throwable $e) {
             ABJ_404_Solution_AdminRuntimeErrorNotice::reportAdminRuntimeError('admin_head', $e);
         }
+    }
+
+    /**
+     * Print one of the plugin's own head templates (a theme script or the critical theme stylesheet), after the
+     * placeholders were filled with escaped values. Only the script and style tags the templates use are
+     * allowed through.
+     *
+     * @param string $html The filled-in template.
+     */
+    private static function echoTemplate(string $html): void {
+        echo wp_kses($html, array(
+            'script' => array('type' => true),
+            'style' => array('id' => true),
+        ));
     }
 }

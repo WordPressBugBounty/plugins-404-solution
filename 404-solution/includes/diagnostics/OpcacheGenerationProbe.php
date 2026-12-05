@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -60,13 +62,13 @@ final class ABJ_404_Solution_OpcacheGenerationProbe {
             return new self(null, $summary);
         }
 
-        $status = ABJ_404_Solution_OpcacheAdapter::status(false);
+        $status = Opcache::status(false);
         if (!is_array($status) || (array_key_exists('opcache_enabled', $status) && !$status['opcache_enabled'])) {
             return new self(null, $summary);
         }
         return new self(
             static function (string $path): ?bool {
-                return ABJ_404_Solution_OpcacheAdapter::isScriptCached($path);
+                return Opcache::isScriptCached($path);
             },
             self::summaryFromStatus($summary, $status));
     }
@@ -108,7 +110,7 @@ final class ABJ_404_Solution_OpcacheGenerationProbe {
         if (self::apiRestricted()) {
             $reason = 'opcache-api-restricted';
         } else {
-            $cached = ABJ_404_Solution_OpcacheAdapter::isScriptCached($path);
+            $cached = Opcache::isScriptCached($path);
             if ($cached !== null) {
                 $reason = 'available';
             }

@@ -12,6 +12,9 @@ class ABJ_404_Solution_PublishedPostsProvider {
 	 * @var integer 	 */
 	private $currentLowRowNumber = 0;
 
+	/** Last post ID read by budgeted spelling, or null after the final window. */
+	private ?int $postWindowCursor = 0;
+
 	/** When not null then use this data instead of querying the database.
 	 * @var array<int, mixed>|null
 	 */
@@ -48,7 +51,7 @@ class ABJ_404_Solution_PublishedPostsProvider {
 	 * @param ABJ_404_Solution_ContentRepository|null $contentRepository Content repository
 	 */
 	public function __construct($contentRepository = null) {
-		$this->contentRepository = $contentRepository !== null ? $contentRepository : abj_service('content_repository');
+		$this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
 	}
 
 	public static function resetForTests(?self $replacement = null): void {
@@ -105,8 +108,67 @@ class ABJ_404_Solution_PublishedPostsProvider {
     	if ($this->useDataMode) {
     		return $this->getNextBatchFromLocalData($permalinkLength, $batchSize, $maxAcceptableDistance);
     	}
+
+		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
+		if ($budget !== null && !$this->hasRestrictedIds() && $this->contentRepositoryReadsPostWindows()) {
+			return $this->getNextPostWindow($permalinkLength, $batchSize, $budget);
+		}
     	
     	return $this->getNextBatchFromTheDatabase($permalinkLength, $batchSize, $maxAcceptableDistance);
+    }
+
+    /**
+     * Whether the content repository this provider was handed can page posts by raw ID window. A request that booted on
+     * release 4.4.2 holds that release's repository, which has neither readPostIdWindow() nor readPublishedPostWindow(), and
+     * this provider is autoloaded from the swapped plugin files: such a request reads its posts by offset pages, as 4.4.2
+     * did, and the next request boots on the current repository. Delete with 4.4.2 update support.
+     *
+     * @return bool
+     */
+    private function contentRepositoryReadsPostWindows(): bool {
+        return method_exists($this->contentRepository, 'readPostIdWindow')
+            && method_exists($this->contentRepository, 'readPublishedPostWindow');
+    }
+
+    /**
+     * Page through raw post IDs before filtering. An empty eligible batch
+     * can still have more posts after it, so advance using the raw boundary.
+     *
+     * @return array<int, object>
+     */
+    private function getNextPostWindow(
+        int $permalinkLength,
+        int $batchSize,
+        ABJ_404_Solution_MatchingTimeBudget $budget
+    ): array {
+        while ($this->postWindowCursor !== null && $budget->hasTimeFor(0.0)) {
+            $afterId = $this->postWindowCursor;
+            $window = $this->contentRepository->readPostIdWindow($afterId, $batchSize);
+            if ($window === null || !$budget->hasTimeFor(0.0)) {
+                break;
+            }
+            if ($window['throughId'] === $afterId) {
+                $this->postWindowCursor = null;
+                return array();
+            }
+
+            $rows = $this->contentRepository->readPublishedPostWindow(
+                array('afterId' => $afterId, 'throughId' => $window['throughId']),
+                $permalinkLength
+            );
+            if ($rows === null || !$budget->hasTimeFor(0.0)) {
+                break;
+            }
+            $this->postWindowCursor = $window['isLast'] ? null : $window['throughId'];
+            if ($rows !== array()) {
+                return $rows;
+            }
+        }
+
+        if ($this->postWindowCursor !== null) {
+            $budget->markExhausted();
+        }
+        return array();
     }
     
     /**
@@ -164,6 +226,7 @@ class ABJ_404_Solution_PublishedPostsProvider {
      */
     function resetBatch(): void {
     	$this->currentLowRowNumber = 0;
+        $this->postWindowCursor = 0;
     	$this->dataToUse = null;
     	$this->useDataMode = false;
     	$this->restrictedIds = null;

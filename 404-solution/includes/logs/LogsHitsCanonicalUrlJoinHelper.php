@@ -24,11 +24,12 @@ if (!defined('ABSPATH')) {
  *      COLLATE clause on the phase2 JOIN so the planner can probe
  *      idx_canonical_url directly.
  *
- * Bruno fingerprint (i359): a host's 60s max_statement_time was killing
+ * Bruno fingerprint (i359): a host's 60s statement limit was killing
  * phase2Aggregate because the JOIN right-hand side wrapped an indexed
  * column in COALESCE/CONCAT/TRIM with an explicit COLLATE, defeating
  * idx_canonical_url. This helper owns the dynamic decision to drop both
  * once their preconditions hold.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
 
@@ -88,7 +89,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * slice and always asks the database.
      *
      * @param string $table Fully-qualified table name.
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string Sanitized collation identifier.
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
@@ -109,7 +110,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * Resolve the collation from the abj404_redirects.canonical_url column,
      * the actual join partner for the hits rebuild phase2 JOIN.
      *
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string Sanitized collation identifier.
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
@@ -130,7 +131,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * it records that a backfill ran, not that every row currently in the
      * table went through it.
      *
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return bool
      */
     public function isLogsv2CanonicalUrlBackfillComplete(?callable $queryOptionsFactory = null): bool {
@@ -145,7 +146,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
     /**
      * Redirects-side backfill completion check with defensive NULL re-probe.
      *
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return bool
      */
     public function isRedirectsCanonicalUrlBackfillComplete(?callable $queryOptionsFactory = null): bool {
@@ -176,7 +177,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * @param string $tableToken Table placeholder to probe for NULL canonical_url.
      * @param bool|null $cache Request-scoped memo slot, by reference. Bounds the
      *        rebuild pipeline to one completion check per column per request.
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return bool
      */
     private function backfillCompleteWithNullReprobe(
@@ -218,7 +219,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * unknown so neither upgrades nor JOIN readers publish false readiness.
      *
      * @param array{table:string,after_id?:int,quiet_schema_probe?:bool} $options
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return bool|null True when empty, false when rows remain, null unknown.
      */
     public function canonicalUrlBacklogIsEmpty(array $options, ?callable $queryOptionsFactory = null): ?bool {
@@ -266,7 +267,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * serve the JOIN probe.
      *
      * @param string $resolvedCollation
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string The SQL fragment for the JOIN's RHS, e.g.
      *   "r.canonical_url" or
      *   "(COALESCE(r.canonical_url, CONCAT('/', TRIM(BOTH '/' FROM r.url))) COLLATE utf8mb4_unicode_ci)".
@@ -288,7 +289,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * The logsv2 canonical_url column remains bare and indexable; the redirects
      * expression is converted to that column's actual runtime collation.
      *
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string
      */
     public function buildDirectJoinRhs(?callable $queryOptionsFactory = null): string {
@@ -312,7 +313,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * can use idx_canonical_url.
      *
      * @param string $resolvedCollation
-     * @param (callable():array<string,mixed>)|null $queryOptionsFactory Per-query admission policy.
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return bool
      */
     public function joinCollateClauseCanBeOmitted(string $resolvedCollation, ?callable $queryOptionsFactory = null): bool {

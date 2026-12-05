@@ -148,10 +148,10 @@ final class ABJ_404_Solution_RedirectUpdate {
      */
     private static function requiredString(array $fields, string $name): string {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectUpdate is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectUpdate is missing required field: ' . esc_html($name));
         }
         if (!is_string($fields[$name])) {
-            throw new InvalidArgumentException('RedirectUpdate field must be string: ' . $name);
+            throw new InvalidArgumentException('RedirectUpdate field must be string: ' . esc_html($name));
         }
         return $fields[$name];
     }
@@ -161,10 +161,10 @@ final class ABJ_404_Solution_RedirectUpdate {
      */
     private static function requiredInt(array $fields, string $name): int {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectUpdate is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectUpdate is missing required field: ' . esc_html($name));
         }
         if (!is_int($fields[$name]) && !(is_string($fields[$name]) && is_numeric($fields[$name]))) {
-            throw new InvalidArgumentException('RedirectUpdate field must be int: ' . $name);
+            throw new InvalidArgumentException('RedirectUpdate field must be int: ' . esc_html($name));
         }
         return (int)$fields[$name];
     }
@@ -178,7 +178,7 @@ final class ABJ_404_Solution_RedirectUpdate {
             return null;
         }
         if (!is_int($fields[$name]) && !(is_string($fields[$name]) && is_numeric($fields[$name]))) {
-            throw new InvalidArgumentException('RedirectUpdate field must be int or null: ' . $name);
+            throw new InvalidArgumentException('RedirectUpdate field must be int or null: ' . esc_html($name));
         }
         return (int)$fields[$name];
     }

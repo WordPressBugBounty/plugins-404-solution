@@ -126,13 +126,16 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         ),
         // The matrix-cause-37 foreign-option-callback census. Emitted for every
         // option storage write (even the hook-registry-unavailable branch
-        // writes the record), so it is always present and both gates require it.
+        // writes the record) and for nothing else. An unchanged save performs
+        // no storage write (KD-353), so a table load whose pagination settings
+        // did not change has none; the always-present option_operation records
+        // state whether a storage write ran (KD-364).
         'option_hook_instrumentation' => array(
             'emitter' => 'ABJ_404_Solution_OptionPersistenceTracer',
             'events' => array('option_hook_instrumentation'),
-            'presence' => self::PRESENCE_ALWAYS,
+            'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => null,
-            'sentinel' => null,
+            'sentinel' => 'option_operation_start.operation=storage_write_cache_invalidation',
         ),
         // The fine-grained option-persistence boundaries (normalization, read,
         // storage write, cache refresh). Always emitted while the tracer is
@@ -150,8 +153,8 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         ),
         // Each foreign callback registered on an option lifecycle hook, wrapped
         // for per-callback attribution. Conditional on such callbacks existing;
-        // the always-present option_hook_instrumentation record's
-        // callbacks_attributed count is the census that states how many there were.
+        // the option_hook_instrumentation census written by the same storage
+        // write states, in callbacks_attributed, how many there were.
         // A foreign callback that hangs (the literal matrix-cause-37 symptom)
         // leaves its start unmatched, so the start is reserved.
         'option_hook_callback' => array(
@@ -343,13 +346,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      * @return array<int, string>
      */
     public static function allEvents(): array {
-        $events = array();
-        foreach (self::recordsCatalog() as $family) {
-            foreach ($family['events'] as $event) {
-                $events[$event] = true;
-            }
-        }
-        return array_keys($events);
+        return self::eventsWithPresence(null);
     }
     /**
      * Events belonging to always-present families. Both completeness gates must
@@ -464,10 +461,10 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
     /**
      * @return array<int, string>
      */
-    private static function eventsWithPresence(string $presence): array {
+    private static function eventsWithPresence(?string $presence): array {
         $events = array();
         foreach (self::recordsCatalog() as $family) {
-            if ($family['presence'] !== $presence) {
+            if ($presence !== null && $family['presence'] !== $presence) {
                 continue;
             }
             foreach ($family['events'] as $event) {

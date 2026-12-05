@@ -45,7 +45,7 @@ class ABJ_404_Solution_RedirectExportDestination {
      */
     public static function forServerRule(array $row): ?string {
         $code = $row['code'];
-        if ($code === 410 || $code === 451) {
+        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return $row['source'];
         }
 
@@ -66,7 +66,7 @@ class ABJ_404_Solution_RedirectExportDestination {
     }
 
     /**
-     * One getRedirectsExport.sql row as the native CSV columns:
+     * One getRedirectsExportPage.sql row as the native CSV columns:
      * from_url, status, type, to_url, wp_type, engine, code.
      *
      * A post, category or tag destination is written as the URL the live
@@ -76,7 +76,7 @@ class ABJ_404_Solution_RedirectExportDestination {
      * possibly stale cached to_url; the importer pairs it with the native
      * type column to preserve the post or term identity.
      *
-     * @param array<string, mixed> $row One raw row of getRedirectsExport.sql,
+     * @param array<string, mixed> $row One raw row of getRedirectsExportPage.sql,
      *        including its type_id, final_dest and cached_url columns.
      * @return array<int, bool|float|int|string>
      */

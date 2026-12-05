@@ -72,7 +72,7 @@ class ABJ_404_Solution_SchemaHighWaterMark {
         // Report a repair only after its conditional write succeeded. A lost
         // race may instead reveal a valid newer record, which must survive.
         if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED && $unreadable !== null) {
-            abj_service('logging')->warn("The schema high-water record (option " . self::OPTION .
+            ABJ_404_Solution_ServiceLocator::get('logging')->warn("The schema high-water record (option " . self::OPTION .
                 ") held an unreadable value (\"" . $unreadable . "\"); replaced it with " . $version . ".");
         }
     }

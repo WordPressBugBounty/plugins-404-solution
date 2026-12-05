@@ -43,8 +43,14 @@ final class ABJ_404_Solution_RedirectLifecycleService {
         $this->isOwned = $dependencies['isOwned'] ?? static function (): bool { return true; };
     }
 
-    /** @param int|string $id */
-    public function deleteRedirect($id): void {
+    /**
+     * Delete one redirect for good.
+     *
+     * @param int|string $id
+     * @return string Empty when the database confirmed the delete; otherwise the database's own error text (or a
+     *   description when it gave none), for the caller to show: the row may still be there.
+     */
+    public function deleteRedirect($id): string {
         $cleanedID = absint(sanitize_text_field((string)$id));
 
         if (is_numeric($id)) {
@@ -54,28 +60,37 @@ final class ABJ_404_Solution_RedirectLifecycleService {
             $stored = $this->readStoredRow($cleanedID);
             $query = "delete from {wp_abj404_redirects} where id = %d";
             $result = $this->core->queryAndGetResults($query, array('query_params' => array($cleanedID)));
-            $mutationError = $this->mutationError($result, 'Redirect delete did not confirm success.');
-            if ($mutationError !== '') {
-                // The statement may have committed before the driver returned
-                // false. Purge caches, but do not apply a guessed count delta.
-                ABJ_404_Solution_RedirectMutationCompletion::complete(array(
-                    'invalidate-caches' => function (): void { $this->invalidateCaches(); },
-                    'page-purge' => static function () use ($stored): void {
-                        ABJ_404_Solution_RedirectPageCachePurge::queueRead($stored);
-                    },
-                ));
-                return;
-            }
-            ABJ_404_Solution_RedirectMutationCompletion::complete(array(
+            $mutationError = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf($result, 'Redirect delete did not confirm success.');
+            $steps = array(
                 'invalidate-caches' => function (): void { $this->invalidateCaches(); },
                 'page-purge' => static function () use ($stored): void {
                     ABJ_404_Solution_RedirectPageCachePurge::queueRead($stored);
                 },
-                'count-sync' => function () use ($before, $cleanedID): void {
-                    $this->counts->syncSince($before, 'id = %d', array($cleanedID));
+                // Conditions leave with their redirect. Safe after an uncertain delete too: the sweep only removes
+                // rows whose redirect is gone now.
+                'orphaned-conditions' => function (): void {
+                    $conditions = new ABJ_404_Solution_RedirectConditionsRepository($this->core, $this->logger);
+                    // KD-567: a request that booted on 4.4.2 can already hold that release's class under this name,
+                    // which has no sweep; the next deletion's sweep removes what this one skips. Delete with 4.4.2
+                    // update support.
+                    if (method_exists($conditions, 'deleteOrphanedConditions')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
+                        $conditions->deleteOrphanedConditions();
+                    }
                 },
-            ));
+            );
+            if ($mutationError !== '') {
+                // The statement may have committed before the driver returned
+                // false. Purge caches, but do not apply a guessed count delta.
+                ABJ_404_Solution_RedirectMutationCompletion::complete($steps);
+                return $mutationError;
+            }
+            $steps['count-sync'] = function () use ($before, $cleanedID): void {
+                $this->counts->syncSince($before, 'id = %d', array($cleanedID));
+            };
+            ABJ_404_Solution_RedirectMutationCompletion::complete($steps);
+            return '';
         }
+        return 'Invalid redirect ID.';
     }
 
     /** Trash every live row sharing a source while the caller holds the graph lock.
@@ -121,7 +136,7 @@ final class ABJ_404_Solution_RedirectLifecycleService {
             'UPDATE {wp_abj404_redirects} SET status = %s WHERE id = %d AND ' . $request['ownership'],
             array('query_params' => array($request['status'], $id))
         );
-        $error = $this->mutationError($result, 'Redirect status update did not confirm success.');
+        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf($result, 'Redirect status update did not confirm success.');
         if ($error !== '') {
             if (!array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true) {
                 ABJ_404_Solution_RedirectMutationCompletion::complete(array(
@@ -156,18 +171,18 @@ final class ABJ_404_Solution_RedirectLifecycleService {
 
     /**
      * Complete the post-write coherence workflow for an admitted redirect edit.
-     * The caller holds the outer graph lock across this workflow and any
-     * restore admission.
+     * The caller holds the outer graph lock across this workflow.
+     *
+     * An edit changes what the form's fields name and nothing else: a row that was in the trash stays there
+     * (bringing it back is the Restore action's job, which runs its own admission), so no step here touches the
+     * trash flag.
      *
      * @param array{id: int, before: array<int, array{status:int,disabled:int,count:int}>|null,
-     *   storedRow: array<string, mixed>, newSourceUrl: string, status: int|string,
-     *   ownership: string} $request
-     * @return string Empty on success, otherwise the restore refusal cause.
+     *   storedRow: array<string, mixed>, newSourceUrl: string, status: int|string} $request
+     * @return void
      */
-    public function completeAdmittedEdit(array $request): string {
+    public function completeAdmittedEdit(array $request): void {
         $id = absint($request['id']);
-        // Editing a trashed row restores it; report a refused restore, don't drop it.
-        $restoreError = '';
         ABJ_404_Solution_RedirectMutationCompletion::complete(array(
             'invalidate-caches' => function (): void { $this->invalidateCaches(); },
             'count-sync' => function () use ($request, $id): void {
@@ -178,19 +193,12 @@ final class ABJ_404_Solution_RedirectLifecycleService {
                     $request['storedRow'], array('url' => $request['newSourceUrl'], 'status' => $request['status']),
                 ));
             },
-            'restore' => function () use (&$restoreError, $id, $request): void {
-                $restoreError = $this->changeTrashState(array(
-                    'id' => $id, 'trash' => 0, 'ownership' => $request['ownership'],
-                ));
-            },
             'denorm-recompute' => function () use ($id): void {
                 // Step 3c: an edit can change the destination type/target, so recompute
                 // the row's denorm display columns from the new final_dest.
                 $this->recomputeDenormColumns(array($id));
             },
         ));
-
-        return $restoreError;
     }
 
     /** @param array{id: int|string, trash: int|string, ownership: string, status?: int|null} $request
@@ -231,7 +239,7 @@ final class ABJ_404_Solution_RedirectLifecycleService {
                 'UPDATE `' . $table . '` SET disabled = %d' . $statusSql . ' WHERE id = %d AND ' . $request['ownership'],
                 array('query_params' => $params)
             );
-            $error = $this->mutationError($result, 'Redirect trash-state update did not confirm success.');
+            $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf($result, 'Redirect trash-state update did not confirm success.');
             if ($error !== '') {
                 // A false native return does not prove that the row stayed
                 // unchanged. Invalidate conservatively, but do not publish a
@@ -268,8 +276,20 @@ final class ABJ_404_Solution_RedirectLifecycleService {
      * Trash every row of the selected statuses (the admin "purge redirects"
      * action). Disabling rows cannot close a cycle, so no graph lock is needed.
      *
+     * The admin asked for every row of those statuses, so the request keeps trashing LIMIT-bounded batches
+     * (ABJ_404_Solution_BoundedWriteSweep) until a batch comes back short. A table too large for the sweep's time
+     * budget is not an error: the rows not reached keep their state, rows_affected counts the rows that were trashed,
+     * and a repeat purge continues, because the statement matches only live rows (`disabled = 0`) and so never
+     * revisits a row it already trashed. One UPDATE over every row of a status would hold its row locks until it
+     * finished and be killed half way by a host's statement limit (KD-510).
+     *
+     * A statement the database refuses ends the purge with status purge_failed: rows_affected is the rows the earlier
+     * batches trashed and error is the database's own text, so the notice can say what happened (KD-545). A sweep that
+     * ends on its time budget without a refusal ends it with status purge_partial: rows_affected is the rows trashed
+     * and the rest of the chosen statuses is still live, so the notice can say another purge continues (KD-584).
+     *
      * @param array{types: array<int, int|string>, purgeType: string} $request
-     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>}
+     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>, error: string}
      */
     public function trashStatuses(array $request): array {
         $selection = (new ABJ_404_Solution_RedirectsRetentionPolicy())->purgeSelection($request);
@@ -290,21 +310,31 @@ final class ABJ_404_Solution_RedirectLifecycleService {
         $redirectTypes = $selection['redirect_types'];
         $affectedRows = "status in (" . implode(',', $redirectTypes) . ")";
         $before = $this->counts->snapshot($affectedRows);
-        $purgeResult = $this->core->queryAndGetResults("update {wp_abj404_redirects} set disabled = 1 where " . $affectedRows);
-        $mutationError = $this->mutationError($purgeResult, 'Redirect purge did not confirm success.');
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->core);
+        $purged = $sweep->drain(
+            "UPDATE {wp_abj404_redirects} SET disabled = 1 WHERE " . $affectedRows . " AND disabled = 0 LIMIT %d",
+            array(),
+            'redirect purge'
+        );
+        $mutationError = $purged['error'];
         if ($mutationError !== '') {
+            // Batches that went through before the refusal stay trashed, so the counts follow them (a delta, so zero
+            // when the first batch was the one refused) and the administrator is told how many moved and why the rest did not.
             ABJ_404_Solution_RedirectMutationCompletion::complete(array(
                 'invalidate-caches' => function (): void { $this->invalidateCaches(); },
+                'count-sync' => function () use ($before, $affectedRows): void {
+                    $this->counts->syncSince($before, $affectedRows);
+                },
                 'page-purge' => static function () use ($redirectTypes): void {
                     ABJ_404_Solution_RedirectPageCachePurge::queueStatuses($redirectTypes);
                 },
             ));
-            $selection['status'] = 'unknown';
-            $selection['rows_affected'] = 0;
+            $selection['status'] = 'purge_failed';
+            $selection['rows_affected'] = $purged['affected'];
+            $selection['error'] = $mutationError;
             $this->logger->warn($mutationError);
             return $selection;
         }
-        $rowsAffectedRaw = $purgeResult['rows_affected'] ?? 0;
 
         ABJ_404_Solution_RedirectMutationCompletion::complete(array(
             'invalidate-caches' => function (): void { $this->invalidateCaches(); },
@@ -316,8 +346,10 @@ final class ABJ_404_Solution_RedirectLifecycleService {
             },
         ));
 
-        $selection['status'] = 'redirects_purged';
-        $selection['rows_affected'] = is_scalar($rowsAffectedRaw) ? (int)$rowsAffectedRaw : 0;
+        // A sweep that spent its time budget with rows still live is not a finished purge: say so, so the notice can
+        // tell the administrator that the rest is in place and another purge continues (KD-584).
+        $selection['status'] = $purged['complete'] ? 'redirects_purged' : 'purge_partial';
+        $selection['rows_affected'] = $purged['affected'];
         return $selection;
     }
 
@@ -377,28 +409,9 @@ final class ABJ_404_Solution_RedirectLifecycleService {
     public function invalidateCaches(): void {
         ABJ_404_Solution_RedirectMutationCompletion::complete(array(
             'status-count-caches' => static function (): void {
-                abj_service('view_read_service')->invalidateStatusCountsCache();
+                ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
             },
             'regex-cache' => function (): void { $this->regexCache->clear(); },
         ));
-    }
-
-    /**
-     * Return the native error, or reject any mutation without an explicit
-     * successful driver result. Empty last_error is not an acknowledgement.
-     *
-     * @param array<string, mixed> $result
-     * @param string $fallback
-     * @return string Empty only for a confirmed successful mutation.
-     */
-    private function mutationError(array $result, string $fallback): string {
-        $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
-            ? trim((string)$result['last_error']) : '';
-        if ($lastError !== '') {
-            return $lastError;
-        }
-        return array_key_exists('query_succeeded', $result) && $result['query_succeeded'] === true
-                && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false)
-            ? '' : $fallback;
     }
 }

@@ -54,8 +54,8 @@ final class ABJ_404_Solution_SiteTimezone {
             try {
                 return new DateTimeZone($timezoneString);
             } catch (Exception $e) {
-                if (function_exists('abj_service_optional')) {
-                    $logging = abj_service_optional('logging');
+                if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+                    $logging = ABJ_404_Solution_ServiceLocator::optional('logging');
                     if ($logging !== null) {
                         $logging->warn('SiteTimezone: invalid timezone_string option "' .
                             $timezoneString . '", falling back to gmt_offset: ' . $e->getMessage());

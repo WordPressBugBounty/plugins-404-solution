@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -74,7 +77,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
      * @return int
      */
     public function diskFreeBytesOrThrow(): int {
-        if (!ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('disk_free_space')) {
+        if (!PhpRuntime::isFunctionAvailable('disk_free_space')) {
             throw new \RuntimeException('disk_free_space unavailable');
         }
         $dir = $this->supportDiagnosticsDirectory();
@@ -89,7 +92,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
      * @return int
      */
     public function diskTotalBytesOrThrow(): int {
-        if (!ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('disk_total_space')) {
+        if (!PhpRuntime::isFunctionAvailable('disk_total_space')) {
             throw new \RuntimeException('disk_total_space unavailable');
         }
         $dir = $this->supportDiagnosticsDirectory();
@@ -100,18 +103,20 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         $captured = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($function, $path) {
                 return $function === 'disk_free_space'
-                    ? ABJ_404_Solution_PhpRuntimeCapabilityAdapter::diskFreeSpace($path)
-                    : ABJ_404_Solution_PhpRuntimeCapabilityAdapter::diskTotalSpace($path);
+                    ? PhpRuntime::diskFreeSpace($path)
+                    : PhpRuntime::diskTotalSpace($path);
             }
         );
         if ($captured['warning'] !== null && $captured['warning'] !== '') {
             ABJ_404_Solution_FeedbackTransportLog::log(
                 'warn', $function . ' failed for ' . $path . ': ' . $captured['warning']
             );
-            throw new \RuntimeException($function . ' warning for ' . $path . ': ' . $captured['warning']);
+            $failure = new \RuntimeException($function . ' warning for ' . $path . ': ' . $captured['warning']);
+            throw $failure;
         }
         if ($captured['result'] === false) {
-            throw new \RuntimeException($function . ' returned false for ' . $path);
+            $failure = new \RuntimeException($function . ' returned false for ' . $path);
+            throw $failure;
         }
         return (int)$captured['result'];
     }
@@ -139,8 +144,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
 
     /** @return bool */
     public function opcacheEnabled(): bool {
-        if (ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('opcache_get_status')) {
-            $st = ABJ_404_Solution_OpcacheAdapter::status(false);
+        if (PhpRuntime::isFunctionAvailable('opcache_get_status')) {
+            $st = Opcache::status(false);
             if (is_array($st) && isset($st['opcache_enabled'])) {
                 return (bool)$st['opcache_enabled'];
             }
@@ -181,7 +186,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         }
         try {
             $tz = new \DateTimeZone($out['php_timezone'] !== '' ? $out['php_timezone'] : 'UTC');
-            $dt = new \DateTime('@' . abj_clock()->now());
+            $dt = new \DateTime('@' . ABJ_404_Solution_ServiceLocator::clock()->now());
             $dt->setTimezone($tz);
             $out['server_utc_offset_seconds'] = (int)$tz->getOffset($dt);
         } catch (\Throwable $e) {
@@ -221,7 +226,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
                 $out['installed_at'] = $installedAt;
             }
         }
-        $optionsRepository = function_exists('abj_service_optional') ? abj_service_optional('options_repository') : null;
+        $optionsRepository = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('options_repository') : null;
         if (is_object($optionsRepository) && method_exists($optionsRepository, 'getOptions')) {
             try {
                 $settings = $optionsRepository->getOptions(true);
@@ -398,13 +403,11 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
      * @return int
      */
     public function probeTmpFreeBytesOrThrow(): int {
-        if (!ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('disk_free_space')) {
+        if (!PhpRuntime::isFunctionAvailable('disk_free_space')) {
             throw new \RuntimeException('disk_free_space unavailable');
         }
-        // Optional probes must also tolerate an adapter retained across an update.
-        $tmp = is_callable(array(ABJ_404_Solution_PhpRuntimeCapabilityAdapter::class, 'temporaryDirectory'))
-            ? (ABJ_404_Solution_PhpRuntimeCapabilityAdapter::temporaryDirectory() ?? '') : '';
-        if ($tmp === '') {
+        $tmp = PhpRuntime::temporaryDirectory();
+        if ($tmp === null) {
             throw new \RuntimeException('sys_get_temp_dir unavailable or returned empty');
         }
         return $this->diskBytesOrThrow('disk_free_space', $tmp);

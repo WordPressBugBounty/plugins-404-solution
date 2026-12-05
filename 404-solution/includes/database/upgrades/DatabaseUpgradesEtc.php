@@ -43,8 +43,12 @@ require_once __DIR__ . '/DatabaseUpgradeBootstrap.php';
  */
 class ABJ_404_Solution_DatabaseUpgradesEtc {
 
-    /** Independent schema revision; avoids a plugin release bump for DDL changes. */
-    const SCHEMA_REVISION = 4;
+    /**
+     * Independent schema revision; avoids a plugin release bump for DDL changes.
+     * 6: plugin tables on a case-sensitive site collation convert to a
+     * case-insensitive one (KD-492).
+     */
+    const SCHEMA_REVISION = 6;
 
 
 	/** @var self|null */
@@ -133,7 +137,7 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 	/**
 	 * Return the current singleton instance without consulting the container
 	 * or building a new one. Mirrors the peekInstance pattern on
-	 * PluginLogic / Logging / DataAccess so abj_service() can honor a
+	 * PluginLogic / Logging / DataAccess so ABJ_404_Solution_ServiceLocator::get() can honor a
 	 * caller-installed singleton override.
 	 *
 	 * @return self|null

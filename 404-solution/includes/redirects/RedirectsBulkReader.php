@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
  * don't go through the staged admin-list pipeline.
  *
  * Owns:
- *   - redirectsExportRows: stream the redirects table's export rows one at a time
+ *   - redirectsExportRows: stream the redirects table's export rows one at a time, read in keyset pages
  *   - getRedirectsWithRegEx: regex redirects with a static request-scoped cache
  *   - getManualRedirectsWithRegexMetachars: manual redirects whose URL
  *     contains regex metacharacters (for the matcher's wildcard fallback)
@@ -49,82 +49,105 @@ class ABJ_404_Solution_RedirectsBulkReader {
     }
 
     /**
-     * Run the export query and hand its rows back one at a time, straight from
-     * the buffered mysqli result without building a second PHP row array.
-     * The rows are raw (getRedirectsExport.sql columns); deciding where
-     * each exported redirect points is Core's job
-     * (ABJ_404_Solution_RedirectExportDestination).
+     * Read the export in keyset pages of this many redirects, so memory holds
+     * one page however large the redirects table is.
+     */
+    const EXPORT_READ_BATCH_SIZE = 1000;
+
+    /**
+     * Hand the export rows back one at a time, read through wpdb in keyset
+     * pages (getRedirectsExportPage.sql: redirects after the last id read, in id
+     * order, one page at a time). The rows are raw (getRedirectsExportPage.sql
+     * columns, without the keyset id); deciding where each exported redirect
+     * points is Core's job (ABJ_404_Solution_RedirectExportDestination).
      *
-     * The query runs here, before any row is read, so a query that cannot run
-     * (WP_Error) is distinguishable from one that ran and returned no redirects
-     * (an empty generator).
+     * The first page is read here, before any row is handed out, so a query
+     * that cannot run (WP_Error) is distinguishable from one that ran and
+     * returned no redirects (an empty generator). A later page that cannot be
+     * read throws ABJ_404_Solution_ViewQueryFailureException from the
+     * generator, so an export is never silently cut short.
      *
-     * @return \Generator<int, array<string, mixed>>|WP_Error Database code and message when the query failed.
+     * @return \Generator<int, array<string, mixed>>|WP_Error The database's message when the first page failed.
      */
     public function redirectsExportRows() {
-        global $wpdb;
-
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getRedirectsExport.sql");
+        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getRedirectsExportPage.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
 
-        try {
-            // Read metadata on the same connection that streams the export.
-            $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-            $probe = mysqli_query($wpdb->dbh, 'SELECT * FROM `' . $table . '` LIMIT 0');
-            if ($probe instanceof \mysqli_result) {
-                $columns = array_map(static function ($field) { return $field->name; }, mysqli_fetch_fields($probe));
-                mysqli_free_result($probe);
-                if (!in_array('query_mode', $columns, true)) {
-                    $query = str_replace('r.query_mode', 'NULL AS query_mode', $query);
-                }
-            }
-            $result = mysqli_query($wpdb->dbh, $query);
-        } catch (\mysqli_sql_exception $error) {
-            return new WP_Error($error->getCode(), $error->getMessage(), array('query' => $query));
+        // A table from before query_mode existed exports NULL for it. An
+        // unreadable column list keeps the column, so the read itself reports
+        // whatever is wrong with the table.
+        $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+        $columns = array_map('strtolower', $this->dbCore->tableNameResolver()->getTableColumnNames($table));
+        if ($columns !== array() && !in_array('query_mode', $columns, true)) {
+            $query = str_replace('r.query_mode', 'NULL AS query_mode', $query);
         }
-        if (!($result instanceof \mysqli_result)) {
-            return new WP_Error(mysqli_errno($wpdb->dbh), mysqli_error($wpdb->dbh) ?? 'mysqli returned no message for the failed export query.', array('query' => $query));
+
+        $firstPage = $this->readExportPage($query, 0);
+        if ($firstPage['last_error'] !== '') {
+            return new WP_Error(ABJ_404_Solution_RedirectExportFailure::CODE, $firstPage['last_error'], array('query' => $query));
         }
-        if ($result->num_rows === 0) {
-            mysqli_free_result($result);
-            return $this->streamExportRows(null);
-        }
-        $rows = $this->streamExportRows($result);
-        // Enter try/finally before handing ownership to a consumer that may
-        // never iterate (for example, when the CSV file cannot be opened).
-        // current() retains the first row for the consumer's foreach.
-        $rows->current();
-        return $rows;
+        return $this->streamExportRows($query, $firstPage['rows']);
     }
 
     /**
-     * Yield each row of an open export result, freeing the result when the
-     * stream ends or is discarded, even before the consumer reads a row:
-     * redirectsExportRows() primes nonempty streams before returning them.
-     * Empty results are freed there and represented here by null, keeping an
-     * unstarted empty generator available for iteration. Cleanup also runs if
-     * mysqli's default error mode (MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT
-     * since PHP 8.1) threw mysqli_sql_exception on a dropped connection
-     * mid-fetch.
+     * Yield the first page's rows, then each following page's, until a page
+     * comes back short.
      *
-     * @param \mysqli_result|null $result
+     * @param string $query getRedirectsExportPage.sql with table names in place.
+     * @param array<int, mixed> $rows The first page.
      * @return \Generator<int, array<string, mixed>>
      */
-    private function streamExportRows(?\mysqli_result $result): \Generator {
-        if ($result === null) {
-            return;
-        }
-        try {
-            while (($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+    private function streamExportRows(string $query, array $rows): \Generator {
+        $afterId = 0;
+        while ($rows !== array()) {
+            /** @var array<int, array<string, mixed>> $rows */
+            $nextAfterId = $this->greatestRedirectId($rows);
+            if ($nextAfterId <= $afterId) {
+                $exception = new ABJ_404_Solution_ViewQueryFailureException(
+                    'Redirect export keyset page did not advance past id ' . $afterId . '.',
+                    array('operation' => 'redirect_export')
+                );
+                throw $exception;
+            }
+            foreach ($rows as $row) {
+                unset($row['id']);
                 yield $row;
             }
-        } finally {
-            mysqli_free_result($result);
+            if (count($rows) < self::EXPORT_READ_BATCH_SIZE) {
+                return;
+            }
+            $afterId = $nextAfterId;
+            $page = $this->readExportPage($query, $afterId);
+            if ($page['last_error'] !== '') {
+                // The database's message reaches the admin notice and WP-CLI
+                // as the WP_Error the CSV writer makes of it.
+                $exception = new ABJ_404_Solution_ViewQueryFailureException(
+                    $page['last_error'],
+                    array('operation' => 'redirect_export', 'after_id' => $afterId)
+                );
+                throw $exception;
+            }
+            $rows = $page['rows'];
         }
     }
 
+    /**
+     * Read one page of the export through the central query handler.
+     * skip_repair: a missing redirects table must be reported, never
+     * recreated empty and exported as "no redirects".
+     *
+     * @return array{rows: array<int, mixed>, last_error: string}
+     */
+    private function readExportPage(string $query, int $afterId): array {
+        $result = $this->dbCore->queryAndGetResults($query, array(
+            'query_params' => array($afterId, self::EXPORT_READ_BATCH_SIZE),
+            'skip_repair' => true,
+        ));
+        return ABJ_404_Solution_DatabaseReadResultValidator::confirm($result, 'Redirect export page');
+    }
+
     /** @return iterable<int, array<string, mixed>> */
-    public function getRedirectsWithRegEx(): iterable {
+    public function getRedirectsWithRegEx(?string $literalPrefix = null): iterable {
         $cached = ABJ_404_Solution_RedirectsRepository::getRegexRedirectsCache();
         $disabled = ABJ_404_Solution_RedirectsRepository::isRegexCacheDisabled();
 
@@ -133,7 +156,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
         }
 
         if ($disabled) {
-            return $this->iterateAllRegexRedirectsInBatches();
+            return $this->iterateAllRegexRedirectsInBatches(array(), $literalPrefix);
         }
 
         $results = $this->queryBuilder->queryRegexRedirects(ABJ_404_Solution_RedirectsRepository::REGEX_CACHE_MAX_COUNT + 1);
@@ -142,22 +165,20 @@ class ABJ_404_Solution_RedirectsBulkReader {
             ABJ_404_Solution_RedirectsRepository::setRegexRedirectsCache($results);
         } else {
             ABJ_404_Solution_RedirectsRepository::setRegexCacheDisabled(true);
-            return $this->iterateAllRegexRedirectsInBatches($results);
+            return $this->iterateAllRegexRedirectsInBatches($results, $literalPrefix);
         }
 
         return $results;
     }
 
     /**
-     * Stream a complete regex redirect read without allowing either a SQL
-     * result set or the PHP row collection to grow without bound. The optional
-     * leading rows are the cache-threshold probe and are reused so the common
-     * 51+ path does not reread them.
+     * Read regex candidates in bounded SQL pages. Reuse the leading rows from
+     * the cache-threshold probe and apply any prefix only to subsequent pages.
      *
      * @param array<int, array<string, mixed>> $leadingRows
      * @return iterable<int, array<string, mixed>>
      */
-    private function iterateAllRegexRedirectsInBatches(array $leadingRows = array()): iterable {
+    private function iterateAllRegexRedirectsInBatches(array $leadingRows, ?string $literalPrefix): iterable {
         // DESIGN-AUDIT-OK(2026-08-21, owner): A total-work cap would silently make later valid regex rules unreachable, reproducing Troy's 51-rule defect.
         // The admin-owned finite table is streamed in 250-row pages, holds bounded memory, and stops as soon as a caller finds a match.
         $afterId = $this->greatestRedirectId($leadingRows);
@@ -169,6 +190,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
             $page = $this->queryBuilder->queryRegexRedirectsPage(array(
                 'after_id' => $afterId,
                 'limit' => self::REGEX_READ_BATCH_SIZE,
+                'literal_prefix' => $literalPrefix,
             ));
             if (empty($page)) {
                 break;
@@ -176,9 +198,10 @@ class ABJ_404_Solution_RedirectsBulkReader {
 
             $nextAfterId = $this->greatestRedirectId($page);
             if ($nextAfterId <= $afterId) {
-                throw new UnexpectedValueException(
+                $exception = new UnexpectedValueException(
                     'Regex redirect keyset page did not advance past id ' . $afterId . '.'
                 );
+                throw $exception;
             }
 
             foreach ($page as $row) {
@@ -202,9 +225,8 @@ class ABJ_404_Solution_RedirectsBulkReader {
 
     /**
      * Stream every enabled MANUAL redirect whose URL contains regex metacharacters.
-     * Keyset pages bound the active MANUAL rows read per query; the metacharacter
-     * filter is applied within each page so plain rows cannot force a full-table
-     * scan before eligible rows are found.
+     * Apply the metacharacter filter before pagination so a miss returns only
+     * candidate rows, even on sites with hundreds of thousands of plain rules.
      *
      * @return iterable<int, array<string, mixed>>
      */
@@ -216,34 +238,9 @@ class ABJ_404_Solution_RedirectsBulkReader {
         }
         $version = ABJ_404_Solution_RedirectRegexCacheStore::manualSnapshotVersion();
         $remembered = array();
-        $query = "select manual_page.*, {wp_posts}.id as wp_post_id,\n " .
-                "    (INSTR(`url`, '*') > 0 " .
-                "      OR INSTR(`url`, '[') > 0 " .
-                "      OR INSTR(`url`, ']') > 0 " .
-                "      OR INSTR(`url`, '|') > 0 " .
-                "      OR INSTR(`url`, '^') > 0 " .
-                "      OR INSTR(`url`, '\\\\') > 0 " .
-                "      OR INSTR(`url`, '{') > 0 " .
-                "      OR INSTR(`url`, '}') > 0) as _abj404_regex_metachars\n ";
-        // allow-unbounded-select: keyset page; the loop below appends "limit REGEX_READ_BATCH_SIZE" to the inner select in $pageQuery (the LIMIT lands in a separate concatenated string than SELECT/FROM)
-        $query .= "from (\n " .
-                "select * from {wp_abj404_redirects}\n " .
-                "where status = " . ABJ404_STATUS_MANUAL . " \n " .
-                "     and disabled = 0";
-
         $afterId = 0;
         do {
-            $pageQuery = $query . "\n " .
-                "     and {wp_abj404_redirects}.id > " . (int)$afterId . " \n " .
-                " order by {wp_abj404_redirects}.id asc \n " .
-                " limit " . self::REGEX_READ_BATCH_SIZE . "\n " .
-                ") as manual_page\n " .
-                "left outer join {wp_posts} \n " .
-                "  on manual_page.final_dest = {wp_posts}.id \n " .
-                // final_dest is a post id only for a post redirect; a term id otherwise.
-                "  and manual_page.type = " . ABJ404_TYPE_POST . " \n " .
-                "order by manual_page.id asc";
-            $results = $this->dbCore->queryAndGetResults($pageQuery);
+            $results = $this->dbCore->queryAndGetResults($this->manualRegexPageQuery($afterId));
 
             $this->assertRegexQuerySucceeded($results);
 
@@ -255,17 +252,14 @@ class ABJ_404_Solution_RedirectsBulkReader {
 
             $nextAfterId = $this->greatestRedirectId($rows);
             if ($nextAfterId <= $afterId) {
-                throw new ABJ_404_Solution_ViewQueryFailureException(
+                $exception = new ABJ_404_Solution_ViewQueryFailureException(
                     'Manual regex redirect keyset page did not advance past id ' . $afterId . '.',
                     array('operation' => 'manual_regex_lookup')
                 );
+                throw $exception;
             }
 
-            foreach ($rows as $row) {
-                if (empty($row['_abj404_regex_metachars'])) {
-                    continue;
-                }
-                unset($row['_abj404_regex_metachars']);
+            foreach ($this->regexCandidatesOf($rows) as $row) {
                 if ($version !== null) {
                     $remembered[] = $row;
                     if (count($remembered) > ABJ_404_Solution_RedirectRegexCacheStore::MAX_COUNT) {
@@ -284,15 +278,78 @@ class ABJ_404_Solution_RedirectsBulkReader {
         }
     }
 
+    /**
+     * The statement for one page of manual regex candidates after the given redirect id.
+     *
+     * A request that booted on 4.4.2 holds that release's query builder (the view read service builds one when it is
+     * constructed), which has no buildManualRegexPage(), so a request that straddles an update asks it for the statement
+     * 4.4.2 ran itself. Delete with 4.4.2 update support.
+     */
+    private function manualRegexPageQuery(int $afterId): string {
+        if (method_exists($this->queryBuilder, 'buildManualRegexPage')) {
+            return $this->queryBuilder->buildManualRegexPage(array(
+                'after_id' => $afterId, 'limit' => self::REGEX_READ_BATCH_SIZE,
+            ));
+        }
+        $query = "select manual_page.*, {wp_posts}.id as wp_post_id,\n " .
+                "    (INSTR(`url`, '*') > 0 " .
+                "      OR INSTR(`url`, '[') > 0 " .
+                "      OR INSTR(`url`, ']') > 0 " .
+                "      OR INSTR(`url`, '|') > 0 " .
+                "      OR INSTR(`url`, '^') > 0 " .
+                "      OR INSTR(`url`, '\\\\') > 0 " .
+                "      OR INSTR(`url`, '{') > 0 " .
+                "      OR INSTR(`url`, '}') > 0) as _abj404_regex_metachars\n ";
+        // allow-unbounded-select: keyset page; the next string appends "limit REGEX_READ_BATCH_SIZE" to the inner select (the LIMIT lands in a separate concatenated string than SELECT/FROM)
+        $query .= "from (\n " .
+                "select * from {wp_abj404_redirects}\n " .
+                "where status = " . ABJ404_STATUS_MANUAL . " \n " .
+                "     and disabled = 0";
+        return $query . "\n " .
+                "     and {wp_abj404_redirects}.id > " . $afterId . " \n " .
+                " order by {wp_abj404_redirects}.id asc \n " .
+                " limit " . self::REGEX_READ_BATCH_SIZE . "\n " .
+                ") as manual_page\n " .
+                "left outer join {wp_posts} \n " .
+                "  on manual_page.final_dest = {wp_posts}.id \n " .
+                // final_dest is a post id only for a post redirect; a term id otherwise.
+                "  and manual_page.type = " . ABJ404_TYPE_POST . " \n " .
+                "order by manual_page.id asc";
+    }
+
+    /**
+     * The rows of a manual regex page that are candidates. The current page statement returns only candidates. The 4.4.2
+     * statement (see manualRegexPageQuery()) returned every manual row of the page with a flag column that says whether
+     * the URL holds a regex metacharacter, so a row that carries the flag is kept only when it is set, and the flag is
+     * removed: either way the caller gets the same rows. Delete with 4.4.2 update support.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function regexCandidatesOf(array $rows): array {
+        $candidates = array();
+        foreach ($rows as $row) {
+            if (array_key_exists('_abj404_regex_metachars', $row)) {
+                if (empty($row['_abj404_regex_metachars'])) {
+                    continue;
+                }
+                unset($row['_abj404_regex_metachars']);
+            }
+            $candidates[] = $row;
+        }
+        return $candidates;
+    }
+
     /** @param array<string,mixed> $results */
     private function assertRegexQuerySucceeded(array $results): void {
         $error = isset($results['last_error']) && is_string($results['last_error']) ? trim($results['last_error']) : '';
         if ($error !== '' || !array_key_exists('query_succeeded', $results) || $results['query_succeeded'] !== true
             || (array_key_exists('timed_out', $results) && $results['timed_out'] !== false)) {
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            $exception = new ABJ_404_Solution_ViewQueryFailureException(
                 $error !== '' ? $error : 'Manual regex lookup did not confirm query success.',
                 array('operation' => 'manual_regex_lookup')
             );
+            throw $exception;
         }
     }
 

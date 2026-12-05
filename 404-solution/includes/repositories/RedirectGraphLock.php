@@ -50,7 +50,7 @@ final class ABJ_404_Solution_RedirectGraphLock {
             return '';
         }
         // DAO-bypass-approved: do not retry connection-owned lock acquisition through the query recovery pipeline.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT GET_LOCK(' . $this->name . ', 2)');
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT GET_LOCK(' . $this->name . ', 2)');
         if ($answer === 1 || $answer === '1') {
             self::$scopes[$this->key] = array('owner' => $this, 'depth' => 1);
             $this->depth++;
@@ -72,7 +72,7 @@ final class ABJ_404_Solution_RedirectGraphLock {
     public function isOwned(): bool {
         global $wpdb;
         // DAO-bypass-approved: observe ownership on the connection that will perform the mutation.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
         return $answer === 1 || $answer === '1';
     }
 
@@ -92,7 +92,7 @@ final class ABJ_404_Solution_RedirectGraphLock {
     private function releasePhysical(): string {
         global $wpdb;
         // DAO-bypass-approved: release exactly one acquisition on the active database connection, including exceptional exits.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT RELEASE_LOCK(' . $this->name . ')');
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT RELEASE_LOCK(' . $this->name . ')');
         if ($answer === 1 || $answer === '1') { return ''; }
         return 'Redirect graph lock release failed: ' . ((string)($wpdb->last_error ?? '') ?: 'connection no longer owns the lock.');
     }

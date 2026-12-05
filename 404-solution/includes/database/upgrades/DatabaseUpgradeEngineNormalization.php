@@ -19,40 +19,28 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Solution_DatabaseUpgradeComponent {
 
-    /** @return void */
-    function updateTableEngineToInnoDB() {
-        $result = $this->viewRead->getTableEngines();
-        $resultRows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : [];
-        if (empty($resultRows)) {
-            return;
-        }
+    /** An unreadable inventory cannot establish that storage-engine repair is complete. */
+    public function hasPendingWork(): bool {
+        return $this->tablesNeedingInnoDB() !== [];
+    }
 
+    /**
+     * Convert drifted tables, admitting no new table after a detached slice's deadline.
+     * @return bool Whether at least one conversion succeeded.
+     */
+    public function updateTableEngineToInnoDB(?float $deadline = null): bool {
+        $progressed = false;
         $indexesDropped = false;
         try {
-            foreach ($resultRows as $row) {
-                if (!is_array($row)) {
-                    continue;
-                }
-                $tableName = array_key_exists('table_name', $row) ? (string)$row['table_name'] :
-                  (array_key_exists('TABLE_NAME', $row) ? (string)$row['TABLE_NAME'] : '');
-                $engine = array_key_exists('engine', $row) ? (string)$row['engine'] :
-                  (array_key_exists('ENGINE', $row) ? (string)$row['ENGINE'] : '');
-
-                // All plugin tables use InnoDB: crash-safe, no row-count ceiling, no table-level
-                // locking. The former MyISAM special-case for logsv2 ("OPTIMIZE TABLE is slow
-                // otherwise") no longer applies -- OPTIMIZE TABLE on InnoDB has been equivalent to
-                // ALTER TABLE ... ENGINE=InnoDB since MySQL 5.6 (rebuilds tablespace in-place).
-                // InnoDB also eliminates the MyISAM-specific "table is full" failure mode on sites
-                // with disk pressure (MyISAM .MYI files cannot grow past 4 GiB by default).
-                if (strtolower($engine) === 'innodb') {
-                    continue;
+            foreach ($this->tablesNeedingInnoDB() ?? [] as $tableName) {
+                if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                    break;
                 }
 
                 $this->logger->infoMessage("Updating " . $tableName . " to InnoDB.");
                 $query = 'alter table `' . $tableName . '` engine = InnoDB;';
 
                 $result = $this->dbCore->queryAndGetResults($query, array("log_errors" => false));
-                $this->logger->infoMessage("I changed an engine: " . $query);
                 $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
 
                 if (ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastError)) {
@@ -61,9 +49,14 @@ class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Soluti
                     $indexesDropped = true;
                     $this->upgrades()->indexesUpgrade()->deleteIndexes($tableName);
 
-                    $this->dbCore->queryAndGetResults($query,
+                    $result = $this->dbCore->queryAndGetResults($query,
                       array("ignore_errors" => array("Unknown storage engine")));
                     $this->logger->infoMessage("I tried to change an engine again: " . $query);
+                }
+                if (($result['query_succeeded'] ?? null) === true && ($result['last_error'] ?? null) === ''
+                        && !($result['timed_out'] ?? false)) {
+                    $this->logger->infoMessage("I changed an engine: " . $query);
+                    $progressed = true;
                 }
             }
         } finally {
@@ -71,5 +64,28 @@ class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Soluti
                 $this->upgrades()->indexesUpgrade()->createIndexes();
             }
         }
+        return $progressed;
+    }
+
+    /** @return list<string>|null Non-InnoDB tables, or null if the inventory read failed. */
+    private function tablesNeedingInnoDB(): ?array {
+        $result = $this->viewRead->getTableEngines();
+        if (($result['query_succeeded'] ?? null) !== true || ($result['last_error'] ?? null) !== ''
+                || !empty($result['timed_out']) || !is_array($result['rows'] ?? null)) {
+            return null;
+        }
+
+        $tables = [];
+        foreach ($result['rows'] as $row) {
+            if (!is_array($row)) { continue; }
+            $row = array_change_key_case($row, CASE_LOWER);
+            $table = $row['table_name'] ?? null;
+            $engine = $row['engine'] ?? null;
+            // Views have no engine. A healthy InnoDB table needs no rebuild.
+            if (is_string($table) && $table !== '' && is_string($engine) && strcasecmp($engine, 'InnoDB') !== 0) {
+                $tables[] = $table;
+            }
+        }
+        return $tables;
     }
 }

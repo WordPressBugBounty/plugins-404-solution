@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -31,7 +33,9 @@ class ABJ_404_Solution_UndoRegexAutoPromoteHandler implements ABJ_404_Solution_A
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. This handler does not read it. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
         return $this->parent->handleActionUndoRegexAutoPromote();
     }
 }

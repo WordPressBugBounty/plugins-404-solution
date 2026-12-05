@@ -36,6 +36,7 @@ require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
  * delegates here for back-compat with DatabaseErrorClassifier's missing-table
  * repair path, which needs to re-run the original query with the same wpdb
  * output type.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_DatabaseQueryExecutor {
 
@@ -91,6 +92,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
     /**
      * @param string $query
      * @param array<string, mixed> $options
+     * @phpstan-param QueryOptions $options
      * @return int
      */
     public function queryScalarInt($query, $options = array()): int {
@@ -106,6 +108,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
     /**
      * @param string $query
      * @param array<string, mixed> $options
+     * @phpstan-param QueryOptions $options
      * @return array<string, mixed>
      */
     public function queryAndGetResults($query, $options = array()): array {
@@ -162,18 +165,17 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
                 array('fields' => array('parameter_count' => count($queryParameters)))
             );
 
-            $timeoutRaw = ABJ_404_Solution_ExactInteger::readOr(
-                $options['timeout'] ?? null,
-                0,
-                0
-            );
-            $timeoutSeconds = $timeoutRaw > 0 ? $timeoutRaw : 60;
+            $timeout = $options['timeout'] ?? null;
+            if ($timeout !== null && !$timeout instanceof ABJ_404_Solution_StatementTimeout) {
+                throw new InvalidArgumentException('The SQL timeout option requires a StatementTimeout.');
+            }
+            $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ_404_Solution_StatementTimeout::DEFAULT_SECONDS;
             $query = $preflight->trace(
                 ABJ_404_Solution_DatabaseQueryPreflightTracer::TIMEOUT_POLICY,
-                function () use ($query, $timeoutSeconds, $preflight): string {
+                function () use ($query, $timeout, $preflight): string {
                     $timedQuery = $this->core->queryTimeoutManager()->applyQueryTimeout(
                         $query,
-                        $timeoutSeconds,
+                        $timeout,
                         $preflight
                     );
                     $this->queryDiagnostics->recordAjaxTimeoutMode($timedQuery);
@@ -182,10 +184,8 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
                 array(
                     'fields' => array('timeout_s' => $timeoutSeconds),
                     'result_fields' => static fn(string $timedQuery): array => array(
-                        'timeout_mode' => preg_match(
-                            '/MAX_EXECUTION_TIME|max_statement_time/i',
-                            $timedQuery
-                        ) === 1 ? 'wrapped' : 'unwrapped',
+                        'timeout_mode' => ABJ_404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($timedQuery)
+                            ? 'wrapped' : 'unwrapped',
                     ),
                 )
             );
@@ -312,7 +312,6 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             'query_params' => array(),
             'skip_repair' => false,
             'result_type' => ARRAY_A,
-            'timeout' => 0,
         ), $options);
     }
 
@@ -384,16 +383,20 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
         }
 
         global $wpdb;
+        // The statement is a template loaded from includes/sql or written as a literal with placeholders
+        // by the caller; this executor is the one place such a template meets its values. The connection
+        // is held under its own name, as the shared package does for the same job (OptionRow).
+        /** @var wpdb $connection */
+        $connection = $wpdb;
         /** @var literal-string $queryLiteral */
         $queryLiteral = $query;
         $orderedParameters = array_values($queryParameters);
         try {
-            /** @var wpdb $wpdb */
-            $preparedResult = call_user_func_array(array($wpdb, 'prepare'), array_merge(array($queryLiteral), $orderedParameters));
+            $preparedResult = call_user_func_array(array($connection, 'prepare'), array_merge(array($queryLiteral), $orderedParameters));
             return is_string($preparedResult) ? $preparedResult : $queryLiteral;
         } catch (Throwable $t) {
             $this->logger->warnCaught('wpdb prepare variadic call failed; retrying with array parameters.', $t);
-            $preparedFallback = $wpdb->prepare($queryLiteral, $orderedParameters);
+            $preparedFallback = $connection->prepare($queryLiteral, $orderedParameters);
             return $preparedFallback !== null ? $preparedFallback : $queryLiteral;
         }
     }

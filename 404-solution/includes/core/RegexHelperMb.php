@@ -37,12 +37,21 @@ class ABJ_404_Solution_RegexHelperMb extends ABJ_404_Solution_RegexHelper {
         return self::$instance;
     }
 
+    /** In the default UTF-8 mode, matching is case-sensitive and ^ anchors the subject. */
+    public function usesDefaultMatchingMode(): bool {
+        return self::callMbRegex(static function (): bool {
+            return mb_regex_set_options() === 'pr' && mb_regex_encoding() === 'UTF-8';
+        });
+    }
+
     /**
      * @param array<int, string>|null $regs
      * @return bool|int
      */
     public function regexMatch(string $pattern, string $string, ?array &$regs = null) {
-        return mb_ereg($pattern, $string, $regs);
+        return self::callMbRegex(static function () use ($pattern, $string, &$regs) {
+            return mb_ereg($pattern, $string, $regs);
+        });
     }
 
     /**
@@ -50,12 +59,50 @@ class ABJ_404_Solution_RegexHelperMb extends ABJ_404_Solution_RegexHelper {
      * @return bool|int
      */
     public function regexMatchi(string $pattern, string $string, ?array &$regs = null) {
-        return mb_eregi($pattern, $string, $regs);
+        return self::callMbRegex(static function () use ($pattern, $string, &$regs) {
+            return mb_eregi($pattern, $string, $regs);
+        });
     }
 
     /** @return string|null */
     public function regexReplace($pattern, $replacement, $string) {
-        $result = mb_ereg_replace($pattern, $replacement, $string);
+        $result = self::callMbRegex(static fn() => mb_ereg_replace($pattern, $replacement, $string));
         return is_string($result) ? $result : $string;
+    }
+
+    /**
+     * Keep saved mbregex patterns working while PHP 8.6 emits a deprecation.
+     * The previous handler still receives compiler errors and all other diagnostics.
+     *
+     * @template T
+     * @param callable(): T $call
+     * @return T
+     */
+    private static function callMbRegex(callable $call) {
+        if (PHP_VERSION_ID < 80600) {
+            return $call();
+        }
+
+        $previous = null;
+        $previous = set_error_handler(static function (
+            int $severity,
+            string $message,
+            string $file,
+            int $line
+        ) use (&$previous): bool {
+            if ($severity === E_DEPRECATED
+                && (strpos($message, 'Function mb_ereg') === 0
+                    || strpos($message, 'Function mb_regex_set_options()') === 0
+                    || strpos($message, 'Function mb_regex_encoding()') === 0)
+                && strpos($message, ' is deprecated since 8.6') !== false) {
+                return true;
+            }
+            return $previous !== null && $previous($severity, $message, $file, $line) !== false;
+        });
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
     }
 }

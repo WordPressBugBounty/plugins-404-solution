@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -7,13 +9,20 @@ if (!defined('ABSPATH')) {
 /**
  * Filesystem boundary for confidential, request-owned export scratch files.
  *
- * Uploads and diagnostics are public storage, never a temporary fallback.
- * Canonical paths also reject a host's temp setting that points into a public
- * tree through a symlink. An interrupted process can leave only a private
- * directory outside those trees, not a downloadable export. Normal returns,
- * exceptions and PHP shutdown remove the workspace.
+ * Each export gets an unguessable directory in the guarded plugin uploads.
+ * Normal returns, exceptions and PHP shutdown remove it. Daily retention
+ * removes workspaces left when PHP cannot run its shutdown handlers.
  */
 final class ABJ_404_Solution_RedirectExportWorkspace {
+
+    private const CSV_FILES = array('native' => 'export.csv', 'redirection' => 'export-redirection.csv');
+    /**
+     * The one scratch file a server-level or edge export (see ABJ_404_Solution_ServerRedirectRuleFormats) is written to.
+     * Format-neutral on purpose: the browser filename travels in Content-Disposition, so a new format never
+     * needs a matching name here and cleanup always recognises the file.
+     */
+    private const DOWNLOAD_FILE = 'server-export';
+    private const GUARD_FILES = array('index.html', '.htaccess');
 
     /** @var string Empty after close(), making explicit/shutdown cleanup idempotent. */
     private $directory;
@@ -24,62 +33,65 @@ final class ABJ_404_Solution_RedirectExportWorkspace {
 
     /** @return self|WP_Error A private workspace, or the actual storage failure. */
     public static function create() {
-        // An in-flight update can retain the released capability adapter.
-        if (!is_callable(array(ABJ_404_Solution_PhpRuntimeCapabilityAdapter::class, 'temporaryDirectory'))) {
-            return new WP_Error('temp_directory_unavailable',
-                'PHP retained a runtime adapter from before the plugin update. Retry the export in a new PHP process.');
-        }
-        $base = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::temporaryDirectory();
-        if ($base === null) {
-            return new WP_Error('temp_directory_unavailable',
-                'sys_get_temp_dir is unavailable. Enable it and configure sys_temp_dir outside public directories before exporting.');
-        }
         try {
-            $base = realpath($base);
-            if ($base === false || !is_dir($base) || !is_writable($base)) {
-                return new WP_Error('temp_directory_unavailable', 'PHP supplied no usable private temporary directory.');
+            $uploads = wp_upload_dir(null, false);
+            if (!empty($uploads['error'])) {
+                return self::unavailable(is_string($uploads['error']) ? $uploads['error'] : 'WordPress could not resolve uploads.');
             }
-            $publicRoot = self::containingPublicRoot($base);
-            if ($publicRoot !== '') {
-                return new WP_Error('temp_directory_public', 'Temporary directory ' . $base
-                    . ' is inside public storage ' . $publicRoot . '. Configure sys_temp_dir outside public directories before exporting.');
+            $uploadsBase = $uploads['basedir'] ?? null;
+            if (!is_string($uploadsBase) || rtrim(trim($uploadsBase), '/\\') === '') {
+                return self::unavailable('WordPress supplied no uploads base directory.');
             }
-            $directory = $base . DIRECTORY_SEPARATOR . 'abj404-export-' . bin2hex(random_bytes(16));
-            if (!@mkdir($directory, 0700)) {
-                $error = error_get_last();
-                return new WP_Error('temp_directory_unavailable', 'Could not create private export directory in '
-                    . $base . ': ' . (string)($error['message'] ?? 'mkdir failed'));
+            $base = ABJ_404_Solution_UploadsDirectory::path($uploadsBase);
+            $failure = null;
+            if (!ABJ_404_Solution_UploadsDirectory::prepare($base, $failure)) {
+                return self::unavailable('Could not protect ' . $base . ' (' . $failure . ').');
+            }
+            $directory = $base . 'export-' . bin2hex(random_bytes(16));
+            $created = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                static fn(): bool => mkdir($directory, 0700)
+            );
+            if (!$created['result']) {
+                return self::unavailable('Could not create an export directory in ' . $base
+                    . ' (' . ($created['warning'] ?? 'mkdir failed') . ').');
             }
             $workspace = new self($directory);
-            $permissions = fileperms($directory);
-            if ($permissions === false || ($permissions & 0077) !== 0) {
+            $permissions = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                static fn() => fileperms($directory)
+            );
+            if (!is_int($permissions['result']) || ($permissions['result'] & 0077) !== 0) {
                 $workspace->close();
-                return new WP_Error('temp_directory_unavailable', 'Export directory permissions are not private: ' . $directory);
+                return self::unavailable('Could not verify private export directory permissions ('
+                    . ($permissions['warning'] ?? $directory) . ').');
             }
-            self::removeLegacyCsvFiles();
+            if (!ABJ_404_Solution_UploadsDirectory::prepare($directory, $failure)) {
+                $workspace->close();
+                return self::unavailable('Could not protect the export workspace (' . $failure . ').');
+            }
             return $workspace;
         } catch (\Throwable $error) {
-            return new WP_Error('temp_directory_unavailable', 'Private export storage failed ('
-                . (string)$error->getCode() . '): ' . $error->getMessage());
+            return self::unavailable('Private export storage failed (' . (string)$error->getCode() . '): ' . $error->getMessage());
         }
     }
 
     /** Fixed, workspace-owned filenames; no caller-supplied path can escape it. */
     public function csvPath(string $format = 'native'): string {
-        return $this->directory . ($format === 'redirection' ? '/export-redirection.csv' : '/export.csv');
+        return $this->directory . DIRECTORY_SEPARATOR . (self::CSV_FILES[$format] ?? self::CSV_FILES['native']);
     }
 
-    /** Remove only this workspace's two known CSV files and its empty directory. */
+    /**
+     * Where a generated server-format export is written before it is served.
+     *
+     * @return string The workspace-owned path; the caller names the download in its own response headers.
+     */
+    public function downloadPath(): string {
+        return $this->directory . DIRECTORY_SEPARATOR . self::DOWNLOAD_FILE;
+    }
+
+    /** Remove this request's workspace. Safe to call again at shutdown. */
     public function close(): void {
         if ($this->directory === '') { return; }
-        foreach (array('native', 'redirection') as $format) {
-            ABJ_404_Solution_FileSystemService::safeUnlink($this->csvPath($format));
-        }
-        if (!@rmdir($this->directory)) {
-            $error = error_get_last();
-            ABJ_404_Solution_PhpRuntimeCapabilityAdapter::writeErrorLog('404 Solution: private export cleanup failed: '
-                . $this->directory . ' (' . (string)($error['message'] ?? 'rmdir failed') . ')');
-        }
+        self::removeDirectory($this->directory);
         $this->directory = '';
     }
 
@@ -88,56 +100,110 @@ final class ABJ_404_Solution_RedirectExportWorkspace {
         $this->close();
     }
 
-    /** Return the canonical public root containing $directory, or an empty string. */
-    private static function containingPublicRoot(string $directory): string {
-        $uploads = wp_upload_dir(null, false);
-        $roots = array(ABSPATH, defined('WP_CONTENT_DIR') ? WP_CONTENT_DIR : '',
-            $_SERVER['DOCUMENT_ROOT'] ?? '', is_array($uploads) ? ($uploads['basedir'] ?? '') : '');
-        $ancestors = array();
-        // realpath() preserves case aliases on case-insensitive filesystems.
-        // Device/inode identity also handles those aliases and bind mounts.
-        do {
-            $ancestors[self::directoryIdentity($directory)] = true;
-            $parent = dirname($directory);
-            if ($parent === $directory) { break; }
-            $directory = $parent;
-        } while (true);
-        foreach ($roots as $root) {
-            if (!is_string($root) || $root === '') { continue; }
-            $canonical = realpath($root);
-            if ($canonical !== false && isset($ancestors[self::directoryIdentity($canonical)])) {
-                return $canonical;
-            }
+    /** Remove stale exports until the maintenance phase deadline. */
+    public static function removeExpired(string $base, int $cutoff, float $deadline): bool {
+        $base = rtrim($base, '/\\');
+        $opened = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            static fn() => is_link($base) || !is_dir($base) ? false : opendir($base)
+        );
+        $handle = $opened['result'];
+        if ($handle === false) {
+            self::logCleanupWarning($base, $opened['warning']);
+            return $opened['warning'] === null;
         }
-        return '';
+        $complete = true;
+        try {
+            while (($name = readdir($handle)) !== false) {
+                if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                    return false;
+                }
+                if (!self::isWorkspaceName($name)) {
+                    continue;
+                }
+                $directory = $base . DIRECTORY_SEPARATOR . $name;
+                $mtime = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                    static fn() => is_link($directory) || !is_dir($directory) ? false : filemtime($directory)
+                );
+                self::logCleanupWarning($directory, $mtime['warning']);
+                if ($mtime['warning'] !== null) {
+                    $complete = false;
+                    continue;
+                }
+                if (is_int($mtime['result']) && $mtime['result'] < $cutoff) {
+                    $complete = self::removeDirectory($directory) !== 'failed' && $complete;
+                }
+            }
+        } finally {
+            closedir($handle);
+        }
+        return $complete;
     }
 
-    /** Physical directory identity; an unreadable/unsupported identity fails closed. */
-    private static function directoryIdentity(string $path): string {
-        $metadata = @stat($path);
-        if ($metadata === false) {
-            $error = error_get_last();
-            throw new \RuntimeException('Cannot inspect export directory ' . $path
-                . ': ' . (string)($error['message'] ?? 'stat failed'));
+    /**
+     * Remove workspace CSVs, the server-format download and guards, leaving foreign entries and their guards.
+     * @return 'removed'|'foreign'|'failed' Absence after cleanup, a foreign entry, or an I/O failure.
+     */
+    public static function removeDirectory(string $directory): string {
+        $directory = rtrim($directory, '/\\');
+        if (!self::isWorkspaceName(basename($directory))) {
+            return 'foreign';
         }
-        if ($metadata['ino'] === 0) {
-            throw new \RuntimeException('The filesystem cannot identify directory inodes for ' . $path);
-        }
-        return $metadata['dev'] . ':' . $metadata['ino'];
+        $result = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            static fn(): string => self::removeOwnedFiles($directory)
+        );
+        self::logCleanupWarning($directory, $result['warning']);
+        return $result['warning'] === null ? $result['result'] : 'failed';
     }
 
-    /** Remove only recognizable browser/CLI CSVs left by older public staging. */
-    private static function removeLegacyCsvFiles(): void {
-        $uploads = wp_upload_dir(null, false);
-        if (!is_array($uploads) || !is_string($uploads['basedir'] ?? null)
-                || trim($uploads['basedir']) === '' || !empty($uploads['error'])) { return; }
-        $directory = realpath($uploads['basedir'] . '/temp_' . ABJ404_PP);
-        if ($directory === false || !is_dir($directory)) { return; }
-        foreach (new \DirectoryIterator($directory) as $file) {
-            $name = $file->getFilename();
-            if ($file->isFile() && preg_match('/\A(?:export(?:-redirection)?|abj404_export_(?:native_)?[0-9]+)\.csv\z/', $name) === 1) {
-                ABJ_404_Solution_FileSystemService::safeUnlink($file->getPathname());
+    /** @return 'removed'|'foreign'|'failed' */
+    private static function removeOwnedFiles(string $directory): string {
+        if (is_link($directory)) {
+            return 'foreign';
+        }
+        if (!is_dir($directory)) {
+            return file_exists($directory) ? 'foreign' : 'removed';
+        }
+        $entries = scandir($directory);
+        if ($entries === false) {
+            return 'failed';
+        }
+        $foreign = false;
+        foreach (array_diff($entries, array('.', '..')) as $name) {
+            $path = $directory . DIRECTORY_SEPARATOR . $name;
+            if (is_link($path) || !is_file($path)) {
+                $foreign = true;
+            } elseif (in_array($name, self::CSV_FILES, true) || $name === self::DOWNLOAD_FILE) {
+                if (!unlink($path)) {
+                    return 'failed';
+                }
+            } elseif (!in_array($name, self::GUARD_FILES, true)) {
+                $foreign = true;
             }
+        }
+        if ($foreign) {
+            return 'foreign';
+        }
+        foreach (self::GUARD_FILES as $name) {
+            if (in_array($name, $entries, true) && !unlink($directory . DIRECTORY_SEPARATOR . $name)) {
+                return 'failed';
+            }
+        }
+        return rmdir($directory) ? 'removed' : 'failed';
+    }
+
+    /** Identify the exact basename used to create an export workspace. */
+    public static function isWorkspaceName(string $name): bool {
+        return preg_match('/\Aexport-[a-f0-9]{32}\z/', $name) === 1;
+    }
+
+    private static function unavailable(string $message): WP_Error {
+        return new WP_Error('export_directory_unavailable', $message);
+    }
+
+    private static function logCleanupWarning(string $directory, ?string $warning): void {
+        if ($warning !== null) {
+            PhpRuntime::writeErrorLog('404 Solution: private export cleanup failed: '
+                . $directory . ' (' . $warning . ')');
         }
     }
 }

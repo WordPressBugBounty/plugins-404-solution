@@ -83,17 +83,32 @@ class ABJ_404_Solution_SettingsNotificationPolicy {
         }
 
         $options['admin_notification_frequency'] = $freq;
+        return "";
+    }
+
+    /**
+     * Make the digest cron match the frequency that is now stored.
+     *
+     * The schedule is a consequence of the stored frequency, so the caller runs this only after the checked
+     * write succeeded: a refused save stores nothing and must leave the schedule alone, and a request that
+     * runs between the policy and the write must not see a schedule for settings nobody has stored. It
+     * reads the stored value itself (the repository cache was refreshed by that write) instead of being
+     * handed the posted one.
+     *
+     * @param array<string, mixed> $postData The payload apply() was given.
+     * @return void
+     */
+    public function syncDigestScheduleAfterStore(array $postData): void {
+        if (!isset($postData['admin_notification_frequency'])) {
+            return;
+        }
+
         $emailDigest = new ABJ_404_Solution_EmailDigest(
-            abj_service('logs_repository'),
+            ABJ_404_Solution_ServiceLocator::get('logs_repository'),
             ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
             $this->logger
         );
-        // Pass $freq directly rather than letting scheduleNextDigest() re-read
-        // the options repository: the caller (PluginLogicSettingsUpdate)
-        // persists $options AFTER apply() returns, so a re-fetch here would
-        // still see the pre-save frequency.
-        $emailDigest->scheduleNextDigest($freq);
-        return "";
+        $emailDigest->scheduleNextDigest();
     }
 
     /**

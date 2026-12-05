@@ -29,14 +29,11 @@ msgstr "Avbryt"
 msgid "Deactivate Plugin"
 msgstr "Avaktivera plugin"
 
-msgid "Deactivating"
-msgstr "Avaktiverar"
-
 msgid "Saving..."
 msgstr "Sparar..."
 
 msgid "Could not save settings - missing security token. The wizard may appear again on next visit."
-msgstr "Kunde inte spara inställningar – säkerhetstoken saknas. Guiden kan visas igen vid nästa besök."
+msgstr "Kunde inte spara inställningar - säkerhetstoken saknas. Guiden kan visas igen vid nästa besök."
 
 msgid "Could not save dismissal. The wizard may appear again on next visit."
 msgstr "Kunde inte spara avvisningen. Guiden kan visas igen vid nästa besök."
@@ -48,7 +45,7 @@ msgid " The wizard may appear again on next visit."
 msgstr " Guiden kan visas igen vid nästa besök."
 
 msgid "Network error - could not save dismissal. The wizard may appear again on next visit."
-msgstr "Nätverksfel – kunde inte spara avvisningen. Guiden kan visas igen vid nästa besök."
+msgstr "Nätverksfel - kunde inte spara avvisningen. Guiden kan visas igen vid nästa besök."
 
 msgid "Settings"
 msgstr "Inställningar"
@@ -285,9 +282,6 @@ msgstr "Feedback har skickats."
 msgid "Note: Feedback email could not be sent."
 msgstr "Obs: Feedback-e-post kunde inte skickas."
 
-msgid "Thanks for the feedback!"
-msgstr "Tack för feedbacken!"
-
 msgid "All"
 msgstr "Alla"
 
@@ -302,9 +296,6 @@ msgstr "Tillåt kategoriförslag"
 
 msgid "Allow tag suggestions"
 msgstr "Tillåt taggförslag"
-
-msgid "An unknown error has occurred."
-msgstr "Ett okänt fel har inträffat."
 
 msgid "Apply"
 msgstr "Tillämpa"
@@ -538,8 +529,8 @@ msgstr "Fel: Inga ID(n) hittades för redigeringsbegäran."
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "Fel: Inga ID(n) angivna för massåtgärd. (%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "Fel: För många ID(n) angivna för massåtgärd (max %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "Fel: För många ID(n) angivna för massåtgärd (max %1$d). (%2$s)"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "Fel: Inga poster importerades. SQL-resultat: %s"
@@ -635,8 +626,8 @@ msgstr "Extern"
 msgid "External Page"
 msgstr "Extern sida"
 
-msgid "External User Agents - Do Not Log"
-msgstr "Externa användaragenter – loggas ej"
+msgid "External User Agents - Do Not Capture"
+msgstr "Externa användaragenter - samlas ej in"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "Filer och mappar ignorera strängar - bearbeta inte"
@@ -824,8 +815,8 @@ msgstr "Träffsäkerhet"
 msgid "High (≥80%)"
 msgstr "Hög (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "Medel (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "Medel (50 till 79%)"
 
 msgid "Low (<50%)"
 msgstr "Låg (<50%)"
@@ -835,9 +826,6 @@ msgstr "Manuell (ingen poäng)"
 
 msgid "Avg confidence: %s%%"
 msgstr "Genomsn. konfidens: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "Manuell omdirigering — inget konfidenspoäng"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1702,137 +1690,117 @@ msgstr "Plugin kommer endast att omdirigera de inläggstyper som anges här. Sta
 msgid "When the number of captured 404s would cause an admin notification, an email will be sent to the addresses specified here. Multiple email addresses can be separated by commas (,). The \"from\" email address is always the default WordPress admin email:"
 msgstr "När antalet insamlade 404:or skulle orsaka en administratörsavisering skickas ett e-postmeddelande till de adresser som anges här. Flera e-postadresser kan separeras med kommatecken (,). \"Från\"-e-postadressen är alltid standardadministratörens e-postadress för WordPress:"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Inaktivera utan feedback"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "Bearbetar..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "Innan du inaktiverar, välj vad som händer med dina data:"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "Behåll min omdirigering (%d)"
 msgstr[1] "Behåll mina omdirigeringar (%d)"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— sparar dem för senare om du installerar om"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— historisk data bevarad"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "Cache-tabeller raderas alltid (kan byggas om)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "Vad fungerar specifikt inte?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "Omdirigeringar utlöses inte/fungerar inte"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "Inställningar sparas inte"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "Adminsidor visar fel"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "Förslag visas inte"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "Konflikter med andra plugin"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "Annat problem (ange nedan)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "Vilken typ av prestandaproblem?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "Långsam adminpanel"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "Långsam sidinläsning på frontend"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "Hög databasanvändning"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "Minnesproblem"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "Annat (ange nedan)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "Vad var förvirrande?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "Inställningarna är förvirrande"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "För många alternativ"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "Oklar dokumentation"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "Vilket plugin byter du till?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "Plugin-namn (valfritt)"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "Berätta mer (valfritt):"
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "Vad är din anledning till att inaktivera?"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "Ytterligare detaljer (valfritt):"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "Annan information om problemet..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "För uppföljning vid behov"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "Inkludera tekniska detaljer (systeminformation + rensad loggutdrag) för att hjälpa till att diagnostisera problemet"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "Feedback kunde inte skickas."
 
@@ -1993,7 +1961,7 @@ msgid "Captured 404 URL"
 msgstr "Infångad 404-URL"
 
 msgid "Ignored URL - will not be suggested"
-msgstr "Ignorerad URL – kommer inte att föreslås"
+msgstr "Ignorerad URL - kommer inte att föreslås"
 
 msgid "Edit"
 msgstr "Redigera"
@@ -2065,7 +2033,7 @@ msgid "redirects"
 msgstr "omdirigeringar"
 
 msgid "Showing %1$d-%2$d of %3$d %4$s"
-msgstr "Visar %1$d–%2$d av %3$d %4$s"
+msgstr "Visar %1$d-%2$d av %3$d %4$s"
 
 msgid "Showing a limited set of matching records while sorting and search are being prepared. The full list returns automatically."
 msgstr "Ett begränsat urval av matchande poster visas medan sortering och sökning förbereds. Hela listan visas automatiskt igen."
@@ -2412,8 +2380,8 @@ msgid "OFF"
 msgstr "AV"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "Uppdaterar data i bakgrunden…"
+msgid "Refreshing data in background..."
+msgstr "Uppdaterar data i bakgrunden..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2470,9 +2438,6 @@ msgstr "En kollationsavvikelse i databasen har upptäckts. Ett kompatibilitetsl�
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "Vissa nödvändiga tilläggsfiler saknas. Vänligen installera om tilläggspaketet."
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "Kontakta din webbhotellsleverantör. Detta orsakas vanligtvis av en databaskvot, tablespace-begränsning eller en full /tmp-partition — inte nödvändigtvis en full disk."
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "Din databas är för närvarande i skrivskyddat läge. Kontakta din webbhotellsleverantör."
@@ -2597,8 +2562,8 @@ msgstr "Fel vid öppning av filen."
 
 #: includes/ImportExport.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "Testkörning slutförd. Giltiga omdirigeringar: %d. Ogiltiga rader: %d. Totalt bearbetade rader: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "Testkörning slutförd. Giltiga omdirigeringar: %1$d. Ogiltiga rader: %2$d. Totalt bearbetade rader: %3$d."
 
 #: includes/ImportExport.php
 msgid "Preview issues:"
@@ -2649,30 +2614,15 @@ msgstr "En tillfällig MySQL-tabell är skadad, vanligtvis orsakat av disk- elle
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "404 Solutions loggtabell är full. Tillägget rensade automatiskt de 1 000 äldsta posterna för att frigöra utrymme, men loggning kan fortfarande vara begränsad. Kontakta din hosting-leverantör angående diskutrymme."
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "En tillfällig databastabell är skadad — detta orsakas vanligtvis av en full eller defekt disk. Kontakta din host. (MySQL-fel 1034)"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "404 Solutions loggtabell är full och kan inte acceptera nya poster. Detta orsakas vanligtvis av en full disk. Kontakta din hosting-leverantör eller rensa loggtabellen manuellt."
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "Permalink-cachen verkar tom efter ombyggnad — förslag kan vara försämrade. Försök att bygga om igen eller kontrollera tillgängligt diskutrymme."
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "Permalink-cachen verkar vara tom. Försök att bygga om den från fliken Verktyg eller kontrollera att din webbplats har tillräckligt med diskutrymme."
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "Destinationen returnerade 404 nyligen — omdirigeringen är pausad tills destinationen är återställd."
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "En databaslåsnings-timeout inträffade. Om detta kvarstår, kontakta din webbhost – en annan process kan hålla ett långvarigt lås."
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "InnoDB-tabellutrymmet verkar vara fullt. Att ta bort plugin-data kommer INTE att frigöra detta utrymme. Kontakta din webbhost för att utöka InnoDB-tabellutrymmet (ibdata1)."
@@ -2697,9 +2647,6 @@ msgstr "Tillfällig 307 (bevara metod)"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "Permanent 308 (bevara metod)"
-
-msgid "Loading chart data…"
-msgstr "Laddar diagramdata…"
 
 msgid "Could not load chart data."
 msgstr "Kunde inte ladda diagramdata."
@@ -2834,8 +2781,8 @@ msgstr "HTTP-huvud"
 msgid "Condition type"
 msgstr "Villkorstyp"
 
-msgid "— Select type —"
-msgstr "— Välj typ —"
+msgid "Select type"
+msgstr "Välj typ"
 
 msgid "equals"
 msgstr "är lika med"
@@ -2876,6 +2823,9 @@ msgstr "Fel: Ogiltig frekvens för e-postnotifiering vald"
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "Fel: Sammanfattningsgränsen måste vara ett tal större än eller lika med 1"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "Ange Search Console-egendomen som en HTTP- eller HTTPS-webbadress eller i formatet sc-domain:example.com."
 
 msgid "Google Search Console credentials saved."
 msgstr "Google Search Console-uppgifter sparade."
@@ -2961,8 +2911,8 @@ msgstr "Koppla från"
 msgid "Connected to Google Search Console"
 msgstr "Ansluten till Google Search Console"
 
-msgid "Credentials saved — authorization required"
-msgstr "Uppgifter sparade — auktorisering krävs"
+msgid "Credentials saved, authorization required"
+msgstr "Uppgifter sparade, auktorisering krävs"
 
 msgid "Authorization failed"
 msgstr "Auktorisering misslyckades"
@@ -3087,8 +3037,8 @@ msgstr "Skickat"
 msgid "Plugin"
 msgstr "Plugin"
 
-msgid "404 Solution Digest — %s"
-msgstr "404 Solution-sammanfattning — %s"
+msgid "404 Solution Digest: %s"
+msgstr "404 Solution-sammanfattning: %s"
 
 msgid "Advanced Options"
 msgstr "Avancerade alternativ"
@@ -3165,8 +3115,8 @@ msgstr "Ej tillgänglig av juridiska skäl"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "Skapa omdirigering när en sida skickas till papperskorgen eller raderas"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "När en publicerad sida flyttas till papperskorgen eller raderas permanent skapas en omdirigering från dess gamla URL till startsidan."
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "När en publicerad sida flyttas till papperskorgen eller raderas permanent skapas en omdirigering från dess gamla URL till det närmaste överordnade objektet: den överordnade kategorin, den överordnade sidan eller arkivet för inläggstypen, eller till startsidan om inget av dessa finns."
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3175,9 +3125,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "Omdirigerar…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "Du omdirigeras. Klicka på länken om du inte omdirigeras automatiskt."
 
@@ -3185,14 +3132,14 @@ msgstr "Du omdirigeras. Klicka på länken om du inte omdirigeras automatiskt."
 msgid "Engine Profiles"
 msgstr "Motorprofiler"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "Som standard körs alla förslagsmetoder när en besökare träffar en 404-URL: slug-matchning, stavningskorrektion, titelmatchning, innehållssökning, kategori-/taggmatchning, URL-korrigering och arkivfallback. Med Engine-profiler kan du åsidosätta detta för specifika delar av din webbplats — välj exakt vilka metoder som körs när en 404-URL faller inom ett URL-mönster du definierar."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "Som standard körs alla förslagsmetoder när en besökare träffar en 404-URL: slug-matchning, stavningskorrektion, titelmatchning, innehållssökning, kategori-/taggmatchning, URL-korrigering och arkivfallback. Med Engine-profiler kan du åsidosätta detta för specifika delar av din webbplats: välj exakt vilka metoder som körs när en 404-URL faller inom ett URL-mönster du definierar."
 
 msgid "Example 1:"
 msgstr "Exempel 1:"
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "Din butik finns på /products/. Stavningskorrektion fungerar bra för blogginlägg, men i en produktsektion vill du bara ha exakt slug-matchning och URL-korrigering — otydliga stavningsförslag kan peka på fel produkt. Skapa en profil med URL-mönstret /products/* och bocka bara i \"Slug-matchning\" och \"URL-korrigering\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "Din butik finns på /products/. Stavningskorrektion fungerar bra för blogginlägg, men i en produktsektion vill du bara ha exakt slug-matchning och URL-korrigering: otydliga stavningsförslag kan peka på fel produkt. Skapa en profil med URL-mönstret /products/* och bocka bara i \"Slug-matchning\" och \"URL-korrigering\"."
 
 msgid "Example 2:"
 msgstr "Exempel 2:"
@@ -3206,8 +3153,8 @@ msgstr "Hur profiler tillämpas:"
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "Varje profil har ett URL-mönster (t.ex. /products/*) som testas mot den inkommande 404-URL:en."
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "Profiler kontrolleras i prioritetsordning — lägre nummer kontrolleras först."
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "Profiler kontrolleras i prioritetsordning: lägre nummer kontrolleras först."
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "Den första profilen vars URL-mönster matchar 404-URL:en vinner. Endast de motorer du valt i den profilen kommer att köras."
@@ -3384,8 +3331,8 @@ msgstr "Bekräfta import"
 msgid "Back"
 msgstr "Tillbaka"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "%d omdirigering(ar) hittades från %s — fortsätta med import?"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "%1$d omdirigering(ar) hittades från %2$s. Fortsätta med import?"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "Inga omdirigeringar hittades i %s. Inget att importera."
@@ -3437,8 +3384,8 @@ msgstr "Resultat"
 msgid "Not ignored"
 msgstr "Inte ignorerad"
 
-msgid "Matched — request ignored"
-msgstr "Matchad — begäran ignorerad"
+msgid "Matched - request ignored"
+msgstr "Matchad - begäran ignorerad"
 
 msgid "Found existing redirect"
 msgstr "Befintlig omdirigering hittad"
@@ -3452,8 +3399,8 @@ msgstr "Alla villkor uppfyllda"
 msgid "Blocked by conditions"
 msgstr "Blockerad av villkor"
 
-msgid "Destination unreachable — skipped"
-msgstr "Destination ej nåbar — överhoppad"
+msgid "Destination unreachable - skipped"
+msgstr "Destination ej nåbar - överhoppad"
 
 msgid "Matched"
 msgstr "Matchad"
@@ -3476,8 +3423,8 @@ msgstr "Visade 404-sida"
 msgid "Redirected to external URL"
 msgstr "Omdirigerad till extern URL"
 
-msgid "No redirect — showed 404 page"
-msgstr "Ingen omdirigering — visade 404-sida"
+msgid "No redirect - showed 404 page"
+msgstr "Ingen omdirigering - visade 404-sida"
 
 msgid "Engine: %s"
 msgstr "Modul: %s"
@@ -3488,8 +3435,51 @@ msgstr "Omdirigerad (%s)"
 msgid "Responded with %s"
 msgstr "Svarade med %s"
 
-msgid "Showed 404 page — %s"
-msgstr "Visade 404-sida — %s"
+msgid "Showed 404 page - %s"
+msgstr "Visade 404-sida - %s"
+
+msgid "Time budget"
+msgstr "Tidsbudget"
+
+msgid "Exhausted"
+msgstr "Förbrukad"
+
+msgid "WordPress URL guess"
+msgstr "WordPress URL-gissning"
+
+msgid "Skipped: auto_redirects off"
+msgstr "Överhoppad: automatiska omdirigeringar av"
+
+msgid "Skipped: engine profile/filter"
+msgstr "Överhoppad: modulprofil/filter"
+
+msgid "Ignored self-redirect guess"
+msgstr "Gissning om omdirigering till sig själv ignorerad"
+
+msgid "Matched candidate"
+msgstr "Matchande kandidat"
+
+msgid "Excluded destination: skipped"
+msgstr "Utesluten destination: överhoppad"
+
+msgid "Matched: redirecting"
+msgstr "Matchad: omdirigerar"
+
+msgid "Redirect blocked: continued"
+msgstr "Omdirigering blockerad: fortsatte"
+
+msgid "WordPress canonical"
+msgstr "WordPress kanonisk"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "Visade 404-sida - ogiltig omdirigeringsdestination"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "Inte en 404 - sidan som WordPress hittade visas"
 
 msgid "Attach PDF report to digest email"
 msgstr "Bifoga PDF-rapport till sammanfattningsmail"
@@ -3660,12 +3650,6 @@ msgstr "Hanterade"
 msgid "Dismiss"
 msgstr "Avfärda"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "Allt är bra: %d omdirigeringar aktiva, inga URL:er behöver åtgärdas"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d omdirigeringar aktiva: %2$d infångade URL:er har återkommande besökare"
-
 msgid "View"
 msgstr "Visa"
 
@@ -3706,28 +3690,20 @@ msgid "Home"
 msgstr "Startsida"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "Laddar status…"
+msgid "Loading redirects..."
+msgstr "Laddar omdirigeringar..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "Laddar omdirigeringar…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "Laddar infångade URL:er…"
+msgid "Loading captured URLs..."
+msgstr "Laddar infångade URL:er..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "Laddar loggposter…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "Laddar…"
+msgid "Loading logs..."
+msgstr "Laddar loggposter..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "Laddar Google Search Console-sektion…"
+msgid "Loading Google Search Console section..."
+msgstr "Laddar Google Search Console-sektion..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3805,8 +3781,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "HTTP %d från utvecklarens slutpunkt"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "begäran nådde aldrig utvecklarens slutpunkt"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress kunde inte slutföra förfrågan till utvecklarens slutpunkt"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3821,8 +3797,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "HTTP-transporten misslyckades av okänd anledning"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "Reservutskicket via e-post med wp_mail() misslyckades också. Kontrollera att denna webbplats kan skicka e-post."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "Reservutskicket via wp_mail() bekräftades inte. Kontrollera att webbplatsen kan skicka e-post."
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3832,11 +3808,11 @@ msgstr "Inget reservutskick via e-post försöktes."
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "Kunde inte skicka supportförfrågan: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "Sekretessuppgifter (lagringstid, raderingsväg, behandlingsregion): %s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "Inkludera tekniska uppgifter (webbplatsens adress, systeminformation, antal tillägg och ett rensat loggutdrag) för att underlätta felsökningen"
 
@@ -3977,10 +3953,6 @@ msgstr "Fel: Värdet för radering av insamlade URL:er måste vara ett tal stör
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "Fel: Värdet för radering av manuella omdirigeringar måste vara ett tal större än eller lika med noll"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "Fel: Värdet för radering av loggar måste vara ett tal större än eller lika med noll"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4721,3 +4693,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] Källtabellen för Legacy Redirectioner
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "Databasen bekräftade inte att källdata kunde läsas. Kontrollera källtilläggets data och databasanslutningen innan du försöker igen."
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "Aktivitet per period"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "Varje period har en egen skala. Alla staplar börjar vid noll."
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "Unika webbadresser"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "Unika besökare"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "Unika hänvisningskällor"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "Exakta värden"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "Medel (50% till under 80%)"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "Med poäng"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "Andel av %s poster med poäng"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "Andel av samtliga %s aktiva poster"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "Utan poäng betyder att ingen konfidenspoäng har sparats, till exempel för manuella omdirigeringar eller 404-fel utan träff. En poäng på 0% räknas som låg."
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "Datumen anges i UTC. Serien för nya registreringar använder samma antal per dag som 404-träffarna."
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "Laddar diagramdata..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "Varför inaktiverar du pluginet?"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "Sparas till senare om du installerar om"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "Databasens temporära tabell %1$s är skadad. (MySQL-fel %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "Be ditt webbhotell kontrollera databasserverns disk efter fullt eller trasigt lagringsutrymme."
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "Databastabellen %1$s är skadad. 404 Solution ändrar den inte. (MySQL-fel %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "Be ditt webbhotell köra CHECK TABLE och REPAIR TABLE på %s, eller återställa den från en säkerhetskopia."
+
+msgid "Exclusion options are available after the post is published."
+msgstr "Alternativ för undantag är tillgängliga när inlägget har publicerats."
+
+msgid "Rebuilding..."
+msgstr "Bygger om cachen..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "Omdirigeringskoden \"%1$s\" stöds inte. Använd någon av dessa: %2$s."
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "Fel: Stavningscachen kunde inte rensas (%s)."
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "%s URL(er) raderade. Resten finns kvar i papperskorgen eftersom det var för många att radera i en enda begäran. Klicka på \"Töm papperskorgen\" igen för att fortsätta."
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "Rensningen stoppades eftersom databasen rapporterade: %s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "Resten av de valda omdirigeringarna ligger kvar eftersom det var för många att flytta i en enda begäran. Kör rensningen igen för att fortsätta."
+
+msgid "The link you followed has expired. Please try again."
+msgstr "Länken du följde har gått ut. Försök igen."
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "Endast en WordPress-administratör kan ändra den här listan."

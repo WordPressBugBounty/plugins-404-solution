@@ -1,3 +1,10 @@
+/* Frozen contract for the release already loaded in memory while the plugin
+   updates itself: plugins 4.3.6 to 4.4.2 read this file when an export runs,
+   send the text to the database as it is (no value bound, no placeholder
+   filled) and stream the rows, so it must stay a statement those releases can
+   run. The current release does not read it (getRedirectsExportPage.sql reads
+   the export in keyset pages). Delete with 4.4.2 update support.
+   See tests/PreviousReleaseSqlTemplateContractTest.php. */
 
 /* UNBOUNDED-OK: streamed row-at-a-time via mysqli_fetch in RedirectsBulkReader::redirectsExportRows; never accumulated into a PHP array */
 SELECT r.url as from_url,

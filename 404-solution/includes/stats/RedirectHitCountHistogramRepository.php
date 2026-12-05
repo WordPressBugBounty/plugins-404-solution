@@ -69,7 +69,7 @@ class ABJ_404_Solution_RedirectHitCountHistogramRepository {
                 ? 'timed_out=true'
                 : 'last_error=' . $lastErrorText;
             throw new ABJ_404_Solution_RedirectHitCountHistogramQueryException(
-                'Redirect hit histogram query failed (' . $context . ')'
+                'Redirect hit histogram query failed (' . \esc_html($context) . ')'
             );
         }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();

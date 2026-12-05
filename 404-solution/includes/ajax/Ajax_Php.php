@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -54,8 +55,7 @@ class ABJ_404_Solution_Ajax_Php {
 		if ($user_id) {
 			$identifier = 'user_' . $user_id;
 		} else {
-			$remote = (isset($_SERVER['REMOTE_ADDR']) && is_scalar($_SERVER['REMOTE_ADDR']))
-				? (string)$_SERVER['REMOTE_ADDR'] : 'unknown';
+			$remote = RequestInput::server()->line('REMOTE_ADDR') ?? 'unknown';
 			$identifier = 'ip_' . md5($remote);
 		}
 
@@ -121,7 +121,7 @@ class ABJ_404_Solution_Ajax_Php {
 			return false;
 		}
 
-		$now = abj_clock()->now();
+		$now = ABJ_404_Solution_ServiceLocator::clock()->now();
 		$base_key = 'abj404_rate_limit_' . $action . '_' . $identifier;
 		$value_option = '_transient_' . $base_key;
 		$timeout_option = '_transient_timeout_' . $base_key;
@@ -379,8 +379,11 @@ class ABJ_404_Solution_Ajax_Php {
 	 * @return void
 	 */
 	public static function sendJson($payload, $status = 200) {
+		// Core terminates the request even if it cannot encode the body.
+		$encoded = ABJ_404_Solution_JsonResponseEncoder::encode($payload);
 		if (function_exists('wp_send_json')) {
-			wp_send_json($payload, $status);
+			$response = $encoded->isDegraded() ? json_decode($encoded->json()) : $payload;
+			wp_send_json($response, $status);
 		}
 
 		if (!headers_sent()) {
@@ -391,11 +394,7 @@ class ABJ_404_Solution_Ajax_Php {
 				http_response_code($status);
 			}
 		}
-		// Never `echo json_encode(...)` directly: a payload json_encode()
-		// cannot represent makes that an HTTP 200 with an empty body, which
-		// the browser reports as `parsererror`. See
-		// ABJ_404_Solution_JsonResponseEncoder.
-		echo ABJ_404_Solution_JsonResponseEncoder::encode($payload)->json();
+		$encoded->emit();
 		if (!apply_filters('abj404_should_exit', true, array('source' => 'ajaxPhp_sendJson'))) {
 			return;
 		}

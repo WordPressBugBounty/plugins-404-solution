@@ -9,19 +9,10 @@ if (!defined('ABSPATH')) {
  * Persistence layer for the "last sent error line" dedupe pointer used by
  * ABJ_404_Solution_Logging::emailErrorLogIfNecessary().
  *
- * Owns the round-trip across three storage locations:
- *
- *   1. The on-disk sentinel file (abj404_debug_sent_line.txt) -- authoritative
- *      across requests and survives cron restarts.
- *   2. The logging state store (the last-sent-line scalar inside the
- *      abj404_settings row) -- fallback when the sentinel file is absent or
- *      unreadable, and the only durable copy on hosts with ephemeral
- *      filesystems. Reached ONLY through ABJ_404_Solution_LoggingStateStore,
- *      whose raw accessors never re-enter the settings normalize-and-log
- *      pipeline (the 4.3.0 logging<->options recursion guard).
- *   3. Request-local statics -- prevent a single PHP request that triggers
- *      multiple emailErrorLogIfNecessary() calls (e.g. via shutdown handlers)
- *      from emitting duplicate sends before the on-disk pointer has caught up.
+ * The durable scalar lives in abj404_settings and is reached only through
+ * ABJ_404_Solution_LoggingStateStore. Its raw accessors avoid the settings
+ * normalize-and-log pipeline. Request-local high-water marks prevent repeated
+ * sends while a PHP request is still running.
  *
  * Pure persistence: no policy, no presentation, no email dispatch. Returns
  * the current pointer, decides whether a candidate error-line is already
@@ -50,35 +41,9 @@ class ABJ_404_Solution_ErrorEmailDedupeState {
         $this->loggingStateStore = $loggingStateStore;
     }
 
-    /**
-     * Read the latest known "last sent error line" pointer from disk, falling
-     * back to the durable copy in the logging state store. Request-local
-     * statics are merged in isAlreadySent() so a fresh read from this method
-     * always reflects only the durable state.
-     *
-     * Precedence: the on-disk sentinel file first (when present and >= 1), else
-     * the logging state store's last-sent-line scalar, else -1.
-     *
-     * @param string $sentinelFilePath
-     * @return int Last-sent line number, or -1 when no record exists.
-     */
-    public function readSentLine(string $sentinelFilePath): int {
-        $sentLine = -1;
-        $exists = ABJ_404_Solution_HostFilesystemCall::fileExists($sentinelFilePath);
-        $this->reportFilesystemWarning('error-email sentinel existence check', $sentinelFilePath, $exists['warning']);
-        if ($exists['warning'] === null && $exists['result']) {
-            $read = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($sentinelFilePath) { return file_get_contents($sentinelFilePath); }
-            );
-            $this->reportFilesystemWarning('error-email sentinel read', $sentinelFilePath, $read['warning']);
-            if ($read['warning'] === null && is_string($read['result'])) {
-                $sentLine = absint($read['result']);
-            }
-        }
-        if ($sentLine < 1) {
-            $sentLine = $this->loggingStateStore->getLastSentLine();
-        }
-        return $sentLine;
+    /** @return int Durable last-sent line number, or -1 when no record exists. */
+    public function readSentLine(): int {
+        return $this->loggingStateStore->getLastSentLine();
     }
 
     /**
@@ -118,50 +83,34 @@ class ABJ_404_Solution_ErrorEmailDedupeState {
     }
 
     /**
-     * Record the just-sent error line forward across all three layers:
-     * logging state store, sentinel file, request-local statics.
+     * Verify the advancing pointer before dispatch. Unconfirmed persistence
+     * must not allow the same report to be sent every time cron runs.
      *
-     * @param string $sentinelFilePath
-     * @param string $debugFilePath
      * @param array{num: int, line: string|null, total_error_count?: int} $latestErrorLineFound
-     * @return bool false if the sentinel file write failed verification
-     *              (caller should bail before dispatching mail to avoid a
-     *              dedupe-pointer regression on the next cron tick); true
-     *              otherwise.
      */
-    public function recordSent(string $sentinelFilePath, string $debugFilePath, array $latestErrorLineFound): bool {
+    public function recordSentLine(string $debugFilePath, array $latestErrorLineFound): bool {
         $latestNum = (int)($latestErrorLineFound['num'] ?? -1);
-        $latestSignature = (string)($latestErrorLineFound['line'] ?? '');
-
-        self::$lastSentErrorLineThisRequest = $latestNum;
-        self::$lastSentErrorSignatureThisRequest = $latestSignature;
-        self::$lastSentDebugFilePathThisRequest = $debugFilePath;
-
         $this->loggingStateStore->setLastSentLine($latestNum);
-
-        $write = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($sentinelFilePath, $latestNum) {
-                return file_put_contents($sentinelFilePath, (string)$latestNum);
-            }
-        );
-        $this->reportFilesystemWarning('error-email sentinel write', $sentinelFilePath, $write['warning']);
-        if ($write['warning'] !== null || $write['result'] === false) {
+        if ($this->loggingStateStore->getLastSentLine() !== $latestNum) {
             return false;
         }
-        $read = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($sentinelFilePath) { return file_get_contents($sentinelFilePath); }
-        );
-        $this->reportFilesystemWarning('error-email sentinel verification read', $sentinelFilePath, $read['warning']);
-        if ($read['warning'] !== null || !is_string($read['result'])) {
-            return false;
-        }
-        return ($read['result'] === (string)$latestNum);
+        self::$lastSentErrorLineThisRequest = $latestNum;
+        self::$lastSentErrorSignatureThisRequest = (string)($latestErrorLineFound['line'] ?? '');
+        self::$lastSentDebugFilePathThisRequest = $debugFilePath;
+        return true;
     }
 
-    private function reportFilesystemWarning(string $operation, string $path, ?string $warning): void {
-        if ($warning !== null && $warning !== '') {
-            abj404_logPhpFallback('logger-internal', $operation . ' failed for ' . $path . ': ' . $warning);
-        }
+    /**
+     * The call the previous release's LoggingFeedbackDispatcher makes: the sentinel file path first, then the debug
+     * file and the latest error line. That release kept the pointer in the sentinel file; this one keeps it in the
+     * state store that readSentLine() reads, so the sentinel path is ignored. The dispatcher of that release is
+     * the only caller and a request that runs while the plugin updates can still hold it. Delete with 4.4.2 update support.
+     *
+     * @param string $sentinelFilePath Ignored.
+     * @param array{num: int, line: string|null, total_error_count?: int} $latestErrorLineFound
+     */
+    public function recordSent(string $sentinelFilePath, string $debugFilePath, array $latestErrorLineFound): bool {
+        return $this->recordSentLine($debugFilePath, $latestErrorLineFound);
     }
 
     /**

@@ -54,6 +54,30 @@ final class ABJ_404_Solution_StoredValueMatch {
     }
 
     /**
+     * The predicate "the column holds this value, or the same value in other letter case".
+     *
+     * For a stored value that names a page, not for a guard on a row read a moment ago: a URL
+     * written with capitals and the same URL written without them are one page, so every
+     * "is there a redirect for this URL" lookup asks this question. Only letter case is ignored.
+     * Accents, trailing spaces and everything else still compare as bytes, which is what the
+     * column's own case-insensitive collation would get wrong (it would also equate "e" with an
+     * accented "e"). The folding is done by the server on both sides, so one function decides
+     * what "the same letter" means for the stored and the requested value alike.
+     *
+     * Wrapping the column in LOWER() makes it non-sargable, so, as for equals(), a hot-path caller
+     * keeps a plain `column = value` or `column IN (...)` prefilter for the index. On a column with
+     * the usual case-insensitive collation that prefilter already finds the other capitalizations,
+     * and this predicate is the refinement that keeps only letter-case differences.
+     *
+     * @param string $column See equals().
+     * @param string $valueSql See equals().
+     * @return string A boolean SQL expression safe to AND into a WHERE clause.
+     */
+    public static function equalsIgnoringCase(string $column, string $valueSql): string {
+        return self::foldedBytes($column) . ' = ' . self::foldedBytes($valueSql);
+    }
+
+    /**
      * The predicate "the column holds exactly one of these values".
      *
      * @param string $column See equals().
@@ -76,5 +100,15 @@ final class ABJ_404_Solution_StoredValueMatch {
      */
     private static function bytes(string $sql): string {
         return 'BINARY CONVERT(' . $sql . ' USING ' . self::COMMON_CHARSET . ')';
+    }
+
+    /**
+     * The expression as lower-cased bytes in the common charset.
+     *
+     * @param string $sql A column, expression or value literal.
+     * @return string
+     */
+    private static function foldedBytes(string $sql): string {
+        return 'BINARY LOWER(CONVERT(' . $sql . ' USING ' . self::COMMON_CHARSET . '))';
     }
 }

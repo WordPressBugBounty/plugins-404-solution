@@ -63,6 +63,9 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
     /** @var ABJ_404_Solution_FrontendHitRecorder */
     private $hitRecorder;
 
+    /** @var ABJ_404_Solution_NotFoundResponseService Writes the redirect; the forecast of a visit records it. */
+    private $response;
+
     /** @var ABJ_404_Solution_CanonicalPaginationUrlResolver */
     private $urlResolver;
 
@@ -70,12 +73,21 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
      * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
      * @param ABJ_404_Solution_Logging $logger
      * @param ABJ_404_Solution_FrontendHitRecorder $hitRecorder
+     * @param ABJ_404_Solution_NotFoundResponseService|ABJ_404_Solution_CanonicalPaginationUrlResolver|null $response
+     *     The response service is the fourth argument, and 4.4.2 had no such slot: its caller passed the URL resolver
+     *     fourth, or nothing. A request that runs while the plugin updates can still hold that caller, so a resolver
+     *     found in this slot is the resolver, and without a response service the one the service container holds is used.
      * @param ABJ_404_Solution_CanonicalPaginationUrlResolver|null $urlResolver
      */
-    function __construct($redirectsRepository, $logger, $hitRecorder, $urlResolver = null) {
+    function __construct($redirectsRepository, $logger, $hitRecorder, $response = null, $urlResolver = null) {
+        if ($response instanceof ABJ_404_Solution_CanonicalPaginationUrlResolver) {
+            $urlResolver = $response;
+            $response = null;
+        }
         $this->redirectsRepository = $redirectsRepository;
         $this->logger = $logger;
         $this->hitRecorder = $hitRecorder;
+        $this->response = $response !== null ? $response : ABJ_404_Solution_ServiceLocator::get('not_found_response');
         $this->urlResolver = ($urlResolver !== null)
             ? $urlResolver
             : new ABJ_404_Solution_CanonicalPaginationUrlResolver();
@@ -107,7 +119,8 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
             'reserved pagination query var -> ' . $canonicalUrl);
 
         $this->captureEvidence($requestedURL, $options);
-        if (!$this->sendCanonicalRedirect($canonicalUrl)) {
+        ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'canonical', 0);
+        if (!$this->writesCanonicalRedirect($canonicalUrl)) {
             return false;
         }
 
@@ -154,46 +167,52 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
     }
 
     /**
-     * Emit the canonical 301.
+     * Have the canonical 301 written: by the response service, which owns writing a response.
      *
-     * Deliberately does not route through
-     * `ABJ_404_Solution_NotFoundResponseService::forceRedirect()`. That method
-     * appends the current request's comment-page and query parts to the
-     * destination, which is correct for a destination-mapping redirect (the
-     * visitor asked for `?colour=red` on a moved page and should keep it) but
-     * is exactly wrong here: it would re-attach the `?page=1` this redirect
-     * exists to remove and rebuild the URL that just 404'd.
+     * Delete with 4.4.2 update support. In 4.4.2 this class wrote the redirect itself and the response service had
+     * no sendCanonicalRedirect(). A request that booted on 4.4.2 and is still running when the plugin files are
+     * swapped holds that release's response service (its PluginLogic.php requires the file by path), so a visit to a
+     * reserved-pagination address ended on an undefined method instead of the redirect.
      *
      * @param string $canonicalUrl
      * @return bool true when the redirect was emitted.
      */
-    private function sendCanonicalRedirect(string $canonicalUrl): bool {
+    private function writesCanonicalRedirect(string $canonicalUrl): bool {
+        if (method_exists($this->response, 'sendCanonicalRedirect')) {
+            return $this->response->sendCanonicalRedirect($canonicalUrl);
+        }
+        return $this->writeCanonicalRedirectAsRelease442($canonicalUrl);
+    }
+
+    /**
+     * The canonical 301 exactly as 4.4.2 wrote it, for a released response service that cannot. It does not route
+     * through forceRedirect(), which appends the request's comment-page and query parts to the destination: right for
+     * a moved page that keeps its `?colour=red`, wrong here, where it would re-attach the `?page=1` this redirect
+     * exists to remove. Delete with 4.4.2 update support.
+     *
+     * @param string $canonicalUrl
+     * @return bool true when the redirect was emitted.
+     */
+    private function writeCanonicalRedirectAsRelease442(string $canonicalUrl): bool {
         if (headers_sent()) {
-            // The response body is already going out; a Location header can no
-            // longer be set. Fall through to normal 404 handling rather than
-            // half-emitting a redirect.
+            // The response body is already going out; a Location header can no longer be set.
             $this->logger->warn('Canonical pagination redirect to "' . $canonicalUrl .
                 '" skipped: headers were already sent.');
             return false;
         }
-
         if (function_exists('abj404_benchmark_emit_headers')) {
             abj404_benchmark_emit_headers();
         }
-
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl)) {
+        if (!ABJ_404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl)) {
             return false;
         }
-        $redirectAccepted = wp_safe_redirect($canonicalUrl, self::REDIRECT_STATUS, ABJ404_NAME);
-        if ($redirectAccepted === false) {
+        if (wp_safe_redirect($canonicalUrl, self::REDIRECT_STATUS, ABJ404_NAME) === false) {
             $this->logger->warn('Canonical pagination redirect to "' . $canonicalUrl .
                 '" was rejected by WordPress; continuing normal 404 handling. Status: ' .
                 (string)self::REDIRECT_STATUS . ', source: ' . ABJ404_NAME . '.');
             return false;
         }
         $this->logger->debugMessage('WordPress canonical redirect: ' . $canonicalUrl);
-
         return true;
     }
 

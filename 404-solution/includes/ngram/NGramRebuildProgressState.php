@@ -22,7 +22,8 @@ if (!defined('ABSPATH')) {
  * death between the writes strands "initialized" beside a stale cursor and a
  * pending-site list that contradict it, and nothing reconciles the two
  * afterwards. Keeping the completion sequence behind markComplete() /
- * markNetworkComplete() means no caller can get the order wrong.
+ * markNetworkComplete() means no caller can get the order wrong; markEmpty()
+ * is the same sequence for a cache that was just emptied.
  *
  * Multisite-aware only through the option store it is handed: on a
  * network-activated install the store routes to site options, so the whole
@@ -338,6 +339,37 @@ class ABJ_404_Solution_NGramRebuildProgressState {
         $this->optionStore->updateOption(self::OPTION_CURRENT_SITE_PAGE_ID, null);
         $this->clearFailures();
         $this->optionStore->updateOption(self::OPTION_CACHE_INITIALIZED, '1');
+    }
+
+    /**
+     * Forget every record that the cache was built or is part way through being built, because its table was just
+     * emptied. A cursor left behind would make the next rebuild resume in the middle of a walk over a table that
+     * no longer holds the pages before it, and finish "initialized" with those pages missing.
+     *
+     * Order is the point, the mirror of markComplete(): the cursors and the network walk go FIRST and the
+     * "initialized" flag LAST. A process that dies between the writes then leaves "initialized" beside no progress
+     * at all, which is what the table looked like before the flush and what running the flush again repairs. The
+     * reverse order would leave "not initialized" beside a cursor, and the next tick would silently resume from it.
+     *
+     * Call it only after the table is confirmed empty; a refused TRUNCATE leaves the rows, so the records that
+     * describe them must stay.
+     *
+     * @return void
+     */
+    public function markEmpty(): void {
+        foreach (array(
+            self::OPTION_REBUILD_PAGE_ID,
+            self::OPTION_REBUILD_OFFSET,
+            self::OPTION_PENDING_SITES,
+            self::OPTION_SITES_COMPLETED,
+            self::OPTION_LAST_SITE_ID,
+            self::OPTION_TOTAL_SITES,
+            self::OPTION_CURRENT_SITE_OFFSET,
+            self::OPTION_CURRENT_SITE_PAGE_ID,
+        ) as $progressKey) {
+            $this->optionStore->updateOption($progressKey, null);
+        }
+        $this->optionStore->updateOption(self::OPTION_CACHE_INITIALIZED, null);
     }
 
     /**

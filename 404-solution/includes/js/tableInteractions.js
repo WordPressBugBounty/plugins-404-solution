@@ -378,14 +378,14 @@
         if (sourcePanelsInitialized) return;
         sourcePanelsInitialized = true;
 
-        $(document).on('click', '[data-abj404-source-toggle]', function(e) {
+        $(document).on('click', '[data-abj-source-toggle]', function(e) {
             e.preventDefault();
             toggleSourcePanel(this);
         });
 
         $(document).on('keydown', function(e) {
             if (e.key !== 'Escape') return;
-            var openTrigger = document.querySelector('[data-abj404-source-toggle][aria-expanded="true"]');
+            var openTrigger = document.querySelector('[data-abj-source-toggle][aria-expanded="true"]');
             if (!openTrigger) return;
             closeSourcePanel(openTrigger, true);
         });
@@ -422,7 +422,7 @@
     }
 
     function closeAllSourcePanels() {
-        var triggers = document.querySelectorAll('[data-abj404-source-toggle][aria-expanded="true"]');
+        var triggers = document.querySelectorAll('[data-abj-source-toggle][aria-expanded="true"]');
         Array.prototype.forEach.call(triggers, function(trigger) {
             closeSourcePanel(trigger, false);
         });

@@ -86,6 +86,10 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             'columnName' => 'canonical_url',
             'value' => $request['canonicalUrl'],
             'format' => '%s',
+        ), array(
+            'columnName' => 'regex_scope',
+            'value' => ABJ_404_Solution_RegexScopeKey::classify($request['sourceUrl']),
+            'format' => '%s',
         ));
         if ($request['engine'] !== null) {
             $optionalCandidates[] = array(
@@ -119,7 +123,7 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             unset($insertData['timestamp']);
             $formats = array('url' => '%s', 'status' => '%d', 'type' => '%d',
                 'final_dest' => '%s', 'code' => '%d', 'disabled' => '%d',
-                'canonical_url' => '%s', 'engine' => '%s', 'score' => '%f', 'query_mode' => '%s');
+                'canonical_url' => '%s', 'regex_scope' => '%s', 'engine' => '%s', 'score' => '%f', 'query_mode' => '%s');
             $sets = array();
             foreach ($insertData as $column => $value) { $sets[] = '`' . $column . '` = ' . $formats[$column]; }
             $params = array_values($insertData);
@@ -143,12 +147,20 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             // retain the source while the writer admits only one live owner.
             $sql .= "SELECT " . implode(', ', $insertFormats) . " FROM DUAL WHERE ";
             if ($scope !== 'none') {
-                $sql .= "NOT EXISTS (SELECT 1 FROM `" . $table . "` " .
-                    "WHERE `url` = %s";
-                $params[] = $request['sourceUrl'];
-                if ($scope === 'manual') {
-                    $sql .= " AND `status` = %d AND `disabled` = 0";
-                    $params[] = ABJ404_STATUS_MANUAL;
+                $sql .= "NOT EXISTS (SELECT 1 FROM `" . $table . "` ";
+                if ($scope === 'any') {
+                    // Source-absent evidence asks "does this page already have a row": the spelling asked for and
+                    // its trailing-slash twin, in any letter case, the same page the visitor's request finds
+                    // (RedirectLookupRepository::getLiveRowsForPage is the same question before the lock). The plain IN
+                    // list is the index prefilter; StoredValueMatch keeps the rows that differ at most in case.
+                    $twin = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($request['sourceUrl']);
+                    $sql .= "WHERE `url` IN (%s, %s) AND ("
+                        . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . " OR "
+                        . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . ")";
+                    array_push($params, $request['sourceUrl'], $twin, $request['sourceUrl'], $twin);
+                } else {
+                    $sql .= "WHERE `url` = %s AND `status` = %d AND `disabled` = 0";
+                    array_push($params, $request['sourceUrl'], ABJ404_STATUS_MANUAL);
                 }
                 $sql .= " LIMIT 1)";
                 if ($ownership !== '1=1') { $sql .= ' AND ' . $ownership; }
@@ -178,9 +190,10 @@ final class ABJ_404_Solution_RedirectInsertStatement {
                     && $result['last_error'] !== '' ? $result['last_error']
                     : 'Redirect write was not confirmed by the database driver ('
                         . ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED . ').';
-                throw new ABJ_404_Solution_DatabaseMutationFailedException(
+                $exception = new ABJ_404_Solution_DatabaseMutationFailedException(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $error, isset($result['cause']) && $result['cause'] instanceof Throwable ? $result['cause'] : null);
+                throw $exception;
             }
             return $result;
         }

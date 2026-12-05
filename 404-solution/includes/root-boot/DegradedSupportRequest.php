@@ -43,7 +43,8 @@ if (!function_exists('abj404_degraded_register_support_request')) {
 			// through it too, so a killed support request is still the plugin's own.
 			$inc . 'ajax/PluginAjaxActions.php',
 			$inc . 'ajax/AjaxSecurityGate.php',
-			$inc . 'feedback/FeedbackTransport.php',
+			$inc . 'feedback/FeedbackSubmitter.php',
+			$inc . 'feedback/FeedbackPayloadBuilder.php',
 			$inc . 'feedback/SupportRequestButton.php',
 			$inc . 'ajax/Ajax_SupportRequest.php',
 			$inc . 'ajax/Ajax_SupportRequestPreview.php',
@@ -164,6 +165,38 @@ if (!function_exists('abj404_degraded_admin_notice')) {
 	}
 }
 
+if (!function_exists('abj404_degraded_previous_fatal')) {
+	/**
+	 * The fatal a previous request left in the crash beacon, or null.
+	 *
+	 * Read-only: the beacon is drained by its reporter, never by this page. A
+	 * corrupt install may be missing any of the files the read side needs, so
+	 * each is checked before it is required; this page is already the degraded
+	 * path and must not fatal.
+	 *
+	 * @return ABJ_404_Solution_CrashBeacon|null
+	 */
+	function abj404_degraded_previous_fatal() {
+		try {
+			$inc = dirname(__DIR__) . '/';
+			foreach (array('diagnostics/CrashBeacon.php', 'diagnostics/CrashBeaconStore.php',
+				'core/FileSystemService.php', 'core/HostFilesystemCall.php', 'core/UploadsDirectory.php') as $needed) {
+				if (!is_file($inc . $needed)) {
+					return null;
+				}
+			}
+			require_once $inc . 'diagnostics/CrashBeaconStore.php';
+			require_once $inc . 'core/UploadsDirectory.php';
+			$read = ABJ_404_Solution_CrashBeaconStore::forCurrentSite()->read();
+			return $read['status'] === 'ok' ? $read['beacon'] : null;
+		} catch (\Throwable $cause) {
+			abj404_logPhpFallback('early-boot', '[DEGRADED_BEACON_READ_FAILED] The previous fatal could not be read ('
+				. get_class($cause) . ' code ' . $cause->getCode() . ').');
+			return null;
+		}
+	}
+}
+
 if (!function_exists('abj404_degraded_admin_page')) {
 	/** @return void */
 	function abj404_degraded_admin_page() {
@@ -186,8 +219,8 @@ if (!function_exists('abj404_degraded_admin_page')) {
 		$contactScriptVersion = defined('ABJ404_VERSION') ? ABJ404_VERSION : false;
 		wp_enqueue_script('abj404-contact-email', $contactScriptUrl, array(), $contactScriptVersion, true);
 
-		// Check for a stored fatal from a previous request.
-		$fatalInfo = function_exists('get_transient') ? get_transient('abj404_boot_fatal') : false;
+		// The crash beacon is the one record of a fatal from a previous request.
+		$fatalBeacon = abj404_degraded_previous_fatal();
 
 		echo '<div class="wrap">';
 		// allow-em-dash: &mdash; entity is user-facing HTML output in the corrupt-install page heading, separating the plugin name from the page subtitle.
@@ -219,14 +252,11 @@ if (!function_exists('abj404_degraded_admin_page')) {
 			echo '</div>';
 		}
 
-		if (is_array($fatalInfo) && !empty($fatalInfo['message'])) {
+		if ($fatalBeacon !== null && $fatalBeacon->message() !== '') {
 			echo '<div class="card" style="max-width:800px;">';
 			echo '<h2>Fatal Error (previous request)</h2>';
-			$fatalFileRaw = isset($fatalInfo['file']) && is_scalar($fatalInfo['file']) ? (string)$fatalInfo['file'] : '';
-			$fatalFile = $fatalFileRaw !== '' ? str_replace($pluginDir, '', $fatalFileRaw) : 'unknown';
-			$fatalLine = isset($fatalInfo['line']) && is_scalar($fatalInfo['line']) ? (string)$fatalInfo['line'] : '?';
-			$fatalMessage = isset($fatalInfo['message']) && is_scalar($fatalInfo['message']) ? (string)$fatalInfo['message'] : '';
-			echo '<pre style="white-space:pre-wrap;word-break:break-all;">' . esc_html($fatalMessage) . "\n" . esc_html($fatalFile) . ':' . esc_html($fatalLine) . '</pre>';
+			$fatalFile = $fatalBeacon->relativeFile() !== '' ? $fatalBeacon->relativeFile() : 'unknown';
+			echo '<pre style="white-space:pre-wrap;word-break:break-all;">' . esc_html($fatalBeacon->message()) . "\n" . esc_html($fatalFile) . ':' . esc_html((string)$fatalBeacon->line()) . '</pre>';
 			echo '</div>';
 		}
 
@@ -261,7 +291,10 @@ if (!function_exists('abj404_degraded_admin_page')) {
 			$contextSummary .= '. Boot error: ' . substr($bootErrorForSummary, 0, 200);
 		}
 		if (class_exists('ABJ_404_Solution_SupportRequestButton')) {
-			echo ABJ_404_Solution_SupportRequestButton::render('system_corrupt_install', $contextSummary);
+			echo wp_kses(
+				ABJ_404_Solution_SupportRequestButton::render('system_corrupt_install', $contextSummary),
+				array('div' => array('class' => true, 'data-triggered-from' => true, 'data-context-summary' => true))
+			);
 		}
 		$mailEmail = defined('ABJ404_AUTHOR_EMAIL') ? (string)ABJ404_AUTHOR_EMAIL : 'support@forethought-studio.com';
 		$mailParts = array_pad(explode('@', $mailEmail, 2), 2, '');

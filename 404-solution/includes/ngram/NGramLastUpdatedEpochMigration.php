@@ -72,14 +72,7 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
             return false;
         }
 
-        if (!$this->runMigrationQuery(
-            "UPDATE {$tableName}
-             SET `last_updated_epoch` = COALESCE(
-                 TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', `last_updated`),
-                 0
-             )",
-            'copy legacy n-gram datetimes into epoch timestamp column'
-        )) {
+        if (!$this->copyLegacyDatetimesIntoEpochColumn($tableName)) {
             return false;
         }
 
@@ -104,6 +97,59 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
 
         $this->logger->infoMessage("Migrated {$tableName}.last_updated from datetime to bigint Unix epoch seconds.");
         return true;
+    }
+
+    /**
+     * Copy every legacy datetime into the temporary epoch column, one id window per statement.
+     *
+     * One UPDATE over the whole table would hold every row's lock and undo log until it finished and be killed half way
+     * by a host's statement limit (KD-510). The walk goes through the primary key's `id` in windows of at most one
+     * {@see ABJ_404_Solution_BoundedWriteSweep} batch (halved after a slow statement), and each window rewrites only the
+     * rows whose epoch is not yet what their datetime converts to. The table is the state: a conversion that spends the
+     * sweep's time budget returns false, leaving the legacy column in place, and the next table-creation pass finds the
+     * first row still unconverted with one cheap read and continues from there, so every pass makes progress and no
+     * position is stored anywhere. Converting is idempotent, so a row converted twice is harmless.
+     *
+     * @param string $tableName Physical n-gram cache table name.
+     * @return bool True when every row is converted; false when it stopped on its budget or on a database error.
+     */
+    private function copyLegacyDatetimesIntoEpochColumn(string $tableName): bool {
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $what = 'n-gram datetime to epoch conversion';
+        $epoch = "COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', `last_updated`), 0)";
+        $unconverted = "`last_updated_epoch` <> {$epoch}";
+
+        $first = $sweep->readIds("SELECT id FROM {$tableName} WHERE {$unconverted} ORDER BY id ASC LIMIT 1", array(), $what);
+        if ($first['error'] !== '') {
+            $this->logger->warn("Failed to find the first unconverted n-gram row: {$first['error']}");
+            return false;
+        }
+        if ($first['ids'] === array()) {
+            return true;
+        }
+        $converted = $first['ids'][0] - 1;
+
+        while (!$sweep->isSpent()) {
+            $window = $sweep->readIds("SELECT id FROM {$tableName} WHERE id > %d ORDER BY id ASC LIMIT %d",
+                array($converted, $sweep->batchSize()), $what);
+            if ($window['error'] !== '') {
+                $this->logger->warn("Failed to read the next n-gram window to convert: {$window['error']}");
+                return false;
+            }
+            if ($window['ids'] === array()) {
+                return true;
+            }
+            $end = max($window['ids']);
+            $written = $sweep->write("UPDATE {$tableName} SET `last_updated_epoch` = {$epoch} WHERE id > %d AND id <= %d AND {$unconverted}",
+                array($converted, $end), $what);
+            if ($written['error'] !== '') {
+                $this->logger->warn("Failed to copy legacy n-gram datetimes into epoch timestamp column: {$written['error']}");
+                return false;
+            }
+            $converted = $end;
+        }
+        $this->logger->infoMessage("N-gram last_updated epoch conversion of {$tableName} stopped on its time budget; the next table-creation pass continues it.");
+        return false;
     }
 
     /**

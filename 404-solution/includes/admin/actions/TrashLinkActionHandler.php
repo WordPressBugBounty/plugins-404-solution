@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -37,28 +39,29 @@ class ABJ_404_Solution_TrashLinkActionHandler {
      */
     public function handle(): string {
         $message = "";
-        if (!isset($_GET['trash'])) {
+        $query = RequestInput::query();
+        if (!$query->has('trash')) {
             return $message;
         }
         if (!is_admin() || !$this->parent->verifyLinkNonce('abj404_trashRedirect')) {
             return $message;
         }
 
+        $trashRaw = $query->line('trash');
         $trash = "";
-        if ($_GET['trash'] == 0) {
+        if ($trashRaw === '0') {
             $trash = 0;
-        } else if ($_GET['trash'] == 1) {
+        } else if ($trashRaw === '1') {
             $trash = 1;
         } else {
-            $this->parent->getLogger()->errorMessage("Unexpected trash operation: " .
-                    esc_html(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_GET['trash'])));
+            $this->parent->getLogger()->errorMessage('Unexpected trash operation. Expected 0 or 1.');
             return __('Error: Bad trash operation specified.', '404-solution');
         }
 
-        $id = ABJ_404_Solution_ExactInteger::read($_GET['id'] ?? null, 1);
+        $id = ABJ_404_Solution_ExactInteger::read($query->line('id'), 1);
         if ($id === null) { return __('Error:', '404-solution') . ' Invalid redirect ID.'; }
-        $subpage = isset($_GET['subpage']) ? sanitize_text_field(wp_unslash($_GET['subpage'])) : '';
-        $filter = isset($_GET['filter']) ? intval($_GET['filter']) : 0;
+        $subpage = $query->line('subpage') ?? '';
+        $filter = $query->int('filter') ?? 0;
         $capturedRestore = $trash == 0 && $subpage === 'abj404_captured' && $filter === ABJ404_TRASH_FILTER;
         try {
             $message = $capturedRestore
@@ -75,7 +78,8 @@ class ABJ_404_Solution_TrashLinkActionHandler {
         }
 
         if ($trash == 1) {
-            return __('Error: Unable to move redirect to trash.', '404-solution');
+            // The row is still live, so say why the database did not move it.
+            return __('Error: Unable to move redirect to trash.', '404-solution') . ' ' . esc_html($message);
         }
         return __('Error:', '404-solution') . ' ' . esc_html($message);
     }

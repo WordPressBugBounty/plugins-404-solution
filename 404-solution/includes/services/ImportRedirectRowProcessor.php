@@ -30,14 +30,29 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
     /**
      * @param array<string, mixed> $dataArray
-     * @param bool $dryRun
-     * @param bool $overwriteExisting
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @return array<int, string>
      */
-    function importRow($dataArray, $dryRun = false, $overwriteExisting = false): array {
+    function importRow($dataArray, array $options): array {
+        return $this->importRowOutcome($dataArray, $options)['issues'];
+    }
+
+    /**
+     * Validate and (unless this is a dry run) persist one row, and report what the row did to the redirect table.
+     *
+     * Whether the row replaces an existing redirect is decided here once, from the very key the row is written
+     * under (after the glob rewrite and the row's query policy), so the answer cannot differ from what the write
+     * did. A caller that wants to count or preview overwrites reads it from here and never looks the URL up itself.
+     *
+     * @param array<string, mixed> $dataArray
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
+     * @return array{issues: array<int, string>, replacesExisting: bool} The row's issues (empty when it is valid or
+     *         was saved), and whether it replaces an existing redirect rather than creating one.
+     */
+    function importRowOutcome($dataArray, array $options): array {
         $fromURL = isset($dataArray['from_url']) && is_string($dataArray['from_url']) ? $dataArray['from_url'] : '';
         if ($fromURL === 'from_url' || $fromURL === 'request') {
-            return array();
+            return $this->rowOutcome(array(), false);
         }
 
         $explicitRegex = $this->isExplicitRegexRow($dataArray);
@@ -48,38 +63,47 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
         $regexIssues = $this->regexValidationIssues($dataArray, $fromURL, $explicitRegex);
         if (count($regexIssues) > 0) {
-            return $regexIssues;
+            return $this->rowOutcome($regexIssues, false);
         }
 
         try {
             $queryMode = ABJ_404_Solution_QueryStringHelper::importQueryMode($dataArray);
         } catch (InvalidArgumentException $e) {
             $this->logger->warn($e->getMessage());
-            return array($e->getMessage());
+            return $this->rowOutcome(array($e->getMessage()), false);
         }
         if (!$explicitRegex) {
-            $fromURL = abj_service('query_string_helper')->redirectSourceKey($fromURL, $queryMode);
+            $fromURL = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $queryMode);
         }
 
         $existingId = $this->existingRedirectId($fromURL);
+        $overwriteExisting = ($options['overwriteExisting'] ?? false) === true;
         $duplicateIssues = $this->duplicateIssues($existingId, $overwriteExisting, $fromURL);
         if (count($duplicateIssues) > 0) {
-            return $duplicateIssues;
+            return $this->rowOutcome($duplicateIssues, false);
         }
 
         $nativeType = isset($dataArray['type']) && is_string($dataArray['type']) ? strtolower(trim($dataArray['type'])) : '';
         $destination = $this->resolveDestination($final_dest, $nativeType);
         if (count($destination['issues']) > 0) {
-            return $destination['issues'];
+            return $this->rowOutcome($destination['issues'], false);
         }
 
-        if ($dryRun) {
-            return array();
+        // Checked before the preview returns, so the preview names the row the real import would refuse.
+        $storageRefusal = $this->storageRefusal($dataArray, $destination);
+        if ($storageRefusal !== '') {
+            $this->logger->warn($storageRefusal . ' URL: ' . $fromURL);
+            return $this->rowOutcome(array($storageRefusal . ' ' . $fromURL), false);
+        }
+
+        $replacesExisting = $existingId !== 0 && $overwriteExisting;
+        if (($options['dryRun'] ?? true) !== false) {
+            return $this->rowOutcome(array(), $replacesExisting);
         }
 
         $code = $this->redirectCode($dataArray);
-        if ($existingId !== 0 && $overwriteExisting) {
-            return $this->overwriteRedirect(ABJ_404_Solution_RedirectUpdate::fromArray(array(
+        if ($replacesExisting) {
+            return $this->rowOutcome($this->overwriteRedirect(ABJ_404_Solution_RedirectUpdate::fromArray(array(
                 'id' => $existingId,
                 'type' => $destination['type'],
                 'fromUrl' => $fromURL,
@@ -87,10 +111,10 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
                 'code' => $code,
                 'statusType' => (string)$status,
                 'query_mode' => $queryMode,
-            )));
+            ))), true);
         }
 
-        return $this->insertRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+        return $this->rowOutcome($this->insertRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
             'fromURL' => $fromURL,
             'status' => (string)$status,
             'type' => (string)$destination['type'],
@@ -99,7 +123,16 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
             'disabled' => 0,
             'engine' => $this->redirectEngine($dataArray),
             'query_mode' => $queryMode,
-        )));
+        ))), false);
+    }
+
+    /**
+     * @param array<int, string> $issues
+     * @param bool $replacesExisting
+     * @return array{issues: array<int, string>, replacesExisting: bool}
+     */
+    private function rowOutcome(array $issues, bool $replacesExisting): array {
+        return array('issues' => $issues, 'replacesExisting' => $replacesExisting);
     }
 
     /**
@@ -135,21 +168,34 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
         $lineNumber = $this->intFromArray($dataArray, '__line_number');
         $msg = $lineNumber > 0
-            ? sprintf(__('Invalid regex pattern at line %d: %s (%s)', '404-solution'),
-                $lineNumber, $fromURL, $patternError)
-            : sprintf(__('Invalid regex pattern: %s (%s)', '404-solution'),
-                $fromURL, $patternError);
+            ? sprintf(
+                /* translators: %d: CSV line number. First %s: pattern. Second %s: validation error. */
+                __('Invalid regex pattern at line %d: %s (%s)', '404-solution'), // phpcs:ignore WordPress.WP.I18n.UnorderedPlaceholdersText -- Keep the message key used by shipped translations.
+                $lineNumber, $fromURL, $patternError
+            )
+            : sprintf(
+                /* translators: First %s: pattern. Second %s: validation error. */
+                __('Invalid regex pattern: %s (%s)', '404-solution'), // phpcs:ignore WordPress.WP.I18n.UnorderedPlaceholdersText -- Keep the message key used by shipped translations.
+                $fromURL, $patternError
+            );
         $this->logger->warn($msg);
         return array($msg);
     }
 
     /**
-     * @param string $fromURL
+     * The id of the redirect rule this URL already has, or 0 when it has none. A URL that is only a recorded request
+     * (a captured, ignored or later 404) has no redirect yet: the import turns it into one exactly as the Add
+     * Redirect form does, so it is neither a duplicate to skip nor an existing redirect to overwrite.
+     *
+     * @param string $fromURL The source as the redirect table keys it.
      * @return int
      */
     private function existingRedirectId(string $fromURL): int {
         $existing = $this->redirectsRepository->getExistingRedirectForURL($fromURL);
         if (!is_array($existing) || !isset($existing['id']) || !is_numeric($existing['id'])) {
+            return 0;
+        }
+        if (ABJ_404_Solution_RedirectWriteAdmissionPolicy::isEvidenceStatus($existing['status'] ?? null)) {
             return 0;
         }
         return (int)$existing['id'];
@@ -289,6 +335,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      * @return array<int, string>
      */
     private function rowSaveFailure(string $fromURL, string $repositoryResult): array {
+        /* translators: %1$s: source URL. %2$s: repository error code. */
         $msg = sprintf(__('Redirect not imported: the database did not save it. URL: %1$s (repository result: %2$s)', '404-solution'), $fromURL, $repositoryResult);
         $this->logger->warn($msg);
         return array($msg);
@@ -308,8 +355,40 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      * @return string
      */
     private function redirectCode(array $dataArray): string {
+        $rawCode = $this->rawCode($dataArray);
+        return $rawCode === '' ? '301' : (string)ABJ_404_Solution_RedirectCodePolicy::read($rawCode);
+    }
+
+    /**
+     * The two rules the shared write gate holds every writer to, asked here too so a preview names the row the
+     * real import would refuse: the destination must be an http or https address or a site path (KD-588), and the
+     * code must be one the front end can serve (KD-479). The refusal never echoes the destination.
+     *
+     * @param array<string, mixed> $dataArray
+     * @param array{type: int, final_dest: string|int, issues: array<int, string>} $destination
+     * @return string Why the row cannot be stored, or empty when it can.
+     */
+    private function storageRefusal(array $dataArray, array $destination): string {
+        $schemeRefusal = ABJ_404_Solution_ExternalDestinationPolicy::storageRefusal($destination['type'], (string)$destination['final_dest']);
+        return $schemeRefusal !== '' ? $schemeRefusal : $this->codeRefusal($dataArray);
+    }
+
+    /**
+     * @param array<string, mixed> $dataArray
+     * @return string Why the row's code cannot be stored, or empty when it can (an absent or blank cell means 301).
+     */
+    private function codeRefusal(array $dataArray): string {
+        $rawCode = $this->rawCode($dataArray);
+        return $rawCode === '' ? '' : ABJ_404_Solution_RedirectCodePolicy::refusal($rawCode);
+    }
+
+    /**
+     * @param array<string, mixed> $dataArray
+     * @return string The row's code cell, trimmed; empty when the file has no code column or the cell is blank.
+     */
+    private function rawCode(array $dataArray): string {
         $rawCode = $dataArray['code'] ?? null;
-        return (string)ABJ_404_Solution_ExactInteger::readOr($rawCode, 100, 301);
+        return is_int($rawCode) || is_string($rawCode) ? trim((string)$rawCode) : '';
     }
 
     /**

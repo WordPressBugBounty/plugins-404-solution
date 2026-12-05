@@ -286,7 +286,8 @@ class ABJ_404_Solution_RebuildHealthState {
     public function classifyError(string $errorMessage): string {
         $lower = strtolower($errorMessage);
         foreach (array('507', 'incorrect key file', 'is full', 'table full', 'no space left', 'disk quota exceeded') as $p) { if (strpos($lower, $p) !== false) { return 'disk'; } }
-        foreach (array('max_statement_time exceeded', 'query execution was interrupted') as $p) { if (strpos($lower, $p) !== false) { return 'timeout'; } }
+        $mariaDbTimeout = ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE . ' exceeded';
+        foreach (array($mariaDbTimeout, 'query execution was interrupted') as $p) { if (strpos($lower, $p) !== false) { return 'timeout'; } }
         if (strpos($lower, 'illegal mix of collations') !== false) { return 'collation'; }
         return 'unknown';
     }

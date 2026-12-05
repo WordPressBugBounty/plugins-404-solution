@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -27,7 +30,8 @@ final class ABJ_404_Solution_TimeLimitEvidence {
     const MESSAGE_PATTERN = '/^Maximum execution time of (\d+) seconds? exceeded/';
 
     /**
-     * error_get_last()'s record as a Fatal when it is a PHP time-limit fatal,
+     * A PHP error record (the capture job's fatal row, or the one core passes
+     * its recovery filters) as a Fatal when it is a PHP time-limit fatal,
      * else null. The one place that reads the raw record: everything after
      * this takes the Fatal, whose limit, file and line are already typed.
      *
@@ -102,8 +106,8 @@ final class ABJ_404_Solution_TimeLimitEvidence {
         return array(
             'wall_ms' => self::wallMs(),
             'elapsed_ms' => $elapsedMs,
-            'cpu_boot_ms' => ABJ_404_Solution_CpuUsage::totalMs(ABJ_404_Solution_ErrorHandler::bootResourceSnapshot()['usage']),
-            'cpu_now_ms' => ABJ_404_Solution_CpuUsage::totalMs(ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage()),
+            'cpu_boot_ms' => ABJ_404_Solution_CpuUsage::totalMs(ABJ_404_Solution_BootResourceSnapshot::read()['usage']),
+            'cpu_now_ms' => ABJ_404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage()),
             'limit_s' => $fatal['limit_s'],
             'recording' => $recording,
             'plugins' => $plugins,
@@ -154,7 +158,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * @return list<CallbackRow>
      */
     private static function recentSlowCallbacks(): array {
-        $cutoff = abj_clock()->now() - 86400;
+        $cutoff = ABJ_404_Solution_ServiceLocator::clock()->now() - 86400;
         $recent = array();
         foreach (array_reverse(ABJ_404_Solution_TimeLimitFatalStore::readSlowCallbacks()) as $entry) {
             if (($entry['at'] ?? 0) >= $cutoff) {
@@ -235,11 +239,11 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * @return int|null
      */
     private static function wallMs(): ?int {
-        $start = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
-        if (!is_numeric($start)) {
+        $start = RequestInput::server()->float('REQUEST_TIME_FLOAT');
+        if ($start === null) {
             return null;
         }
-        return (int)round((abj_clock()->nowFloat() - (float)$start) * 1000);
+        return (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) * 1000);
     }
 
     /**

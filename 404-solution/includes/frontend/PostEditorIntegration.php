@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -8,12 +9,7 @@ if (!defined('ABSPATH')) {
 /**
  * Post Editor Integration for 404 Solution
  *
- * Adds "Create redirect from old URL to new URL" checkbox to:
- * - Quick Edit on Posts/Pages list
- * - Gutenberg block editor sidebar
- * - Classic Editor meta box
- *
- * This allows users to override the global auto_slugs setting on a per-edit basis.
+ * Adds the post and term exclusion controls to the WordPress editors.
  */
 class ABJ_404_Solution_PostEditorIntegration {
 
@@ -68,128 +64,22 @@ class ABJ_404_Solution_PostEditorIntegration {
     public static function init() {
         $me = self::getInstance();
 
-        // Quick Edit integration
-        add_filter('manage_posts_columns', array($me, 'addRedirectColumn'), 10, 2);
-        add_filter('manage_pages_columns', array($me, 'addRedirectColumn'));
-        add_action('manage_posts_custom_column', array($me, 'renderRedirectColumn'), 10, 2);
-        add_action('manage_pages_custom_column', array($me, 'renderRedirectColumn'), 10, 2);
-        add_action('quick_edit_custom_box', array($me, 'renderQuickEditCheckbox'), 10, 2);
-        add_action('admin_enqueue_scripts', array($me, 'enqueueQuickEditScript'));
-
         // Classic Editor meta box
         add_action('add_meta_boxes', array($me, 'addMetaBox'));
         add_action('save_post', array($me, 'saveExclusionMeta'));
 
         // Gutenberg sidebar panel
-        add_action('init', array($me, 'registerPostMeta'));
         add_action('enqueue_block_editor_assets', array($me, 'enqueueGutenbergScript'));
 
         // Term meta for exclusion on category/tag edit screens
         add_action('init', array($me, 'registerTermMeta'));
     }
 
-    /**
-     * Get the default value for the redirect checkbox based on global settings
-     */
-    /** @return bool */
-    public function getDefaultRedirectSetting() {
-        $options = abj_service('options_repository')->getOptions();
-        return @$options['auto_slugs'] == '1';
-    }
-
-    // ==================== Quick Edit Integration ====================
-
-    /**
-     * Add a hidden column to store redirect default for Quick Edit JavaScript
-     */
-    /**
-     * @param array<string, string> $columns
-     * @param string|null $post_type
-     * @return array<string, string>
-     */
-    public function addRedirectColumn($columns, $post_type = null) {
-        // Add our column (it will be hidden via CSS)
-        $columns['abj404_redirect'] = '';
-        return $columns;
-    }
-
-    /**
-     * Render the hidden column data (used by Quick Edit JavaScript)
-     */
-    /**
-     * @param string $column
-     * @param int $post_id
-     * @return void
-     */
-    public function renderRedirectColumn($column, $post_id) {
-        if ($column === 'abj404_redirect') {
-            $default = $this->getDefaultRedirectSetting() ? '1' : '0';
-            echo $this->renderTemplate('postEditorRedirectDefaultSpan.html', array(
-                '{default}' => esc_attr($default),
-            ));
-        }
-    }
-
-    /**
-     * Render the Quick Edit checkbox
-     */
-    /**
-     * @param string $column_name
-     * @param string $post_type
-     * @return void
-     */
-    public function renderQuickEditCheckbox($column_name, $post_type) {
-        if ($column_name !== 'abj404_redirect') {
-            return;
-        }
-
-        // Only show for post types that can have slugs
-        if (!post_type_supports($post_type, 'slug') && !in_array($post_type, array('post', 'page'))) {
-            return;
-        }
-
-        static $nonce_printed = false;
-        if (!$nonce_printed) {
-            wp_nonce_field('abj404_quick_edit', 'abj404_quick_edit_nonce');
-            $nonce_printed = true;
-        }
-        echo $this->renderTemplate('postEditorQuickEditCheckbox.html', array(
-            '{label}' => esc_html__('Create redirect from old URL to new URL', '404-solution'),
-        ));
-    }
-
-    /**
-     * Enqueue Quick Edit JavaScript on post list screens
-     */
-    /**
-     * @param string $hook
-     * @return void
-     */
-    public function enqueueQuickEditScript($hook) {
-        if ($hook !== 'edit.php') {
-            return;
-        }
-
-        // ABJ404_URL (plugin root) rather than plugin_dir_url(__FILE__): this
-        // file lives in includes/frontend/ but the JS lives in includes/js/,
-        // so a relative-to-__FILE__ URL points at a non-existent path (i961).
-        wp_enqueue_script(
-            'abj404-quick-edit-redirect',
-            ABJ404_URL . 'includes/js/quick-edit-redirect.js',
-            array('jquery', 'inline-edit-post'),
-            ABJ404_VERSION,
-            true
-        );
-
-        // Hide the redirect column (we only use it for data storage)
-        wp_add_inline_style('wp-admin', '.column-abj404_redirect { display: none; }');
-    }
-
     // ==================== Classic Editor Meta Box ====================
 
     /**
-     * Add meta box to Classic Editor only (not Gutenberg)
-     * Gutenberg has its own integration via gutenberg-redirect.js
+     * Add the exclusion meta box to the Classic Editor only (not Gutenberg).
+     * Gutenberg has its own exclusion integration via gutenberg-redirect.js.
      */
     /** @return void */
     public function addMetaBox() {
@@ -204,9 +94,8 @@ class ABJ_404_Solution_PostEditorIntegration {
                 'side',
                 'default',
                 array(
-                    // Prevent this meta box from appearing in Gutenberg
-                    // We have a custom Gutenberg integration that shows the checkbox
-                    // only when the slug is modified
+                    // Prevent this meta box from appearing in Gutenberg, which
+                    // has its own exclusion control.
                     '__block_editor_compatible_meta_box' => false,
                     '__back_compat_meta_box' => true
                 )
@@ -224,24 +113,20 @@ class ABJ_404_Solution_PostEditorIntegration {
     public function renderMetaBox($post) {
         // Only show for published posts (new posts have no old URL to redirect from)
         if ($post->post_status !== 'publish') {
-            echo $this->renderTemplate('postEditorUnavailableDescription.html', array(
-                '{message}' => esc_html__('Redirect options are available after the post is published.', '404-solution'),
-            ));
+            ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorUnavailableDescription.html', array(
+                '{message}' => esc_html__('Exclusion options are available after the post is published.', '404-solution'),
+            )));
             return;
         }
 
-        $default = $this->getDefaultRedirectSetting();
         $excludeMeta = get_post_meta($post->ID, '_abj404_exclude', true);
 
         wp_nonce_field('abj404_meta_box', 'abj404_meta_box_nonce');
-        echo $this->renderTemplate('postEditorMetaBox.html', array(
-            '{create_checked}'      => $default ? 'checked="checked"' : '',
-            '{create_label}'        => esc_html__('Create redirect from old URL to new URL', '404-solution'),
-            '{create_description}'  => esc_html__('If you change the permalink/slug, a redirect will be created from the old URL to the new one.', '404-solution'),
+        ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorMetaBox.html', array(
             '{exclude_checked}'     => $excludeMeta === '1' ? 'checked="checked"' : '',
             '{exclude_label}'       => esc_html__('Exclude from 404 redirect suggestions', '404-solution'),
             '{exclude_description}' => esc_html__('When checked, this post will not be suggested as a redirect target for 404 errors.', '404-solution'),
-        ));
+        )));
     }
 
     // ==================== Gutenberg Integration ====================
@@ -251,19 +136,6 @@ class ABJ_404_Solution_PostEditorIntegration {
      */
     /** @return void */
     public function registerPostMeta() {
-        register_post_meta('', '_abj404_create_redirect', array(
-            'show_in_rest' => true,
-            'single' => true,
-            'type' => 'string',
-            'default' => '',
-            'auth_callback' => function() {
-                return current_user_can('edit_posts');
-            },
-            'sanitize_callback' => function($value) {
-                return $value === '1' ? '1' : ($value === '0' ? '0' : '');
-            }
-        ));
-
         register_post_meta('', '_abj404_exclude', array(
             'show_in_rest' => true,
             'single' => true,
@@ -302,7 +174,7 @@ class ABJ_404_Solution_PostEditorIntegration {
             return;
         }
 
-        // See enqueueQuickEditScript for the ABJ404_URL rationale (i961).
+        // See the ABJ404_URL rationale in the asset enqueues elsewhere (i961).
         wp_enqueue_script(
             'abj404-gutenberg-redirect',
             ABJ404_URL . 'includes/js/gutenberg-redirect.js',
@@ -311,12 +183,9 @@ class ABJ_404_Solution_PostEditorIntegration {
             true
         );
 
-        // Pass default setting and translations to JavaScript
+        // Pass the exclusion translations to JavaScript.
         wp_localize_script('abj404-gutenberg-redirect', 'abj404GutenbergRedirect', array(
-            'defaultEnabled' => $this->getDefaultRedirectSetting(),
             'i18n' => array(
-                'checkboxLabel' => __('Create redirect from old URL to new URL', '404-solution'),
-                'slugChangedNotice' => __('Slug changed:', '404-solution'),
                 'excludeLabel' => __('Exclude from 404 redirect suggestions', '404-solution'),
                 'excludeHelp' => __('When checked, this post will not be suggested as a redirect target for 404 errors.', '404-solution'),
             )
@@ -336,10 +205,12 @@ class ABJ_404_Solution_PostEditorIntegration {
         if (isset(self::$processedExclusionPosts[$post_id])) {
             return;
         }
-        if (!isset($_POST['abj404_meta_box_nonce'])) {
+        $post = RequestInput::post();
+        $nonce = $post->line('abj404_meta_box_nonce');
+        if ($nonce === null) {
             return;
         }
-        if (!wp_verify_nonce($_POST['abj404_meta_box_nonce'], 'abj404_meta_box')) {
+        if (!wp_verify_nonce($nonce, 'abj404_meta_box')) {
             return;
         }
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
@@ -349,7 +220,7 @@ class ABJ_404_Solution_PostEditorIntegration {
             return;
         }
 
-        $value = isset($_POST['abj404_exclude']) && $_POST['abj404_exclude'] === '1' ? '1' : '';
+        $value = $post->line('abj404_exclude') === '1' ? '1' : '';
         update_post_meta($post_id, '_abj404_exclude', $value);
         self::$processedExclusionPosts[$post_id] = true;
     }
@@ -389,12 +260,12 @@ class ABJ_404_Solution_PostEditorIntegration {
         $value = get_term_meta($term->term_id, '_abj404_exclude', true);
         $checked = ($value === '1') ? 'checked="checked"' : '';
         wp_nonce_field('abj404_term_exclude', 'abj404_term_exclude_nonce');
-        echo $this->renderTemplate('postEditorTermExclusionField.html', array(
+        ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorTermExclusionField.html', array(
             '{heading}'     => esc_html__('404 Solution', '404-solution'),
             '{checked}'     => $checked,
             '{label}'       => esc_html__('Exclude from 404 redirect suggestions', '404-solution'),
             '{description}' => esc_html__('When checked, this term will not be suggested as a redirect target for 404 errors.', '404-solution'),
-        ));
+        )));
     }
 
     /**
@@ -404,69 +275,35 @@ class ABJ_404_Solution_PostEditorIntegration {
      * @return void
      */
     public function saveTermExclusionMeta($term_id) {
-        if (!isset($_POST['abj404_term_exclude_nonce'])) {
+        $post = RequestInput::post();
+        $nonce = $post->line('abj404_term_exclude_nonce');
+        if ($nonce === null) {
             return;
         }
-        if (!wp_verify_nonce($_POST['abj404_term_exclude_nonce'], 'abj404_term_exclude')) {
+        if (!wp_verify_nonce($nonce, 'abj404_term_exclude')) {
             return;
         }
 
-        $value = isset($_POST['abj404_exclude']) && $_POST['abj404_exclude'] === '1' ? '1' : '';
+        $value = $post->line('abj404_exclude') === '1' ? '1' : '';
         update_term_meta($term_id, '_abj404_exclude', $value);
     }
 
-    // ==================== Save Handler Helper ====================
-
     /**
-     * Check if redirect should be created for this post save
-     * Called by SlugChangeHandler
+     * The decision release 4.4.2's SlugChangeHandler (two arguments) and AutoRedirectSnapshotService (a third, the
+     * one-shot override flag) asked this class for. Both are registered at boot in every request, and a request that
+     * is not is_admin() (REST, WP-CLI, cron, XML-RPC) had not loaded 4.4.2's own copy of this class, so a post saved
+     * by such a request after the plugin files were swapped autoloads this one and calls a method it no longer had:
+     * "Call to undefined method", caught by the hook wrappers, and the save lost its automatic slug redirect and its
+     * descendant snapshot. The per-post override is gone, so the answer is the one SlugChangeHandler and
+     * AutoRedirectSnapshotService give themselves: the global auto_slugs setting. Nothing in the current code calls
+     * this. Delete with 4.4.2 update support.
      *
-     * @param int $post_id Post ID
-     * @param array<string, mixed> $options Plugin options
-     * @param bool $consumeOverride Whether to consume the one-shot Gutenberg override
-     * @return bool Whether to create redirect
+     * @param int|string $post_id The post being saved (unused: there is no per-post decision any more).
+     * @param array<string, mixed> $options Plugin options.
+     * @return bool Whether to create the automatic slug redirect.
      */
-    public static function shouldCreateRedirect($post_id, $options, bool $consumeOverride = true) {
-        // Check Quick Edit / Classic Editor POST data
-        if (isset($_POST['abj404_create_redirect'])) {
-            // Verify nonce for Quick Edit
-            if (isset($_POST['abj404_quick_edit_nonce']) &&
-                wp_verify_nonce($_POST['abj404_quick_edit_nonce'], 'abj404_quick_edit')) {
-                return $_POST['abj404_create_redirect'] === '1';
-            }
-            // Verify nonce for Classic Editor
-            if (isset($_POST['abj404_meta_box_nonce']) &&
-                wp_verify_nonce($_POST['abj404_meta_box_nonce'], 'abj404_meta_box')) {
-                return $_POST['abj404_create_redirect'] === '1';
-            }
-        }
-
-        // Check for unchecked checkbox in Quick Edit (checkbox not in POST = unchecked)
-        if (isset($_POST['abj404_quick_edit_nonce']) &&
-            wp_verify_nonce($_POST['abj404_quick_edit_nonce'], 'abj404_quick_edit') &&
-            !isset($_POST['abj404_create_redirect'])) {
-            return false;
-        }
-
-        // Check for unchecked checkbox in Classic Editor (checkbox not in POST = unchecked)
-        if (isset($_POST['abj404_meta_box_nonce']) &&
-            wp_verify_nonce($_POST['abj404_meta_box_nonce'], 'abj404_meta_box') &&
-            !isset($_POST['abj404_create_redirect'])) {
-            return false;
-        }
-
-        // Check Gutenberg post meta
-        $meta = get_post_meta($post_id, '_abj404_create_redirect', true);
-        if ($meta !== '' && $meta !== null) {
-            // Clear the meta after reading (one-time use per edit session)
-            if ($consumeOverride) {
-                delete_post_meta($post_id, '_abj404_create_redirect');
-            }
-            return $meta === '1';
-        }
-
-        // Fall back to global setting
-        return @$options['auto_slugs'] == '1';
+    public static function shouldCreateRedirect($post_id, $options) {
+        return isset($options['auto_slugs']) && $options['auto_slugs'] == '1';
     }
 
     /**
@@ -479,6 +316,7 @@ class ABJ_404_Solution_PostEditorIntegration {
             dirname(__DIR__) . '/html/' . $templateName,
             false
         );
-        return str_replace(array_keys($replacements), array_values($replacements), $template);
+        // One pass (KD-596): a value is never re-scanned for the other tokens.
+        return strtr($template, $replacements);
     }
 }

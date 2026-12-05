@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 	Author:      Aaron J
 	Author URI:  https://www.ajexperience.com/404-solution/
 
-	Version: 4.4.2
+	Version: 4.4.3
 	Requires at least: 5.0
 	Requires PHP: 7.4
 
@@ -49,7 +49,7 @@ if (!defined('ABJ404_PATH')) {
 // Content-addressed release marker compiled into the earliest boot file.
 // DiagnosticModuleManifestTest recomputes it from every covered PHP module.
 if (!defined('ABJ404_DIAGNOSTIC_BUILD_ID')) {
-define('ABJ404_DIAGNOSTIC_BUILD_ID', '4106780e5e7e697237be71763f5b883cfcf62c2b');
+ define('ABJ404_DIAGNOSTIC_BUILD_ID', 'f5064df3ea7e75a16f4ae3c34c55ce8e0a106c17');
 }
 
 // The plugin version is read from this file's own header (single source of
@@ -60,9 +60,9 @@ define('ABJ404_DIAGNOSTIC_BUILD_ID', '4106780e5e7e697237be71763f5b883cfcf62c2b')
 // get_file_data() reads from disk, so the version is correct even when this
 // entry point is itself being served from stale bytecode.
 if (!defined('ABJ404_VERSION') && function_exists('get_file_data')) {
-	$__abj404_header = get_file_data(ABJ404_FILE, array('Version' => 'Version'));
-	define('ABJ404_VERSION', isset($__abj404_header['Version']) ? $__abj404_header['Version'] : '');
-	unset($__abj404_header);
+	$abj404_header = get_file_data(ABJ404_FILE, array('Version' => 'Version'));
+	define('ABJ404_VERSION', isset($abj404_header['Version']) ? $abj404_header['Version'] : '');
+	unset($abj404_header);
 }
 
 // POST-UPGRADE OPCACHE GUARD -- must stay the FIRST plugin file required, ahead
@@ -89,11 +89,18 @@ require_once __DIR__ . '/includes/root-boot/OpcacheUpgradeGuard.php';
 abj404_opcache_refresh_after_upgrade();
 
 require_once __DIR__ . '/includes/core/PhpErrorLogFallback.php';
+
+// BOOT CAPTURE GUARD -- armed right after the opcache guard and before the
+// autoloader, so a fatal while the autoloader, the prefixed bundle or the
+// runtime configuration loads still leaves the crash beacon. The shared
+// package's guard is one standalone file; it is required by hand here because
+// nothing is autoloadable yet. It stands down once the runtime capture job is
+// active (ABJ_404_Solution_BootCapture::complete() below).
+require_once __DIR__ . '/includes/core/BootCapture.php';
+ABJ_404_Solution_BootCapture::arm();
+
 	if (!defined('ABJ404_SHORTCODE_NAME')) {
 		define('ABJ404_SHORTCODE_NAME', 'abj404_solution_page_suggestions');
-	}
-	if (!isset($GLOBALS['abj404_display_errors'])) {
-		$GLOBALS['abj404_display_errors'] = false;
 	}
 
 	// Boot state: tracks whether the plugin loaded successfully.
@@ -126,6 +133,27 @@ if (has_filter('abj404_debug_whitelist')) {
 // includes/data/autoloader-trait-dependencies.php.
 require_once __DIR__ . '/includes/root-boot/Autoloader.php';
 spl_autoload_register('abj404_autoloader');
+add_filter('pre_update_option_cron', array('ABJ_404_Solution_DatabaseUpgradeLegacyReports', 'preserveRemovedEvents'), 10, 2);
+ABJ_404_Solution_BootCapture::complete(ABJ_404_Solution_SharedRuntime::get());
+// Without the shared bundle, every class built on it (request input, the phase
+// timeline, capture) is unresolvable, so the plugin stays out of the request
+// instead of fataling the site on the first of them. SharedRuntime::get() has
+// already logged the coded diagnostic; admins get the degraded page.
+if (!ABJ_404_Solution_SharedRuntime::bundleLoaded()) {
+	$abj404_bundle_autoload = __DIR__ . '/includes/vendor-prefixed/autoload.php';
+	if (!is_file($abj404_bundle_autoload)) {
+		abj404_record_missing_file($abj404_bundle_autoload);
+	}
+	unset($abj404_bundle_autoload);
+	$GLOBALS['abj404_boot_error'] = 'The shared runtime in includes/vendor-prefixed could not be loaded.';
+	if (function_exists('is_admin') && is_admin()) {
+		require_once __DIR__ . '/includes/root-boot/DegradedSupportRequest.php';
+		add_action('admin_menu', 'abj404_degraded_admin_menu');
+		add_action('admin_notices', 'abj404_degraded_admin_notice');
+	}
+	return;
+}
+add_action('rest_api_init', array('ABJ_404_Solution_SharedCapture', 'refreshBeaconContext'), PHP_INT_MIN, 0);
 
 // Boot lifecycle waypoint checkpoints (Bruno timeout cause matrix, gap G3):
 // boot_delta_ms used to be the ONLY boot measurement, and it was written at
@@ -203,6 +231,9 @@ add_action('plugins_loaded', static function () {
 	if (class_exists('ABJ_404_Solution_SameSiteRequestCensus')) {
 		ABJ_404_Solution_SameSiteRequestCensus::join();
 	}
+	if (class_exists('ABJ_404_Solution_LegacyEnvelopeAdoption')) {
+		ABJ_404_Solution_LegacyEnvelopeAdoption::resume();
+	}
 }, PHP_INT_MIN);
 add_action('init', static function () {
 	ABJ_404_Solution_BootWaypointRecorder::record('init', array(
@@ -226,7 +257,6 @@ add_action('admin_init', static function () {
 // references it runs.
 require_once __DIR__ . '/includes/root-boot/RuntimeHelpers.php';
 require_once __DIR__ . '/includes/root-boot/RequestBenchmark.php';
-require_once __DIR__ . '/includes/root-boot/BootGuard.php';
 require_once __DIR__ . '/includes/root-boot/ShortcodeAndIntegrity.php';
 require_once __DIR__ . '/includes/root-boot/DegradedSupportRequest.php';
 require_once __DIR__ . '/includes/root-boot/CronListeners.php';
@@ -300,11 +330,9 @@ if (abj404_is_benchmark_request()) {
 	add_action('send_headers', 'abj404_benchmark_emit_headers', PHP_INT_MAX);
 }
 
-// Boot-failure shutdown handler (abj404_boot_shutdown_handler) is defined in
-// includes/root-boot/BootGuard.php. It captures compile/parse fatals in plugin
-// files so the degraded admin page can show them on the next request. Registered
-// here as part of the boot sequence.
-register_shutdown_function('abj404_boot_shutdown_handler');
+// A compile/parse fatal in a plugin file is captured by the shared runtime's
+// capture job (and, before it exists, by the boot guard armed above). Both write
+// the crash beacon the degraded admin page reads on the next request.
 
 // Always load Loader.php to ensure plugin constants (ABJ404_TYPE_404_DISPLAYED,
 // ABJ404_STATUS_MANUAL, etc.) are defined in all contexts: admin, REST API, WP-CLI
@@ -312,15 +340,11 @@ register_shutdown_function('abj404_boot_shutdown_handler');
 // wp eval fail with "Undefined constant" errors because Loader.php was previously
 // only loaded inside is_admin(), leaving WP-CLI and other non-admin contexts
 // without the constants they need.
-$__abj404_loader_path = plugin_dir_path( __FILE__ ) . "includes/Loader.php";
-if (file_exists($__abj404_loader_path)) {
+$abj404_loader_path = plugin_dir_path( __FILE__ ) . "includes/Loader.php";
+if (file_exists($abj404_loader_path)) {
 	try {
-		require_once($__abj404_loader_path);
+		require_once($abj404_loader_path);
 		$GLOBALS['abj404_boot_ok'] = true;
-		// Clear any stale boot fatal transient from a previous failed load.
-		if (function_exists('delete_transient')) {
-			delete_transient('abj404_boot_fatal');
-		}
 	} catch (\Throwable $e) {
 		$GLOBALS['abj404_boot_ok'] = false;
 		$GLOBALS['abj404_boot_error'] = $e->getMessage();
@@ -328,10 +352,10 @@ if (file_exists($__abj404_loader_path)) {
 	}
 } else {
 	$GLOBALS['abj404_boot_ok'] = false;
-	abj404_record_missing_file($__abj404_loader_path);
+	abj404_record_missing_file($abj404_loader_path);
 	$GLOBALS['abj404_boot_error'] = 'Loader.php is missing.';
 }
-unset($__abj404_loader_path);
+unset($abj404_loader_path);
 
 if ($GLOBALS['abj404_boot_ok']) {
 	// Lifecycle hooks must be registered in every load context. WP-CLI loads
@@ -406,32 +430,31 @@ if ($GLOBALS['abj404_boot_ok']) {
 
 // ----
 // get the plugin priority to use before adding the template_redirect action.
-$__abj404_options = abj404_get_settings_options();
-$__abj404_redirect_priority_raw = isset($__abj404_options['template_redirect_priority']) && is_scalar($__abj404_options['template_redirect_priority']) ? $__abj404_options['template_redirect_priority'] : 9;
-$__abj404_template_redirect_priority = absint($__abj404_redirect_priority_raw);
-$__abj404_redirect_all = isset($__abj404_options['redirect_all_requests']) && is_scalar($__abj404_options['redirect_all_requests']) ? (string)$__abj404_options['redirect_all_requests'] : '';
-$__abj404_update_suggest = isset($__abj404_options['update_suggest_url']) && is_scalar($__abj404_options['update_suggest_url']) ? (string)$__abj404_options['update_suggest_url'] : '';
+$abj404_options = abj404_get_settings_options();
+$abj404_redirect_priority_raw = isset($abj404_options['template_redirect_priority']) && is_scalar($abj404_options['template_redirect_priority']) ? $abj404_options['template_redirect_priority'] : 9;
+$abj404_template_redirect_priority = absint($abj404_redirect_priority_raw);
+$abj404_redirect_all = isset($abj404_options['redirect_all_requests']) && is_scalar($abj404_options['redirect_all_requests']) ? (string)$abj404_options['redirect_all_requests'] : '';
+$abj404_update_suggest = isset($abj404_options['update_suggest_url']) && is_scalar($abj404_options['update_suggest_url']) ? (string)$abj404_options['update_suggest_url'] : '';
 $GLOBALS['abj404_frontend_runtime_flags'] = array(
-	'redirect_all_requests' => ($__abj404_redirect_all === '1'),
-	'update_suggest_url' => ($__abj404_update_suggest === '1'),
+	'redirect_all_requests' => ($abj404_redirect_all === '1'),
+	'update_suggest_url' => ($abj404_update_suggest === '1'),
 );
-$__abj404_lang_override = isset($__abj404_options['plugin_language_override']) && is_string($__abj404_options['plugin_language_override']) ? $__abj404_options['plugin_language_override'] : '';
-$GLOBALS['abj404_plugin_language_override'] = $__abj404_lang_override;
+$abj404_lang_override = isset($abj404_options['plugin_language_override']) && is_string($abj404_options['plugin_language_override']) ? $abj404_options['plugin_language_override'] : '';
+$GLOBALS['abj404_plugin_language_override'] = $abj404_lang_override;
 
 // Arm before the configurable redirect listener, including when its priority is zero.
 add_action('template_redirect', array('ABJ_404_Solution_WordPressHookRegistrar', 'armPublicMaintenanceFallback'), -1, 0);
 
 // abj404_404listener is defined in includes/root-boot/Frontend404Listener.php.
-add_action('template_redirect', 'abj404_404listener', $__abj404_template_redirect_priority);
+add_action('template_redirect', 'abj404_404listener', $abj404_template_redirect_priority);
 
-unset($__abj404_options);
-unset($__abj404_template_redirect_priority);
+unset($abj404_options);
+unset($abj404_template_redirect_priority);
 abj404_benchmark_mark_bootstrap_done();
 // ---
 
 // Cron action registrations. The heavy-prologue cron listeners
-// (abj404_dailyMaintenanceCronJobListener, abj404_updateLogsHitsTableListener,
-// abj404_sendQueuedReportListener) and the
+// (abj404_dailyMaintenanceCronJobListener, abj404_updateLogsHitsTableListener) and the
 // secondary cron listeners are all defined in includes/root-boot/CronListeners.php;
 // only their add_action wiring lives here so the entry-point self-heal audit and
 // the deactivate round-trip tests can discover the hook names in one place.
@@ -448,7 +471,6 @@ add_action('abj404_redirects_denorm_reconcile_resume', 'abj404_redirectsDenormRe
 add_action('abj404_redirects_sort_key_backfill', 'abj404_redirectsSortKeyBackfillListener');
 add_action('abj404_updatePermalinkCacheAction', 'abj404_updatePermalinkCacheListener', 10, 2);
 add_action('abj404_send_digest', 'abj404_sendDigestCronListener');
-add_action('abj404_send_queued_report', 'abj404_sendQueuedReportListener', 10, 1);
 	add_action('abj404_rebuild_ngram_cache_hook', 'abj404_rebuildNGramCacheListener', 10, 1);
 	add_action('abj404_network_activation_hook', 'abj404_networkActivationListener');
 	add_action('abj404_network_activation_background', 'abj404_networkActivationBackgroundListener');

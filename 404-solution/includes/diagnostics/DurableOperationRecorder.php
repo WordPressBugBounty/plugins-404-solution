@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -8,7 +10,7 @@ if (!defined('ABSPATH')) {
 /**
  * Coordinates two-sink lifecycle evidence around foreign operations.
  *
- * The complete privacy-safe identity reaches the fixed system-temp sink
+ * The complete privacy-safe identity reaches the boot-precomputed intent sink
  * before WordPress path resolution. The existing journal or active-operation
  * store remains the second sink. A final fixed-sink state acknowledges whether
  * foreign work was armed or completed and records the second sink outcome.
@@ -35,7 +37,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     }
 
     /**
-     * Privacy-safe scalar fields allowed in the system-temp operation state.
+     * Privacy-safe scalar fields allowed in the fixed intent operation state.
      */
     private const SAFE_FIELDS = array(
         'operation_id',
@@ -187,7 +189,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
                 array('boundary' => $boundary, 'state' => $state),
                 $safeFields
             );
-            // The system-temp sink stays narrower than the manifest, but it
+            // The intent sink stays narrower than the manifest, but it
             // must keep the discriminators the reservation demands from this
             // very record: without them the one copy that outlives the active
             // file's fold is never selected as support evidence.
@@ -292,12 +294,13 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     ): array {
         self::$recordingJournalDepth++;
         try {
-            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath();
+            $unfiltered = null;
+            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
             if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
-            if (!class_exists('ABJ_404_Solution_FileSystemService')
-                    || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
+            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            if ($directory === '') {
                 return self::failure('directory_create_failed');
             }
             return ABJ_404_Solution_CheckpointJournalWriter::append(
@@ -327,7 +330,8 @@ final class ABJ_404_Solution_DurableOperationRecorder {
         string $firstSinkStatus
     ): array {
         try {
-            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath();
+            $unfiltered = null;
+            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
             if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
@@ -345,7 +349,8 @@ final class ABJ_404_Solution_DurableOperationRecorder {
                         'armed' => $armed,
                         'first_sink_status' => $firstSinkStatus,
                     )
-                )
+                ),
+                $unfiltered
             );
         } catch (Throwable $e) {
             self::reportFailure('active-operation write failed: ' . $e->getMessage());
@@ -395,7 +400,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
             'request_id' => $requestId,
             'event' => $event,
             'checkpoint_id' => $checkpointId,
-            'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+            'pid' => PhpRuntime::processId(),
         ));
     }
 
@@ -437,7 +442,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     private static function newCheckpointId(): string {
         self::$checkpointSequence++;
         $identity = dechex(
-            ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processNumericToken()
+            ABJ_404_Solution_ProcessIdentity::processNumericToken()
         ) . '-'
             . dechex(function_exists('hrtime') ? (int)hrtime(true) : 0) . '-'
             . dechex(self::$checkpointSequence);
@@ -445,8 +450,8 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     }
 
     private static function nowFloat(): ?float {
-        if (function_exists('abj_clock')) {
-            return abj_clock()->nowFloat();
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         }
         if (class_exists('ABJ_404_Solution_SystemClock')) {
             return (new ABJ_404_Solution_SystemClock())->nowFloat();

@@ -61,8 +61,8 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
         $oldSlugRepository = null,
         $publishedTermsProvider = null
     ) {
-        $f = $functions !== null ? $functions : abj_service('functions');
-        $logger = $logging !== null ? $logging : abj_service('logging');
+        $f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $resolvedErrorClassifier = $errorClassifier !== null ? $errorClassifier : $dbCore->errorClassifier();
         $resolvedCollationHelper = $collationHelper !== null ? $collationHelper : $dbCore->collationHelper();
 
@@ -100,6 +100,25 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
     /** @inheritDoc */
     public function getPublishedPagesAndPostsIDs(array $criteria = array()) {
         return $this->publishedContentRepository->getPublishedPagesAndPostsIDs($criteria);
+    }
+
+    /**
+     * Get the next raw post ID boundary before applying candidate filters.
+     *
+     * @return array{throughId:int,isLast:bool}|null Null when the read failed.
+     */
+    public function readPostIdWindow(int $afterId, int $limit): ?array {
+        return $this->publishedContentRepository->readPostIdWindow($afterId, $limit);
+    }
+
+    /**
+     * Read eligible post candidates within a bounded ID interval.
+     *
+     * @param array{afterId:int,throughId:int} $window
+     * @return array<int, object>|null Null when the read failed.
+     */
+    public function readPublishedPostWindow(array $window, int $permalinkLength): ?array {
+        return $this->publishedContentRepository->readPublishedPostWindow($window, $permalinkLength);
     }
 
     public function lastTermReadSucceeded(): bool {
@@ -143,8 +162,8 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
     }
 
     /** @inheritDoc */
-    public function truncatePermalinkCacheTable(): void {
-        $this->permalinkCacheRepository->truncatePermalinkCacheTable();
+    public function truncatePermalinkCacheTable(): string {
+        return $this->permalinkCacheRepository->truncatePermalinkCacheTable();
     }
 
     /** @inheritDoc */
@@ -183,18 +202,19 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
     }
 
     /** @inheritDoc */
-    public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue): void {
-        $this->spellingCacheRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue);
+    public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue,
+            ?ABJ_404_Solution_SpellingMatchScope $scope = null): void {
+        $this->spellingCacheRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue, $scope);
     }
 
     /** @inheritDoc */
-    public function getSpellingPermalinksFromCache(string $requestedURLRaw) {
-        return $this->spellingCacheRepository->getSpellingPermalinksFromCache($requestedURLRaw);
+    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ?ABJ_404_Solution_SpellingMatchScope $scope = null) {
+        return $this->spellingCacheRepository->getSpellingPermalinksFromCache($requestedURLRaw, $scope);
     }
 
     /** @inheritDoc */
-    public function deleteSpellingCache(): void {
-        $this->spellingCacheRepository->deleteSpellingCache();
+    public function deleteSpellingCache(): string {
+        return $this->spellingCacheRepository->deleteSpellingCache();
     }
 
     /** @inheritDoc */

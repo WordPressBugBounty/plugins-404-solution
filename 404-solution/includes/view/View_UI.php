@@ -43,18 +43,12 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
      */
     private function fillTpl(string $name, array $vars): string {
         $tpl = $this->tpl($name);
-        $search = array();
-        $replace = array();
+        $slots = array();
         foreach ($vars as $k => $v) {
-            $search[] = '{' . $k . '}';
-            $replace[] = $v;
+            $slots['{' . $k . '}'] = $v;
         }
-        // Fall back to native str_replace when the Functions helper isn't wired
-        // (e.g. reflection tests using newInstanceWithoutConstructor()).
-        if (is_object($this->f)) {
-            return (string)$this->f->str_replace($search, $replace, $tpl);
-        }
-        return (string)str_replace($search, $replace, $tpl);
+        // One pass (KD-596): a value is never re-scanned for the other placeholders.
+        return $slots === array() ? $tpl : strtr($tpl, $slots);
     }
 
     /**
@@ -92,7 +86,7 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
             : '';
         $tpl = dirname(__DIR__) . '/html/ajaxErrorNoticeWithSupportLink.html';
         $template = is_readable($tpl) ? (string)@file_get_contents($tpl) : '';
-        return str_replace(['{message}', '{support_link}'], [$messageHtml, $linkHtml], $template);
+        return strtr($template, ['{message}' => $messageHtml, '{support_link}' => $linkHtml]);
     }
 
 	/** Get the text to notify the user when some URLs have been captured and need attention.
@@ -110,7 +104,7 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
         $capturedMessage = $this->f->str_replace("</a>", "</a>", $capturedMessage);
 
         return $this->fillTpl('dashboardNotificationCaptured.html', array(
-            'plugin_name' => PLUGIN_NAME,
+            'plugin_name' => defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME,
             'message'     => $capturedMessage,
         ));
     }
@@ -195,7 +189,7 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
             return false;
         }
 
-        return isset($_GET['id']) || isset($_POST['id']) || isset($_GET['idnum']) || isset($_POST['idnum']);
+        return $this->shared->viewRequestNamesRedirect();
     }
     
 }

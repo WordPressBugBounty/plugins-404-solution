@@ -1,222 +1,90 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
 /**
- * Normalizes request values that arrive from WordPress superglobals.
+ * The request reader of the releases through 4.4.2, kept only for requests that were already running when the plugin
+ * was updated. Current code never calls it: the shared request reader (RequestInput) owns every request read.
+ *
+ * A request that booted on 4.4.2 keeps that release's classes in memory while the files on disk become the next
+ * release's. The 4.4.2 admin_init handler reads the action through this class before any nonce exists, and the 4.4.2
+ * admin actions and settings screens read their fields through it, so a request that straddled the update ended on
+ * `Class "ABJ_404_Solution_RequestInputNormalizer" not found` (KD-565, measured with a scripted straddle). This file
+ * answers those calls the way the 4.4.2 class did: the same unslash-then-sanitize order, the same query-string-then-post
+ * fallback, the same bulk-action fallback. It reads requests only through RequestInput, so no superglobal is read here,
+ * and a released caller passes any array it wants read (readText(), readTextarea()) itself.
+ *
+ * Not restored: decodeBoundedJsonRequestValue() and decodeBoundedJsonArray(). Their only released caller is the 4.4.2 AJAX
+ * canary step runner, and a request that holds that runner holds the released reader too (the handler loads the reader at
+ * its first line and the runner at the dispatch), so the released reader answers and nothing reaches this class. A request
+ * that booted before the swap and loads the runner after it holds the released reader and the current runner, which turns
+ * the released step request away (AjaxCanaryStepRunner::dispatchStep()).
+ *
+ * Delete this file, its classmap entry and PluginUpdateReleasedRequestReaderTest together with the other 4.4.2 update
+ * support, when 4.4.2 is no longer a version a site can update from.
  */
 class ABJ_404_Solution_RequestInputNormalizer {
 
+    /** The nonce actions of the two released handlers that call the redirect form resolver (add and edit redirect). */
+    const REDIRECT_FORM_NONCE_ACTIONS = array('abj404addRedirect', 'abj404editRedirect');
+
     /**
-     * Safely unslash request data when wp_unslash exists and is callable.
-     * Some test environments report wp_unslash as existing but throw when called.
+     * Unslash request data.
      *
      * @param mixed $value
      * @return mixed
      */
     public static function safeWpUnslash($value) {
-        if (!function_exists('wp_unslash')) {
-            return $value;
-        }
-
-        try {
-            return wp_unslash($value);
-        } catch (Throwable $e) { // allow-silent-catch: wp_unslash() failure; pass-through preserves the original value which is always usable
-            return $value;
-        }
+        return wp_unslash($value);
     }
 
     /**
-     * Normalize request input to a scalar string to avoid warnings when arrays/objects are passed.
+     * Normalize request input to a scalar string; an array or object reads as the empty string.
      *
      * @param mixed $value
      * @return string
      */
     public static function normalizeScalar($value): string {
-        $value = self::safeWpUnslash($value);
-        if (!is_scalar($value)) {
-            return '';
-        }
-        return (string)$value;
+        $value = wp_unslash($value);
+        return is_scalar($value) ? (string)$value : '';
     }
 
     /**
-     * One single-line request field, unslashed and then sanitized.
+     * One single-line field of a request array a released caller passes in, unslashed and then sanitized.
      *
-     * This pair (and readTextarea() below) exists so a handler can never get
-     * the order wrong. wp_magic_quotes() backslash-escapes every superglobal
-     * at boot and sanitize_text_field() does not undo that, so a call site
-     * that sanitizes a raw superglobal stores O\'Brien instead of O'Brien --
-     * which is exactly how support report 282 and uninstall reports 50 / 57
-     * came to hold literal backslashes the reporters never typed.
-     *
-     * Non-scalar values (an array posted where a string was expected) yield
-     * the default rather than a PHP array-to-string warning.
-     *
-     * @param array<string|int, mixed> $source One of the request superglobals.
+     * @param array<string|int, mixed> $source One of the request superglobals, as the released caller passes it.
      * @param array{name: string, default?: string} $options Named read options.
-     * @return string
+     * @return string The sanitized value, or the default when the field is absent or not a scalar.
      */
     public static function readText(array $source, array $options): string {
-        return self::readSanitized($source, array(
-            'name' => $options['name'],
-            'default' => $options['default'] ?? '',
-            'sanitizer' => 'sanitize_text_field',
-        ));
-    }
-
-    /**
-     * One multi-line request field, unslashed and then sanitized.
-     * Same contract as readText(), but preserves newlines.
-     *
-     * @param array<string|int, mixed> $source One of the request superglobals.
-     * @param array{name: string, default?: string} $options Named read options.
-     * @return string
-     */
-    public static function readTextarea(array $source, array $options): string {
-        return self::readSanitized($source, array(
-            'name' => $options['name'],
-            'default' => $options['default'] ?? '',
-            'sanitizer' => 'sanitize_textarea_field',
-        ));
-    }
-
-    /**
-     * Shared body of readText()/readTextarea(): unslash first, sanitize
-     * second, never the other way around.
-     *
-     * @param array<string|int, mixed> $source
-     * @param array{name: string, default: string, sanitizer: string} $options
-     * @return string
-     */
-    private static function readSanitized(array $source, array $options): string {
-        $name = $options['name'];
-        $default = $options['default'];
-        $sanitizer = $options['sanitizer'];
-        if (!array_key_exists($name, $source) || !is_scalar($source[$name])) {
+        $default = $options['default'] ?? '';
+        $value = self::scalarField($source, $options['name']);
+        if ($value === null) {
             return $default;
         }
-
-        $unslashed = self::normalizeScalar($source[$name]);
-        if (!function_exists($sanitizer)) {
-            // Only reachable where WordPress core itself is unavailable
-            // (sanitize_text_field exists since 2.9, sanitize_textarea_field
-            // since 4.7). Unslashing still happened, so returning the value
-            // degrades rather than silently dropping the user's input.
-            return $unslashed;
-        }
-        $clean = $sanitizer($unslashed);
+        $clean = sanitize_text_field($value);
         return is_string($clean) ? $clean : $default;
     }
 
     /**
-     * Read a named request value under a byte ceiling and decode it as JSON.
+     * One multi-line field of a request array a released caller passes in, unslashed and then sanitized.
      *
-     * The size is measured on the RAW superglobal, before wp_unslash() or
-     * sanitize_text_field() touches it, and an oversized payload is refused
-     * without either. Reading through getPostOrGetSanitize() first and bounding
-     * afterwards inverts the point of the ceiling: a megabyte of observations
-     * was fully unslashed and sanitized and only then rejected for being too
-     * big, so the limit cost more on the input it exists to refuse than on the
-     * ones it accepts.
-     *
-     * @param array{name: string, max_bytes: int, unavailable_label: string} $options
-     * @return array{status: 'available', observations: array<mixed>}|array{
-     *   status: 'unavailable',
-     *   unavailable: array{code: string, message: string, payloadBytes: int, maxBytes: int}
-     * }
+     * @param array<string|int, mixed> $source One of the request superglobals, as the released caller passes it.
+     * @param array{name: string, default?: string} $options Named read options.
+     * @return string The sanitized value with its newlines, or the default when the field is absent or not a scalar.
      */
-    public static function decodeBoundedJsonRequestValue(array $options): array {
-        $bounded = self::readBoundedRaw($options['name'], $options['max_bytes']);
-        return self::decodeBoundedJsonArray(array(
-            'raw' => $bounded['value'],
-            'raw_bytes' => $bounded['bytes'],
-            'max_bytes' => $options['max_bytes'],
-            'unavailable_label' => $options['unavailable_label'],
-        ));
-    }
-
-    /**
-     * One request value, measured first and normalized only if it fits.
-     *
-     * @return array{value: string, bytes: int} `value` is empty when the raw
-     *   payload exceeded the ceiling; `bytes` is always the real raw length, so
-     *   the caller can report what the client sent.
-     */
-    private static function readBoundedRaw(string $name, int $maxBytes): array {
-        $maxBytes = max(1, $maxBytes);
-        $raw = isset($_GET[$name]) ? $_GET[$name] : (isset($_POST[$name]) ? $_POST[$name] : null);
-        if ($raw === null || !is_scalar($raw)) {
-            return array('value' => '', 'bytes' => 0);
+    public static function readTextarea(array $source, array $options): string {
+        $default = $options['default'] ?? '';
+        $value = self::scalarField($source, $options['name']);
+        if ($value === null) {
+            return $default;
         }
-        $rawString = (string)$raw;
-        $bytes = strlen($rawString);
-        if ($bytes > $maxBytes) {
-            return array('value' => '', 'bytes' => $bytes);
-        }
-        // safeWpUnslash() is declared mixed because it forwards whatever
-        // wp_unslash() returns; a scalar in yields a string out, and falling
-        // back to the raw value keeps this total rather than assuming it.
-        $unslashed = self::safeWpUnslash($rawString);
-        $unslashedString = is_string($unslashed) ? $unslashed : $rawString;
-        $clean = function_exists('sanitize_text_field')
-            ? sanitize_text_field($unslashedString) : $unslashedString;
-        return array('value' => is_string($clean) ? $clean : '', 'bytes' => $bytes);
-    }
-
-    /**
-     * Decode a size-bounded JSON array without truncating valid input into an
-     * invalid document or silently converting parse failure to an empty array.
-     *
-     * `raw_bytes` overrides the measured length of `raw`, for a caller that
-     * already refused an oversized payload WITHOUT normalizing it (see
-     * decodeBoundedJsonRequestValue below). Such a caller passes an empty
-     * `raw` with the real size, so the refusal still reports what the client
-     * actually sent rather than zero.
-     *
-     * @param array{raw: string, max_bytes: int, unavailable_label: string, raw_bytes?: int} $options
-     * @return array{status: 'available', observations: array<mixed>}|array{
-     *   status: 'unavailable',
-     *   unavailable: array{code: string, message: string, payloadBytes: int, maxBytes: int}
-     * }
-     */
-    public static function decodeBoundedJsonArray(array $options): array {
-        $raw = $options['raw'];
-        $maxBytes = max(1, $options['max_bytes']);
-        $label = $options['unavailable_label'];
-        $payloadBytes = array_key_exists('raw_bytes', $options)
-            ? (int)$options['raw_bytes'] : strlen($raw);
-
-        if ($payloadBytes === 0) {
-            $code = 'payload_missing';
-            $message = $label . ' payload is missing.';
-        } elseif ($payloadBytes > $maxBytes) {
-            $code = 'payload_truncated';
-            $message = $label . ' payload truncated at ' . $maxBytes . ' bytes.';
-        } else {
-            $decoded = json_decode($raw, true);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                $code = 'invalid_json';
-                $message = $label . ' JSON is invalid (' . json_last_error_msg() . ').';
-            } elseif (!is_array($decoded)) {
-                $code = 'invalid_shape';
-                $message = $label . ' JSON must decode to an array.';
-            } else {
-                return array('status' => 'available', 'observations' => $decoded);
-            }
-        }
-
-        return array(
-            'status' => 'unavailable',
-            'unavailable' => array(
-                'code' => $code,
-                'message' => $message,
-                'payloadBytes' => $payloadBytes,
-                'maxBytes' => $maxBytes,
-            ),
-        );
+        $clean = sanitize_textarea_field($value);
+        return is_string($clean) ? $clean : $default;
     }
 
     /**
@@ -226,7 +94,7 @@ class ABJ_404_Solution_RequestInputNormalizer {
      * @return array<int, string>
      */
     public static function sanitizeFeedbackIssues($issuesRaw): array {
-        $issuesRaw = self::safeWpUnslash($issuesRaw);
+        $issuesRaw = wp_unslash($issuesRaw);
         if (!is_array($issuesRaw)) {
             $issuesRaw = array($issuesRaw);
         }
@@ -245,93 +113,109 @@ class ABJ_404_Solution_RequestInputNormalizer {
     }
 
     /**
-     * Read one request parameter, unslashed and sanitized.
+     * One request parameter, unslashed and sanitized: the query string, else the form post.
      *
-     * wp_magic_quotes() slash-escapes every superglobal at boot and
-     * sanitize_text_field() does not undo it, so an unslashed read hands back
-     * {\"v\":1,...} for JSON and O\'Brien for a search. Hence core's
-     * sanitize_text_field( wp_unslash( ... ) ) order.
-     *
-     * Called from {@see ABJ_404_Solution_Functions::getPostOrGetSanitize()},
-     * which stays the public entry point so DI-based test doubles can
-     * substitute request values without touching real superglobals.
+     * `action` falls back to `abj404action`, and an empty or placeholder `abj404action` falls back to the bottom bulk
+     * select `abj404action2`, as the 4.4.2 class did. An array value reads as absent.
      *
      * @param string $name The key to retrieve the value for.
      * @param string|null $defaultValue The value to return if the value is not set.
      * @return string The sanitized value.
      */
     public static function getPostOrGetSanitize($name, $defaultValue = null) {
-        $returnValue = isset($_GET[$name]) ? $_GET[$name] : (isset($_POST[$name]) ? $_POST[$name] : null);
-        if ($returnValue === null && $name === 'action') {
-            $returnValue = isset($_GET['abj404action']) ? $_GET['abj404action'] : (isset($_POST['abj404action']) ? $_POST['abj404action'] : null);
+        $name = (string)$name;
+        $value = self::displayParameter($name);
+        if ($value === null && $name === 'action') {
+            $value = self::displayParameter('abj404action');
         }
-        $returnValue = self::applyBulkActionFallback($name, $returnValue);
-        if ($returnValue !== null) {
-            $returnValue = self::safeWpUnslash($returnValue);
-            if (is_array($returnValue)) {
-                $returnValue = array_map('sanitize_text_field', $returnValue);
-            } else {
-                $returnValue = sanitize_text_field($returnValue);
+        if ($name === 'abj404action' && ($value === null || $value === '' || $value === '-1')) {
+            $bottom = self::displayParameter('abj404action2');
+            if ($bottom !== null && $bottom !== '' && $bottom !== '-1') {
+                $value = $bottom;
             }
         }
-        $finalValue = $returnValue ?? $defaultValue;
-        return is_string($finalValue) ? $finalValue : (is_string($defaultValue) ? $defaultValue : '');
+        return $value ?? (is_string($defaultValue) ? $defaultValue : '');
     }
 
     /**
-     * Native WP_List_Table renders bulk-action <select>s at top and bottom of
-     * the table using name="action" and name="action2". The 404 Solution
-     * wrappers mirror this with abj404action (top) and abj404action2 (bottom).
-     * When the top select is empty (default placeholder), fall back to the
-     * bottom select's value so Apply submits from either utility row.
-     *
-     * @param string $name
-     * @param mixed $current
-     * @return mixed
-     */
-    private static function applyBulkActionFallback($name, $current) {
-        if ($name !== 'abj404action') {
-            return $current;
-        }
-        if ($current !== null && $current !== '' && $current !== '-1') {
-            return $current;
-        }
-        $alt = isset($_GET['abj404action2']) ? $_GET['abj404action2'] : (isset($_POST['abj404action2']) ? $_POST['abj404action2'] : null);
-        if ($alt === null || $alt === '' || $alt === '-1') {
-            return $current;
-        }
-        return $alt;
-    }
-
-    /**
-     * Read one $_GET / $_POST value as a sanitized URL string.
-     *
-     * PHP has already form-decoded the value once before this runs, so the
-     * extra rawurldecode() this applies by default is a SECOND decode. That is
-     * right for a request path that arrives encoded, and wrong for a value the
-     * admin typed that is stored and later sent as-is (an external redirect
-     * destination): a nested URL or %2B inside it would be unwrapped. Pass
-     * array('decode' => false) for such a value.
+     * One request parameter as a URL string: the query string, else the form post, unslashed, never altered beyond
+     * the sanitizer's normalization. The only released caller, the redirect form resolver, reads the external
+     * destination of a form its handler has already proven with the add or edit redirect nonce, and keeps only a
+     * string answer. The form post is readable here only under that same proof, so a request without it reads as
+     * absent; a released caller never reaches that case, because its handler refused the request first.
      *
      * @param string $name The key to retrieve the value for.
      * @param string|null $defaultValue The value to return if the value is not set.
      * @param array<string, bool> $options Passed to Sanitizer::normalizeUrlString(). Supported keys: decode (bool, default true).
-     * @return string|array<string>|null The normalized URL value.
+     * @return string|null The normalized URL value, or the default when the field is absent or not a string.
      */
     public static function getPostOrGetSanitizeUrl($name, $defaultValue = null, array $options = array()) {
-        $returnValue = isset($_GET[$name]) ? $_GET[$name] : (isset($_POST[$name]) ? $_POST[$name] : null);
-        if ($returnValue === null) {
+        $raw = self::literalParameter((string)$name);
+        if ($raw === null) {
             return $defaultValue;
         }
+        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($raw, $options);
+    }
 
-        $sanitizer = abj_service('sanitizer');
-        if (is_array($returnValue)) {
-            return array_map(static function($value) use ($sanitizer, $options) {
-                return $sanitizer->normalizeUrlString(
-                    ABJ_404_Solution_RequestInputNormalizer::safeWpUnslash($value), $options);
-            }, $returnValue);
+    /**
+     * The value of a field of a request array, unslashed, or null when the field is absent or not a scalar.
+     *
+     * @param array<string|int, mixed> $source
+     * @param string $name
+     * @return string|null
+     */
+    private static function scalarField(array $source, string $name): ?string {
+        if (!array_key_exists($name, $source) || !is_scalar($source[$name])) {
+            return null;
         }
-        return $sanitizer->normalizeUrlString(
-            ABJ_404_Solution_RequestInputNormalizer::safeWpUnslash($returnValue), $options);
+        return self::normalizeScalar($source[$name]);
+    }
+
+    /**
+     * One display parameter as the plugin's screens read it: one sanitized line from the query string, else the form
+     * post. The shared runtime is resolved first because a request that booted on 4.4.2 has not loaded it.
+     *
+     * @param string $name
+     * @return string|null
+     */
+    private static function displayParameter(string $name): ?string {
+        if (ABJ_404_Solution_SharedRuntime::get() === null) {
+            return null;
+        }
+        return RequestInput::query()->line($name) ?? RequestInput::observe($name);
+    }
+
+    /**
+     * One request parameter exactly as sent apart from unslashing and control characters: the query string, else the
+     * form post of a request carrying a valid redirect form nonce. See displayParameter() for the runtime.
+     *
+     * @param string $name
+     * @return string|null
+     */
+    private static function literalParameter(string $name): ?string {
+        if (ABJ_404_Solution_SharedRuntime::get() === null) {
+            return null;
+        }
+        return RequestInput::query()->literal($name) ?? self::redirectFormField($name);
+    }
+
+    /**
+     * One form field of the add or edit redirect form, read only when the request proves itself with the nonce those
+     * two released handlers verified before they called the resolver.
+     *
+     * @param string $name
+     * @return string|null The field as sent, or null when the field is absent or the nonce does not verify.
+     */
+    private static function redirectFormField(string $name): ?string {
+        $nonce = RequestInput::request()->line('_wpnonce') ?? '';
+        if ($nonce === '' || !function_exists('wp_verify_nonce')) {
+            return null;
+        }
+        foreach (self::REDIRECT_FORM_NONCE_ACTIONS as $action) {
+            if (wp_verify_nonce($nonce, $action)) {
+                return RequestInput::post()->literal($name);
+            }
+        }
+        return null;
     }
 }

@@ -20,16 +20,17 @@ require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
  * at construction time, so the resolver depends on a function rather than
  * on DatabaseCore itself (no cyclic coupling). The callable signature is
  * the same as DatabaseCore::queryAndGetResults():
- *   function(string $query, array<string,mixed> $options): array<string,mixed>
+ *   function(string $query, array $options): array<string,mixed>
  *
  * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_DatabaseTableNameResolver {
 
     /** @var ABJ_404_Solution_Functions */
     private $f;
 
-    /** @var callable(string, array<string,mixed>): array<string,mixed> */
+    /** @var callable(string, QueryOptions): array<string,mixed> */
     private $queryRunner;
 
     /** @var ABJ_404_Solution_DatabaseMetadataLockWaitGuard */
@@ -37,7 +38,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
 
     /**
      * @param ABJ_404_Solution_Functions $functions
-     * @param callable(string, array<string,mixed>): array<string,mixed> $queryRunner
+     * @param callable(string, QueryOptions): array<string,mixed> $queryRunner
      *   Runs a SQL query through the centralized error-handling pipeline and
      *   returns its result array. Supplied by DatabaseCore as a bound closure
      *   over queryAndGetResults() so this class needs no DatabaseCore reference.
@@ -112,10 +113,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
         if ($table == $tableName) {
             return self::TABLE_PRESENT;
         }
-        // Read after the probe, never before: wpdb clears last_error at the
-        // start of every query, so what is there now belongs to this one.
-        $lastError = isset($wpdb->last_error) && is_string($wpdb->last_error) ? trim($wpdb->last_error) : '';
-        return $lastError === '' ? self::TABLE_ABSENT : self::TABLE_UNKNOWN;
+        return $guarded['error'] === '' ? self::TABLE_ABSENT : self::TABLE_UNKNOWN;
     }
 
     /**
@@ -137,7 +135,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
             },
         ));
         $rows = $guarded['value'];
-        if (!is_array($rows) || !empty($wpdb->last_error)) { return []; }
+        if (!is_array($rows) || $guarded['error'] !== '') { return []; }
         $columns = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
@@ -208,7 +206,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
 
     /**
      * @param string $tableName
-     * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before this metadata query.
      * @return string
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup (one that

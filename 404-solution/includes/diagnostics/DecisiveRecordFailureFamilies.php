@@ -91,7 +91,6 @@ final class ABJ_404_Solution_DecisiveRecordFailureFamilies {
         }
         foreach (array(
             'fallback_sanitize',
-            'fallback_path_resolution',
             'fallback_write_flush_return',
         ) as $operation) {
             $requirements = array_merge(

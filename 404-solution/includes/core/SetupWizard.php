@@ -1,12 +1,13 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
-require_once __DIR__ . '/../services/OptionCacheInvalidator.php';
+require_once __DIR__ . '/../settings/BoundSettingsRead.php';
 
 /**
  * Raised when a setup wizard presentation asset cannot be loaded.
@@ -34,7 +35,8 @@ class ABJ_404_Solution_SetupWizard {
     public static function init(): void {
         // Handle form submission immediately (must run before any output)
         // This is called early during plugin load, so we check and handle here
-        if (is_admin() && isset($_POST['abj404_setup_wizard_action'])) {
+        // handleFormSubmission() verifies the nonce and reads the form; here only the request method is needed.
+        if (is_admin() && RequestInput::method() === 'POST') {
             // Use admin_init to ensure WordPress is fully loaded for nonce verification
             add_action('admin_init', array(__CLASS__, 'handleFormSubmission'), 1);
         }
@@ -51,7 +53,7 @@ class ABJ_404_Solution_SetupWizard {
      * @return void
      */
     public static function handleAjaxDismiss(): void {
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_setup_wizard');
+        ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_setup_wizard');
 
         ABJ_404_Solution_SetupWizardOptionStore::markCompleteToday();
 
@@ -79,8 +81,7 @@ class ABJ_404_Solution_SetupWizard {
         }
 
         // Check for the plugin's page parameter
-        $page = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'page'));
-        return $page === 'abj404_solution';
+        return RequestInput::query()->line('page') === 'abj404_solution';
     }
 
     /**
@@ -89,13 +90,15 @@ class ABJ_404_Solution_SetupWizard {
      */
     public static function handleFormSubmission(): void {
         // Check if this is our form submission
-        if (!isset($_POST['abj404_setup_wizard_action'])) {
+        $post = RequestInput::post();
+        $action = $post->line('abj404_setup_wizard_action');
+        if ($action === null) {
             return;
         }
 
         // Verify nonce with error feedback (Bug #10 fix)
-        if (!isset($_POST['abj404_setup_wizard_nonce']) ||
-            !wp_verify_nonce($_POST['abj404_setup_wizard_nonce'], 'abj404_setup_wizard')) {
+        $nonce = $post->line('abj404_setup_wizard_nonce');
+        if ($nonce === null || !wp_verify_nonce($nonce, 'abj404_setup_wizard')) {
             wp_die(
                 esc_html__('Security check failed. Please try again.', '404-solution'),
                 esc_html__('Error', '404-solution'),
@@ -112,12 +115,11 @@ class ABJ_404_Solution_SetupWizard {
             );
         }
 
-        $action = self::submittedAction($_POST);
-        $answers = ABJ_404_Solution_SetupWizardAnswerPolicy::answersFromRequest($_POST);
+        $answers = ABJ_404_Solution_SetupWizardAnswerPolicy::answersFromRequest($post);
 
         // If user clicked "Save & Get Started", apply their settings
         if ($action === 'save') {
-            $repository = abj_service('options_repository');
+            $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
             $checkedWriter = is_callable(array($repository, 'getRawSettingsSnapshot'))
                 && is_callable(array($repository, 'updateOptionsChecked'));
             if (!$checkedWriter) {
@@ -174,65 +176,28 @@ class ABJ_404_Solution_SetupWizard {
      */
     private static function saveAnswersChecked($repository, array $answers,
         ABJ_404_Solution_SiteResourceLock $lock): bool {
-        ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-        if (is_callable(array($repository, 'clearCache'))) {
-            call_user_func(array($repository, 'clearCache'));
+        // Keep the answer base and the raw compare authority paired: the options read may repair or
+        // default-persist the row while the lock is held, and the checked write refuses if it moved.
+        $bound = ABJ_404_Solution_BoundSettingsRead::read($repository,
+            static fn(): array => ABJ_404_Solution_SetupWizardOptionStore::loadPluginOptions());
+        if ($bound === null) {
+            return false;
         }
-        // Keep the answer base and raw compare authority paired. The
-        // options read may repair/default-persist the row while the
-        // lock is held, so reload once when its exact bytes change.
-        $before = $repository->getRawSettingsSnapshot();
-        $options = ABJ_404_Solution_SetupWizardOptionStore::loadPluginOptions();
-        $expected = $repository->getRawSettingsSnapshot();
-        if (!self::sameRawSettingsSnapshot($before, $expected)) {
-            if (is_callable(array($repository, 'clearCache'))) {
-                call_user_func(array($repository, 'clearCache'));
-            }
-            ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-            $before = $expected;
-            $options = ABJ_404_Solution_SetupWizardOptionStore::loadPluginOptions();
-            $expected = $repository->getRawSettingsSnapshot();
-            if (!self::sameRawSettingsSnapshot($before, $expected)) {
-                return false;
-            }
-        }
+        $options = $bound['options'];
+        $expected = $bound['expected'];
         $options = ABJ_404_Solution_SetupWizardAnswerPolicy::applyToOptions(
             $options, $answers, ABJ_404_Solution_SetupWizardOptionStore::adminEmail()
         );
         try {
             $saved = $repository->updateOptionsChecked($options, $expected, $lock);
         } catch (Throwable $e) {
-            abj_service('logging')->warn('Setup settings write refused: ' . $e->getMessage());
+            ABJ_404_Solution_ServiceLocator::get('logging')->warn('Setup settings write refused: ' . $e->getMessage());
             $saved = false;
         }
         if ($saved !== true) {
             return false;
         }
         return true;
-    }
-
-    /**
-     * @param array{status:string,value:string} $left
-     * @param array{status:string,value:string} $right
-     */
-    private static function sameRawSettingsSnapshot(array $left, array $right): bool {
-        return isset($left['status'], $left['value'], $right['status'], $right['value'])
-            && $left['status'] === $right['status'] && $left['value'] === $right['value'];
-    }
-
-    /**
-     * Return a sanitized setup action or an empty non-save action for malformed input.
-     *
-     * @param array<string,mixed> $post Raw POST payload.
-     * @return string
-     */
-    private static function submittedAction(array $post): string {
-        $rawAction = $post['abj404_setup_wizard_action'] ?? '';
-        if (!is_scalar($rawAction)) {
-            return '';
-        }
-
-        return sanitize_text_field((string)$rawAction);
     }
 
     /**
@@ -257,22 +222,11 @@ class ABJ_404_Solution_SetupWizard {
             return;
         }
 
-        // Add inline styles for the modal
-        add_action('admin_head', array(__CLASS__, 'outputStyles'));
+        // The stylesheet and the footer script, with its translated strings.
+        ABJ_404_Solution_SetupWizardPresenter::enqueueAssets();
 
-        // Output modal HTML in footer
+        // Output modal HTML in footer; WordPress prints footer scripts after admin_footer.
         add_action('admin_footer', array(__CLASS__, 'outputModalHTML'));
-
-        // Output JavaScript for dismiss functionality
-        add_action('admin_footer', array(__CLASS__, 'outputScript'), 20);
-    }
-
-    /**
-     * Output modal CSS styles
-     * @return void
-     */
-    public static function outputStyles(): void {
-        ABJ_404_Solution_SetupWizardPresenter::outputStyles();
     }
 
     /**
@@ -281,13 +235,5 @@ class ABJ_404_Solution_SetupWizard {
      */
     public static function outputModalHTML(): void {
         ABJ_404_Solution_SetupWizardPresenter::outputModalHTML();
-    }
-
-    /**
-     * Output JavaScript for dismiss and save functionality
-     * @return void
-     */
-    public static function outputScript(): void {
-        ABJ_404_Solution_SetupWizardPresenter::outputScript();
     }
 }

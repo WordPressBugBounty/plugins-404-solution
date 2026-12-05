@@ -1,0 +1,44 @@
+/* Keep form spacing and feedback scoped to the deactivation survey. */
+.wp-shared-survey > label,
+.wp-shared-survey fieldset label,
+.wp-shared-survey [data-survey-for] > label {
+    display: block;
+    margin: 8px 0;
+}
+
+.wp-shared-survey legend {
+    font-weight: 600;
+}
+
+.wp-shared-survey .description {
+    margin: 0 0 12px 24px;
+}
+
+.wp-shared-survey [data-survey-for] {
+    margin: 0 0 12px 24px;
+}
+
+.wp-shared-survey [data-survey-status]:empty,
+.wp-shared-survey [data-survey-error]:empty {
+    display: none;
+}
+
+.wp-shared-survey [data-survey-error] {
+    color: #b32d2e;
+}
+
+/* Let the native divider follow the full title when it wraps. */
+.wp-shared-survey-dialog > .ui-dialog-titlebar {
+    height: auto;
+}
+
+.wp-shared-survey + .ui-dialog-buttonpane > .ui-dialog-buttonset {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.wp-shared-survey + .ui-dialog-buttonpane > .ui-dialog-buttonset > .ui-button {
+    margin: 0;
+}

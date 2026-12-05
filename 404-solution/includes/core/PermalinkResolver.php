@@ -54,7 +54,7 @@ class ABJ_404_Solution_PermalinkResolver {
         // Decode anything that might be encoded to support utf8 characters.
         // An external link is a stored destination, sent as the admin typed it:
         // decoding would unwrap a nested URL or turn %2B into a plus.
-        $sanitizer = abj_service('sanitizer');
+        $sanitizer = ABJ_404_Solution_ServiceLocator::get('sanitizer');
         $linkVal = is_string($permalink['link']) ? $permalink['link']
             : (is_scalar($permalink['link']) ? (string)$permalink['link'] : '');
         $permalink['link'] = $sanitizer->normalizeUrlString(
@@ -95,7 +95,7 @@ class ABJ_404_Solution_PermalinkResolver {
         }
         if ($type === ABJ404_TYPE_POST) {
             // A cached URL is not evidence that the destination is still live.
-            // Match getPermalinkFromURLExactMatch.sql before trusting either URL source.
+            // Match getPermalinkFromURLSamePage.sql before trusting either URL source.
             if (!in_array(get_post_status($idInt), array('publish', 'published'), true)) {
                 return '';
             }
@@ -169,7 +169,7 @@ class ABJ_404_Solution_PermalinkResolver {
             // Per Defensive Coding Philosophy #8, bad-data the plugin can
             // function past is logged at WARNING level -- not errorMessage(),
             // which fires a production telemetry report / admin error notice.
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             $logger->warn("Unrecognized permalink type: " .
                 wp_kses_post((string)json_encode($permalink)));
         }
@@ -238,7 +238,7 @@ class ABJ_404_Solution_PermalinkResolver {
         $permalink['link'] = $permalink['id'];
         if ($permalink['link'] == ABJ404_TYPE_EXTERNAL) {
             if ($options == null) {
-                $options = abj_service('options_repository')->getOptions();
+                $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
             }
             $urlDestination = (array_key_exists('dest404pageURL', $options) &&
                 isset($options['dest404pageURL']) ? $options['dest404pageURL'] :

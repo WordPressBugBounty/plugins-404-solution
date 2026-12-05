@@ -38,6 +38,7 @@ if (!defined('ABSPATH')) {
  * The action SEAM_ACTION fires between the read and the write. It is a real
  * extension point (observe or annotate a swap), and it is how the suite injects
  * a competing write at the exact moment the race window is open.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 final class ABJ_404_Solution_OptionRowCompareAndSwap {
 
@@ -91,6 +92,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
             if (!is_string($next) || $next === $current) {
                 return self::RESULT_UNCHANGED;
             }
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- SEAM_ACTION is the literal abj404_option_row_before_swap.
             do_action(self::SEAM_ACTION, $optionName, $attempt);
             $written = $current === null
                 ? self::insertIfAbsent($dbCore, $optionName, $next, $onFailure)
@@ -125,6 +127,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
             self::warn('the database layer is unavailable', $claim['optionName']);
             return false;
         }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- SEAM_ACTION is the literal abj404_option_row_before_swap.
         do_action(self::SEAM_ACTION, $claim['optionName'], 1);
         $result = self::query($dbCore, $claim['optionName'],
             "DELETE FROM {wp_options} WHERE option_name = %s AND "
@@ -241,7 +244,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
      * preserve the row and report unavailable instead of interrupting shutdown.
      *
      * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param array<string, mixed> $options
+     * @param QueryOptions $options
      * @return array<string, mixed>
      */
     private static function query($dbCore, string $optionName, string $sql, array $options, ?callable $onFailure = null): array {
@@ -334,7 +337,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
     private static function warn(string $why, string $optionName): void {
         $message = 'Could not update the options row "' . $optionName . '": ' . $why . '.';
         try {
-            $logger = function_exists('abj_service') ? abj_service('logging') : null;
+            $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
             if (is_object($logger) && method_exists($logger, 'warn')) {
                 $logger->warn($message);
                 return;

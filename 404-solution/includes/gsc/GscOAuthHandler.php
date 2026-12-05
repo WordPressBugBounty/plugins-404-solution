@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -20,24 +22,25 @@ class ABJ_404_Solution_GscOAuthHandler {
      */
     public static function handleCallback() {
         if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
-            wp_die(__('Insufficient permissions.', '404-solution'), 403);
+            wp_die(esc_html__('Insufficient permissions.', '404-solution'), 403);
         }
 
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $gsc    = new ABJ_404_Solution_GoogleSearchConsole($logger);
 
-        $isCentralized = isset($_GET['abj404_gsc_centralized']) && $_GET['abj404_gsc_centralized'] === '1';
+        $isCentralized = RequestInput::query()->line('abj404_gsc_centralized') === '1';
 
         if ($isCentralized) {
             self::handleCentralizedCallback($gsc);
             return;
         }
 
-        $code  = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'code'));
-        $state = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'state'));
+        $query = RequestInput::query();
+        $code  = $query->line('code') ?? '';
+        $state = $query->line('state') ?? '';
 
         if (!wp_verify_nonce($state, 'abj404_gsc_oauth')) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         if ($code === '') {
@@ -72,10 +75,10 @@ class ABJ_404_Solution_GscOAuthHandler {
      * @return void
      */
     private static function handleCentralizedCallback(ABJ_404_Solution_GoogleSearchConsole $gsc): void {
-        $nonce = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'nonce'));
+        $nonce = RequestInput::query()->line('nonce') ?? '';
 
         if (!wp_verify_nonce($nonce, 'abj404_gsc_oauth')) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         $payload = self::verifiedCentralizedPayload($nonce);
@@ -125,44 +128,43 @@ class ABJ_404_Solution_GscOAuthHandler {
      * @return array<string, mixed>
      */
     private static function verifiedCentralizedPayload(string $nonce): array {
-        $encodedPayload = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => 'abj404_gsc_payload'));
-        $signature = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => 'abj404_gsc_signature'));
+        $query = RequestInput::query();
+        $encodedPayload = $query->line('abj404_gsc_payload') ?? '';
+        $signature = $query->line('abj404_gsc_signature') ?? '';
 
         $secretKey = ABJ_404_Solution_GscConfig::centralizedCallbackSecretTransientKey($nonce);
         $secret = get_transient($secretKey);
 
         if ($encodedPayload === '' || $signature === '' || !is_string($secret) || $secret === '') {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         $expectedSignature = hash_hmac('sha256', $encodedPayload, $secret);
         if (!hash_equals($expectedSignature, $signature)) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         $json = self::base64UrlDecode($encodedPayload);
         if ($json === '') {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         $payload = json_decode($json, true);
         if (!is_array($payload)) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         $normalizedPayload = array();
         foreach ($payload as $key => $value) {
             if (!is_string($key)) {
-                wp_die(__('Security check failed.', '404-solution'), 403);
+                wp_die(esc_html__('Security check failed.', '404-solution'), 403);
             }
             $normalizedPayload[$key] = $value;
         }
 
         $payloadNonce = $normalizedPayload['nonce'] ?? null;
         if (!is_scalar($payloadNonce) || (string)$payloadNonce !== $nonce) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
         delete_transient($secretKey);
@@ -204,10 +206,10 @@ class ABJ_404_Solution_GscOAuthHandler {
     public static function handleRevoke() {
         if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin() ||
                 !check_admin_referer('abj404_gsc_revoke')) {
-            wp_die(__('Security check failed.', '404-solution'), 403);
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $gsc    = new ABJ_404_Solution_GoogleSearchConsole($logger);
         $gsc->oauthStore()->revokeAuthorization();
 

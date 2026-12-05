@@ -46,11 +46,13 @@ final class ABJ_404_Solution_SiteResourceLock {
         // wpdb::select() changes the physical connection database without
         // updating wpdb::$dbname in the local WordPress core. Capture the
         // server-selected database, not that mutable PHP cache.
-        $selectedDatabase = ABJ_404_Solution_DatabaseDriverCall::getCheckedVar($wpdb, 'SELECT DATABASE()');
-        $this->databaseName = is_string($selectedDatabase) ? $selectedDatabase : '';
-        if ($this->databaseName === '') {
+        $selectedDatabase = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT DATABASE()');
+        $lastError = $wpdb->last_error ?? '';
+        if (!is_string($lastError) || $lastError !== '' || !is_string($selectedDatabase)
+            || $selectedDatabase === '') {
             throw new ABJ_404_Solution_StatementPreparationException('the selected site database');
         }
+        $this->databaseName = $selectedDatabase;
         $databaseHex = strtoupper(bin2hex($this->databaseName));
         $this->databaseLiteral = 'BINARY 0x' . $databaseHex;
         $this->wpdbObjectId = spl_object_id($wpdb);
@@ -103,7 +105,7 @@ final class ABJ_404_Solution_SiteResourceLock {
             return true;
         }
         // DAO-bypass-approved: never reconnect/retry a connection-owned acquisition.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT GET_LOCK(' . $this->name . ', 2)');
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT GET_LOCK(' . $this->name . ', 2)');
         if ($answer === 1 || $answer === '1') {
             self::$depth[$this->key] = 1;
             $this->held = true;
@@ -154,7 +156,7 @@ final class ABJ_404_Solution_SiteResourceLock {
             return false;
         }
         // DAO-bypass-approved: observe ownership on the connection that will perform the mutation.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
         return $answer === 1 || $answer === '1';
     }
 
@@ -171,7 +173,7 @@ final class ABJ_404_Solution_SiteResourceLock {
             return;
         }
         // DAO-bypass-approved: release on the same connection, without query recovery retries.
-        $answer = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT RELEASE_LOCK(' . $this->name . ')');
+        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT RELEASE_LOCK(' . $this->name . ')');
         if ($answer !== 1 && $answer !== '1') {
             abj404_logPhpFallback('early-boot', 'Site initialization lock release failed: '
                 . ((string)($wpdb->last_error ?? '') ?: 'connection no longer owns the lock.'));

@@ -59,7 +59,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      */
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $f = null) {
         $this->dbCore = $dbCore;
-        $f = $f !== null ? $f : abj_service('functions');
+        $f = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
         $this->schemaReadiness = new ABJ_404_Solution_RedirectsDenormSchemaReadiness($dbCore);
         $this->hitsRollupReader = new ABJ_404_Solution_RedirectsHitsRollupReader($dbCore, $f);
     }
@@ -270,10 +270,15 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      * write-back; converged rows produce no write). logshits is NOT NULL on the
      * table, so an unresolved (no-hits) row persists 0; comparing the persist
      * value (not the rendered NULL) against the stored 0 avoids rewriting forever.
+     * last_used follows the same rule: NULL means "not resolved yet" and a
+     * resolved row with no rollup hit stores 0, the value the daily reconcile
+     * writes (RedirectsDenormColumnSql: COALESCE(h.last_used, 0)). Persisting
+     * NULL here instead made every render rewrite reconciled rows to NULL and
+     * every reconcile rewrite them back to 0.
      *
      * @param array<string, mixed> $original The row as read off the table.
      * @param array<string, mixed> $resolved The row after live resolution.
-     * @return array{id:int, dest_for_view:string, dest_sort_key:string, published_status:int, logshits:int, last_used:int|null}|null
+     * @return array{id:int, dest_for_view:string, dest_sort_key:string, published_status:int, logshits:int, last_used:int}|null
      */
     private function persistValuesIfChanged(array $original, array $resolved): ?array {
         $id = $this->intFieldOrNull($resolved, 'id');
@@ -283,7 +288,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
         $dest = $this->strField($resolved, 'dest_for_view');
         $published = $this->intFieldOrNull($resolved, 'published_status') ?? 0;
         $logshits = $this->intFieldOrNull($resolved, 'logshits') ?? 0;
-        $lastUsed = $this->intFieldOrNull($resolved, 'last_used');
+        $lastUsed = $this->intFieldOrNull($resolved, 'last_used') ?? 0;
 
         $storedDest = $this->strFieldOrNull($original, 'dest_for_view');
         $storedPublished = $this->intFieldOrNull($original, 'published_status');
@@ -322,7 +327,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      * Skipped entirely when a write block (read-only replica / disk full) is
      * active so a degraded host still renders without an errored write.
      *
-     * @param array<int, array{id:int, dest_for_view:string, dest_sort_key:string, published_status:int, logshits:int, last_used:int|null}> $writeBacks
+     * @param array<int, array{id:int, dest_for_view:string, dest_sort_key:string, published_status:int, logshits:int, last_used:int}> $writeBacks
      * @return void
      */
     private function persistResolvedColumns(array $writeBacks): void {
@@ -358,8 +363,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
             $destSortValues[] = $wb['dest_sort_key'];
             $publishedCases .= ' WHEN ' . $id . ' THEN ' . (int)$wb['published_status'];
             $logshitsCases .= ' WHEN ' . $id . ' THEN ' . (int)$wb['logshits'];
-            $lastUsedCases .= ' WHEN ' . $id . ' THEN '
-                . ($wb['last_used'] === null ? 'NULL' : (int)$wb['last_used']);
+            $lastUsedCases .= ' WHEN ' . $id . ' THEN ' . (int)$wb['last_used'];
         }
 
         $idList = implode(',', $ids);

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -8,6 +10,11 @@ if (!defined('ABSPATH')) {
  * Bounded, original-request evidence, independent of expensive debug tracing.
  * This recorder does no storage, host discovery, SQL, or outbound I/O. Its
  * primitive snapshot rides the existing census writes and fatal beacon.
+ *
+ * @phpstan-type NormalizedRuntime array{
+ *     php_version: string|null, sapi: string, config: array<string, bool|int|null>,
+ *     source: array{plugin_version: string|null, diagnostic_build_id: string|null}, pid_status: string
+ * }
  */
 final class ABJ_404_Solution_RequestFailureFrame {
     const VERSION = 1;
@@ -20,6 +27,9 @@ final class ABJ_404_Solution_RequestFailureFrame {
     const CLEANUP = array('never_reached', 'started', 'complete', 'failed');
     /** @var array<string, mixed>|null */
     private static $frame = null;
+
+    /** @var array<string, mixed>|null */
+    private static ?array $preparedSnapshot = null;
     /** @var int */
     private static $queryCount = 0;
 
@@ -57,7 +67,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
             'source' => array('plugin_version' => defined('ABJ404_VERSION') ? (string)ABJ404_VERSION : null,
                 'diagnostic_build_id' => defined('ABJ404_DIAGNOSTIC_BUILD_ID')
                     ? (string)ABJ404_DIAGNOSTIC_BUILD_ID : ABJ_404_Solution_AjaxCheckpointLogger::DIAGNOSTIC_BUILD_ID),
-            'pid_status' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId() === null
+            'pid_status' => PhpRuntime::processId() === null
                 ? 'unavailable' : 'available');
     }
 
@@ -68,6 +78,11 @@ final class ABJ_404_Solution_RequestFailureFrame {
         self::$frame['last_stage'] = 'auth';
         self::$frame['trace_status'] = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) === ''
             ? 'unarmed' : 'armed';
+    }
+
+    /** Record the report-only branch selected by the authorized responder. */
+    public static function markReportOnly(): void {
+        if (self::$frame !== null) { self::$frame['report_only'] = true; }
     }
 
     /** Enter a server-owned phase before its work executes. */
@@ -180,8 +195,21 @@ final class ABJ_404_Solution_RequestFailureFrame {
         $snapshot = self::normalize($frame);
         // The fatal handler reads primitives prepared while memory is healthy;
         // it never calls the runtime collector after an OOM or config change.
-        $GLOBALS['abj404_request_failure_frame'] = $snapshot;
+        self::$preparedSnapshot = $snapshot;
         return $snapshot;
+    }
+
+    /**
+     * Read the last prepared snapshot without consulting the live collector.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function fatalSnapshot(): ?array {
+        $frame = self::$preparedSnapshot;
+        if ($frame !== null) {
+            $frame['terminal_state'] = 'error';
+        }
+        return $frame;
     }
 
     /**
@@ -203,7 +231,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
      * Normalize runtime values separately from the request lifecycle fields.
      *
      * @param array<mixed, mixed> $runtime
-     * @return array<string, mixed>
+     * @return NormalizedRuntime
      */
     private static function normalizeRuntime(array $runtime): array {
         $source = is_array($runtime['source'] ?? null) ? $runtime['source'] : array();
@@ -232,11 +260,10 @@ final class ABJ_404_Solution_RequestFailureFrame {
 
     /**
      * @param array<mixed, mixed> $raw
-     * @param array<string, mixed> $runtime
+     * @param NormalizedRuntime $runtime
      * @return array<string, mixed>
      */
     private static function normalizeFrame(array $raw, string $rid, array $runtime): array {
-        $runtimeSource = is_array($runtime['source'] ?? null) ? $runtime['source'] : array();
         $frame = array(
             'v' => self::VERSION,
             'request_id' => $rid,
@@ -259,9 +286,12 @@ final class ABJ_404_Solution_RequestFailureFrame {
                 'proxy_budget' => 'unavailable', 'fpm_budget' => 'unavailable',
                 'lve_budget' => 'unavailable',
                 'runtime' => $runtime['php_version'] === null ? 'unavailable' : 'available',
-                'source' => ($runtimeSource['diagnostic_build_id'] ?? null) === null ? 'unavailable' : 'available',
+                'source' => $runtime['source']['diagnostic_build_id'] === null ? 'unavailable' : 'available',
             ),
         );
+        if (($raw['report_only'] ?? false) === true) {
+            $frame['report_only'] = true;
+        }
         return array_replace($frame, self::normalizeServerObservation($raw['server_observation'] ?? null));
     }
 
@@ -303,7 +333,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
     /** Clear per-request memory for persistent interpreters and test lifecycles. */
     public static function reset(): void {
         self::$frame = null; self::$queryCount = 0;
-        unset($GLOBALS['abj404_request_failure_frame']);
+        self::$preparedSnapshot = null;
     }
 
     /**

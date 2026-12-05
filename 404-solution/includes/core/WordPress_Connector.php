@@ -54,13 +54,13 @@ class ABJ_404_Solution_WordPress_Connector {
 	public function __construct(?ABJ_404_Solution_WordPressConnectorDependencies $deps = null) {
 		$deps = $deps ?? new ABJ_404_Solution_WordPressConnectorDependencies();
 		$redirectsRepository = $deps->redirectsRepository;
-		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : abj_service('plugin_logic');
-		$this->redirectsRepository = $redirectsRepository !== null ? $redirectsRepository : abj_service('redirects_repository');
-		$this->logger = $deps->logging !== null ? $deps->logging : abj_service('logging');
-		$this->f = $deps->functions !== null ? $deps->functions : abj_service('functions');
-		$this->spellChecker = $deps->spellChecker !== null ? $deps->spellChecker : abj_service('spell_checker');
+		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+		$this->redirectsRepository = $redirectsRepository !== null ? $redirectsRepository : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+		$this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
+		$this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
+		$this->spellChecker = $deps->spellChecker !== null ? $deps->spellChecker : ABJ_404_Solution_ServiceLocator::get('spell_checker');
 		$this->logsRepository = $deps->logsRepository !== null ? $deps->logsRepository :
-			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit') ? $redirectsRepository : abj_service('logs_repository'));
+			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit') ? $redirectsRepository : ABJ_404_Solution_ServiceLocator::get('logs_repository'));
 		$this->statsRepository = $deps->statsRepository !== null ? $deps->statsRepository :
 			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'getCapturedCountForNotification')
 				? $redirectsRepository
@@ -93,9 +93,9 @@ class ABJ_404_Solution_WordPress_Connector {
 			$this->spellChecker,
 			$matchingEngines,
 			$this->logsRepository,
-			abj_service('not_found_response'),
-			abj_service('request_ignore_normalizer'),
-			abj_service('previous_request_cookie_tracker')
+			ABJ_404_Solution_ServiceLocator::get('not_found_response'),
+			ABJ_404_Solution_ServiceLocator::get('request_ignore_normalizer'),
+			ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker')
 		);
 		$this->frontendPipeline = new ABJ_404_Solution_FrontendRequestPipeline($dependencies);
 		return $this->frontendPipeline;
@@ -233,7 +233,7 @@ class ABJ_404_Solution_WordPress_Connector {
             $links = array();
         }
 
-        $isPluginAdmin = abj_service('admin_access_policy')->isPluginAdmin();
+        $isPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
         if (!is_admin() || !$isPluginAdmin) {
             $instance->logger->logUserCapabilities("addSettingsLinkToPluginPage");
 
@@ -313,7 +313,8 @@ class ABJ_404_Solution_WordPress_Connector {
             dirname(__DIR__) . '/html/' . $templateName,
             false
         );
-        return str_replace(array_keys($replacements), array_values($replacements), $template);
+        // One pass (KD-596): a value is never re-scanned for the other tokens.
+        return strtr($template, $replacements);
     }
 
     /** This is called directly by php code inserted into the page by the user.
@@ -322,12 +323,8 @@ class ABJ_404_Solution_WordPress_Connector {
      */
     /** @return void */
     function suggestions() {
-        $abj404shortCode = abj_service('shortcode');
-
         if (is_404()) {
-            $content = $abj404shortCode->shortcodePageSuggestions(array());
-
-            echo $content;
+            echo do_shortcode('[' . ABJ404_SHORTCODE_NAME . ']');
         }
     }
 
@@ -341,37 +338,6 @@ class ABJ_404_Solution_WordPress_Connector {
     /** @return void */
     function process404() {
         $this->getFrontendPipeline()->process404();
-    }
-
-    /**
-     * Safely unslash request data when wp_unslash exists and is callable.
-     * Some test environments report wp_unslash as existing but throw when called.
-     *
-     * @param mixed $value
-     * @return mixed
-     */
-    public static function safeWpUnslash($value) {
-        return ABJ_404_Solution_RequestInputNormalizer::safeWpUnslash($value);
-    }
-
-    /**
-     * Normalize request input to a scalar string to avoid warnings when arrays/objects are passed.
-     *
-     * @param mixed $value
-     * @return string
-     */
-    public static function normalizeRequestScalar($value) {
-        return ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($value);
-    }
-
-    /**
-     * Normalize and sanitize feedback issue selections from request data.
-     *
-     * @param mixed $issuesRaw
-     * @return array<int, string>
-     */
-    public static function sanitizeFeedbackIssues($issuesRaw) {
-        return ABJ_404_Solution_RequestInputNormalizer::sanitizeFeedbackIssues($issuesRaw);
     }
 
     /** Adds a link under the "Settings" link to the plugin page.
@@ -388,13 +354,13 @@ class ABJ_404_Solution_WordPress_Connector {
         // Wrap all pre-registration logic in try/catch — if anything fails
         // (missing tables, broken service container, etc.), fall through to
         // register the menu with safe defaults.
-        $pageName = "404 Solution";
+        $menuBadge = '';
         $menuLocation = '';
 
         try {
             $instance = self::getInstance();
 
-            if (!is_admin() || !abj_service('admin_access_policy')->isPluginAdmin()) {
+            if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
                 $instance->logger->logUserCapabilities("addMainSettingsPageLink");
                 return;
             }
@@ -402,20 +368,15 @@ class ABJ_404_Solution_WordPress_Connector {
             // Use skip_db_check=true so menu registration never triggers
             // updateToNewVersion() — that can hang on slow database upgrades
             // and block the entire admin page from rendering.
-            $options = abj_service('options_repository')->getOptions(true);
+            $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
             $menuLocation = isset($options['menuLocation']) ? $options['menuLocation'] : '';
 
             // Admin notice badge
-            if (isset($options['admin_notification']) && $options['admin_notification'] != '0') {
+            if (isset($options['admin_notification']) && $options['admin_notification'] != '0'
+                && !ABJ_404_Solution_PluginAdminAccessPolicy::isRequestForCoreAdminList()) {
                 $captured = $instance->getCapturedCountForNotification();
                 if ($captured >= $options['admin_notification']) {
-                    $pageName .= " <span class='update-plugins count-1'><span class='update-count'>" . esc_html((string)$captured) . "</span></span>";
-                    if (isset($menu[80][0])) {
-                        $pos = $instance->f->strpos($menu[80][0], 'update-plugins');
-                        if ($pos === false) {
-                            $menu[80][0] = $menu[80][0] . " <span class='update-plugins count-1'><span class='update-count'>1</span></span>";
-                        }
-                    }
+                    $menuBadge = self::capturedCountBadge($captured);
                 }
             }
         } catch (\Throwable $e) {
@@ -428,16 +389,43 @@ class ABJ_404_Solution_WordPress_Connector {
             );
         }
 
+        $pluginName = defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME;
+        // The menu title carries the badge; the page title becomes the browser tab title and stays plain text.
         if ($menuLocation === 'settingsLevel') {
             // this adds the settings link at the same level as the "Tools" and "Settings" menu items.
-			$GLOBALS['abj404_settingsPageName'] = add_menu_page(PLUGIN_NAME, PLUGIN_NAME, 'manage_options', 'abj404_solution',
+			$GLOBALS['abj404_settingsPageName'] = add_menu_page($pluginName, $pluginName . $menuBadge, 'manage_options', 'abj404_solution',
                     'abj404_admin_page_callback');
 
         } else {
             // this adds the settings link at Settings->404 Solution.
-        	$GLOBALS['abj404_settingsPageName'] = add_submenu_page('options-general.php', PLUGIN_NAME, $pageName, 'manage_options', ABJ404_PP,
+            $GLOBALS['abj404_settingsPageName'] = add_submenu_page('options-general.php', $pluginName, $pluginName . $menuBadge, 'manage_options', ABJ404_PP,
                     'abj404_admin_page_callback');
+            // Like Plugins and Dashboard, the parent of an entry that has a badge shows the same badge.
+            if ($menuBadge !== '' && is_array($menu)) {
+                foreach ($menu as $position => $parentEntry) {
+                    if (is_array($parentEntry) && isset($parentEntry[0], $parentEntry[2]) && $parentEntry[2] === 'options-general.php') {
+                        $parentTitle = (string)$parentEntry[0];
+                        if (strpos($parentTitle, 'update-plugins') === false) {
+                            $parentEntry[0] = $parentTitle . $menuBadge;
+                            $menu[$position] = $parentEntry;
+                        }
+                        break;
+                    }
+                }
+            }
         }
+    }
+
+    /**
+     * The small count badge WordPress shows beside a menu entry that needs attention.
+     * One place builds it, so the plugin's own entry and the Settings parent cannot disagree.
+     *
+     * @param int $captured The captured 404 count to show.
+     * @return string HTML to append to a menu title, preceded by a space.
+     */
+    private static function capturedCountBadge(int $captured): string {
+        $count = esc_html((string)$captured);
+        return " <span class='update-plugins count-" . $count . "'><span class='update-count'>" . $count . "</span></span>";
     }
 
     private function logWarning(string $message): void {
@@ -450,7 +438,7 @@ class ABJ_404_Solution_WordPress_Connector {
             return;
         }
 
-        $resolvedLogger = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
+        $resolvedLogger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($resolvedLogger) && method_exists($resolvedLogger, 'warn')) {
             $resolvedLogger->warn($message);
             return;

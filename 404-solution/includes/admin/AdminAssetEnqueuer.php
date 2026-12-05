@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -84,6 +86,11 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
                 'an_external_url_will_be_used' => __('(An external URL will be used.)', '404-solution')
             );
             wp_localize_script('abj404-redirect_to_ajax', 'abj404localization', $translation_array );
+            // The codes the page answers itself, which need no destination, come from the policy that admits them, so
+            // the form never keeps a list of its own. They are strings because the form's code field holds a string.
+            wp_localize_script('abj404-redirect_to_ajax', 'abj404RedirectCodes', array(
+                'noDestination' => array_map('strval', ABJ_404_Solution_RedirectCodePolicy::terminalCodes()),
+            ));
             if ($needsDestinationAutocomplete) {
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect_to_ajax');
                 wp_localize_script('abj404-exclude_pages_ajax', 'abj404localization', $translation_array );
@@ -102,6 +109,11 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             if ($isListPage || $isEditPage) {
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-table-interactions', $includesUrl . 'js/tableInteractions.js',
                         array('jquery', 'abj404-admin-ajax'));
+                // The redirect form (edit screen and the Add Redirect modal): condition rows and the type picker.
+                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-conditions',
+                    $includesUrl . 'js/redirectConditions.js', array());
+                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-type',
+                    $includesUrl . 'js/redirectType.js', array('jquery'));
             }
 
             if ($isListPage || $isStatsPage) {
@@ -116,7 +128,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-chartjs',
                     ABJ404_URL . 'includes/js/lib/chart.umd.min.js', array());
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-confidence-chart',
-                    ABJ404_URL . 'includes/js/statsConfidenceChart.js', array('abj404-chartjs'));
+                    ABJ404_URL . 'includes/js/statsCompositionCharts.js', array('abj404-chartjs'));
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-trends',
                     ABJ404_URL . 'includes/js/statsTrends.js', array('abj404-chartjs', 'abj404-admin-ajax'));
             }
@@ -124,6 +136,11 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             if ($isToolsPage) {
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-migrate-plugin',
                     ABJ404_URL . 'includes/js/toolsMigratePlugin.js', array('abj404-admin-ajax'));
+                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-cache-form',
+                    ABJ404_URL . 'includes/js/toolsCacheForm.js', array('jquery'));
+                wp_localize_script('abj404-tools-cache-form', 'abj404ToolsCache', array(
+                    'rebuilding' => __('Rebuilding...', '404-solution'),
+                ));
             }
 
             if ($isLogsPage) {
@@ -132,6 +149,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             }
 
             if ($isOptionsPage) {
+                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-gsc-copy-uri', $includesUrl . 'js/gscCopyUri.js', array());
                 ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-general-js', $includesUrl . 'js/general.js',
                     array('jquery', 'abj404-admin-ajax'));
                 wp_localize_script('abj404-general-js', 'abj404General', array(
@@ -161,24 +179,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             }
 
             if ($isOptionsPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-engine-profiles',
-                    $includesUrl . 'ajax/ajax-engine-profiles.js',
-                    array('jquery', 'abj404-admin-ajax'));
-                wp_localize_script('abj404-engine-profiles', 'abj404EngineProfiles', array(
-                    'nonce'   => wp_create_nonce('abj404_engine_profiles_nonce'),
-                    'ajaxUrl' => admin_url('admin-ajax.php'),
-                    'i18n'    => array(
-                        'edit'            => __('Edit', '404-solution'),
-                        'delete'          => __('Delete', '404-solution'),
-                        'addProfile'      => __('Add Engine Profile', '404-solution'),
-                        'editProfile'     => __('Edit Engine Profile', '404-solution'),
-                        'nameRequired'    => __('Profile name is required.', '404-solution'),
-                        'patternRequired' => __('URL pattern is required.', '404-solution'),
-                        'saved'           => __('Profile saved.', '404-solution'),
-                        'saveFailed'      => __('Failed to save profile.', '404-solution'),
-                        'confirmDelete'   => __('Delete this engine profile?', '404-solution'),
-                    ),
-                ));
+                self::enqueueEngineProfilesAssets($includesUrl);
             }
 
             ABJ_404_Solution_WPUtils::my_wp_enq_scrpt(
@@ -208,15 +209,41 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
     }
 
     /**
+     * The engine-profiles manager on the options screen: its script and the settings it reads (the nonce for
+     * its AJAX handler, the endpoint and its labels).
+     *
+     * @param string $includesUrl URL of the plugin's includes/ directory.
+     * @return void
+     */
+    private static function enqueueEngineProfilesAssets(string $includesUrl): void {
+        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-engine-profiles',
+            $includesUrl . 'ajax/ajax-engine-profiles.js',
+            array('jquery', 'abj404-admin-ajax'));
+        wp_localize_script('abj404-engine-profiles', 'abj404EngineProfiles', array(
+            'nonce'   => wp_create_nonce('abj404_engine_profiles_nonce'),
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'i18n'    => array(
+                'edit'            => __('Edit', '404-solution'),
+                'delete'          => __('Delete', '404-solution'),
+                'addProfile'      => __('Add Engine Profile', '404-solution'),
+                'editProfile'     => __('Edit Engine Profile', '404-solution'),
+                'nameRequired'    => __('Profile name is required.', '404-solution'),
+                'patternRequired' => __('URL pattern is required.', '404-solution'),
+                'saved'           => __('Profile saved.', '404-solution'),
+                'saveFailed'      => __('Failed to save profile.', '404-solution'),
+                'confirmDelete'   => __('Delete this engine profile?', '404-solution'),
+            ),
+        ));
+    }
+
+    /**
      * Read a scalar GET parameter as sanitized text.
      *
      * @param string $name
      * @return string
      */
     private static function requestStringParam(string $name): string {
-        return array_key_exists($name, $_GET)
-            ? sanitize_text_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_GET[$name]))
-            : '';
+        return RequestInput::query()->line($name) ?? '';
     }
 
     /**
@@ -238,7 +265,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             return false;
         }
 
-        return array_key_exists('id', $_GET) || array_key_exists('idnum', $_GET);
+        return RequestInput::query()->has('id') || RequestInput::query()->has('idnum');
     }
 
     /**

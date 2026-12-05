@@ -1,0 +1,44 @@
+{
+    "packages": [
+        {
+            "name": "forethought/wp-plugin-shared",
+            "version": "dev-main",
+            "version_normalized": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../package",
+                "reference": "631ef1876e6e8557cd74c46538241d4e30e8144b"
+            },
+            "require": {
+                "php": ">=7.4"
+            },
+            "require-dev": {
+                "brianhenryie/strauss": "0.32.0",
+                "nikic/php-parser": "^5.0"
+            },
+            "bin": [
+                "bin/wp-plugin-lint-php",
+                "bin/wp-plugin-lint-shared",
+                "bin/wp-plugin-matrix"
+            ],
+            "type": "library",
+            "installation-source": "dist",
+            "autoload": {
+                "psr-4": {
+                    "ABJ_404_Solution_Vendor\\Forethought\\WpPluginShared\\": "lib/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Shared runtime and development tooling for Forethought WordPress plugins",
+            "transport-options": {
+                "symlink": false,
+                "relative": false
+            },
+            "install-path": "../forethought/wp-plugin-shared"
+        }
+    ],
+    "dev": false,
+    "dev-package-names": []
+}

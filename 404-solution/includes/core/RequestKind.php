@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -43,8 +45,7 @@ class ABJ_404_Solution_RequestKind {
         if (function_exists('wp_doing_ajax') && wp_doing_ajax()) {
             return true;
         }
-        $scriptName = isset($_SERVER['SCRIPT_NAME']) && is_string($_SERVER['SCRIPT_NAME'])
-            ? $_SERVER['SCRIPT_NAME'] : '';
+        $scriptName = RequestInput::server()->literal('SCRIPT_NAME') ?? '';
         if ($scriptName !== '' && basename($scriptName) === 'admin-ajax.php') {
             return true;
         }
@@ -81,8 +82,7 @@ class ABJ_404_Solution_RequestKind {
      */
     public static function currentAjaxAction(): ?string {
         if (self::current() !== self::KIND_ADMIN_AJAX) { return null; }
-        $raw = isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])
-            ? (string)$_REQUEST['action'] : '';
+        $raw = RequestInput::observe('action') ?? '';
         return self::sanitizeAjaxAction($raw);
     }
 

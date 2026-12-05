@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -25,11 +28,8 @@ if (!function_exists('abj404_is_benchmark_request')) {
 	 * @return bool
 	 */
 	function abj404_is_benchmark_request() {
-		if (!isset($_GET['abj404_bench'])) {
-			return false;
-		}
-		$flag = $_GET['abj404_bench'];
-		return is_scalar($flag) && (string)$flag === '1';
+		// Runs on every request from the boot sequence; a damaged install without the shared runtime is not benchmarked.
+		return ABJ_404_Solution_SharedRuntime::get() !== null && RequestInput::query()->line('abj404_bench') === '1';
 	}
 }
 

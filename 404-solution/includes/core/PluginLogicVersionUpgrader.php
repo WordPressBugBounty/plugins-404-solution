@@ -68,8 +68,8 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         if (self::$instance !== null) {
             return self::$instance;
         }
-        if (function_exists('abj_service')) {
-            $dao = abj_service('data_access');
+        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+            $dao = ABJ_404_Solution_ServiceLocator::get('data_access');
             self::$instance = new self(
                 self::functions(),
                 self::logging(),
@@ -79,7 +79,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         }
         throw new \RuntimeException(
             'PluginLogicVersionUpgrader::getInstance() requires the service container helper '
-            . 'abj_service() to be loaded.'
+            . 'ABJ_404_Solution_ServiceLocator::get() to be loaded.'
         );
     }
 
@@ -111,6 +111,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         $returnValue = $options;
 
         try {
+            ABJ_404_Solution_LegacyFileLocations::migrate(ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + 2);
             $returnValue = $this->runUpgradeAction($options);
         } catch (Throwable $e) {
             $this->logger->errorMessage('Error updating to new version. ', $e instanceof \Exception ? $e : null);
@@ -166,7 +167,9 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             }
         }
         (new ABJ_404_Solution_SettingsVersionMigrations($this->f, $this->logger))->apply($options, $currentDBVersion);
+        ABJ_404_Solution_LegacyEnvelopeAdoption::resume();
         $this->repairEscapedExternalDestinations($currentDBVersion);
+        $this->removeOrphanedRedirectConditions($currentDBVersion);
 
         $options = $this->stampDbVersion($options);
         $this->logger->infoMessage($this->uniqID . ': Updating database version to ' .
@@ -200,7 +203,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             return is_array($options) ? $options : array();
         }
         try {
-            $repository = abj_service('options_repository');
+            $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
             $snapshot = ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
             $fresh = $this->decodeFreshSettings($snapshot);
             if ($fresh === null) {
@@ -241,7 +244,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
                 1
             );
             if ($installedTime === null) {
-                update_option('abj404_installed_time', abj_clock()->now());
+                update_option('abj404_installed_time', ABJ_404_Solution_ServiceLocator::clock()->now());
             }
             ABJ_404_Solution_SchemaHighWaterMark::raiseTo(ABJ404_VERSION);
             return $options;
@@ -282,7 +285,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
 
     /** @return void */
     private function createDatabaseTables(): void {
-        $upgradesEtc = abj_service('database_upgrades');
+        $upgradesEtc = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
         if (!is_object($upgradesEtc)
             || !$this->databaseUpgradeServiceCanInvoke($upgradesEtc, 'runSelfHealPrologue')
             || !$this->databaseUpgradeServiceCanInvoke($upgradesEtc, 'createDatabaseTables')) {
@@ -301,7 +304,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
     private function refreshUpgradeCrons(): void {
         // Deactivation clears every hook. An upgrade must retain queued
         // background work, including overdue events and cursor arguments.
-        abj_cron_scheduler()->clearRegisteredHooks(array(
+        ABJ_404_Solution_ServiceLocator::cronScheduler()->clearRegisteredHooks(array(
             ABJ_404_Solution_CronScheduler::HOOK_CLEANUP,
             ABJ_404_Solution_CronScheduler::HOOK_GSC_FETCH,
             ABJ_404_Solution_CronScheduler::HOOK_DUPLICATE_LEGACY,
@@ -339,7 +342,34 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
                 && !ABJ_404_Solution_DatabaseUpgradePluginUpdate::escapedExternalDestinationRepairPending()) {
             return;
         }
-        abj_service('database_upgrades')->components()->pluginUpdateUpgrade()->decodeEscapedExternalDestinations();
+        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->pluginUpdateUpgrade()->decodeEscapedExternalDestinations();
+    }
+
+    /**
+     * Before 4.4.3 only some of the code paths that delete redirects removed their conditions (user role, referrer
+     * and the like), so rows can be left for redirects that no longer exist. Left alone, a redirect later created
+     * with a reused id would inherit a stranger's conditions. Every delete path now sweeps after itself
+     * (RedirectConditionsRepository::deleteOrphanedConditions), so this runs once, on the upgrade that crosses 4.4.3,
+     * to clear what older versions left. The sweep logs a failure itself and its cost is bounded by the conditions
+     * table; a failed run is retried by the next delete's sweep. A fresh install has nothing to clear.
+     *
+     * The upgrade can run inside the request that replaced the plugin files, and that request can hold 4.4.2's
+     * repository in its service container, which has no sweep. It then skips the sweep: the request stamps the released
+     * version it booted with, so the next request upgrades again with the current repository, and the sweep removes
+     * every orphan whatever run it comes from. Delete with 4.4.2 update support.
+     *
+     * @return void
+     */
+    private function removeOrphanedRedirectConditions(string $currentDBVersion): void {
+        if ($currentDBVersion === '0.0.0' || version_compare($currentDBVersion, '4.4.3') >= 0) {
+            return;
+        }
+        $repository = self::service('redirects_repository', ABJ_404_Solution_RedirectsRepository::class);
+        // KD-567: the container's repository can be the released one, a class the request declared before the swap.
+        if (!method_exists($repository, 'deleteOrphanedConditions')) {
+            return;
+        }
+        $repository->deleteOrphanedConditions();
     }
 
     /** @return ABJ_404_Solution_Functions */
@@ -369,9 +399,10 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
      * @return T
      */
     private static function service(string $name, string $className) {
-        $service = abj_service($name);
+        $service = ABJ_404_Solution_ServiceLocator::get($name);
         if (!$service instanceof $className) {
-            throw new \RuntimeException('Service "' . $name . '" is not a ' . $className . ' instance.');
+            $failure = new \RuntimeException('Service "' . $name . '" is not a ' . $className . ' instance.');
+            throw $failure;
         }
         return $service;
     }

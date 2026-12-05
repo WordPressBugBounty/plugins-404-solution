@@ -55,7 +55,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryResolver {
      */
     const SETTLED_HOOKS = array('wp_loaded', 'admin_init');
 
-    /** @var array<string, string> Resolved directory, keyed by site and settledness. */
+    /** @var array<string, array{directory: string, unfiltered: string}> Keyed by site and settledness. */
     private static $resolved = array();
 
     /**
@@ -71,18 +71,21 @@ final class ABJ_404_Solution_DiagnosticDirectoryResolver {
      *   `abj404_ajax_trace_directory` filter. A non-empty context is resolved
      *   live: it is request data, so memoizing it under a site-wide key would
      *   hand one caller's answer to another.
+     * @param string|null $unfiltered The uploads path before applying the trace directory filter.
+     * @param-out string $unfiltered
      */
-    public static function resolve(array $context = array()): string {
+    public static function resolve(array $context = array(), ?string &$unfiltered = null): string {
         if ($context !== array()) {
-            return self::resolveThroughFilters($context);
+            $location = self::resolveThroughFilters($context);
+        } else {
+            $key = self::siteKey() . '|' . (self::filtersHaveSettled() ? 'settled' : 'boot');
+            if (!isset(self::$resolved[$key])) {
+                self::$resolved[$key] = self::resolveThroughFilters($context);
+            }
+            $location = self::$resolved[$key];
         }
-        $key = self::siteKey() . '|' . (self::filtersHaveSettled() ? 'settled' : 'boot');
-        if (array_key_exists($key, self::$resolved)) {
-            return self::$resolved[$key];
-        }
-        $directory = self::resolveThroughFilters($context);
-        self::$resolved[$key] = $directory;
-        return $directory;
+        $unfiltered = $location['unfiltered'];
+        return $location['directory'];
     }
 
     /**
@@ -117,9 +120,11 @@ final class ABJ_404_Solution_DiagnosticDirectoryResolver {
 
     /**
      * @param array<string, mixed> $context
+     * @return array{directory: string, unfiltered: string}
      */
-    private static function resolveThroughFilters(array $context): string {
+    private static function resolveThroughFilters(array $context): array {
         $directory = function_exists('abj404_getUploadsDir') ? abj404_getUploadsDir() : '';
+        $uploads = $directory;
         if (function_exists('apply_filters')) {
             $directory = apply_filters('abj404_ajax_trace_directory', $directory, $context);
         }
@@ -127,7 +132,8 @@ final class ABJ_404_Solution_DiagnosticDirectoryResolver {
         // otherwise warn or fatal on the cast. Anything that is not a scalar
         // reads as "no directory", which every caller already handles.
         $directory = is_scalar($directory) ? (string)$directory : '';
-        return $directory === '' ? '' : rtrim($directory, '/\\') . DIRECTORY_SEPARATOR;
+        $directory = $directory === '' ? '' : rtrim($directory, '/\\') . DIRECTORY_SEPARATOR;
+        return array('directory' => $directory, 'unfiltered' => $uploads);
     }
 
     /**

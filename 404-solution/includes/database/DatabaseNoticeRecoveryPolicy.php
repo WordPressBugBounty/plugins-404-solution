@@ -29,6 +29,7 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
         'read_only' => 'hasRecoveredWrite',
         'lock_timeout' => 'hasRecoveredStatement',
         'corrupted_temp_table' => 'hasRecoveredStatement',
+        'corrupted_foreign_table' => 'hasRecoveredStatement',
         'query_quota' => 'hasRecoveredQuota',
         'collation' => 'isLegacyNoticeObsolete',
     );

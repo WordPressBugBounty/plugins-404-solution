@@ -122,7 +122,7 @@ final class ABJ_404_Solution_AdminActionsDependencies {
      */
     public function getPluginUpdateRepo() {
         if ($this->pluginUpdateRepo === null) {
-            $resolved = abj_service('plugin_update_metadata_repository');
+            $resolved = ABJ_404_Solution_ServiceLocator::get('plugin_update_metadata_repository');
             /** @var ABJ_404_Solution_PluginUpdateMetadataRepository $resolved */
             $this->pluginUpdateRepo = $resolved;
         }

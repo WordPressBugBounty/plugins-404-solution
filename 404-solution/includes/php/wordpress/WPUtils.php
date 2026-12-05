@@ -48,9 +48,9 @@ class ABJ_404_Solution_WPUtils {
 			}
 			
 			if ($shouldError) {
-				throw new \Exception("I can't add the action " . $tag .
+				throw new \Exception("I can't add the action " . esc_html($tag) .
 					" because someone has already registered that tag. Here's what the existing action looks like: " .
-					(string)json_encode($wp_filter[$tag], JSON_PRETTY_PRINT));
+					esc_html((string)json_encode($wp_filter[$tag], JSON_PRETTY_PRINT)));
 			}
 		}
 		
@@ -161,12 +161,8 @@ class ABJ_404_Solution_WPUtils {
                 return trim($classOrObject) . '::' . trim($method);
             }
         } elseif ($callable instanceof \Closure) {
-            // It's a Closure (anonymous function). Comparing these reliably is tricky.
-            // Returning a generic placeholder might be sufficient if you don't expect
-            // multiple different closures on the same hook tag.
-            // Alternatively, use spl_object_hash for a unique ID per instance,
-            // but note this hash can change between requests.
-            return 'Closure#' . spl_object_hash($callable);
+            // Compare live Closure instances within this request.
+            return 'Closure#' . spl_object_id($callable);
         }
 
         // Fallback for unexpected types - you might want to log or throw an error here
@@ -331,6 +327,7 @@ class ABJ_404_Solution_WPUtils {
 		if (!is_string($locale) || $locale === '') {
 			return $file;
 		}
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own plugin_locale filter, applied so the translation file follows the locale core would pick for this text domain.
 		$pluginLocale = apply_filters('plugin_locale', $locale, self::TEXT_DOMAIN);
 		if (!is_string($pluginLocale) || $pluginLocale === '' || $pluginLocale === $locale) {
 			return $file;

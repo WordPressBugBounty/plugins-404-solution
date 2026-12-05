@@ -26,7 +26,7 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
     }
 
     /**
-     * @param array{sourceURL: string, table: string, changes: array<string, string|null>, canonicalUrl?: string|null} $context
+     * @param array{sourceURL: string, table: string, changes: array<string, string|null>, canonicalUrl?: string|null, hasRegexScope?: bool} $context
      *   canonicalUrl is the canonical form of sourceURL (the rollup join key); null or absent when the
      *   live table has no canonical_url column, so the column is only written where it exists.
      */
@@ -49,6 +49,10 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
         // (which matches log rows on canonical_url) keeps attributing the OLD url's hits to this redirect.
         if (isset($context['canonicalUrl'])) {
             $updateData['canonical_url'] = $context['canonicalUrl'];
+            $updateFormats[] = '%s';
+        }
+        if ($context['hasRegexScope'] ?? false) {
+            $updateData['regex_scope'] = ABJ_404_Solution_RegexScopeKey::classify($sourceURL);
             $updateFormats[] = '%s';
         }
         if ($startTs !== null) {

@@ -364,15 +364,17 @@ final class ABJ_404_Solution_StrandedRequestLedger {
                 continue;
             }
             $timeline = is_array($account['timeline']) ? $account['timeline'] : array();
+            $frame = $timeline['failure_frame'] ?? null;
+            // A completed beacon only owed a diagnostic acknowledgment. A table
+            // worker left in shutdown can still hold a slot after answering.
+            $answeredPhase = $account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH
+                || ($account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_SHUTDOWN
+                    && is_array($frame) && ($frame['report_only'] ?? false) === true);
             ABJ_404_Solution_AjaxFailureReporter::record(array(
                 'kind' => 'stranded',
                 'action' => $account['action'],
                 'phase' => $account['phase'],
-                // A row left at detach whose own frame proves the response was
-                // produced owes the browser nothing. A row left in shutdown is
-                // a different failure (a worker holding a slot), so it is not.
-                'answered' => $account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH
-                    && ABJ_404_Solution_RequestFailureFrame::provesAnswered($timeline['failure_frame'] ?? null),
+                'answered' => $answeredPhase && ABJ_404_Solution_RequestFailureFrame::provesAnswered($frame),
                 'age_ms' => $account['age_ms_at_reap'],
                 'subpage' => $timeline['subpage'] ?? '',
                 'request_id' => $timeline['rid'] ?? '',
@@ -428,8 +430,9 @@ final class ABJ_404_Solution_StrandedRequestLedger {
     /** @param NativeResult $result */
     private static function requireTransactionResult(array $result, string $message): void {
         if ($result['query_succeeded'] !== true || $result['last_error'] !== '') {
-            throw self::transactionFailure($result['last_error'] !== ''
+            $failure = self::transactionFailure($result['last_error'] !== ''
                 ? $result['last_error'] : $message);
+            throw $failure;
         }
     }
 

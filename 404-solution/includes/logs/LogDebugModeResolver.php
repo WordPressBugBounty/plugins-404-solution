@@ -21,7 +21,7 @@ class ABJ_404_Solution_LogDebugModeResolver {
         // normalize pipeline, which logs on validation failure and re-enters
         // logging -- the 4.3.0 logging<->options OOM. The store reads debug_mode
         // with the raw, non-normalizing, non-logging accessor.
-        $store = abj_service_optional('logging_state_store');
+        $store = ABJ_404_Solution_ServiceLocator::optional('logging_state_store');
         if (is_object($store) && method_exists($store, 'isDebugMode')) {
             return $store->isDebugMode();
         }

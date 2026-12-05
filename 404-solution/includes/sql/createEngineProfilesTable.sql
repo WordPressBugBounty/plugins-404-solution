@@ -8,4 +8,4 @@ CREATE TABLE IF NOT EXISTS `{wp_abj404_engine_profiles}` (
   `status` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `priority_status` (`priority`, `status`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB

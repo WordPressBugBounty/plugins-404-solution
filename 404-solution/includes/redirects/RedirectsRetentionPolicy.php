@@ -142,13 +142,35 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
     }
 
     /**
+     * The redirect statuses the Tools "Purge Entries" action may move to the trash: the four
+     * boxes toolsPurgeForm.html offers (automatic, manual, captured, ignored). Later and regex
+     * rows are never offered, so a request that names one is not the form's request.
+     *
+     * This list is the only owner of that question. purgeSelection() accepts a posted value
+     * only when its text is exactly one of these numbers, and a structural test ties the form
+     * template to the same list.
+     *
+     * @return array<int, int>
+     */
+    public static function purgeableStatuses(): array {
+        return array(ABJ404_STATUS_MANUAL, ABJ404_STATUS_AUTO, ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED);
+    }
+
+    /**
      * Pure purge-type and status selection for redirect purges.
      *
      * Decides invalid_purge_type, no_valid_types, logs_only, or noop ready for
-     * mutation, with the exact redirect_types list the mutation will use.
+     * mutation, with the exact redirect_types list the mutation will use. The
+     * `error` key is empty here: only the mutation that follows can learn that the
+     * database refused it (status purge_failed) or that it spent its time budget
+     * with rows left (status purge_partial).
+     *
+     * A posted value is a status only when its text is exactly one of purgeableStatuses().
+     * Values the form never offers are dropped, never reinterpreted: absint() used to turn
+     * '-1' into 1 and trashed every manual redirect (KD-478).
      *
      * @param array{types: array<int, int|string>, purgeType: string} $request
-     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>}
+     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>, error: string}
      */
     public function purgeSelection(array $request): array {
         $types = isset($request['types']) && is_array($request['types']) ? $request['types'] : array();
@@ -157,6 +179,7 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
             'status' => 'noop',
             'rows_affected' => 0,
             'redirect_types' => array(),
+            'error' => '',
         );
 
         if ($purgeType != 'abj404_logs' && $purgeType != 'abj404_redirects') {
@@ -166,14 +189,13 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
 
         $redirectTypes = array();
         foreach ($types as $aType) {
-            // A malformed selection must not fabricate status 0 through absint.
-            // Keep the existing signed-integer handling for valid selections.
-            if (ABJ_404_Solution_ExactInteger::read($aType, -PHP_INT_MAX) === null) {
+            $status = ABJ_404_Solution_ExactInteger::read($aType, 0);
+            // Compare the text as well: read() accepts '+1' and '01', which are not what the form posts.
+            if ($status === null || (string)$status !== (string)$aType
+                    || !in_array($status, self::purgeableStatuses(), true)) {
                 continue;
             }
-            if (('' . $aType != ABJ404_TYPE_HOME) && ('' . $aType != ABJ404_TYPE_404_DISPLAYED)) {
-                array_push($redirectTypes, absint($aType));
-            }
+            $redirectTypes[] = $status;
         }
 
         if (empty($redirectTypes)) {
@@ -181,10 +203,8 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
             return $result;
         }
 
-        array_push($redirectTypes, 0);
-
-        $redirectTypes = array_map('absint', $redirectTypes);
-        $result['redirect_types'] = $redirectTypes;
+        $redirectTypes[] = 0;
+        $result['redirect_types'] = array_values(array_unique($redirectTypes));
 
         if ($purgeType == 'abj404_logs') {
             $result['status'] = 'logs_only';

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -247,7 +249,7 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
     }
 
     /**
-     * Land the same record in the system-temp fallback before WordPress path
+     * Land the same record in the boot-precomputed sink before WordPress path
      * resolution can dispatch an `all` callback or inspect a hook registry.
      *
      * @param array<string, mixed> $fields
@@ -264,13 +266,13 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
         $record = array_merge(
             $fields,
             ABJ_404_Solution_CheckpointRecordFactory::frequent(array(
-                'ts' => function_exists('abj_clock') ? abj_clock()->nowFloat() : null,
+                'ts' => class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null,
                 'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
                 'request_id' => $this->requestId,
                 'event' => $event,
                 'checkpoint_id' => 'hil-' . $operationId . '-'
                     . $this->recordSequence,
-                'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+                'pid' => PhpRuntime::processId(),
             ))
         );
         $result = ABJ_404_Solution_CheckpointIntentStore::append($record);

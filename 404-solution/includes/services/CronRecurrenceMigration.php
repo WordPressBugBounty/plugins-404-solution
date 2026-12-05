@@ -66,7 +66,7 @@ class ABJ_404_Solution_CronRecurrenceMigration {
      */
     public function ensureDailyRecurrence(string $hook, int $delaySeconds = 0, array $args = array()): bool {
         $lockKey = 'cron-recurrence-' . hash('sha256', serialize(array($hook, array_values($args))));
-        $synchronizer = abj_service('sync_utils');
+        $synchronizer = ABJ_404_Solution_ServiceLocator::get('sync_utils');
         $owner = $synchronizer->synchronizerAcquireLockTry($lockKey);
         if ($owner === '') {
             if ($this->logger !== null && method_exists($this->logger, 'debugMessage')) {

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -217,15 +219,15 @@ class ABJ_404_Solution_SystemPage {
      * @return void
      */
     public function handleSystemPageDeleted(): void {
-        $logic = abj_service('plugin_logic');
-        $options = abj_service('options_repository')->getOptions(true);
+        $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (!isset($options['dest404_behavior']) || $options['dest404_behavior'] !== 'suggest') {
             return;
         }
         // Corrected only while the stored behavior is still 'suggest': a behavior
         // another request has chosen since this request read its settings stays.
-        $result = abj_service('options_repository')->updateStoredOptions(
+        $result = ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(
             array(
                 'dest404_behavior' => 'theme_default',
                 'dest404page' => '0|' . ABJ404_TYPE_404_DISPLAYED,
@@ -244,8 +246,8 @@ class ABJ_404_Solution_SystemPage {
      * @return void
      */
     public function verifySystemPageOnRequest(): void {
-        $logic = abj_service('plugin_logic');
-        $options = abj_service('options_repository')->getOptions(true);
+        $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (!isset($options['dest404_behavior']) || $options['dest404_behavior'] !== 'suggest') {
             return;
@@ -277,7 +279,8 @@ class ABJ_404_Solution_SystemPage {
      * @return void
      */
     public static function handleRecreateAction(): void {
-        if (!isset($_GET['abj404_recreate_system_page'])) {
+        $query = RequestInput::query();
+        if (!$query->has('abj404_recreate_system_page')) {
             return;
         }
 
@@ -285,10 +288,7 @@ class ABJ_404_Solution_SystemPage {
             return;
         }
 
-        if (!wp_verify_nonce(
-            ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => '_wpnonce')),
-            'abj404_recreate_system_page'
-        )) {
+        if (!wp_verify_nonce($query->line('_wpnonce') ?? '', 'abj404_recreate_system_page')) {
             return;
         }
 
@@ -296,8 +296,8 @@ class ABJ_404_Solution_SystemPage {
         $pageId = $instance->createSystemPage();
 
         if ($pageId > 0) {
-            $logic = abj_service('plugin_logic');
-            abj_service('options_repository')->updateStoredOptions(array(
+            $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+            ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(array(
                 'dest404_behavior' => 'suggest',
                 'dest404page' => $pageId . '|' . ABJ404_TYPE_POST,
             ));

@@ -28,10 +28,15 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
             }
         }
         if (count($failures) === 1) {
-            throw $failures[0]['throwable'];
+            // The one failure is rethrown as it was raised; its text was built where it failed.
+            $only = $failures[0]['throwable'];
+            throw $only;
         }
         if (count($failures) > 1) {
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            // Built before the throw: it chains the first failure as its previous exception, which the sniff cannot
+            // read as escaped, and its message carries that failure's own text, which stays unescaped so callers that
+            // read it see what the step reported (docs/exception-escaping.md, rule 3).
+            $aggregate = new ABJ_404_Solution_ViewQueryFailureException(
                 self::aggregateMessage($failures[0]),
                 array(
                     'code' => 'REDIRECT_MUTATION_COMPLETION_FAILED',
@@ -48,6 +53,7 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
                 ),
                 $failures[0]['throwable']
             );
+            throw $aggregate;
         }
     }
 
@@ -125,7 +131,7 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
                 throw new InvalidArgumentException('Redirect mutation completion step names must be non-empty strings.');
             }
             if (!is_callable($step)) {
-                throw new InvalidArgumentException('Redirect mutation completion step is not callable: ' . $name);
+                throw new InvalidArgumentException('Redirect mutation completion step is not callable: ' . esc_html($name));
             }
         }
     }

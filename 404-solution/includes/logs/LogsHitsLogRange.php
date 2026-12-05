@@ -20,7 +20,7 @@ final class ABJ_404_Solution_LogsHitsLogRange {
     }
 
     /**
-     * @param callable(string,array<string,mixed>):array<string,mixed> $run Executes one statement and returns its result.
+     * @param callable(string,array{query_params:array{int,int,int}}):array<string,mixed> $run Executes one statement.
      * @param string $source The `abj404:src=` tag identifying the caller in query logs.
      * @return int The id of the last of the next `limit` log rows within [start, max], or 0 when there are none.
      */

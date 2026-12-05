@@ -1,0 +1,104 @@
+<?php
+/** Validate the plugin's database job configuration without invoking its callbacks. */
+
+declare(strict_types=1);
+
+namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
+
+/** @internal */
+final class DatabaseSection
+{
+    /** The read execution default, also used as the shared metadata wait limit. */
+    public const DEFAULT_SAFETY_NET_SECONDS = 20;
+
+    /** @var list<string> */
+    public array $ownedTables;
+    public string $tablePrefix;
+    public string $stateKey;
+    public ?int $safetyNetSeconds;
+    /** @var array<string, callable(DatabaseError): bool> */
+    public array $recover;
+    public array $notices;
+
+    /** Validate and retain the database section of runtime-config.php. */
+    public function __construct(array $config, string $tablePrefix)
+    {
+        self::keys($config, ['ownedTables', 'stateKey', 'notices'], ['safetyNetSeconds', 'recover'], 'database');
+        $prefixes = $config['ownedTables'];
+        if (!is_array($prefixes) || array_values($prefixes) !== $prefixes) {
+            self::invalid('ownedTables', 'Supply a list of table prefixes.');
+        }
+        foreach ($prefixes as $prefix) {
+            if (!is_string($prefix) || preg_match('/^[A-Za-z0-9_]+$/D', $prefix) !== 1) {
+                self::invalid('ownedTables', 'Use nonempty prefixes of letters, digits and underscores.');
+            }
+        }
+        $stateKey = $config['stateKey'];
+        if (!is_string($stateKey) || preg_match('/^[a-z0-9_]{1,40}$/D', $stateKey) !== 1) {
+            self::invalid('stateKey', 'Use 1 to 40 lowercase letters, digits or underscores.');
+        }
+        $timeout = array_key_exists('safetyNetSeconds', $config) ? $config['safetyNetSeconds'] : self::DEFAULT_SAFETY_NET_SECONDS;
+        if ($timeout !== null && !StatementOptions::validSeconds($timeout)) {
+            self::invalid('safetyNetSeconds', 'Supply positive whole seconds or null.');
+        }
+        $this->ownedTables = $prefixes;
+        $this->tablePrefix = $tablePrefix;
+        $this->stateKey = $stateKey;
+        $this->safetyNetSeconds = $timeout;
+        $this->recover = self::recovery(array_key_exists('recover', $config) ? $config['recover'] : []);
+        $this->notices = self::notices($config['notices']);
+    }
+
+    /** Report a malformed string after the render-time callback runs. */
+    public static function invalid(string $key, string $hint): void
+    {
+        throw new ConfigError('CONFIG_INVALID_VALUE', \esc_html('database.' . $key), 'Database configuration value is invalid.', \esc_html($hint));
+    }
+
+    private static function keys(array $values, array $required, array $optional, string $path): void
+    {
+        foreach (array_diff_key($values, array_flip(array_merge($required, $optional))) as $key => $value) {
+            throw new ConfigError('CONFIG_UNKNOWN_KEY', \esc_html($path . '.' . $key), 'Database configuration key is unrecognized.', 'Remove the key.');
+        }
+        foreach ($required as $key) {
+            if (!array_key_exists($key, $values)) {
+                throw new ConfigError('CONFIG_MISSING_KEY', \esc_html($path . '.' . $key), 'Database configuration key is missing.', 'Supply the required key.');
+            }
+        }
+    }
+
+    /** @param mixed $value @return array<string, callable(DatabaseError): bool> */
+    private static function recovery($value): array
+    {
+        if (!is_array($value)) {
+            self::invalid('recover', 'Supply a map of recovery callables.');
+        }
+        foreach ($value as $kind => $callback) {
+            if (!in_array($kind, [DatabaseError::MISSING_TABLE, DatabaseError::DISK_FULL, DatabaseError::COLLATION_MISMATCH], true)
+                || !is_callable($callback)) {
+                self::invalid('recover.' . $kind, 'Supply a callable for missing_table, disk_full or collation_mismatch.');
+            }
+        }
+        return $value;
+    }
+
+    /** @param mixed $value */
+    private static function notices($value): array
+    {
+        if (!is_array($value)) {
+            self::invalid('notices', 'Supply a notice configuration array.');
+        }
+        self::keys($value, ['screen', 'capability', 'strings'], [], 'database.notices');
+        foreach (['screen', 'strings'] as $name) {
+            if (!is_callable($value[$name])) {
+                self::invalid('notices.' . $name, 'Supply a callable.');
+            }
+        }
+        if (!is_string($value['capability']) || trim($value['capability']) === '') {
+            self::invalid('notices.capability', 'Supply a nonempty capability name.');
+        }
+        return $value;
+    }
+}

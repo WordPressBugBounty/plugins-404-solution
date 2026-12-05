@@ -16,7 +16,7 @@ require_once __DIR__ . '/CrashBeaconStore.php';
  * Because this runs with memory plentiful, it does the work the capture path
  * could not: full canonical PII normalization of the signature, cooldown
  * bookkeeping, and transport. Collaborators are injected as callables so the
- * behavior is unit-testable without mocking the static FeedbackTransport facade.
+ * behavior is unit-testable without replacing the configured outbox.
  *
  * Wire contract: the crash marker rides the EXISTING, already-versioned
  * error_signature field as a machine-stable, versioned prefix
@@ -51,9 +51,9 @@ class ABJ_404_Solution_CrashBeaconReporter {
     /**
      * @param ABJ_404_Solution_CrashBeaconStore $store
      * @param callable|null $normalizer     fn(string $message): string. Default: canonical normalizeErrorSignature.
-     * @param callable|null $payloadBuilder fn(string $type, array $extra): array. Default: FeedbackTransport::buildPayload.
-     * @param callable|null $sender         fn(array $payload, string $type): bool. Default: FeedbackTransport::sendNow.
-     * @param callable|null $clock          fn(): int epoch seconds. Default: abj_clock()->now().
+     * @param callable|null $payloadBuilder fn(string $type, array $extra): array. Default: FeedbackPayloadBuilder::build.
+     * @param callable|null $sender         fn(array $payload, string $type): bool. Default: gated outbox enqueue.
+     * @param callable|null $clock          fn(): int epoch seconds. Default: ABJ_404_Solution_ServiceLocator::clock()->now().
      */
     public function __construct(
         ABJ_404_Solution_CrashBeaconStore $store,
@@ -67,14 +67,40 @@ class ABJ_404_Solution_CrashBeaconReporter {
             return (new ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures())->normalizeErrorSignature($message);
         };
         $this->payloadBuilder = is_callable($payloadBuilder) ? $payloadBuilder : function (string $type, array $extra): array {
-            return ABJ_404_Solution_FeedbackTransport::buildPayload($type, $extra);
+            return ABJ_404_Solution_FeedbackPayloadBuilder::build($type, $extra);
         };
         $this->sender = is_callable($sender) ? $sender : function (array $payload, string $type): bool {
-            return ABJ_404_Solution_FeedbackTransport::sendNow($payload, $type);
+            return ABJ_404_Solution_FeedbackSubmitter::enqueueError($payload);
         };
         $this->clock = is_callable($clock) ? $clock : function (): int {
-            return abj_clock()->now();
+            return ABJ_404_Solution_ServiceLocator::clock()->now();
         };
+    }
+
+    /** Claim the on-disk beacon before enqueueing it from maintenance. */
+    public static function drainCurrentSite(): bool {
+        $store = ABJ_404_Solution_CrashBeaconStore::forCurrentSite();
+        if (!$store->exists()) {
+            return false;
+        }
+        $key = ABJ_404_Solution_LegacyFileLocations::LOCK_KEY;
+        try {
+            $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
+            $owner = $sync->synchronizerAcquireLockTry($key);
+            if ($owner === '') {
+                return false;
+            }
+            try {
+                return (new self($store))->drainAndReport();
+            } finally {
+                $sync->synchronizerReleaseLock($owner, $key);
+            }
+        } catch (Throwable $error) {
+            ABJ_404_Solution_FeedbackTransportLog::log(
+                'warn', 'Crash beacon drain failed (' . get_class($error) . ' code ' . $error->getCode() . ').'
+            );
+            return false;
+        }
     }
 
     /**
@@ -118,8 +144,8 @@ class ABJ_404_Solution_CrashBeaconReporter {
                 return false;
             }
 
-            $signature = $this->buildSignature($beacon);
-            $excerpt = $signature;
+            $reportText = $this->buildReportText($beacon);
+            $excerpt = $reportText['excerpt'];
             $frame = $beacon->failureFrame();
             if ($frame !== null) {
                 $excerpt .= "\n" . json_encode(array('abj404_original_requests' => array(
@@ -127,7 +153,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
                     'collector_runtime' => ABJ_404_Solution_RequestFailureFrame::runtimeIdentity())));
             }
             $extra = array(
-                'error_signature' => $signature,
+                'error_signature' => $reportText['signature'],
                 'previously_sent_line' => 0,
                 'debug_log_evidence' => array(
                     'schema_version' => 1,
@@ -168,19 +194,31 @@ class ABJ_404_Solution_CrashBeaconReporter {
     }
 
     /**
-     * Machine-stable, versioned signature. The marker is placed first; the
-     * description is fully normalized (paths -> basename, digits -> N, hex ->
-     * 0xN) before it goes on the wire.
+     * Build the canonical signature and restore a safe plugin-relative file
+     * token in the diagnostic excerpt. Both use the normalized message.
      *
      * @param ABJ_404_Solution_CrashBeacon $beacon
-     * @return string
+     * @return array{signature: string, excerpt: string}
      */
-    private function buildSignature(ABJ_404_Solution_CrashBeacon $beacon): string {
+    private function buildReportText(ABJ_404_Solution_CrashBeacon $beacon): array {
         $marker = '[abj404-crash-beacon:v1 plugin=' . $beacon->pluginVersion() . '] ';
-        $description = 'type=' . $beacon->errorType() . ' '
-            . $beacon->relativeFile() . ':' . $beacon->line() . ' ' . $beacon->message();
+        $file = str_replace('\\', '/', $beacon->relativeFile());
+        $basename = basename($file);
+        $segment = '[A-Za-z0-9_-][A-Za-z0-9_.-]*';
+        if (preg_match('#\A' . $segment . '\z#', $basename) !== 1) {
+            $basename = '';
+        }
+        $description = 'type=' . $beacon->errorType() . ' ' . $basename . ':' . $beacon->line() . ' ' . $beacon->message();
         $normalized = (string) call_user_func($this->normalizer, $description);
-        return $marker . $normalized;
+
+        $excerpt = $normalized;
+        if (preg_match('#\A(?:' . $segment . '/)+' . $segment . '\z#', $file) === 1) {
+            // The canonical normalizer can fold long type or line numbers to N.
+            // Replace only the file token in the leading location.
+            $excerpt = preg_replace('/\Atype=-?(?:\d+|N) \K[^ :]+(?=:-?(?:\d+|N)(?: |\z))/', $file, $normalized)
+                ?? $normalized;
+        }
+        return array('signature' => $marker . $normalized, 'excerpt' => $marker . $excerpt);
     }
 
     /** @return int epoch seconds */

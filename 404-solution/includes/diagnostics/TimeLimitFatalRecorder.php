@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -33,9 +36,9 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
     public static function record(array $breakdown): void {
         self::writeErrorLog(ABJ_404_Solution_TimeLimitReportRenderer::logLine($breakdown));
         try {
-            $uri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+            $uri = RequestInput::server()->literal('REQUEST_URI') ?? '';
             $path = parse_url($uri, PHP_URL_PATH);
-            $now = abj_clock()->now();
+            $now = ABJ_404_Solution_ServiceLocator::clock()->now();
             ABJ_404_Solution_TimeLimitFatalStore::record($breakdown, is_string($path) ? $path : '', $now);
             // A request that was not timed callback by callback cannot name
             // the slow callback: time callbacks on a sample of the next
@@ -77,13 +80,12 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
      * @return void
      */
     public static function recordSlowCallbacksAtShutdown(): void {
-        $error = error_get_last();
-        if (is_array($error) && strpos($error['message'], 'Maximum execution time of') === 0) {
+        if (ABJ_404_Solution_TimeLimitEvidence::parseFatal(ABJ_404_Solution_SharedCapture::fatal()) !== null) {
             return;
         }
         try {
             $slow = ABJ_404_Solution_TimeLimitEvidence::slowCallbacks(ABJ_404_Solution_CodeOwnerResolver::forCurrentSite());
-            ABJ_404_Solution_TimeLimitFatalStore::recordSlowCallbacks($slow, abj_clock()->now());
+            ABJ_404_Solution_TimeLimitFatalStore::recordSlowCallbacks($slow, ABJ_404_Solution_ServiceLocator::clock()->now());
         } catch (Throwable $e) {
             abj404_logPhpFallback('fatal-handler-fallback',
                 'slow-callback record failed (' . get_class($e) . ' ' . $e->getCode() . '): ' . $e->getMessage());
@@ -131,6 +133,6 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
             call_user_func(self::$errorLogWriter, $line);
             return;
         }
-        ABJ_404_Solution_PhpRuntimeCapabilityAdapter::writeErrorLog($line);
+        PhpRuntime::writeErrorLog($line);
     }
 }

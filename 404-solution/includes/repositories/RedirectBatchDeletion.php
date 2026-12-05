@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
  * Bounded redirect deletion with the same cache and status-count coherence as
  * the individual redirect write path.
  *
- * @phpstan-type BatchLimits array{batch_size:int,max_batches:int,timeout:int|null}
+ * @phpstan-type BatchLimits array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
  * @phpstan-type BatchOperation array{
  *   query:string,
  *   log_row:callable(array<string,mixed>):void,
@@ -46,7 +46,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
      * as RedirectWriteService::deleteRedirect().
      * @param string $query A cleanup SELECT whose rows include a numeric id.
      * @param callable(array<string,mixed>):void $logRow
-     * @param array{batch_size:int,max_batches:int,timeout:int|null} $limits
+     * @param BatchLimits $limits
      */
     public function deleteMatches(string $query, callable $logRow, array $limits): int {
         $handled = 0;
@@ -111,11 +111,13 @@ class ABJ_404_Solution_RedirectBatchDeletion {
         }
 
         $idList = implode(',', array_map('intval', $ids));
+        // $where names the batch for the count snapshot and sync; the DELETE spells the same key list itself, so
+        // the bound on the write (one LIMIT-sized batch of ids) is visible where the statement is built.
         $where = 'id IN (' . $idList . ')';
         $before = $counts->snapshot($where);
         $storedRead = $this->redirectsRepo->readRedirectsByIDs($ids);
         $deleted = $this->querySession->query(
-            'DELETE FROM {wp_abj404_redirects} WHERE ' . $where . ' AND (' . $ownershipPredicate . ')',
+            'DELETE FROM {wp_abj404_redirects} WHERE id IN (' . $idList . ') AND (' . $ownershipPredicate . ')',
             array('log_errors' => true),
             'redirect cleanup DELETE'
         );
@@ -155,9 +157,22 @@ class ABJ_404_Solution_RedirectBatchDeletion {
             ABJ_404_Solution_StatusCountsMutationSync $counts): void {
         ABJ_404_Solution_RedirectMutationCompletion::complete(array(
             'status-count-invalidation' => static function (): void {
-                abj_service('view_read_service')->invalidateStatusCountsCache();
+                ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
             },
             'regex-cache' => function (): void { $this->redirectsRepo->clearRegexRedirectsCache(); },
+            // Conditions leave with their redirects. A failed sweep is recorded as this cleanup's failure (the
+            // deletion itself committed) and the next deletion's sweep removes what it missed.
+            'orphaned-conditions' => function (): void {
+                // KD-567: a request that booted on 4.4.2 can hold that release's repository, which has no sweep; the
+                // next deletion's sweep removes what this one skips. Delete with 4.4.2 update support.
+                if (!method_exists($this->redirectsRepo, 'deleteOrphanedConditions')) {
+                    return;
+                }
+                $error = $this->redirectsRepo->deleteOrphanedConditions();
+                if ($error !== '') {
+                    $this->querySession->noteFailure('orphaned redirect conditions cleanup: ' . $error);
+                }
+            },
             'count-sync' => function () use ($counts, $before, $where): void {
                 $counts->syncSince($before, $where);
             },
@@ -182,7 +197,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
             for ($cause = $completionFailure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
                 $causeChain[] = get_class($cause) . ' (code ' . (string)$cause->getCode() . '): ' . $cause->getMessage();
             }
-            abj_service('logging')->warnCaught(
+            ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught(
                 'RedirectBatchDeletion: conservative completion failed after an uncertain DELETE; '
                     . 'the primary SQL failure remains authoritative. Secondary cause chain: '
                     . implode(' <- ', $causeChain),

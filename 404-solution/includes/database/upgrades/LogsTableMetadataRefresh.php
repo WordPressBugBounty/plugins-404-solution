@@ -18,19 +18,18 @@ if (!defined('ABSPATH')) {
  * Every failure is described from the server's own answer (timeout, native
  * error, status rows) and logged as a warning: a refused or slow ANALYZE is a
  * hosting condition the plugin degrades past, never an error report.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 final class ABJ_404_Solution_LogsTableMetadataRefresh {
 
-    private const QUERY_TIMEOUT_SECONDS = 5;
-
-    /** @var callable(string, array<string,mixed>): array<string,mixed> */
+    /** @var callable(string, QueryOptions): array<string,mixed> */
     private $runQuery;
 
     /** @var ABJ_404_Solution_Logging */
     private $logger;
 
     /**
-     * @param callable(string, array<string,mixed>): array<string,mixed> $runQuery The database
+     * @param callable(string, QueryOptions): array<string,mixed> $runQuery The database
      *        boundary, normally ABJ_404_Solution_DatabaseCore::queryAndGetResults.
      * @param ABJ_404_Solution_Logging $logger Receives the warnings.
      */
@@ -83,7 +82,7 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
             return null;
         }
         if ($timedOut) {
-            return 'timed out after ' . self::QUERY_TIMEOUT_SECONDS . 's';
+            return $lastError !== '' ? $lastError : 'timed out at the database';
         }
         if ($lastError !== '') {
             return $lastError;
@@ -161,7 +160,8 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
     /** @param array<string,mixed> $result */
     private function estimateFailureDetail(array $result): string {
         if (!empty($result['timed_out'])) {
-            return 'query timed out after ' . self::QUERY_TIMEOUT_SECONDS . 's';
+            $lastError = self::trimmedText($result['last_error'] ?? null);
+            return $lastError !== '' ? $lastError : 'query timed out at the database';
         }
         $lastError = self::trimmedText($result['last_error'] ?? null);
         if ($lastError !== '') { return 'native error: ' . $lastError; }
@@ -183,7 +183,9 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
     private function query(string $sql): array {
         return ($this->runQuery)(
             $sql,
-            array('timeout' => self::QUERY_TIMEOUT_SECONDS, 'log_errors' => false)
+            // The read addresses one table and ANALYZE is one server operation.
+            // A failure holds schema insurance without accepting guessed metadata.
+            array('timeout' => ABJ_404_Solution_StatementTimeout::safetyNet(), 'log_errors' => false)
         );
     }
 

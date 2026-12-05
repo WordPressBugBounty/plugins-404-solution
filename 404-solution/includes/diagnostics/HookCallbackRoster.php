@@ -15,9 +15,8 @@ if (!defined('ABSPATH')) {
  *
  *   1. ORDER. The table is not sorted, so reading it walks callbacks in
  *      insertion order rather than the order WordPress will dispatch them.
- *   2. IDENTITY. WordPress's own registry key is `spl_object_hash($object) .
- *      $method` for an object callback, so it is a different string on every
- *      request; the resolved callable, meanwhile, reads `Closure` for anything a
+ *   2. IDENTITY. WordPress builds an object callback's registry key from its
+ *      request-local object identity. The resolved callable reads `Closure` for anything a
  *      profiler or an APM agent has wrapped. Either one alone lies. Both are
  *      kept, so a caller can tell "removed" from "wrapped".
  *   3. OWNERSHIP. "Which plugin put this here" is the question a hook roster
@@ -104,8 +103,7 @@ final class ABJ_404_Solution_HookCallbackRoster {
      * to. `{"callback":"Closure","registered_as":"redirect_canonical"}` is a
      * complete account of a profiler-wrapped core callback, where either half
      * alone is misleading. Volatile keys are dropped rather than reported --
-     * WordPress builds an object callback's key from spl_object_hash(), which
-     * would say nothing to a reader and differ on every request.
+     * an object callback's key uses a request-local identity of no use to a reader.
      *
      * @param array<int, array{priority: int, index: string, callback: string, function: mixed}> $entries
      * @param int $limit how many entries to describe, from the front (earliest
@@ -156,7 +154,7 @@ final class ABJ_404_Solution_HookCallbackRoster {
             return $hook;
         }
         throw new UnexpectedValueException(
-            'Malformed WordPress hook registry entry for hook ' . $hookName . '.'
+            'Malformed WordPress hook registry entry for hook ' . \esc_html($hookName) . '.'
         );
     }
 
@@ -178,15 +176,15 @@ final class ABJ_404_Solution_HookCallbackRoster {
             if ((!is_int($priority) && preg_match('/^-?[0-9]+$/', $priority) !== 1)
                     || !is_array($atPriority)) {
                 throw new UnexpectedValueException(
-                    'Malformed WordPress hook callback priority bucket: ' . (string)$priority . '.'
+                    'Malformed WordPress hook callback priority bucket: ' . \esc_html((string)$priority) . '.'
                 );
             }
             foreach ($atPriority as $index => $entry) {
                 if (!is_array($entry) || !array_key_exists('function', $entry)
                         || !self::isDescribableCallable($entry['function'])) {
                     throw new UnexpectedValueException(
-                        'Malformed WordPress hook callback entry at priority ' . (string)$priority
-                        . ' with registry key ' . (string)$index . '.'
+                        'Malformed WordPress hook callback entry at priority ' . \esc_html((string)$priority)
+                        . ' with registry key ' . \esc_html((string)$index) . '.'
                     );
                 }
                 $function = $entry['function'];
@@ -227,8 +225,7 @@ final class ABJ_404_Solution_HookCallbackRoster {
 
     /**
      * Whether a registry key is worth reporting: a plain function name or a
-     * `Class::method` pair, rather than the spl_object_hash-prefixed key
-     * WordPress builds for an object callback.
+     * `Class::method` pair. WordPress object callback keys use request-local identities.
      */
     private static function isStableIndex(string $index): bool {
         return preg_match('/^[A-Za-z_\\\\][A-Za-z0-9_\\\\]*(::[A-Za-z_][A-Za-z0-9_]*)?$/', $index) === 1;
@@ -280,7 +277,10 @@ final class ABJ_404_Solution_HookCallbackRoster {
      */
     private static function sourceFileOf($function): string {
         if (is_string($function) && strpos($function, '::') !== false) {
-            return (string)(new ReflectionMethod($function))->getFileName();
+            // Two arguments, not the "Class::method" string: the one-argument form is deprecated from PHP 8.4
+            // and createFromMethodName() is missing before 8.3.
+            list($class, $method) = explode('::', $function, 2);
+            return (string)(new ReflectionMethod($class, $method))->getFileName();
         }
         if (is_string($function)) {
             return function_exists($function)

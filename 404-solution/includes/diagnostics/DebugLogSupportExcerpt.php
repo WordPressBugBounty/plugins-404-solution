@@ -7,13 +7,9 @@ if (!defined('ABSPATH')) {
 /**
  * Collects the support-request view of a debug log while the reader streams it.
  *
- * Fed one physical chunk at a time by ABJ_404_Solution_DebugLogReader, it keeps
- * two bounded windows: the most recent reportable (ERROR) and (WARN) entries,
- * each with its continuation lines, and the last few raw lines. It owns only
- * that state machine; where an entry ends and how large it may grow is
- * ABJ_404_Solution_DebugLogEntryFormat's, and opening or reading the file is
- * the reader's. The dependency is one-directional: the reader drives this
- * collector and this collector never calls back into it.
+ * The reader supplies projected text and entry boundaries. The collector
+ * keeps the most recent reportable ERROR and WARN entries as line lists,
+ * and the last few display lines as context.
  */
 final class ABJ_404_Solution_DebugLogSupportExcerpt {
 
@@ -46,10 +42,10 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
      *
      * @param int $physicalLine 1-based number of the physical line this chunk is part of.
      */
-    public function feed(string $line, int $physicalLine, bool $isFirstChunkOfPhysicalLine): void {
+    public function feed(string $line, int $physicalLine, bool $reportable, bool $continuesEntry): void {
         $this->rememberRecentLine($line);
 
-        if ($this->isReportableWarningOrError($line)
+        if ($reportable
             && $this->lastReportablePhysicalLine !== $physicalLine
         ) {
             if ($this->collectingEntry) {
@@ -57,7 +53,7 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
             }
             $this->currentEntryTruncated = false;
             $this->currentEntry = array(
-                ABJ_404_Solution_DebugLogEntryFormat::boundedLine($line, $this->currentEntryTruncated)
+                ABJ_404_Solution_LegacyLogLine::boundedLine($line, $this->currentEntryTruncated)
             );
             $this->currentEntryBytes = strlen($this->currentEntry[0]);
             $this->collectingEntry = true;
@@ -66,9 +62,9 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
         }
 
         if ($this->collectingEntry
-            && ABJ_404_Solution_DebugLogEntryFormat::isContinuation($line, $isFirstChunkOfPhysicalLine)
+            && $continuesEntry
         ) {
-            ABJ_404_Solution_DebugLogEntryFormat::appendToLines(
+            self::appendToLines(
                 $this->currentEntry,
                 $this->currentEntryBytes,
                 $this->currentEntryTruncated,
@@ -101,10 +97,10 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
 
     private function rememberRecentLine(string $line): void {
         $truncated = false;
-        $bounded = ABJ_404_Solution_DebugLogEntryFormat::boundedLine($line, $truncated);
+        $bounded = ABJ_404_Solution_LegacyLogLine::boundedLine($line, $truncated);
         $this->recentLines[] = $bounded;
         $this->recentBytes += strlen($bounded);
-        while ($this->recentBytes > ABJ_404_Solution_DebugLogEntryFormat::REPORT_EVIDENCE_MAX_BYTES
+        while ($this->recentBytes > ABJ_404_Solution_LegacyLogLine::REPORT_EVIDENCE_MAX_BYTES
             || count($this->recentLines) > 20
         ) {
             $removed = array_shift($this->recentLines);
@@ -112,13 +108,6 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
                 $this->recentBytes -= strlen($removed);
             }
         }
-    }
-
-    private function isReportableWarningOrError(string $line): bool {
-        $hasError = stripos($line, '(ERROR)') !== false;
-        $hasWarn = stripos($line, '(WARN)') !== false;
-        $isDeleteError = stripos($line, 'SQL query error: DELETE command denied to user') !== false;
-        return ($hasError || $hasWarn) && !$isDeleteError;
     }
 
     private function storeCurrentEntry(): void {
@@ -132,5 +121,66 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
         $this->currentEntry = array();
         $this->currentEntryBytes = 0;
         $this->currentEntryTruncated = false;
+    }
+
+    /**
+     * Append one continuation chunk to an entry held as a list of lines.
+     *
+     * @param array<int, string> $entry
+     * @param int $entryBytes Running byte count of $entry, kept in step.
+     * @param bool $truncated Set to true once the entry reaches its byte budget.
+     */
+    private static function appendToLines(
+        array &$entry,
+        int &$entryBytes,
+        bool &$truncated,
+        string $line
+    ): void {
+        if ($truncated) {
+            return;
+        }
+        if ($entryBytes >= ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES) {
+            self::markLinesTruncated($entry, $entryBytes, $truncated);
+            return;
+        }
+        $available = ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - $entryBytes;
+        if (strlen($line) <= $available) {
+            $entry[] = $line;
+            $entryBytes += strlen($line);
+            return;
+        }
+        self::markLinesTruncated($entry, $entryBytes, $truncated);
+    }
+
+    /** @param array<int, string> $entry */
+    private static function markLinesTruncated(array &$entry, int &$entryBytes, bool &$truncated): void {
+        if ($truncated) {
+            return;
+        }
+        $targetBytes = max(0, ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - strlen(ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER));
+        $excessBytes = max(0, $entryBytes - $targetBytes);
+        while ($excessBytes > 0 && $entry !== array()) {
+            $lastKey = array_key_last($entry);
+            $last = (string)$entry[$lastKey];
+            $lastBytes = strlen($last);
+            if ($lastBytes <= $excessBytes) {
+                array_pop($entry);
+                $entryBytes -= $lastBytes;
+                $excessBytes -= $lastBytes;
+                continue;
+            }
+            $retainedBytes = $lastBytes - $excessBytes;
+            $entry[$lastKey] = (string)substr($last, 0, $retainedBytes);
+            $entryBytes -= $excessBytes;
+            $excessBytes = 0;
+        }
+        if ($entry === array()) {
+            $entry[] = ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER;
+        } else {
+            $lastKey = array_key_last($entry);
+            $entry[$lastKey] .= ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER;
+        }
+        $entryBytes += strlen(ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER);
+        $truncated = true;
     }
 }

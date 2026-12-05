@@ -90,8 +90,7 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
         }
 
         $tpl = $this->loadTemplate('gscConfiguredNotConnectedCustom.html');
-        // allow-em-dash: preserving existing translated admin status label during renderer extraction.
-        $statusLabel = esc_html__('Credentials saved — authorization required', '404-solution');
+        $statusLabel = esc_html__('Credentials saved, authorization required', '404-solution');
         return strtr($tpl, [
             '{status_label}'    => $statusLabel,
             '{auth_prompt}'     => esc_html__('Click the button below to authorize access to your Search Console data.', '404-solution'),
@@ -110,9 +109,10 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
     private function renderCustomCredentialsForm(): string {
         $callbackUrl = $this->oauthStore->getCallbackUrl();
         $s           = $this->oauthStore->getSettings();
-        $copiedLabel = esc_js(__('Copied!', '404-solution'));
+        $copiedLabel = esc_attr__('Copied!', '404-solution');
 
         $stepCreateProject = sprintf(
+            /* translators: %s: a link to the Google Cloud Console. */
             esc_html__('Create a project in %s.', '404-solution'),
             '<a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a>'
         );

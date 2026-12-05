@@ -32,8 +32,8 @@ if (!defined('ABSPATH')) {
  *
  * Pure presentation policy: no business decisions, no data store access.
  *
- * @see scripts/lint/lint-wp-version-compat.php which fails the build on any
- *      shipped call to a core function newer than the declared floor.
+ * @see scripts/lint/lint-wordpress.sh for checks on unguarded calls to core
+ *      functions newer than the declared floor.
  */
 final class ABJ_404_Solution_SiteLocalTimestamp {
 
@@ -88,8 +88,8 @@ final class ABJ_404_Solution_SiteLocalTimestamp {
             // enough that resolving a DateTimeZone throws at all. Rendering
             // in UTC keeps the admin table readable; the warning says why the
             // number may not match the site's clock.
-            if (function_exists('abj_service_optional')) {
-                $logging = abj_service_optional('logging');
+            if (class_exists('ABJ_404_Solution_ServiceLocator')) {
+                $logging = ABJ_404_Solution_ServiceLocator::optional('logging');
                 if ($logging !== null) {
                     $logging->warn('SiteLocalTimestamp: could not resolve the site timezone (' .
                         $e->getMessage() . '); rendering "' . $format . '" in UTC instead.');

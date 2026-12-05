@@ -62,7 +62,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         $allRows = $fetchResult['rows'];
         // allow-cache-empty: empty GSC result sets are valid recent fetches and drive the explicit no-data UI state.
         set_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ_404_Solution_GscConfig::TRANSIENT_TTL);
-        update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, abj_clock()->now(), false);
+        update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), false);
         return $allRows;
     }
 
@@ -101,7 +101,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
                 $this->logger->warn('GSC completed data cache could not be persisted; keeping the fetch queued.');
                 return ['complete' => false, 'progressed' => false];
             }
-            update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, abj_clock()->now(), false);
+            update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), false);
             delete_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
             return ['complete' => true, 'progressed' => true];
         } finally {
@@ -113,7 +113,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
     public function armAdminContinuations(): void {
         if (!ABJ_404_Solution_RequestKind::isAdminPageRender()
             || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return; }
-        $cron = abj_cron_scheduler();
+        $cron = ABJ_404_Solution_ServiceLocator::cronScheduler();
         $cron->refreshStoredEventReads();
         foreach ([ABJ_404_Solution_GscConfig::CRON_HOOK, ABJ_404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK] as $hook) {
             if (isset($this->adminContinuations[$hook])) { continue; }
@@ -122,7 +122,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
             $continuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
                 'hook' => $hook, 'lockKey' => 'maintenance_pass', 'label' => 'GSC refresh',
                 'daily' => $hook === ABJ_404_Solution_GscConfig::CRON_HOOK,
-                'sync' => abj_service('sync_utils'), 'clock' => abj_clock(), 'cron' => $cron, 'logger' => $this->logger,
+                'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'), 'clock' => ABJ_404_Solution_ServiceLocator::clock(), 'cron' => $cron, 'logger' => $this->logger,
                 'pending' => static fn(): bool => true,
                 'slice' => fn(float $deadline): array => $this->runFetchSlice($deadline),
             ]);
@@ -137,7 +137,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @return string[]
      */
     protected function getUrlsToQuery(): array {
-        $logsRepo = abj_service('logs_repository');
+        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
         return $logsRepo->getDistinctLoggedUrls(
             self::GSC_URL_PROBE_RECENT_LOG_WINDOW,
             self::GSC_URL_PROBE_DISTINCT_URL_CAP
@@ -162,7 +162,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
     public function isRefreshNeeded(): bool {
         $lastFetch = ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, 0);
         $lastFetchTime = ABJ_404_Solution_ExactInteger::readOr($lastFetch, 0, 0);
-        return (abj_clock()->now() - $lastFetchTime) > ABJ_404_Solution_GscConfig::STALE_THRESHOLD;
+        return (ABJ_404_Solution_ServiceLocator::clock()->now() - $lastFetchTime) > ABJ_404_Solution_GscConfig::STALE_THRESHOLD;
     }
 
     /**
@@ -175,7 +175,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         if ($this->fetchLock->isHeld()) {
             return;
         }
-        abj_cron_scheduler()->scheduleSingleIfMissing(
+        ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
             ABJ_404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK
         );
     }
@@ -213,7 +213,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         }
 
         $siteUrl = $s['site_url'];
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $endDayIndex = intdiv($now, 86400);
         $startDayIndex = $endDayIndex - $days;
         $endDate = gmdate('Y-m-d', $endDayIndex * 86400);
@@ -235,10 +235,10 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         }
 
         foreach (array_slice($urls, $offset) as $url) {
-            if ($deadline !== null && abj_clock()->nowFloat() >= $deadline) {
+            if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                 $saved = ABJ_404_Solution_TransientStore::store(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT, [
                     'version' => 1, 'type' => 'gsc_fetch', 'scope' => $scope, 'deleted_at' => null,
-                    'created_at' => $progress['created_at'] ?? $now, 'updated_at' => abj_clock()->now(),
+                    'created_at' => $progress['created_at'] ?? $now, 'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
                     'urls' => $urls, 'rows' => $allRows, 'offset' => $offset,
                     'start_date' => $startDate, 'end_date' => $endDate,
                 ], ABJ_404_Solution_GscConfig::TRANSIENT_TTL);

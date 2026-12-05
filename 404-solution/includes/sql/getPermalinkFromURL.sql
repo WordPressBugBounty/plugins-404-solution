@@ -2,7 +2,7 @@
    updates itself: plugin 4.3.6 reads this file after the new release replaced
    its directory, fills only the two URL markers below, expands the table names
    and constants, and runs the result, so it must stay a statement that release
-   can run. The current release reads getPermalinkFromURLExactMatch.sql instead.
+   can run. The current release reads getPermalinkFromURLSamePage.sql instead.
    That file holds the byte-exact comparison as two marker words that 4.3.6 never
    fills, so this file carries the comparison already expanded the way
    ABJ_404_Solution_StoredValueMatch::equals() writes it (a hand-rolled binary

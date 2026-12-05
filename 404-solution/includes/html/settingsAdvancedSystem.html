@@ -26,11 +26,6 @@ WP Memory Limit: {WP_MEMORY_LIMIT}, mbstring Extension: {MBSTRING}</p>
 </p>
 <!-- .............................. -->
 
-<style>
-    .closeLI {
-        margin-bottom: initial;
-    }
-</style>
 <table border=1>
     <!-- * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * -->
     <tr><td valign="top">
@@ -45,7 +40,8 @@ WP Memory Limit: {WP_MEMORY_LIMIT}, mbstring Extension: {MBSTRING}</p>
             </label>
 
     </td><td>
-        <textarea rows="6" cols="60" name="plugin_admin_users" id="plugin_admin_users" >{plugin_admin_users}</textarea>
+        <textarea rows="6" cols="60" name="plugin_admin_users" id="plugin_admin_users" {plugin_admin_users_readonly}>{plugin_admin_users}</textarea>
+        {plugin_admin_users_note}
 
     </td></tr>
 

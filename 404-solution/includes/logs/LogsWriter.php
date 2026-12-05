@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -64,6 +66,9 @@ class ABJ_404_Solution_LogsWriter {
     /** @var bool Prevent re-entrancy during flush */
     private static $isFlushingLogQueue = false;
 
+    /** @var int|null Position in $logQueue of this visit's hit, or null before the visit has logged one */
+    private static $visitHitIndex = null;
+
     /**
      * Test seam: clear all cached static state (the pending log queue, the
      * shutdown-hook-registered latch, and the flush re-entrancy guard) without
@@ -75,6 +80,7 @@ class ABJ_404_Solution_LogsWriter {
         self::$logQueue = [];
         self::$shutdownHookRegistered = false;
         self::$isFlushingLogQueue = false;
+        self::$visitHitIndex = null;
     }
 
     public function __construct(
@@ -103,6 +109,14 @@ class ABJ_404_Solution_LogsWriter {
 
     /**
      * Capture a redirect or 404 event and enqueue it for write at shutdown.
+     *
+     * One visit is one row: a request is answered once, so the Logs page shows one line for it and
+     * the Hits count is the number of visits. The pipeline logs the outcome as each step decides it
+     * (a rule, a match, "gave up"), and a later step can overrule an earlier one: a 404 sent on to
+     * the admin's own 404 page, a redirect refused as a loop that leaves the visitor on the theme's
+     * 404. The last hit logged in a request is the one that describes what the visitor got, so it
+     * replaces the earlier one, and keeps the earlier one's pipeline trace when it has none of its
+     * own (the steps the plugin tried are what the Logs page shows for the visit).
      */
     public function logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry $entry): void {
         $requested_url = $entry->requestedUrl;
@@ -111,9 +125,9 @@ class ABJ_404_Solution_LogsWriter {
         $requestedURLDetail = $entry->requestedUrlDetail;
         $pipelineTrace = $entry->pipelineTrace;
         global $wpdb;
-        $abj404logic = abj_service('plugin_logic');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
         $logTableName = $this->dbCore->doTableNameReplacements("{wp_abj404_logsv2}");
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $requested_url = preg_replace('/[\x00-\x1F\x7F]/u', '', $requested_url) ?? $requested_url;
         $requested_url = $abj404logic->urlNormalization()->normalizeToRelativePath($requested_url);
 
@@ -124,7 +138,7 @@ class ABJ_404_Solution_LogsWriter {
             $requestedUrlCharset = is_array($columnMeta) ? ($columnMeta['charset_name'] ?? null) : null;
             $requestedUrlCollation = is_array($columnMeta) ? ($columnMeta['collation_name'] ?? null) : null;
             if (!empty($requestedUrlCharset) && strpos(strtolower($requestedUrlCharset), 'utf8') === false) {
-                $requested_url = abj_service('url_encoder')->encodeUrlForLegacyMatch($requested_url);
+                $requested_url = ABJ_404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($requested_url);
                 $this->requestedUrlColumnMetadata->warnLogsCharsetMismatchOnce($logTableName, $requestedUrlCharset);
             }
         } catch (Exception $e) {
@@ -132,7 +146,7 @@ class ABJ_404_Solution_LogsWriter {
                 . ', column requested_url; logging the URL as-is.', $e);
         }
 
-        $options = abj_service('options_repository')->getOptions(true);
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
         $referer = function_exists('wp_get_referer') ? wp_get_referer() : '';
         if ($referer !== null && $referer !== false) {
             $referer = function_exists('esc_url_raw') ? esc_url_raw($referer) : (string)$referer;
@@ -150,8 +164,7 @@ class ABJ_404_Solution_LogsWriter {
             }
         }
         $current_user_name = $current_user !== null ? $current_user->getLogin() : '';
-        $remoteAddrRaw = $_SERVER['REMOTE_ADDR'] ?? '';
-        $ipAddressToSave = is_string($remoteAddrRaw) ? $remoteAddrRaw : '';
+        $ipAddressToSave = RequestInput::server()->literal('REMOTE_ADDR') ?? '';
         $ipAddressToSave = filter_var($ipAddressToSave, FILTER_VALIDATE_IP)
             ? (function_exists('esc_sql') ? esc_sql($ipAddressToSave) : $ipAddressToSave)
             : '';
@@ -206,24 +219,24 @@ class ABJ_404_Solution_LogsWriter {
             $action = function_exists('esc_url_raw') ? esc_url_raw($action) : $action;
         }
 
-        $helperFunctions = abj_service('functions');
-        $reasonMessage = trim(implode(", ", array_filter(array(abj_service('request_context')->ignore_doprocess ?: '', abj_service('request_context')->ignore_donotprocess ?: ''))));
+        $helperFunctions = ABJ_404_Solution_ServiceLocator::get('functions');
+        $reasonMessage = trim(implode(", ", array_filter(array(ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_doprocess ?: '', ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess ?: ''))));
         $permalinksKept = '(not set)';
-        $ctx = abj_service('request_context');
+        $ctx = ABJ_404_Solution_ServiceLocator::get('request_context');
         if ($this->logger->isDebug() && !empty($ctx->permalinks_found)) {
             $permalinksKept = $ctx->permalinks_kept;
         }
-        $requestUri = is_string($_SERVER['REQUEST_URI'] ?? '') ? (string)($_SERVER['REQUEST_URI'] ?? '') : '';
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         $escapeHtml = function($value) {
             return function_exists('esc_html') ? esc_html($value) : htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
         };
-        $this->logger->debugMessage("Logging redirect. Referer: " . $escapeHtml($referer) . " | Current user: " . $current_user_name . " | From: " . abj_service('sanitizer')->normalizeUrlString($requestUri) . $escapeHtml(" to: ") . $escapeHtml($action) . ', Reason: ' . $matchReason . ", Ignore msg(s): " . $reasonMessage . ', Execution time: ' . round((float)$helperFunctions->getExecutionTime(), 2) . ' seconds, permalinks found: ' . $permalinksKept);
+        $this->logger->debugMessage("Logging redirect. Referer: " . $escapeHtml($referer) . " | Current user: " . $current_user_name . " | From: " . ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUri) . $escapeHtml(" to: ") . $escapeHtml($action) . ', Reason: ' . $matchReason . ", Ignore msg(s): " . $reasonMessage . ', Execution time: ' . round((float)$helperFunctions->getExecutionTime(), 2) . ' seconds, permalinks found: ' . $permalinksKept);
 
         $usernameLookupID = $this->lookups->insertLookupValueAndGetID($current_user_name);
 
         $reqUrlForLog = function_exists('esc_url_raw') ? esc_url_raw($requested_url) : $requested_url;
         $reqUrlForLogStr = is_string($reqUrlForLog) ? $reqUrlForLog : '';
-        $this->queueLogEntry([
+        $this->queueVisitHit([
             'timestamp' => $now, 'user_ip' => $ipAddressToSave, 'referrer' => $referer,
             'dest_url' => $action, 'requested_url' => $reqUrlForLogStr,
             'requested_url_detail' => $requestedURLDetail, 'username' => $usernameLookupID,
@@ -231,6 +244,25 @@ class ABJ_404_Solution_LogsWriter {
             'pipeline_trace' => $this->entrySanitizer->serializePipelineTrace($pipelineTrace),
             'canonical_url' => '/' . trim($reqUrlForLogStr, '/'),
         ]);
+    }
+
+    /**
+     * Enqueue this visit's hit, or replace the one this visit already queued (see logRedirectHit()).
+     *
+     * @param array<string, mixed> $entry
+     */
+    private function queueVisitHit(array $entry): void {
+        $index = self::$visitHitIndex;
+        if ($index !== null && isset(self::$logQueue[$index])) {
+            $earlierTrace = self::$logQueue[$index]['pipeline_trace'] ?? null;
+            if (empty($entry['pipeline_trace']) && !empty($earlierTrace)) {
+                $entry['pipeline_trace'] = $earlierTrace;
+            }
+            self::$logQueue[$index] = $entry;
+            return;
+        }
+        $this->queueLogEntry($entry);
+        self::$visitHitIndex = count(self::$logQueue) - 1;
     }
 
     /**
@@ -270,6 +302,12 @@ class ABJ_404_Solution_LogsWriter {
      */
     public function flushLogQueue(): void {
         $this->queueFlusher->flushLogQueue(self::$logQueue, self::$shutdownHookRegistered, self::$isFlushingLogQueue);
+        // A finished flush leaves the queue empty, so the visit's hit is no longer in it: the next hit
+        // logged (a later request in a long-lived process) is a new visit. A flush refused as re-entrant
+        // leaves the queue as it was, and the index with it.
+        if (empty(self::$logQueue)) {
+            self::$visitHitIndex = null;
+        }
     }
 
     public function isTableFullError(string $error): bool {

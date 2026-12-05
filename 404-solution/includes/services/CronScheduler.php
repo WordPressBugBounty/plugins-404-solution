@@ -34,6 +34,7 @@ class ABJ_404_Solution_CronScheduler {
     const HOOK_REDIRECTS_DENORM_BACKFILL = 'abj404_redirects_denorm_backfill';
     const HOOK_REDIRECTS_DENORM_RECONCILE_RESUME = 'abj404_redirects_denorm_reconcile_resume';
     const HOOK_REDIRECTS_SORT_KEY_BACKFILL = 'abj404_redirects_sort_key_backfill';
+    /** Package outbox wakeup. Legacy events with a UUID are removed by the upgrade. */
     const HOOK_SEND_QUEUED_REPORT = 'abj404_send_queued_report';
     const HOOK_REFRESH_STATUS_COUNTS = 'abj404_refresh_status_counts';
     const HOOK_REPAIR_COLLATIONS = 'abj404_repair_collations';
@@ -47,7 +48,7 @@ class ABJ_404_Solution_CronScheduler {
     const HOOK_DELETE_OLD_REDIRECTS_LEGACY = 'deleteOldRedirectsCron';
     // The staged view_done rebuild cron was removed in the denorm chain, but
     // sites upgrading from a build that scheduled it may still carry the event;
-    // deactivation must defensively clear it (matches deleteBlogData + Uninstaller).
+    // Deactivation and uninstall clear it through the shared runtime inventory.
     const HOOK_REBUILD_VIEW_DONE_LEGACY = 'abj404_rebuildViewDone';
 
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
@@ -90,6 +91,10 @@ class ABJ_404_Solution_CronScheduler {
     /** @return string */
     public function lastFailureDetail(): string {
         return $this->outcome->lastFailureDetail();
+    }
+
+    public function lastScheduleDatabaseError(): ?string {
+        return $this->outcome->lastScheduleDatabaseError();
     }
 
     /**
@@ -163,7 +168,6 @@ class ABJ_404_Solution_CronScheduler {
     public function scheduleSingleAt(string $hook, int $timestamp, array $args = array()): bool {
         if (!function_exists('wp_schedule_single_event')) {
             $this->outcome->reportScheduleFailure(array(
-                'type' => 'single',
                 'hook' => $hook,
                 'recurrence' => null,
                 'timestamp' => $timestamp,
@@ -281,9 +285,6 @@ class ABJ_404_Solution_CronScheduler {
     public function scheduleDailyInWindowIfMissing(string $hook, int $startHour, int $endHour): bool {
         $startHour = max(0, min(23, $startHour));
         $endHour = max(0, min(23, $endHour));
-        if ($endHour < $startHour) {
-            $endHour = $startHour;
-        }
         $hourRange = max(1, $endHour - $startHour + 1);
         $hour = $startHour + (random_int(0, 23) % $hourRange);
         $timeForEvent = sprintf(
@@ -306,7 +307,6 @@ class ABJ_404_Solution_CronScheduler {
             $timestamp = (new DateTimeImmutable('today ' . $timeForEvent, ABJ_404_Solution_SiteTimezone::resolve()))->getTimestamp();
         } catch (Exception $e) {
             $this->outcome->reportScheduleFailure(array(
-                'type' => 'recurring',
                 'hook' => $hook,
                 'recurrence' => 'daily',
                 'timestamp' => 0,
@@ -454,7 +454,6 @@ class ABJ_404_Solution_CronScheduler {
         $args = isset($request['args']) ? $request['args'] : array();
         if (!function_exists('wp_schedule_event')) {
             $this->outcome->reportScheduleFailure(array(
-                'type' => 'recurring',
                 'hook' => $hook,
                 'recurrence' => $recurrence,
                 'timestamp' => $timestamp,

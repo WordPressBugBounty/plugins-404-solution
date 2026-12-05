@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -155,7 +158,7 @@ final class ABJ_404_Solution_RequestTimeRecorder {
                 }
             });
         $window = ABJ_404_Solution_TimeLimitFatalStore::armedWindow(
-            ABJ_404_Solution_ExactInteger::readOr($_SERVER['REQUEST_TIME'] ?? null, 0, 0));
+            (int)(RequestInput::server()->float('REQUEST_TIME') ?? 0));
         if ($window['state'] === ABJ_404_Solution_TimeLimitFatalStore::WINDOW_EXPIRED) {
             self::scheduleDisarm();
         } elseif ($window['state'] === ABJ_404_Solution_TimeLimitFatalStore::WINDOW_OPEN && intdiv(self::nowNs(), 1024) % $window['one_in'] === 0) {
@@ -452,14 +455,14 @@ final class ABJ_404_Solution_RequestTimeRecorder {
      */
     private static function computeEscalateAtNs(): int {
         $limit = (int)ini_get('max_execution_time');
-        $start = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
-        $bootWall = class_exists('ABJ_404_Solution_ErrorHandler', false)
-            ? ABJ_404_Solution_ErrorHandler::bootResourceSnapshot()['wall'] : null;
-        if ($limit <= 0 || !is_numeric($start) || $bootWall === null) {
+        $start = RequestInput::server()->float('REQUEST_TIME_FLOAT');
+        $bootWall = class_exists('ABJ_404_Solution_BootResourceSnapshot', false)
+            ? ABJ_404_Solution_BootResourceSnapshot::read()['wall'] : null;
+        if ($limit <= 0 || $start === null || $bootWall === null) {
             return PHP_INT_MAX;
         }
         $thresholdS = max(self::ESCALATE_FLOOR_S, self::ESCALATE_FRACTION * $limit);
-        $sinceStartAtBootS = max(0.0, $bootWall - (float)$start);
+        $sinceStartAtBootS = max(0.0, $bootWall - $start);
         return self::$bootNs + (int)(($thresholdS - $sinceStartAtBootS) * 1000000000);
     }
 
@@ -471,6 +474,6 @@ final class ABJ_404_Solution_RequestTimeRecorder {
      * @return int|null
      */
     private static function cpuMs(): ?int {
-        return ABJ_404_Solution_CpuUsage::totalMs(ABJ_404_Solution_PhpRuntimeCapabilityAdapter::resourceUsage());
+        return ABJ_404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage());
     }
 }

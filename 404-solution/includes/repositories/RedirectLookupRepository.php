@@ -48,14 +48,11 @@ class ABJ_404_Solution_RedirectLookupRepository {
      * @return array<string, mixed>
      */
     public function getActiveRedirectForNormalizedUrl($url, $degradedMode = false, string $scope = 'exact'): array {
-        $parts = explode('?', $url, 2);
-        $path = $parts[0];
-        $suffix = isset($parts[1]) ? '?' . $parts[1] : '';
         $url1 = $url;
-        $url2 = (substr($path, -1) === '/' ? rtrim($path, '/') : $path . '/') . $suffix;
+        $url2 = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url);
 
-        $query = $this->expandExactUrlMatches(
-            ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURLExactMatch.sql"));
+        $query = $this->expandLookupMarkers(
+            ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURLSamePage.sql"));
 
         if ($degradedMode && $this->redirectsTableMissingScheduledColumns()) {
             $query = $this->stripScheduledRedirectPredicates($query);
@@ -111,11 +108,47 @@ class ABJ_404_Solution_RedirectLookupRepository {
     }
 
     /**
+     * The live row that owns this source: the stored spelling, in any letter case, and nothing else.
+     * The write-side questions (may this source be saved, restored or edited to; which rows does a trash
+     * take with it) ask this. "Is there already a row for this page" is getExistingRedirectForPage().
+     *
      * @param string $url
      * @return array<string, mixed>
      */
     public function getExistingRedirectForNormalizedUrl($url, int $excludedId = 0): array {
         return $this->firstRedirectRow($this->getLiveRowsForNormalizedUrl($url, $excludedId));
+    }
+
+    /**
+     * The live row that already answers for this page: a row stored under this spelling or under the same
+     * page's other trailing-slash spelling, in any letter case. This is the question capture, import, the
+     * REST API and WP-CLI ask before they write or report on a URL, so it has the same answer the
+     * visitor's request gets (getActiveRedirectForNormalizedUrl): "/page" and "/page/" are one page.
+     * A row spelled exactly like the question comes first.
+     *
+     * @param string $url A normalized site-relative URL.
+     * @return array<string, mixed>
+     */
+    public function getExistingRedirectForPage($url): array {
+        return $this->firstRedirectRow($this->getLiveRowsForPage($url));
+    }
+
+    /** All live rows of one page: its stored spelling and its trailing-slash twin, exact spelling first.
+     * @return array{rows: array<int, array<string, mixed>>, last_error: string} Query result retaining database errors.
+     */
+    public function getLiveRowsForPage(string $url): array {
+        // The two-spelling IN list is the sargable url(190) lookup, as in the visitor's lookup; the
+        // StoredValueMatch refinement keeps the rows that differ from either spelling at most in letter case.
+        // allow-unbounded-select: equality lookup on the two spellings of one URL on a hot capture path; returns the few rows matching one page
+        $query = $this->dbCore->doTableNameReplacements('select * from {wp_abj404_redirects} where url in ({url1}, {url2}) and (' .
+            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url1}') . ' or ' .
+            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url2}') . ') and disabled = 0 ' .
+            'order by (case when ' . ABJ_404_Solution_StoredValueMatch::equals('url', '{url1}') . ' then 1 ' .
+            'when ' . ABJ_404_Solution_StoredValueMatch::equals('url', '{url2}') . ' then 2 else 3 end), id');
+        list($preparedQuery, $orderedValues) = $this->prepare_query($query, array(
+            'url1' => $url, 'url2' => ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url),
+        ));
+        return $this->readLiveRows($preparedQuery, $orderedValues);
     }
 
     /** All live rows of one stored source, including legacy duplicates.
@@ -125,21 +158,33 @@ class ABJ_404_Solution_RedirectLookupRepository {
         // Index-assisted exact match: the plain `url = {url}` predicate is
         // sargable on the `url`(190) prefix index and narrows to the (typically
         // one) row sharing this URL ignoring collation; the StoredValueMatch
-        // refinement then enforces byte-exact equality. A byte compare is the
-        // strictest possible comparison, so its match set is always a subset of
-        // the column-collation equality -- the result is identical to the bare
-        // byte-exact predicate, but the optimizer can use the index instead of
-        // full-scanning the redirects table on every new-URL capture (a hot path
-        // under scanner-flood 404 traffic). StoredValueMatch converts both sides
-        // to one charset first, so the compare holds on a site whose connection
-        // charset differs from the table's.
+        // refinement then keeps the rows that differ from it at most in letter
+        // case (the same page, as a visitor's request sees it) and drops a
+        // collation-equal row that differs in accents or trailing spaces. Its
+        // match set is a subset of the column-collation equality, so the result
+        // is identical to the bare predicate, but the optimizer can use the index
+        // instead of full-scanning the redirects table on every new-URL capture
+        // (a hot path under scanner-flood 404 traffic). StoredValueMatch converts
+        // both sides to one charset first, so the compare holds on a site whose
+        // connection charset differs from the table's.
         // allow-unbounded-select: single-URL equality lookup on a hot capture path; returns the few rows matching one URL
         // Table names are expanded on the template and the URL is bound last, as a positional
         // query parameter (see getActiveRedirectForNormalizedUrl).
         $query = $this->dbCore->doTableNameReplacements('select * from {wp_abj404_redirects} where url = {url} and ' .
-            ABJ_404_Solution_StoredValueMatch::equals('url', '{url}') .
+            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url}') .
             " and disabled = 0 AND id <> {excluded_id} ");
         list($preparedQuery, $orderedValues) = $this->prepare_query($query, array("url" => $url, 'excluded_id' => $excludedId));
+        return $this->readLiveRows($preparedQuery, $orderedValues);
+    }
+
+    /**
+     * Run one prepared live-row lookup and keep the executor's error with the rows.
+     *
+     * @param string $preparedQuery
+     * @param array<int, mixed> $orderedValues
+     * @return array{rows: array<int, array<string, mixed>>, last_error: string}
+     */
+    private function readLiveRows(string $preparedQuery, array $orderedValues): array {
         $results = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
             $this->dbCore->queryAndGetResults($preparedQuery, array('query_params' => $orderedValues)),
             'live redirect lookup'
@@ -309,22 +354,24 @@ class ABJ_404_Solution_RedirectLookupRepository {
     }
 
     /**
-     * Fill the lookup template's `{url1_is_exact}` and `{url2_is_exact}` markers with the
-     * byte-exact match predicate, so the formula has one source (StoredValueMatch) and the
-     * template keeps only the sargable `r.url IN (...)` prefilter in plain SQL.
+     * Fill the lookup template's markers, so the formulas have one source (StoredValueMatch) and
+     * the template keeps only the sargable `r.url IN (...)` prefilter in plain SQL.
+     * `{urlN_is_same_page}` is the question the lookup asks of each row: the same URL in any letter
+     * case. `{urlN_is_exact}` is the byte-exact one the ordering uses to prefer the spelling
+     * that was asked for over a capitalization variant. `{terminal_codes}` lists the codes the page
+     * answers itself (RedirectCodePolicy), whose rows match without a destination.
      *
      * @param string $template
      * @return string
      */
-    private function expandExactUrlMatches(string $template): string {
-        return str_replace(
-            array('{url1_is_exact}', '{url2_is_exact}'),
-            array(
-                ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url1}'"),
-                ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url2}'"),
-            ),
-            $template
-        );
+    private function expandLookupMarkers(string $template): string {
+        return strtr($template, array(
+            '{terminal_codes}' => implode(', ', array_map('intval', ABJ_404_Solution_RedirectCodePolicy::terminalCodes())),
+            '{url1_is_exact}' => ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url1}'"),
+            '{url2_is_exact}' => ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url2}'"),
+            '{url1_is_same_page}' => ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url1}'"),
+            '{url2_is_same_page}' => ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url2}'"),
+        ));
     }
 
     /**

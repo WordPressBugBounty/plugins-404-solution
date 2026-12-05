@@ -71,7 +71,7 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
      */
     public function __construct(ABJ_404_Solution_DatabaseQueryInterface $db, $functions = null) {
         $this->db = $db;
-        $this->functions = $functions !== null ? $functions : abj_service('functions');
+        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
         $this->homeHost = $this->resolveHomeHost();
     }
 
@@ -204,7 +204,7 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
 
     /** @return ABJ_404_Solution_Logging */
     private function logger() {
-        return abj_service('logging');
+        return ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /**

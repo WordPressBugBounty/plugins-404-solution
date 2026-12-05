@@ -41,10 +41,6 @@ msgstr ""
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr ""
 
-#: 404-solution.php:1401
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr ""
-
 #: 404-solution.php:1403
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr ""
@@ -83,7 +79,6 @@ msgstr ""
 #: includes/ajax/Ajax_Php.php:229
 #: includes/ajax/Ajax_Php.php:292
 #: includes/SetupWizard.php:47
-#: includes/UninstallModal.php:373
 msgid "Invalid security token"
 msgstr ""
 
@@ -254,10 +249,10 @@ msgid "HTTP %d from the developer endpoint"
 msgstr ""
 
 #: includes/ajax/Ajax_SupportRequest.php:199
-msgid "the request never reached the developer endpoint"
+msgid "WordPress could not complete the request to the developer endpoint"
 msgstr ""
 
-#. translators: %s = internal reason slug, e.g. json_encode_failed.
+#. translators: %s = report packaging error code and detail.
 #: includes/ajax/Ajax_SupportRequest.php:203
 #, php-format
 msgid "the report could not be packaged (%s)"
@@ -274,7 +269,7 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr ""
 
 #: includes/ajax/Ajax_SupportRequest.php:224
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
 msgstr ""
 
 #: includes/ajax/Ajax_SupportRequest.php:226
@@ -341,10 +336,6 @@ msgstr ""
 msgid "Error: No redirect types were selected. No purges will be done."
 msgstr ""
 
-#: includes/DataAccessTrait_Redirects.php:967
-msgid "An unknown error has occurred."
-msgstr ""
-
 #: includes/DataAccessTrait_Redirects.php:979
 msgid "Error: No valid redirect types were selected. Exiting."
 msgstr ""
@@ -353,7 +344,8 @@ msgstr ""
 msgid "Error: An invalid purge type was selected. Exiting."
 msgstr ""
 
-#: includes/DataAccessTrait_Redirects.php:1011
+#. translators: %s: the number of redirect entries moved to the trash.
+#: includes/admin/actions/PurgeRedirectsHandler.php:101
 #, php-format
 msgid "%s redirect entry was moved to the trash."
 msgid_plural "%s redirect entries were moved to the trash."
@@ -517,9 +509,9 @@ msgid "Manage settings"
 msgstr ""
 
 #. translators: %s: current date
-#: includes/EmailDigest.php:395
+#: includes/logs/EmailDigest.php:335
 #, php-format
-msgid "404 Solution Digest — %s"
+msgid "404 Solution Digest: %s"
 msgstr ""
 
 #: includes/engine/ArchiveFallbackEngine.php:36
@@ -625,6 +617,10 @@ msgstr ""
 msgid "Search Console Site URL"
 msgstr ""
 
+#: includes/gsc/GscOAuthTokenStore.php:33
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr ""
+
 #: includes/GoogleSearchConsole.php:718
 #: includes/GoogleSearchConsole.php:822
 msgid "The site URL as registered in Search Console (e.g. https://example.com/)."
@@ -639,8 +635,8 @@ msgstr ""
 msgid "Connect to Google Search Console"
 msgstr ""
 
-#: includes/GoogleSearchConsole.php:758
-msgid "Credentials saved — authorization required"
+#: includes/gsc/GscAdminSectionRenderer.php:93
+msgid "Credentials saved, authorization required"
 msgstr ""
 
 #: includes/GoogleSearchConsole.php:760
@@ -747,7 +743,7 @@ msgstr ""
 
 #: includes/ImportExportService.php:655
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
 msgstr ""
 
 #: includes/ImportExportService.php:661
@@ -817,10 +813,6 @@ msgstr ""
 msgid "Invalid CSV format. %d columns found but 2, 5, 6, or 7 expected."
 msgstr ""
 
-#: includes/PermalinkCache.php:132
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr ""
-
 #: includes/PluginLogic.php:561
 msgid "The user specified 404 page wasn't found. Please update the user-specified 404 page on the Options page."
 msgstr ""
@@ -844,10 +836,6 @@ msgstr ""
 
 #: includes/PluginLogic.php:1130
 msgid "This content is unavailable due to a legal demand."
-msgstr ""
-
-#: includes/PluginLogic.php:1153
-msgid "Redirecting…"
 msgstr ""
 
 #: includes/PluginLogic.php:1154
@@ -914,7 +902,7 @@ msgstr ""
 
 #: includes/admin/actions/BulkActionHandler.php:73
 #, php-format
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
 msgstr ""
 
 #: includes/PluginLogicTrait_AdminActions.php:195
@@ -1150,36 +1138,22 @@ msgstr ""
 msgid "Error: Per-engine score override must be empty or a number between 0 and 99"
 msgstr ""
 
-#: includes/PostEditorIntegration.php:135
-#: includes/PostEditorIntegration.php:220
-#: includes/PostEditorIntegration.php:309
-msgid "Create redirect from old URL to new URL"
+#: includes/frontend/PostEditorIntegration.php:117
+msgid "Exclusion options are available after the post is published."
 msgstr ""
 
-#: includes/PostEditorIntegration.php:205
-msgid "Redirect options are available after the post is published."
-msgstr ""
-
-#: includes/PostEditorIntegration.php:224
-msgid "If you change the permalink/slug, a redirect will be created from the old URL to the new one."
-msgstr ""
-
-#: includes/PostEditorIntegration.php:230
-#: includes/PostEditorIntegration.php:311
-#: includes/PostEditorIntegration.php:391
+#: includes/frontend/PostEditorIntegration.php:127
+#: includes/frontend/PostEditorIntegration.php:189
+#: includes/frontend/PostEditorIntegration.php:264
 msgid "Exclude from 404 redirect suggestions"
 msgstr ""
 
-#: includes/PostEditorIntegration.php:234
-#: includes/PostEditorIntegration.php:312
+#: includes/frontend/PostEditorIntegration.php:128
+#: includes/frontend/PostEditorIntegration.php:190
 msgid "When checked, this post will not be suggested as a redirect target for 404 errors."
 msgstr ""
 
-#: includes/PostEditorIntegration.php:310
-msgid "Slug changed:"
-msgstr ""
-
-#: includes/PostEditorIntegration.php:394
+#: includes/frontend/PostEditorIntegration.php:265
 msgid "When checked, this term will not be suggested as a redirect target for 404 errors."
 msgstr ""
 
@@ -1266,7 +1240,6 @@ msgid "The \"url\" parameter is required."
 msgstr ""
 
 #: includes/SetupWizard.php:52
-#: includes/UninstallModal.php:379
 msgid "Insufficient permissions"
 msgstr ""
 
@@ -1448,207 +1421,178 @@ msgstr ""
 msgid "Go to settings"
 msgstr ""
 
-#: includes/UninstallModal.php:67
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "404 Solution - Deactivation Options"
 msgstr ""
 
-#: includes/UninstallModal.php:68
 #: includes/ViewTrait_RedirectsTable.php:688
 #: includes/ViewTrait_RedirectsTable.php:1415
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cancel"
 msgstr ""
 
-#: includes/UninstallModal.php:69
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr ""
 
-#: includes/UninstallModal.php:70
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Email Feedback & Deactivate"
 msgstr ""
 
-#: includes/UninstallModal.php:71
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr ""
 
-#: includes/UninstallModal.php:72
-msgid "Deactivating"
-msgstr ""
-
-#: includes/UninstallModal.php:158
-msgid "Before deactivating, choose what happens to your data:"
-msgstr ""
-
-#: includes/UninstallModal.php:163
+#: includes/uninstall/DeactivationSurveyCopy.php
 #, php-format
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/UninstallModal.php:165
-msgid "— saves them for later if you reinstall"
-msgstr ""
-
-#: includes/UninstallModal.php:171
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep 404 logs"
 msgstr ""
 
-#: includes/UninstallModal.php:173
-msgid "— historical data preserved"
-msgstr ""
-
-#: includes/UninstallModal.php:178
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr ""
 
-#: includes/UninstallModal.php:182
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Help us improve (Optional)"
 msgstr ""
 
-#: includes/UninstallModal.php:187
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Temporary deactivation for debugging"
 msgstr ""
 
-#: includes/UninstallModal.php:191
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "The plugin is not working as expected"
 msgstr ""
 
-#: includes/UninstallModal.php:195
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "I found a better plugin"
 msgstr ""
 
-#: includes/UninstallModal.php:199
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "I no longer need this functionality"
 msgstr ""
 
-#: includes/UninstallModal.php:203
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too complicated to configure"
 msgstr ""
 
-#: includes/UninstallModal.php:207
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Performance issues"
 msgstr ""
 
-#: includes/UninstallModal.php:211
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other reason"
 msgstr ""
 
-#: includes/UninstallModal.php:218
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr ""
 
-#: includes/UninstallModal.php:222
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr ""
 
-#: includes/UninstallModal.php:226
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr ""
 
-#: includes/UninstallModal.php:230
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr ""
 
-#: includes/UninstallModal.php:234
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr ""
 
-#: includes/UninstallModal.php:238
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr ""
 
-#: includes/UninstallModal.php:242
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr ""
 
-#: includes/UninstallModal.php:248
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr ""
 
-#: includes/UninstallModal.php:252
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr ""
 
-#: includes/UninstallModal.php:256
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr ""
 
-#: includes/UninstallModal.php:260
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr ""
 
-#: includes/UninstallModal.php:264
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr ""
 
-#: includes/UninstallModal.php:268
-#: includes/UninstallModal.php:290
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr ""
 
-#: includes/UninstallModal.php:274
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr ""
 
-#: includes/UninstallModal.php:278
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr ""
 
-#: includes/UninstallModal.php:282
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr ""
 
-#: includes/UninstallModal.php:286
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr ""
 
-#: includes/UninstallModal.php:297
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr ""
 
-#: includes/UninstallModal.php:303
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr ""
 
-#: includes/UninstallModal.php:310
-msgid "Please tell us more (optional):"
-msgstr ""
-
-#: includes/UninstallModal.php:316
-msgid "What's your reason for deactivating?"
-msgstr ""
-
-#: includes/UninstallModal.php:323
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr ""
 
-#: includes/UninstallModal.php:329
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr ""
 
-#: includes/UninstallModal.php:336
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Your email (optional):"
 msgstr ""
 
-#: includes/UninstallModal.php:341
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr ""
 
-#: includes/UninstallModal.php:349
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr ""
 
-#: includes/UninstallModal.php:355
+#: includes/uninstall/DeactivationSurveyCopy.php
 #, php-format
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr ""
 
-#: includes/UninstallModal.php:440
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Could not save preferences. Your choices may not be preserved."
-msgstr ""
-
-#: includes/UninstallModal.php:489
-msgid "Thanks for the feedback!"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:30
@@ -1659,7 +1603,7 @@ msgstr ""
 #: includes/ViewTrait_Logs.php:654
 #: includes/ViewTrait_RedirectsTable.php:83
 #: includes/ViewTrait_RedirectsTable.php:454
-msgid "Refreshing data in background…"
+msgid "Refreshing data in background..."
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:56
@@ -1717,13 +1661,7 @@ msgstr ""
 
 #: includes/ViewTrait_Logs.php:107
 #: includes/ViewTrait_Logs.php:108
-msgid "Loading logs…"
-msgstr ""
-
-#: includes/ViewTrait_Logs.php:113
-#: includes/ViewTrait_RedirectsTable.php:155
-#: includes/ViewTrait_RedirectsTable.php:531
-msgid "Loading…"
+msgid "Loading logs..."
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:137
@@ -1800,7 +1738,7 @@ msgid "Not ignored"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:325
-msgid "Matched — request ignored"
+msgid "Matched - request ignored"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:326
@@ -1820,7 +1758,7 @@ msgid "Blocked by conditions"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:330
-msgid "Destination unreachable — skipped"
+msgid "Destination unreachable - skipped"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:331
@@ -1852,7 +1790,7 @@ msgid "Redirected to external URL"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:339
-msgid "No redirect — showed 404 page"
+msgid "No redirect - showed 404 page"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:229
@@ -1876,7 +1814,63 @@ msgstr ""
 
 #: includes/ViewTrait_Logs.php:360
 #, php-format
-msgid "Showed 404 page — %s"
+msgid "Showed 404 page - %s"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:86
+msgid "Time budget"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:87
+msgid "Exhausted"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:88
+msgid "WordPress URL guess"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:89
+msgid "Skipped: auto_redirects off"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:90
+msgid "Skipped: engine profile/filter"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:91
+msgid "Ignored self-redirect guess"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:92
+msgid "Matched candidate"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:93
+msgid "Excluded destination: skipped"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:94
+msgid "Matched: redirecting"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:95
+msgid "Redirect blocked: continued"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:96
+msgid "WordPress canonical"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:97
+msgid "Showed 404 page - redirect destination invalid"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:98
+msgid "WordPress"
+msgstr ""
+
+#: includes/admin/AdminTraceLabels.php:99
+msgid "Not a 404 - the page WordPress found is served"
 msgstr ""
 
 #: includes/ViewTrait_Logs.php:414
@@ -2144,7 +2138,7 @@ msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:149
 #: includes/ViewTrait_RedirectsTable.php:150
-msgid "Loading captured URLs…"
+msgid "Loading captured URLs..."
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:174
@@ -2230,10 +2224,6 @@ msgstr ""
 msgid "No Captured 404 Records To Display"
 msgstr ""
 
-#: includes/ViewTrait_RedirectsTable.php:396
-msgid "Loading status…"
-msgstr ""
-
 #: includes/admin/RedirectsTablePagePresenter.php
 #: includes/view/View_CapturedURLsTable.php
 #: includes/admin/AdminLogsPageShell.php
@@ -2271,9 +2261,8 @@ msgstr ""
 msgid "High (≥80%)"
 msgstr ""
 
-#: includes/ViewTrait_RedirectsTable.php:482
-#: includes/ViewTrait_Stats.php:201
-msgid "Medium (50–79%)"
+#: includes/view/View_ListTableChrome.php:87
+msgid "Medium (50 to 79%)"
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:483
@@ -2312,7 +2301,7 @@ msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:524
 #: includes/ViewTrait_RedirectsTable.php:525
-msgid "Loading redirects…"
+msgid "Loading redirects..."
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:543
@@ -2522,16 +2511,16 @@ msgstr ""
 msgid "(Destination unavailable)"
 msgstr ""
 
-#: includes/ViewTrait_RedirectsTable.php:1169
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
+#: includes/admin/RedirectDestinationWarningPolicy.php:48
+msgid "Destination returned 404 recently, redirect suspended until destination is restored."
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:1234
 msgid "No confidence score for this engine"
 msgstr ""
 
-#: includes/ViewTrait_RedirectsTable.php:1235
-msgid "Manual redirect — no confidence score"
+#: includes/admin/RedirectRowPresenter.php:285
+msgid "Manual redirect, no confidence score"
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:1258
@@ -2598,8 +2587,8 @@ msgstr ""
 msgid "Condition type"
 msgstr ""
 
-#: includes/ViewTrait_RedirectsTable.php:1529
-msgid "— Select type —"
+#: includes/view/View_RedirectConditions.php:91
+msgid "Select type"
 msgstr ""
 
 #: includes/ViewTrait_RedirectsTable.php:1538
@@ -2697,7 +2686,7 @@ msgid "Engine Profiles"
 msgstr ""
 
 #: includes/ViewTrait_Settings.php:193
-msgid "Loading Google Search Console section…"
+msgid "Loading Google Search Console section..."
 msgstr ""
 
 #: includes/ViewTrait_Settings.php:198
@@ -2864,10 +2853,6 @@ msgstr ""
 msgid "Period"
 msgstr ""
 
-#: includes/ViewTrait_Stats.php:285
-msgid "Loading chart data…"
-msgstr ""
-
 #: includes/ViewTrait_Stats.php:292
 msgid "Could not load chart data."
 msgstr ""
@@ -2987,7 +2972,7 @@ msgstr ""
 
 #: includes/ViewTrait_Stats.php:740
 #, php-format
-msgid "Found %d redirect(s) from %s — proceed with import?"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
 msgstr ""
 
 #: includes/ViewTrait_Stats.php:741
@@ -3465,7 +3450,16 @@ msgstr ""
 msgid "Original database error: %s"
 msgstr ""
 
-msgid "A database temporary table is corrupted - this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr ""
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr ""
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr ""
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
 msgstr ""
 
 msgid "Permalink cache appears empty after rebuild - suggestions may be degraded. Try rebuilding again or check available disk space."
@@ -3512,6 +3506,10 @@ msgstr ""
 
 #: includes/view/View_CapturedURLsTable.php:332
 msgid "Preparing the captured 404s table. The list is still loading and will appear in a moment."
+msgstr ""
+
+#: includes/html/adminOptionsAutoRedirects.html
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
 msgstr ""
 
 #: includes/html/adminOptionsGeneral.html
@@ -3795,6 +3793,10 @@ msgstr[1] ""
 
 #: includes/view/RedirectEditFormPresenter.php:158
 msgid "No redirect was selected to edit."
+msgstr ""
+
+#: includes/view/RedirectEditFormPresenter.php:205
+msgid "The link you followed has expired. Please try again."
 msgstr ""
 
 #: includes/logs/LogsHitsRollupStallWatchdog.php:296
@@ -4227,4 +4229,314 @@ msgstr ""
 
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr ""
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr ""
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr ""
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr ""
+
+#: includes/admin/AdminAssetEnqueuer.php:137
+msgid "Rebuilding..."
+msgstr ""
+
+#. translators: 1: the redirect code that was refused. 2: the allowed redirect codes, comma separated.
+#: includes/redirects/RedirectCodePolicy.php:96
+#, php-format
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr ""
+
+#. translators: %s: the database's own error text.
+#: includes/admin/actions/ClearSpellingCacheHandler.php:44
+#, php-format
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr ""
+
+#: includes/database/DatabaseErrorClassifier.php:163
+msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
+msgstr ""
+
+#: includes/database/DatabaseErrorClassifier.php:175
+msgid "Database storage appears full (disk/engine space). Plugin write-heavy tasks are temporarily paused."
+msgstr ""
+
+#: includes/database/DatabaseErrorClassifier.php:188
+msgid "Database query quota was exceeded (for example max_questions). Non-essential plugin background tasks are temporarily paused."
+msgstr ""
+
+#: includes/database/DatabaseErrorClassifier.php:201
+msgid "Database appears to be in read-only mode. Plugin write operations are temporarily paused."
+msgstr ""
+
+#. translators: %1$d is current page number, %2$d is total page count
+#: includes/admin/AdminPaginationLinks.php:209
+#, php-format
+msgid "%1$d of %2$d"
+msgstr ""
+
+#. translators: %s is the total record count, already number-formatted for the current locale
+#: includes/admin/AdminPaginationLinks.php:201
+#, php-format
+msgid "%s item"
+msgid_plural "%s items"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %s: the purge result code that was not recognized.
+#: includes/admin/actions/PurgeRedirectsHandler.php:142
+#, php-format
+msgid "Error: Unknown purge result: %s"
+msgstr ""
+
+#. translators: 1: number of redirects selected. 2: maximum allowed.
+#. translators: 1: number of redirects the admin selected. 2: the maximum allowed.
+#: includes/admin/actions/EditRedirectHandler.php:203
+#: includes/view/RedirectEditFormPresenter.php:164
+#, php-format
+msgid "You selected %1$s redirects. At most %2$s can be edited at once, so nothing was changed. Please select fewer and try again."
+msgstr ""
+
+#. translators: %s: the error code the redirects repository returned.
+#. translators: %s: the repository's error code for the failed update.
+#: includes/admin/actions/EditRedirectHandler.php:380
+#: includes/rest/RestApiResponsePresenter.php:187
+#, php-format
+msgid "Error: Unable to update redirect data. Repository result: %s"
+msgstr ""
+
+#. translators: %s: the error message the redirects repository returned.
+#: includes/admin/actions/EditRedirectHandler.php:392
+#, php-format
+msgid "Error: Unable to save redirect conditions. Repository result: %s"
+msgstr ""
+
+#: includes/admin/RedirectsTablePagePresenter.php:48
+msgid "Loading status..."
+msgstr ""
+
+#. translators: %d: maximum URL length in characters.
+#: includes/policies/SettingsRedirectPolicy.php:139
+#, php-format
+msgid "Error: 404 destination URL exceeds the maximum length of %d characters"
+msgstr ""
+
+#: includes/policies/SettingsNotificationPolicy.php:62
+msgid "Error: Admin notification threshold must be a non-negative number"
+msgstr ""
+
+#: includes/policies/SettingsRetentionPolicy.php:29
+msgid "Error: Collected URL deletion value must be a number greater than or equal to zero"
+msgstr ""
+
+#: includes/policies/SettingsRetentionPolicy.php:31
+msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
+msgstr ""
+
+#: includes/policies/SettingsRetentionPolicy.php:33
+msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
+msgstr ""
+
+#: includes/policies/SettingsRetentionPolicy.php:35
+msgid "Error: Auto-redirect expiration days must be a number greater than or equal to zero"
+msgstr ""
+
+#: includes/policies/SettingsRetentionPolicy.php:37
+msgid "Error: Maximum log disk usage must be a number greater than zero"
+msgstr ""
+
+#: includes/logs/LogsWriteRecoveryPolicy.php:70
+msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
+msgstr ""
+
+#: includes/view/View_Stats.php:86
+msgid "Automatic 301 Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:88
+msgid "Automatic 302 Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:90
+msgid "Manual 301 Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:92
+msgid "Manual 302 Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:93
+msgid "Trashed Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:97
+msgid "Total Redirects"
+msgstr ""
+
+#: includes/view/View_Stats.php:106
+msgid "Ignored 404 URLs"
+msgstr ""
+
+#: includes/view/View_Stats.php:107
+msgid "Trashed URLs"
+msgstr ""
+
+#: includes/view/View_Stats.php:111
+msgid "Total URLs"
+msgstr ""
+
+#: includes/view/View_Stats.php:179
+msgid "Page Not Found Displayed"
+msgstr ""
+
+#: includes/view/View_Stats.php:180
+msgid "Unique Page Not Found URLs"
+msgstr ""
+
+#: includes/view/View_Stats.php:181
+msgid "Unique Page Not Found Visitors"
+msgstr ""
+
+#: includes/view/View_Stats.php:182
+msgid "Unique Page Not Found Referrers"
+msgstr ""
+
+#: includes/view/View_Stats.php:183
+msgid "Hits Redirected"
+msgstr ""
+
+#: includes/view/View_Stats.php:184
+msgid "Unique URLs Redirected"
+msgstr ""
+
+#: includes/view/View_Stats.php:185
+msgid "Unique Redirected Visitors"
+msgstr ""
+
+#: includes/view/View_Stats.php:186
+msgid "Unique Redirected Referrers"
+msgstr ""
+
+#: includes/view/RedirectEditFormPresenter.php:357
+msgid "(Required)"
+msgstr ""
+
+#: includes/view/View_Shared.php:290
+msgid "Sorting by this column is unavailable on this site. The list shows newest first."
+msgstr ""
+
+#. translators: %d: percent of the sort preparation that is complete
+#. translators: %d: index-build completion percentage
+#: includes/ajax/Ajax_RunLazyBackfill.php:199
+#: includes/view/View_Shared.php:295
+#, php-format
+msgid "Sorting by this column is being prepared for your number of URLs (%d%% complete). The list shows newest first until it is ready."
+msgstr ""
+
+#. translators: 1: the configured minimum match score, e.g. 90. 2: the localized label of the Minimum match score setting, so it matches the Advanced Mode screen exactly.
+#: includes/view/View_SimpleSettings.php:71
+msgid "Minimum match score"
+msgstr ""
+
+#: includes/view/View_AdminChrome.php:226
+#: includes/view/View_AdminChrome.php:238
+msgid "Restore Defaults"
+msgstr ""
+
+#: includes/view/View_AdminChrome.php:234
+msgid "Restore Default Settings?"
+msgstr ""
+
+#: includes/view/View_AdminChrome.php:236
+msgid "This will reset all plugin settings to their default values. This cannot be undone. Your redirect rules and 404 logs will not be affected."
+msgstr ""
+
+#: includes/services/RestApiRequestParser.php:47
+msgid "Unknown status filter. Valid values are: manual, auto, regex (or omit for all active)."
+msgstr ""
+
+#: includes/services/RestApiRequestParser.php:79
+#: includes/services/RestApiRequestParser.php:116
+#: includes/services/RestApiRequestParser.php:151
+msgid "The \"to\" URL must be a relative path or an http/https URL."
+msgstr ""
+
+#: includes/services/NotFoundResponseService.php:320
+msgid "Redirecting..."
+msgstr ""
+
+#: includes/ajax/Ajax_RestoreDefaults.php:99
+msgid "Settings restored to defaults."
+msgstr ""
+
+#. translators: %s: the number of URLs deleted by this click.
+#: includes/admin/actions/EmptyTrashMessage.php:28
+#, php-format
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr ""
+
+#. translators: %s: the error text the database reported when it refused the purge.
+#: includes/admin/actions/PurgeRedirectsHandler.php:127
+#, php-format
+msgid "The purge stopped because the database reported: %s"
+msgstr ""
+
+#: includes/admin/actions/PurgeRedirectsHandler.php:135
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr ""

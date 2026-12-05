@@ -38,7 +38,7 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             'total_candidates_returned' => 0,
             'total_duration_ms' => 0,
             'avg_reduction_percent' => 0,
-            'last_reset' => abj_clock()->now(),
+            'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
         ];
         $statsRaw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
         /** @var array<string, mixed> $stats */
@@ -56,7 +56,7 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             $stats['avg_reduction_percent'] = (($prevAvgReduction * ($totalQueries - 1)) + $reductionPercent) / $totalQueries;
         }
 
-        $monthAgo = abj_clock()->now() - self::RESET_INTERVAL_SECONDS;
+        $monthAgo = ABJ_404_Solution_ServiceLocator::clock()->now() - self::RESET_INTERVAL_SECONDS;
         $lastReset = ABJ_404_Solution_ExactInteger::readOr($stats['last_reset'] ?? null, 0, 0);
         if ($lastReset < $monthAgo) {
             $stats = [
@@ -65,7 +65,7 @@ class ABJ_404_Solution_NGramUsageTelemetry {
                 'total_candidates_returned' => $candidates,
                 'total_duration_ms' => $duration,
                 'avg_reduction_percent' => ($totalInCache > 0) ? (($totalInCache - $examined) / $totalInCache) * 100 : 0,
-                'last_reset' => abj_clock()->now(),
+                'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
             ];
         }
 
@@ -84,7 +84,7 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             'total_candidates_returned' => 0,
             'total_duration_ms' => 0,
             'avg_reduction_percent' => 0,
-            'last_reset' => abj_clock()->now(),
+            'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
         ];
         $statsRaw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
         /** @var array<string, mixed> $stats */

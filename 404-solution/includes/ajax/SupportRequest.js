@@ -130,11 +130,13 @@
             if (!records || records.length === 0) {
                 return '';
             }
-            var serialized = JSON.stringify(records);
+            // The server reads this field with markup removed (wp_strip_all_tags), so a raw "<"
+            // must never travel: "\u003c" is the same JSON string once decoded.
+            var serialized = JSON.stringify(records).replace(/</g, '\\u003c');
             if (serialized.length <= MAX_TELEMETRY_CHARS) {
                 return serialized;
             }
-            return JSON.stringify(recordsWithinBound(records));
+            return JSON.stringify(recordsWithinBound(records)).replace(/</g, '\\u003c');
         } catch (drainError) {
             if (window.console && window.console.warn) {
                 window.console.warn('404 Solution: could not drain client transport telemetry', drainError);

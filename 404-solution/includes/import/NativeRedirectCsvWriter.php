@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * Writes the native redirect CSV, the round-trip-able shape this plugin's own
- * importer reads, from a stream of getRedirectsExport.sql rows.
+ * importer reads, from a stream of getRedirectsExportPage.sql rows.
  *
  * The rows arrive one at a time (ViewReadService::redirectsExportRows()) and
  * are written as they come, so memory stays bounded on large redirect tables.
@@ -32,7 +32,7 @@ class ABJ_404_Solution_NativeRedirectCsvWriter {
      * @param string $tempFile Path of the CSV to create.
      * @param iterable<int, array<string, mixed>>|WP_Error|null $rows Raw export rows, or
      *        the database error when the query failed.
-     * @return WP_Error|null The original failure, or null on success.
+     * @return WP_Error|null The original failure, or a later page's read failure, or null on success.
      */
     public static function write(string $tempFile, $rows): ?WP_Error {
         if (file_exists($tempFile)) {
@@ -49,19 +49,28 @@ class ABJ_404_Solution_NativeRedirectCsvWriter {
         if ($fh === false) {
             return null;
         }
-        // try/finally: a row source that throws mid-stream (mysqli's default
-        // error mode, MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT since PHP 8.1,
-        // throws mysqli_sql_exception on a dropped connection mid-fetch) must
-        // not skip fclose($fh) and leak the file handle. Same resource-lifecycle
-        // shape as includes/import/ImportService.php::doImportFile().
+        // try/finally: a row source that throws mid-stream must not skip
+        // fclose($fh) and leak the file handle. Same resource-lifecycle shape
+        // as includes/import/ImportService.php::doImportFile(). A page of the
+        // export that could not be read fails the whole export the way a
+        // first page that could not be read does: the database's message as a
+        // WP_Error and no file, never a CSV cut short.
+        $readFailure = null;
         try {
             fputcsv($fh, self::HEADER, ',', '"', '\\');
 
             foreach ($rows as $row) {
                 fputcsv($fh, ABJ_404_Solution_RedirectExportDestination::csvColumns($row), ',', '"', '\\');
             }
+        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+            $readFailure = $failure;
         } finally {
             fclose($fh);
+        }
+        if ($readFailure !== null) {
+            ABJ_404_Solution_FileSystemService::safeUnlink($tempFile);
+            return new WP_Error(ABJ_404_Solution_RedirectExportFailure::CODE,
+                $readFailure->getMessage(), $readFailure->getDiagnostics());
         }
         return null;
     }

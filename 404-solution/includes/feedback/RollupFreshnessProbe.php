@@ -61,7 +61,7 @@ class ABJ_404_Solution_RollupFreshnessProbe {
      * @return array<string, int|bool>
      */
     public function collectRollupFreshness(): array {
-        $logsRepo = function_exists('abj_service_optional') ? abj_service_optional('logs_repository') : null;
+        $logsRepo = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logs_repository') : null;
         if (!$logsRepo instanceof ABJ_404_Solution_LogHitsLifecycleInterface
             || !$logsRepo instanceof ABJ_404_Solution_LogHitsRebuildInterface) {
             throw new \RuntimeException('logs_repository service unavailable for view_build_state probe');

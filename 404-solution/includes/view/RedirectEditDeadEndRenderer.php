@@ -7,9 +7,9 @@ if (!defined('ABSPATH')) {
 /**
  * What the Edit Redirect screen shows when there is nothing to edit.
  *
- * Three ways the screen can arrive with no form to render -- no usable id at
- * all, ids whose rows no longer exist, and a selection larger than the plugin
- * will carry -- and one contract shared by all of them:
+ * Four ways the screen can arrive with no form to render -- no usable id at
+ * all, ids whose rows no longer exist, a selection larger than the plugin
+ * will carry, and a POST whose nonce expired -- and one contract shared by all of them:
  *
  *   1. a stock WordPress notice, never a bare echoed string;
  *   2. a link back to the list the admin came from, so the dead end is
@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
  *
  * Point 3 is the one with history. DebugLogReader::getLatestErrorLine() keys on
  * the (ERROR) token to decide whether to mail the maintainer an error report,
- * and none of these three is a plugin failure: a well-formed id that no longer
+ * and none of these four is a plugin failure: a well-formed id that no longer
  * resolves is a normal request condition (another admin deletes the row, this
  * admin trashes it in a second tab, deleteOldRedirectsCron removes it on its
  * own schedule) while an already-rendered list page still carries the Edit
@@ -72,14 +72,32 @@ class ABJ_404_Solution_RedirectEditDeadEndRenderer {
         $backLabel = $context['backLabel'];
 
         if (empty($ids)) {
-            echo $this->presenter->buildNoRedirectIdsNoticeHtml($backUrl, $backLabel);
+            ABJ_404_Solution_AdminOutput::emit($this->presenter->buildNoRedirectIdsNoticeHtml($backUrl, $backLabel));
             $this->logger->debugMessage('Edit redirect page: request carried no usable redirect id.');
             return null;
         }
 
-        echo $this->presenter->buildMissingRedirectsNoticeHtml($ids, $backUrl, $backLabel);
+        ABJ_404_Solution_AdminOutput::emit($this->presenter->buildMissingRedirectsNoticeHtml($ids, $backUrl, $backLabel));
         $this->logger->debugMessage('Edit redirect page: no redirect row exists for requested id(s): ' .
                 esc_html(implode(', ', array_map('strval', $ids))));
+
+        return null;
+    }
+
+    /**
+     * The request was a POST that named redirects, but its nonce did not verify.
+     *
+     * The usual cause is a list page left open past the nonce lifetime. The POST was not read (no request
+     * value is read before its nonce verifies), so there is nothing to name back to the admin: the notice
+     * says the link expired and offers the way to the list, where a fresh page carries fresh nonces.
+     *
+     * @param array{backUrl: string, backLabel: string} $context From editRedirectPageContext().
+     * @return null Always null, so a caller can `return $renderer->expiredLink(...)`.
+     */
+    public function expiredLink(array $context) {
+        ABJ_404_Solution_AdminOutput::emit($this->presenter->buildExpiredLinkNoticeHtml(
+                $context['backUrl'], $context['backLabel']));
+        $this->logger->debugMessage('Edit redirect page: a POST named redirects but its nonce did not verify, so it was not read.');
 
         return null;
     }
@@ -98,8 +116,8 @@ class ABJ_404_Solution_RedirectEditDeadEndRenderer {
      */
     public function tooManySelected(array $context, int $requestedCount) {
         $maximum = ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS;
-        echo $this->presenter->buildTooManySelectedNoticeHtml(
-                $requestedCount, $maximum, $context['backUrl'], $context['backLabel']);
+        ABJ_404_Solution_AdminOutput::emit($this->presenter->buildTooManySelectedNoticeHtml(
+                $requestedCount, $maximum, $context['backUrl'], $context['backLabel']));
         $this->logger->debugMessage('Edit redirect page: refused a selection of ' . $requestedCount
                 . ' redirects; the maximum is ' . $maximum . '.');
 

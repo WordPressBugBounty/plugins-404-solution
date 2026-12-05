@@ -11,42 +11,54 @@ final class ABJ_404_Solution_RestApiReadService {
 
     /** @var ABJ_404_Solution_ViewReadServiceInterface */
     private $viewRead;
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
-    private $redirectsRepo;
     /** @var ABJ_404_Solution_LogsRepositoryInterface */
     private $logsRepo;
-    /** @var ABJ_404_Solution_StatsRepositoryInterface */
-    private $statsRepo;
+    private ABJ_404_Solution_StatsRepositoryInterface $statsRepo;
     /** @var ABJ_404_Solution_DatabaseQueryInterface */
     private $dbCore;
-    /** @var ABJ_404_Solution_PluginLogic */
-    private $logic;
-    /** @var ABJ_404_Solution_RestApiResponsePresenter */
-    private $presenter;
+    private ABJ_404_Solution_RestApiResponsePresenter $presenter;
 
     /**
+     * Built with these five arguments, or with the seven the previous release's RestApiController passes (view reads,
+     * redirects repository, logs repository, stats repository, database core, plugin logic, presenter): a REST
+     * request that runs while the plugin updates can still hold that controller. The service no longer needs the
+     * redirects repository or the plugin logic (KD-498). The presenter in the fifth place is what tells the shapes
+     * apart: here it is a presenter, in the released shape it is the database core. A released call is checked one
+     * collaborator at a time and refused by name when one is not what its place needs.
+     *
      * @param ABJ_404_Solution_ViewReadServiceInterface $viewRead
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo
-     * @param ABJ_404_Solution_LogsRepositoryInterface $logsRepo
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_PluginLogic $logic
+     * @param ABJ_404_Solution_LogsRepositoryInterface $logsRepo The released shape's redirects repository, which is not read.
+     * @param ABJ_404_Solution_StatsRepositoryInterface $statsRepo The released shape's logs repository.
+     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore The released shape's stats repository.
+     * @param ABJ_404_Solution_RestApiResponsePresenter|ABJ_404_Solution_DatabaseQueryInterface $presenter The released shape's database core.
+     * @param mixed ...$releasedTail The released shape's plugin logic (not read) and presenter; empty from the current shape.
+     * @throws InvalidArgumentException When a released-shape collaborator is not what its place needs.
      */
-    public function __construct(
-        $viewRead,
-        $redirectsRepo,
-        $logsRepo,
-        ABJ_404_Solution_StatsRepositoryInterface $statsRepo,
-        $dbCore,
-        $logic,
-        ABJ_404_Solution_RestApiResponsePresenter $presenter
-    ) {
+    public function __construct($viewRead, $logsRepo, $statsRepo, $dbCore, $presenter, ...$releasedTail) {
         $this->viewRead = $viewRead;
-        $this->redirectsRepo = $redirectsRepo;
-        $this->logsRepo = $logsRepo;
-        $this->statsRepo = $statsRepo;
-        $this->dbCore = $dbCore;
-        $this->logic = $logic;
-        $this->presenter = $presenter;
+        if ($presenter instanceof ABJ_404_Solution_RestApiResponsePresenter) {
+            $this->logsRepo = $logsRepo;
+            $this->statsRepo = $statsRepo;
+            $this->dbCore = $dbCore;
+            $this->presenter = $presenter;
+            return;
+        }
+
+        $releasedPresenter = $releasedTail[1] ?? null;
+        if (!$statsRepo instanceof ABJ_404_Solution_LogsRepositoryInterface
+                || !$dbCore instanceof ABJ_404_Solution_StatsRepositoryInterface
+                || !$presenter instanceof ABJ_404_Solution_DatabaseQueryInterface
+                || !$releasedPresenter instanceof ABJ_404_Solution_RestApiResponsePresenter) {
+            throw new InvalidArgumentException(
+                'RestApiReadService needs a RestApiResponsePresenter as its fifth argument, or the previous release\'s '
+                . 'seven arguments (view reads, redirects repository, logs repository, stats repository, database core, '
+                . 'plugin logic, presenter).'
+            );
+        }
+        $this->logsRepo = $statsRepo;
+        $this->statsRepo = $dbCore;
+        $this->dbCore = $presenter;
+        $this->presenter = $releasedPresenter;
     }
 
     /**
@@ -138,49 +150,39 @@ final class ABJ_404_Solution_RestApiReadService {
     }
 
     /**
+     * What a visit to the address would get, as the front end would answer it ({@see ABJ_404_Solution_RedirectForecast}).
+     *
      * @param array{url: string} $input
      * @return \WP_REST_Response
      */
     public function testRedirect(array $input): \WP_REST_Response {
-        $normalizedUrl = $this->logic->urlNormalization()->normalizeToRelativePath($input['url']);
-        if (!is_string($normalizedUrl) || $normalizedUrl === '') {
-            $normalizedUrl = $input['url'];
+        $forecast = ABJ_404_Solution_ServiceLocator::get('redirect_forecast');
+        if (!$forecast->canAnswerInThisRequest() || $this->holdsTheReleasedPresenter()) {
+            return $this->pluginUpdatedRefusal();
         }
 
-        $redirect = $this->redirectsRepo->getExistingRedirectForURL($normalizedUrl);
-
-        if (!is_array($redirect) || empty($redirect) || !isset($redirect['id']) || !is_scalar($redirect['id']) || intval($redirect['id']) === 0) {
-            $matchedRegex = $this->findMatchedRegexRedirect($normalizedUrl);
-            if ($matchedRegex !== null) {
-                return $this->presenter->testRegexMatch($normalizedUrl, $matchedRegex);
-            }
-
-            return $this->presenter->testNoMatch($normalizedUrl);
-        }
-
-        return $this->presenter->testStoredMatch($normalizedUrl, $redirect);
+        return $this->presenter->testForecast($input['url'], $forecast->forUrl($input['url']));
     }
 
     /**
-     * @return array<string, mixed>|null
+     * Whether this request's REST controller built its response presenter before the update swapped the files: the released
+     * presenter has no testForecast(), and the current read service is built around it in the released controller's seven
+     * argument shape. Delete with 4.4.2 update support.
+     *
+     * @return bool
      */
-    private function findMatchedRegexRedirect(string $normalizedUrl) {
-        $regexRedirects = $this->viewRead->getRedirectsWithRegEx();
-        if (!is_iterable($regexRedirects)) {
-            return null;
-        }
+    private function holdsTheReleasedPresenter(): bool {
+        return !(new ReflectionClass($this->presenter))->hasMethod('testForecast');
+    }
 
-        foreach ($regexRedirects as $rr) {
-            if (!is_array($rr) || empty($rr['url'])) {
-                continue;
-            }
-            $pattern = is_string($rr['url']) ? $rr['url'] : '';
-            $delimited = '{' . $pattern . '}';
-            if ($pattern !== '' && @preg_match($delimited, $normalizedUrl) === 1) {
-                return $rr;
-            }
-        }
-
-        return null;
+    /**
+     * The answer to a tester request that cannot be served until the next one: the plugin was updated while this
+     * request was running. Machine-readable and untranslated on purpose, like the stats snapshot that is unavailable.
+     * Delete with 4.4.2 update support.
+     *
+     * @return \WP_REST_Response
+     */
+    private function pluginUpdatedRefusal(): \WP_REST_Response {
+        return new \WP_REST_Response(array('state' => 'unavailable', 'reason' => 'plugin_updated'), 503);
     }
 }

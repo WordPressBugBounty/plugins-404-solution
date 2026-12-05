@@ -109,7 +109,7 @@ class ABJ_404_Solution_TermCandidateSource {
      * @return void
      */
     private function logBudgetExhaustedSkip(): void {
-        abj_service('logging')->debugMessage("Term candidates: time budget exhausted, returning no candidates");
+        ABJ_404_Solution_ServiceLocator::get('logging')->debugMessage("Term candidates: time budget exhausted, returning no candidates");
     }
 
     /**

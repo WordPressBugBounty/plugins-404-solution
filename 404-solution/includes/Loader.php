@@ -7,9 +7,6 @@ if (!defined('ABSPATH')) {
 
 // Constants
 if (!defined('ABJ404_AUTHOR_EMAIL')) { define( 'ABJ404_AUTHOR_EMAIL', 'support@forethought-studio.com' ); }
-// Default endpoint for the FeedbackTransport HTTP reports POST. Site owners
-// and tests can override via the 'abj404_report_endpoint' filter.
-if (!defined('ABJ404_REPORT_ENDPOINT')) { define( 'ABJ404_REPORT_ENDPOINT', 'https://404solution.ajexperience.com/api/v1/reports' ); }
 /* plugin_dir_url( __FILE__ ) */
 if (!defined('ABJ404_URL')) { define( 'ABJ404_URL', plugin_dir_url(ABJ404_FILE)); } // https://site-url/wp-content/plugins/404-solution/
 
@@ -23,10 +20,10 @@ if (!defined('ABJ404_SOLUTION_BASENAME')) {
 // Read version from main plugin file header (single source of truth)
 $abj404_plugin_data = get_file_data(ABJ404_FILE, array('Version' => 'Version'));
 if (!defined('ABJ404_VERSION')) { define('ABJ404_VERSION', $abj404_plugin_data['Version']); }
-if (!defined('URL_TRACKING_SUFFIX')) { define( 'URL_TRACKING_SUFFIX', '?utm_source=404SolutionPlugin&utm_medium=WordPress'); }
-if (!defined('ABJ404_HOME_URL')) { define( 'ABJ404_HOME_URL', 'https://www.ajexperience.com/404-solution/' . URL_TRACKING_SUFFIX); }
-if (!defined('ABJ404_FC_URL')) { define( 'ABJ404_FC_URL', 'https://www.ajexperience.com/' . URL_TRACKING_SUFFIX); }
-if (!defined('PLUGIN_NAME')) { define( 'PLUGIN_NAME', '404 Solution'); }
+if (!defined('ABJ404_URL_TRACKING_SUFFIX')) { define( 'ABJ404_URL_TRACKING_SUFFIX', '?utm_source=404SolutionPlugin&utm_medium=WordPress'); }
+if (!defined('ABJ404_HOME_URL')) { define( 'ABJ404_HOME_URL', 'https://www.ajexperience.com/404-solution/' . ABJ404_URL_TRACKING_SUFFIX); }
+if (!defined('ABJ404_FC_URL')) { define( 'ABJ404_FC_URL', 'https://www.ajexperience.com/' . ABJ404_URL_TRACKING_SUFFIX); }
+if (!defined('ABJ404_PLUGIN_NAME')) { define( 'ABJ404_PLUGIN_NAME', '404 Solution'); }
 
 // STATUS types
 if (!defined('ABJ404_TRASH_FILTER')) { define( 'ABJ404_TRASH_FILTER', -1 ); }
@@ -38,7 +35,7 @@ if (!defined('ABJ404_STATUS_IGNORED')) { define( 'ABJ404_STATUS_IGNORED', 4 ); }
 if (!defined('ABJ404_STATUS_LATER')) { define( 'ABJ404_STATUS_LATER', 5 ); }
 if (!defined('ABJ404_STATUS_REGEX')) { define( 'ABJ404_STATUS_REGEX', 6 ); }
 // Note: TRASH is handled via the 'disabled' column, not status. This constant exists for
-// backward compatibility with UninstallModal.php. Value 0 ensures 'status != 0' returns all rows.
+// backward compatibility with older callers. Value 0 ensures 'status != 0' returns all rows.
 if (!defined('ABJ404_STATUS_TRASH')) { define( 'ABJ404_STATUS_TRASH', 0 ); }
 
 // Redirect types
@@ -78,7 +75,9 @@ require_once(__DIR__ . '/diagnostics/QueryBudgetInstrumentation.php');
 abj_404_solution_init_services();
 
 // always include
-ABJ_404_Solution_ErrorHandler::init();
+ABJ_404_Solution_BootResourceSnapshot::recordAtBoot();
+ABJ_404_Solution_RuntimePresence::register();
+ABJ_404_Solution_SharedCapture::onFatal(array('ABJ_404_Solution_FatalErrorProcessor', 'observe'));
 
 // SlugChangeHandler registers the save_post hook which must fire whenever a post
 // is saved — including via WP-CLI (wp post update) and REST API, not only in admin.
@@ -104,11 +103,17 @@ ABJ_404_Solution_SystemPage::registerHooks();
 ABJ_404_Solution_PermalinkCache::init();
 ABJ_404_Solution_SpellChecker::init();
 
+// Gutenberg saves exclusion metadata through REST, whose requests are not
+// admin requests. Register the existing metadata schema only when REST boots.
+add_action('rest_api_init', static function (): void {
+	ABJ_404_Solution_PostEditorIntegration::getInstance()->registerPostMeta();
+});
+
 if (is_admin()) {
 	ABJ_404_Solution_PostEditorIntegration::init();
 
     // Get services from the container instead of using getInstance()
     // Keeping the global variables for backward compatibility during migration
-    $abj404view = abj_service('view');
-    $abj404viewSuggestions = abj_service('view_suggestions');
+    $abj404view = ABJ_404_Solution_ServiceLocator::get('view');
+    $abj404viewSuggestions = ABJ_404_Solution_ServiceLocator::get('view_suggestions');
 }

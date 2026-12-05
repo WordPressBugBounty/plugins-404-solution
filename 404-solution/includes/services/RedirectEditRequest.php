@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -67,6 +70,14 @@ class ABJ_404_Solution_RedirectEditRequest {
      */
     const MAX_SELECTED_IDS = 2000;
 
+    /**
+     * The nonce actions that vouch for a POST naming redirects: the edit form's own link nonce, and the
+     * list tables' bulk form nonce (the "Edit Redirects" bulk action posts the checked ids).
+     *
+     * @var array<int, string>
+     */
+    const POST_NONCE_ACTIONS = array('abj404editRedirect', 'abj404_bulkProcess');
+
     /** @var ABJ_404_Solution_Functions */
     private $f;
 
@@ -123,47 +134,52 @@ class ABJ_404_Solution_RedirectEditRequest {
      * selected", which is a different message from "these ids have no row" --
      * the latter would print an empty id list.
      *
-     * Otherwise one of three mutually exclusive states, which is why the answer
-     * is an object and not a bag of keys: single, bulk, or refused-as-too-many.
-     * See ABJ_404_Solution_RequestedRedirectIds.
+     * Otherwise one of four mutually exclusive states, which is why the answer
+     * is an object and not a bag of keys: single, bulk, refused-as-too-many, or
+     * refused-as-expired-link (a POST that named redirects but whose nonce did not
+     * verify, so it was not read). See ABJ_404_Solution_RequestedRedirectIds.
      */
     public function getRequestedIds(): ?ABJ_404_Solution_RequestedRedirectIds {
-        $getId = $_GET['id'] ?? null;
-        $postId = $_POST['id'] ?? null;
-        if (is_scalar($getId) && $this->f->regexMatch('^[0-9]+$', (string)$getId)) {
+        $query = RequestInput::query();
+        $getId = $query->line('id');
+        if ($getId !== null && $this->f->regexMatch('^[0-9]+$', $getId)) {
             return ABJ_404_Solution_RequestedRedirectIds::single(
                 self::SOURCE_GET_ID, absint($getId));
         }
 
-        if (is_scalar($postId) && $this->f->regexMatch('^[0-9]+$', (string)$postId)) {
+        // The POST source is taken only for a request whose nonce verified, so an unverified POST names
+        // nothing. The query string needs no nonce: this screen only displays what the ids name.
+        $judged = $this->judgePost();
+        $post = $judged['verified'];
+        $postId = $post !== null ? $post->line('id') : null;
+        if ($postId !== null && $this->f->regexMatch('^[0-9]+$', $postId)) {
             return ABJ_404_Solution_RequestedRedirectIds::single(
                 self::SOURCE_POST_ID, absint($postId));
         }
 
-        // Presence only, read straight from the superglobals. This used to lead
-        // with sanitizedScalar('idnum'), which routes through
-        // RequestInputNormalizer::getPostOrGetSanitize() -- and that runs
-        // wp_unslash plus array_map('sanitize_text_field', ...) over the WHOLE
-        // array. So a million-element idnum[] was fully unslashed and sanitized
-        // here, one line above the cap that exists to stop exactly that work.
-        // The clause was also redundant: with neither superglobal set, that
-        // call returns '' by construction.
-        if (!isset($_GET['idnum']) && !isset($_POST['idnum'])) {
-            return null;
+        $rawIds = $this->namedIdnum($query);
+        if ($rawIds === null && $post !== null) {
+            $rawIds = $this->namedIdnum($post);
+        }
+        if ($rawIds === null) {
+            // Nothing usable from the query string or a verified POST. A POST that failed its nonce is not
+            // "nothing selected": it named redirects the admin chose, and the link they used has expired.
+            $expiredSource = $judged['expiredSource'];
+            return $expiredSource !== null
+                ? ABJ_404_Solution_RequestedRedirectIds::refusedAsExpiredLink($expiredSource)
+                : null;
         }
 
-        $rawIds = (array)(isset($_GET['idnum']) ? $_GET['idnum'] : $_POST['idnum']);
         $requestedCount = count($rawIds);
-        // Refused BEFORE a single id is touched. The ceiling exists to bound
-        // the work one request can cause, so a refused request must cost the
-        // count and nothing else -- sanitizing a million entries and then
-        // declining to use any of them has already done the damage.
+        // Refused before any id is used: the ceiling bounds the work one request can cause. The reader
+        // has already cleaned the list in one linear pass, which PHP's max_input_vars bounds the same
+        // way it bounds parsing the request.
         if ($requestedCount > self::MAX_SELECTED_IDS) {
             return ABJ_404_Solution_RequestedRedirectIds::refusedAsTooMany(
                 self::SOURCE_IDNUM, $requestedCount);
         }
         $ids = array_values(array_filter(array_map(
-                function ($v): int { return is_scalar($v) ? absint($v) : 0; },
+                function (string $v): int { return absint($v); },
                 $rawIds), function (int $v): bool { return $v > 0; }));
         // bulk() answers null for a set that sanitized down to nothing, which
         // is the same "no usable id" this method returns for a missing
@@ -173,17 +189,65 @@ class ABJ_404_Solution_RedirectEditRequest {
     }
 
     /**
-     * One sanitized GET/POST scalar as a string.
+     * Judge the current POST by its nonce, in the one function that takes the POST source: the nonce check and
+     * the source it makes readable stay side by side.
      *
-     * Reads through RequestInputNormalizer directly rather than through
-     * View_Shared's wrapper of it: this class answers a question about the
-     * request, so it must not depend on the presentation layer to do so.
+     * `verified` is the POST source when the nonce verifies for one of the edit screen's actions, and goes to a
+     * caller only then. When it does not verify, `expiredSource` says only whether the POST NAMED redirects
+     * (which request field it carries, as the SOURCE_* label): the fields are asked about by presence and
+     * nothing else, so no value is unslashed or sanitized, because no request value is read before its nonce
+     * verifies. The field names are fixed by the edit form and the list tables' bulk form.
+     *
+     * @return array{verified: ?RequestSource, expiredSource: ?string}
+     */
+    private function judgePost(): array {
+        $post = RequestInput::post();
+        $nonce = $post->line('_wpnonce') ?? RequestInput::query()->line('_wpnonce') ?? '';
+        foreach (self::POST_NONCE_ACTIONS as $nonceAction) {
+            if (wp_verify_nonce($nonce, $nonceAction)) {
+                return array('verified' => $post, 'expiredSource' => null);
+            }
+        }
+        if ($post->has('id')) {
+            return array('verified' => null, 'expiredSource' => self::SOURCE_POST_ID);
+        }
+        if ($post->has('idnum')) {
+            return array('verified' => null, 'expiredSource' => self::SOURCE_IDNUM);
+        }
+        return array('verified' => null, 'expiredSource' => null);
+    }
+
+    /**
+     * The ids a source names through `idnum`: a repeated field, or a single value as a one-id set.
+     * Null when the source names none.
+     *
+     * @return array<int, string>|null
+     */
+    private function namedIdnum(RequestSource $source): ?array {
+        $list = $source->lines('idnum');
+        if ($list !== null) {
+            return $list;
+        }
+        $single = $source->line('idnum');
+        return $single !== null ? array($single) : null;
+    }
+
+    /**
+     * One sanitized query string value (or a verified POST value) as a string.
+     *
+     * Reads through the shared request reader directly rather than through
+     * View_Shared's wrapper: this class answers a question about the request,
+     * so it must not depend on the presentation layer to do so.
      *
      * @param string $name
-     * @return string '' when absent or non-scalar.
+     * @return string '' when absent.
      */
     private function sanitizedScalar(string $name): string {
-        $result = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize($name);
-        return is_string($result) ? $result : (is_scalar($result) ? (string)$result : '');
+        $fromQuery = RequestInput::query()->line($name);
+        if ($fromQuery !== null) {
+            return $fromQuery;
+        }
+        $post = $this->judgePost()['verified'];
+        return $post !== null ? ($post->line($name) ?? '') : '';
     }
 }

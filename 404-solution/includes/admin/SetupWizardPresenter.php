@@ -13,24 +13,66 @@ require_once dirname(__DIR__) . '/core/SetupWizard.php';
  */
 class ABJ_404_Solution_SetupWizardPresenter {
 
+    /** Script and stylesheet handle of the wizard. */
+    private const ASSET_HANDLE = 'abj404-setup-wizard';
+
     /**
-     * Output modal CSS styles.
+     * Enqueue the wizard's stylesheet and footer script, with the script's translated strings.
+     *
+     * The stylesheet depends on the plugin's admin stylesheet so it prints after it: both style .abj404-toast,
+     * and the wizard's rules win.
+     *
+     * @return void
+     */
+    public static function enqueueAssets(): void {
+        ABJ_404_Solution_WPUtils::my_wp_enq_style(self::ASSET_HANDLE,
+            ABJ404_URL . 'includes/html/setupWizardStyles.css', array('abj404solution-styles'));
+        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt(self::ASSET_HANDLE,
+            ABJ404_URL . 'includes/js/setupWizard.js', array(), false, true);
+        wp_localize_script(self::ASSET_HANDLE, 'abj404SetupWizard', self::scriptStrings());
+    }
+
+    /**
+     * KD-565: the 4.4.2 SetupWizard, still in memory while an update replaces the files, registered this on admin_head
+     * and calls it there. It queues the stylesheet and the footer script as enqueueAssets() does and prints the
+     * stylesheet at once, because admin_head is past the point where WordPress prints queued styles. Delete with 4.4.2
+     * update support.
      *
      * @return void
      */
     public static function outputStyles(): void {
-        $cssPath = self::filteredAssetPath(
-            'abj404_setup_wizard_stylesheet_path',
-            dirname(__DIR__) . '/html/setupWizardStyles.css'
-        );
-        $wrapperPath = self::filteredAssetPath(
-            'abj404_setup_wizard_styles_template_path',
-            dirname(__DIR__) . '/html/setupWizardStyles.html'
-        );
+        self::enqueueAssets();
+        wp_print_styles(self::ASSET_HANDLE);
+    }
 
-        echo self::fillTpl($wrapperPath, 'setup wizard style wrapper', array(
-            'css' => self::readSetupWizardAsset($cssPath, 'setup wizard stylesheet'),
-        ));
+    /**
+     * KD-565: the 4.4.2 SetupWizard registered this on admin_footer (priority 20) and calls it there, after
+     * outputStyles() has queued the footer script, which WordPress prints once the admin_footer hooks have run. It
+     * queues the script only when nothing has. Delete with 4.4.2 update support.
+     *
+     * @return void
+     */
+    public static function outputScript(): void {
+        if (!wp_script_is(self::ASSET_HANDLE, 'enqueued')) {
+            self::enqueueAssets();
+        }
+    }
+
+    /**
+     * Translated strings the wizard script shows, keyed by the property it reads.
+     *
+     * @return array<string,string>
+     */
+    public static function scriptStrings(): array {
+        return array(
+            'missingNonceMessage' => __('Could not save settings - missing security token. The wizard may appear again on next visit.', '404-solution'),
+            'dismissalFailedMessage' => __('Could not save dismissal. The wizard may appear again on next visit.', '404-solution'),
+            'dismissalPrefix' => __('Could not save dismissal: ', '404-solution'),
+            'dismissalSuffix' => __(' The wizard may appear again on next visit.', '404-solution'),
+            'networkErrorMessage' => __('Network error - could not save dismissal. The wizard may appear again on next visit.', '404-solution'),
+            'closeLabel' => __('Close', '404-solution'),
+            'savingLabel' => __('Saving...', '404-solution'),
+        );
     }
 
     /**
@@ -39,15 +81,12 @@ class ABJ_404_Solution_SetupWizardPresenter {
      * @return void
      */
     public static function outputModalHTML(): void {
-        $templatePath = self::filteredAssetPath(
-            'abj404_setup_wizard_modal_template_path',
-            dirname(__DIR__) . '/html/setupWizardModal.html'
-        );
+        $templatePath = self::modalTemplatePath();
         $answers = ABJ_404_Solution_SetupWizardAnswerPolicy::defaultAnswers();
         $alertsAvailable = ABJ_404_Solution_SetupWizardAnswerPolicy::captures404s($answers);
         $adminEmail = ABJ_404_Solution_SetupWizardOptionStore::adminEmail();
 
-        echo self::fillTpl($templatePath, 'setup wizard modal template', array(
+        ABJ_404_Solution_AdminOutput::emit(self::fillTpl($templatePath, 'setup wizard modal template', array(
             'nonce_field' => self::renderNonceField(),
             'welcome_heading' => esc_html__('Welcome to 404 Solution', '404-solution'),
             'intro' => esc_html__('Choose how missing pages are handled. You can change these settings later in Options.', '404-solution'),
@@ -87,7 +126,7 @@ class ABJ_404_Solution_SetupWizardPresenter {
             'q3_unavailable_note' => esc_html__('Email alerts need the list of missing pages, so they are off while logging is off.', '404-solution'),
             'skip_label' => esc_html__('Skip Setup', '404-solution'),
             'save_label' => esc_html__('Save & Get Started', '404-solution'),
-        ));
+        )));
     }
 
     /**
@@ -119,27 +158,26 @@ class ABJ_404_Solution_SetupWizardPresenter {
         try {
             return ABJ_404_Solution_FileSystemService::readFileContents($path, false);
         } catch (Throwable $e) {
-            throw new ABJ_404_Solution_SetupWizardAssetException(
-                'Could not load ' . $assetLabel . ' from ' . $path . ': ' . $e->getMessage(),
+            // Built before the throw because WPCS cannot escape a Throwable argument; its text is escaped
+            // (~/dev/wp-plugin-shared/docs/exception-escaping.md, rule 3).
+            $failure = new ABJ_404_Solution_SetupWizardAssetException(
+                \esc_html('Could not load ' . $assetLabel . ' from ' . $path . ': ' . $e->getMessage()),
                 0,
                 $e
             );
+            throw $failure;
         }
     }
 
     /**
-     * Apply a string-valued asset path filter.
+     * The modal template file, which the abj404_setup_wizard_modal_template_path filter may replace
+     * (a site supplying its own copy of the template).
      *
-     * @param non-empty-string $hook Filter hook name.
-     * @param string $defaultPath Default absolute path.
-     * @return string Filtered path when valid, otherwise the default.
+     * @return string Filtered path when it is a non-empty string, otherwise the bundled template.
      */
-    private static function filteredAssetPath(string $hook, string $defaultPath): string {
-        if (!function_exists('apply_filters')) {
-            return $defaultPath;
-        }
-
-        $filtered = apply_filters($hook, $defaultPath);
+    private static function modalTemplatePath(): string {
+        $defaultPath = dirname(__DIR__) . '/html/setupWizardModal.html';
+        $filtered = apply_filters('abj404_setup_wizard_modal_template_path', $defaultPath);
         if (!is_string($filtered) || $filtered === '') {
             return $defaultPath;
         }
@@ -167,47 +205,5 @@ class ABJ_404_Solution_SetupWizardPresenter {
         ob_start();
         wp_nonce_field('abj404_setup_wizard', 'abj404_setup_wizard_nonce');
         return (string)ob_get_clean();
-    }
-
-    /**
-     * Output JavaScript for dismiss and save functionality.
-     *
-     * @return void
-     */
-    public static function outputScript(): void {
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
-            dirname(__DIR__) . '/html/setupWizardScript.html',
-            false
-        );
-        echo str_replace(
-            array(
-                '{missing_nonce_message}',
-                '{dismissal_failed_message}',
-                '{dismissal_prefix}',
-                '{dismissal_suffix}',
-                '{network_error_message}',
-                '{close_label}',
-                '{saving_label}',
-            ),
-            array(
-                self::jsonStringLiteral(__('Could not save settings - missing security token. The wizard may appear again on next visit.', '404-solution')),
-                self::jsonStringLiteral(__('Could not save dismissal. The wizard may appear again on next visit.', '404-solution')),
-                self::jsonStringLiteral(__('Could not save dismissal: ', '404-solution')),
-                self::jsonStringLiteral(__(' The wizard may appear again on next visit.', '404-solution')),
-                self::jsonStringLiteral(__('Network error - could not save dismissal. The wizard may appear again on next visit.', '404-solution')),
-                self::jsonStringLiteral(__('Close', '404-solution')),
-                self::jsonStringLiteral(__('Saving...', '404-solution')),
-            ),
-            $template
-        );
-    }
-
-    /**
-     * @param string $text
-     * @return string
-     */
-    private static function jsonStringLiteral(string $text): string {
-        $encoded = wp_json_encode($text);
-        return is_string($encoded) ? $encoded : '""';
     }
 }

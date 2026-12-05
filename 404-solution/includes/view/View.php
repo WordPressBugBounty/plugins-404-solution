@@ -55,7 +55,6 @@ require_once __DIR__ . '/View_Logs.php';
  * @method mixed echoBrokenInternalLinksSection()
  * @method mixed echoChosenAdminTab($action, $sub, $message)
  * @method mixed echoConditionRow($index, array<mixed> $cond)
- * @method mixed echoConditionsJavaScript()
  * @method mixed echoConfidenceDistributionSection(mixed $statsData = [])
  * @method string buildSubsubsubFilters(string $sub, array<int, array{0: int|string, 1: string}> $items, array<string, mixed> $tableOptions)
  * @method mixed echoEditRedirect(ABJ_404_Solution_EditRedirectFormContext $ctx)
@@ -91,7 +90,6 @@ require_once __DIR__ . '/View_Logs.php';
  * @method string computeTableDataSignature($sub, array<string, mixed> $tableOptionOverrides = array())
  * @method string getCurrentTableDataSignature($sub)
  * @method mixed getDashboardNotificationCaptured($captured)
- * @method mixed getFallbackOptionDefaults()
  * @method mixed getHeaderSortState($tableOptions, $orderby, $preferDescOnFirstClick = false)
  * @method mixed getMigrateFromPluginMarkup()
  * @method mixed getOptionsWithDefaults()
@@ -175,9 +173,9 @@ class ABJ_404_Solution_View {
 	 * @param ABJ_404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
 	 */
 	public function __construct($functions = null, $pluginLogic = null, $dataAccessOrViewReadService = null, $logging = null, $statsRepository = null) {
-		$this->f = $functions !== null ? $functions : abj_service('functions');
-		$this->logic = $pluginLogic !== null ? $pluginLogic : abj_service('plugin_logic');
-		$this->logger = $logging !== null ? $logging : abj_service('logging');
+		$this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+		$this->logic = $pluginLogic !== null ? $pluginLogic : ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+		$this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
 
 		// When a DataAccess facade is injected (legacy callers / tests),
 		// use it directly for all module interfaces -- it delegates to the
@@ -204,16 +202,16 @@ class ABJ_404_Solution_View {
 			$this->statsRepository = $this->resolveStatsRepository($statsRepository, $dao);
 		} else {
 			/** @var ABJ_404_Solution_ViewReadServiceInterface $vrs */
-			$vrs = abj_service('view_read_service');
+			$vrs = ABJ_404_Solution_ServiceLocator::get('view_read_service');
 			$this->viewReadService = $vrs;
 			/** @var ABJ_404_Solution_LogsRepositoryInterface $lr */
-			$lr = abj_service('logs_repository');
+			$lr = ABJ_404_Solution_ServiceLocator::get('logs_repository');
 			$this->logsRepository = $lr;
 			/** @var ABJ_404_Solution_RedirectsRepositoryInterface $rr */
-			$rr = abj_service('redirects_repository');
+			$rr = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
 			$this->redirectsRepository = $rr;
 			/** @var ABJ_404_Solution_ContentRepositoryInterface $cr */
-			$cr = abj_service('content_repository');
+			$cr = ABJ_404_Solution_ServiceLocator::get('content_repository');
 			$this->contentRepository = $cr;
 			/** @var ABJ_404_Solution_StatsRepositoryInterface $sr */
 			$sr = $statsRepository !== null ? $statsRepository : $this->resolveStatsRepository(null, null);
@@ -332,7 +330,7 @@ class ABJ_404_Solution_View {
 		}
 
 		throw new BadMethodCallException(
-			'ABJ_404_Solution_View has no method ' . $name
+			'ABJ_404_Solution_View has no method ' . esc_html($name)
 		);
 	}
 
@@ -389,22 +387,18 @@ class ABJ_404_Solution_View {
 		try {
 			$action = (string)$instance->viewGetPostOrGetSanitize('action');
 
-			if (!is_admin() || !abj_service('admin_access_policy')->isPluginAdmin()) {
+			if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
 				$instance->logger->logUserCapabilities("handleMainAdminPageActionAndDisplay (" .
 						esc_html($action == '' ? '(none)' : $action) . ")");
 
 				$permMessageTpl = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedMessage.html');
-				$permMessage = str_replace(
-					['{permission_denied_label}', '{access_explanation}', '{verify_role_prefix}', '{capability_word}', '{security_plugin_note}'],
-					[
-						esc_html__('Permission denied.', '404-solution'),
-						esc_html__('Your user account does not have permission to access this page.', '404-solution'),
-						esc_html__('Please verify that your WordPress role has the', '404-solution'),
-						esc_html__('capability.', '404-solution'),
-						esc_html__('If you have a security plugin installed, it may be restricting access to this page.', '404-solution'),
-					],
-					$permMessageTpl
-				);
+				$permMessage = strtr($permMessageTpl, [
+					'{permission_denied_label}' => esc_html__('Permission denied.', '404-solution'),
+					'{access_explanation}' => esc_html__('Your user account does not have permission to access this page.', '404-solution'),
+					'{verify_role_prefix}' => esc_html__('Please verify that your WordPress role has the', '404-solution'),
+					'{capability_word}' => esc_html__('capability.', '404-solution'),
+					'{security_plugin_note}' => esc_html__('If you have a security plugin installed, it may be restricting access to this page.', '404-solution'),
+				]);
 				$subpageForContext = (string)$instance->viewGetPostOrGetSanitize('subpage');
 				$triggerForPerm = ($subpageForContext === 'abj404_captured')
 					? 'captured_404s_page' : 'redirects_page';
@@ -415,11 +409,11 @@ class ABJ_404_Solution_View {
 						($action == '' ? '(none)' : $action) . ')'
 				);
 				$permWrap = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedWrap.html');
-				echo str_replace(
-					['{plugin_name}', '{notice}'],
-					[esc_html(PLUGIN_NAME), $permNotice],
-					$permWrap
-				);
+				$pluginName = defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME;
+				ABJ_404_Solution_AdminOutput::emit(strtr($permWrap, [
+					'{plugin_name}' => esc_html($pluginName),
+					'{notice}' => $permNotice,
+				]));
 				return;
 			}
 
@@ -429,7 +423,7 @@ class ABJ_404_Solution_View {
 			// a render has to ask for this rather than cause it by accident.
 			// After the authorization gate on purpose: an unauthorized visitor
 			// must not be able to make the site issue DDL.
-			abj_service('database_upgrades')->repairMissingTablesForRequest();
+			ABJ_404_Solution_ServiceLocator::get('database_upgrades')->repairMissingTablesForRequest();
 
 			$instance->maintainLogsHitsRollupOnAdminPageLoad();
 
@@ -488,7 +482,7 @@ class ABJ_404_Solution_View {
 				'Render error: ' . substr($e->getMessage(), 0, 200)
 			);
 			$renderErrorWrap = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPageRenderErrorWrap.html');
-			echo str_replace('{notice}', $renderErrorNotice, $renderErrorWrap);
+			ABJ_404_Solution_AdminOutput::emit(str_replace('{notice}', $renderErrorNotice, $renderErrorWrap));
 		}
 	}
 

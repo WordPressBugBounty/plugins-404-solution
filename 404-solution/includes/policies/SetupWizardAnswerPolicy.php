@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 // allow-no-test-found: covered by tests/SetupWizardFormSubmissionTest.php through setup wizard form submission entry points.
 
 if (!defined('ABSPATH')) {
@@ -31,15 +33,43 @@ class ABJ_404_Solution_SetupWizardAnswerPolicy {
     /**
      * Return validated answers from a submitted setup wizard request.
      *
-     * @param array<string,mixed> $post Raw POST payload.
+     * KD-565, for the length of a plugin update: the parameter carries no type declaration because a setup wizard that
+     * booted on 4.4.2 (its handleFormSubmission() runs on admin_init, registered at boot) autoloads this class from the
+     * swapped files and passes the raw POST array, as 4.4.2's signature took an array. The current wizard passes the
+     * RequestSource. Delete with 4.4.2 update support: restore the RequestSource type declaration and delete the array
+     * branch and answersFromReleasedPost().
+     *
+     * @param RequestSource|array<string,mixed> $post The verified POST source of the submitted wizard (an array only from
+     *     a wizard that booted on 4.4.2).
      * @return array{q1:string,q2:string,q3:string}
      */
-    public static function answersFromRequest(array $post): array {
+    public static function answersFromRequest($post): array {
+        if (is_array($post)) {
+            return self::answersFromReleasedPost($post);
+        }
         return self::answersFromRaw(array(
-            'q1' => self::readText($post, 'abj404_setup_q1', self::DEFAULT_ANSWERS['q1']),
-            'q2' => self::readText($post, 'abj404_setup_q2', self::DEFAULT_ANSWERS['q2']),
-            'q3' => self::readText($post, 'abj404_setup_q3', self::DEFAULT_ANSWERS['q3']),
+            'q1' => $post->line('abj404_setup_q1') ?? self::DEFAULT_ANSWERS['q1'],
+            'q2' => $post->line('abj404_setup_q2') ?? self::DEFAULT_ANSWERS['q2'],
+            'q3' => $post->line('abj404_setup_q3') ?? self::DEFAULT_ANSWERS['q3'],
         ));
+    }
+
+    /**
+     * The answers of a POST array, read the way 4.4.2 read them: a missing or non-scalar value is the default, any other
+     * value is sanitized as one line of text, and answersFromRaw() then keeps only an allowed value.
+     *
+     * Delete with 4.4.2 update support.
+     *
+     * @param array<string,mixed> $post The raw POST array a setup wizard that booted on 4.4.2 passes.
+     * @return array{q1:string,q2:string,q3:string}
+     */
+    private static function answersFromReleasedPost(array $post): array {
+        $answers = array();
+        foreach (self::DEFAULT_ANSWERS as $question => $default) {
+            $value = $post['abj404_setup_' . $question] ?? null;
+            $answers[$question] = is_scalar($value) ? sanitize_text_field((string)$value) : $default;
+        }
+        return self::answersFromRaw($answers);
     }
 
     /**
@@ -131,27 +161,6 @@ class ABJ_404_Solution_SetupWizardAnswerPolicy {
      */
     public static function captures404s(array $answers): bool {
         return $answers['q2'] === 'yes';
-    }
-
-    /**
-     * @param array<string,mixed> $source
-     */
-    private static function readText(array $source, string $key, string $default): string {
-        if (!array_key_exists($key, $source)) {
-            return $default;
-        }
-
-        $value = $source[$key];
-        if (!is_scalar($value)) {
-            return $default;
-        }
-
-        $text = (string)$value;
-        if (function_exists('sanitize_text_field')) {
-            $text = sanitize_text_field($text);
-        }
-
-        return $text;
     }
 
     /**

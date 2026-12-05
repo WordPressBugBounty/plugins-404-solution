@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -73,7 +75,7 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
                     'event' => $event,
                     'checkpoint_id' => $checkpointId,
                     'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
-                    'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+                    'pid' => PhpRuntime::processId(),
                 ))
             );
         }
@@ -85,6 +87,10 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
                     || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory))) {
             return;
         }
+        $intentSkipped = $GLOBALS['abj404_checkpoint_intent_skipped'] ?? 0;
+        if (is_int($intentSkipped) && $intentSkipped > 0) {
+            $fields['intent_skipped'] = $intentSkipped;
+        }
         ABJ_404_Solution_CheckpointJournalWriter::append($directory, array_merge(
             $fields,
             ABJ_404_Solution_CheckpointRecordFactory::frequent(array(
@@ -93,7 +99,7 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
                 'request_id' => $requestId,
                 'event' => $event,
                 'checkpoint_id' => $checkpointId,
-                'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+                'pid' => PhpRuntime::processId(),
             ))
         ));
     }
@@ -102,7 +108,7 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
         self::$checkpointSequence++;
         $startedNs = function_exists('hrtime') ? (int)hrtime(true) : 0;
         return self::alphabeticHex(
-            ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processNumericToken()
+            ABJ_404_Solution_ProcessIdentity::processNumericToken()
         ) . '-'
             . self::alphabeticHex($startedNs) . '-f'
             . self::alphabeticHex(self::$checkpointSequence);
@@ -113,8 +119,8 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
     }
 
     private static function nowFloat(): ?float {
-        if (function_exists('abj_clock')) {
-            return abj_clock()->nowFloat();
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         }
         if (class_exists('ABJ_404_Solution_SystemClock')) {
             return (new ABJ_404_Solution_SystemClock())->nowFloat();

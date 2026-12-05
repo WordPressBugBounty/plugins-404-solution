@@ -287,8 +287,8 @@ final class ABJ_404_Solution_SortReadinessTracer
     }
 
     private static function nowFloat(): float {
-        if (function_exists('abj_clock')) {
-            return abj_clock()->nowFloat();
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         }
         return class_exists('ABJ_404_Solution_SystemClock')
             ? (new ABJ_404_Solution_SystemClock())->nowFloat()

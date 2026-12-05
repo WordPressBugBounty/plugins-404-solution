@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -51,21 +53,21 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         $options = $this->optionsPresenter->getOptionsWithDefaults();
 
         // Get the current user's settings mode preference
-        $settingsMode = abj_service('settings_mode_preference')->getMode();
+        $settingsMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
 
         // if the current URL does not match the chosen menuLocation then redirect to the correct URL
-        $urlParts = parse_url(abj_service('sanitizer')->normalizeUrlString($_SERVER['REQUEST_URI'] ?? ''));
+        $urlParts = parse_url(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(RequestInput::server()->literal('REQUEST_URI') ?? ''));
         $currentURL = (is_array($urlParts) && isset($urlParts['path'])) ? $urlParts['path'] : '';
         if (is_array($options) && isset($options['menuLocation']) &&
                 $options['menuLocation'] == 'settingsLevel') {
             if ($this->f->strpos($currentURL, 'options-general.php') !== false) {
                 // the option changed and we're at the wrong URL now, so we redirect to the correct one.
-                abj_service('not_found_response')->forceRedirect(admin_url() . "admin.php?page=" .
+                ABJ_404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "admin.php?page=" .
                         ABJ404_PP . '&subpage=abj404_options');
             }
         } else if ($this->f->strpos($currentURL, 'admin.php') !== false) {
             // if the current URL has admin.php then the URLs don't match and we need to reload.
-            abj_service('not_found_response')->forceRedirect(admin_url() . "options-general.php?page=" .
+            ABJ_404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "options-general.php?page=" .
                     ABJ404_PP . '&subpage=abj404_options');
         }
 
@@ -77,31 +79,31 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         // expand/collapse button and the closing tags. Split into two
         // templates around the toggle so we do not have to capture its
         // output buffer (and so View_UI keeps its existing echo-based API).
-        echo $this->fillTpl('viewSettingsHeaderRowOpen.html', array(
+        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsHeaderRowOpen.html', array(
             '{titleOptions}' => esc_html__('Options', '404-solution'),
-        ));
+        )));
         $this->adminChrome->echoInlineModeToggle();
         // Expand/Collapse All button for both Simple and Advanced modes
-        echo $this->fillTpl('viewSettingsExpandCollapseButton.html', array(
+        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsExpandCollapseButton.html', array(
             '{labelExpandAll}' => esc_html__('Expand All', '404-solution'),
-        ));
-        echo $this->tpl('viewSettingsHeaderRowClose.html');
+        )));
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsHeaderRowClose.html'));
 
         // Main container
-        echo $this->tpl('viewSettingsContainerOpen.html');
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerOpen.html'));
 
         // Form opening: the data-url and nonce are populated at render time.
         // wp_create_nonce() and the action URL match the values the prior
         // inline echo produced, so the rendered output is unchanged.
-        echo $this->fillTpl('viewSettingsFormOpen.html', array(
-            '{data-url}' => 'admin-ajax.php?action=updateOptions',
-            '{nonce}' => wp_create_nonce('abj404UpdateOptions'),
-        ));
+        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsFormOpen.html', array(
+            '{data-url}' => esc_attr('admin-ajax.php?action=updateOptions'),
+            '{nonce}' => esc_attr(wp_create_nonce('abj404UpdateOptions')),
+        )));
 
         // Loading overlay shown while a settings save is in flight.
-        echo $this->fillTpl('viewSettingsSaveOverlay.html', array(
+        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsSaveOverlay.html', array(
             '{labelSaving}' => esc_html__('Saving settings...', '404-solution'),
-        ));
+        )));
 
         if ($settingsMode === 'simple') {
             // Simple Mode: Show streamlined options with card layout
@@ -208,7 +210,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             }
         }
 
-        echo $this->tpl('viewSettingsFormClose.html');
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsFormClose.html'));
 
         // Engine Profiles and GSC are advanced features — hidden in simple mode
         if ($settingsMode === 'advanced') {
@@ -222,8 +224,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             // renders immediately and is not blocked by logs/GSC data fetches.
             $gscPlaceholder = $this->fillTpl('viewSettingsGscDeferred.html', array(
                 '{gscNonce}' => esc_attr(wp_create_nonce('abj404_gsc_deferred')),
-                // allow-em-dash: pre-existing translation string with U+2026 ellipsis in published .po files
-                '{labelLoadingGsc}' => esc_html__('Loading Google Search Console section…', '404-solution'),
+                '{labelLoadingGsc}' => esc_html__('Loading Google Search Console section...', '404-solution'),
             ));
             $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
                 'settings-gsc',
@@ -239,7 +240,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         $this->adminChrome->echoStickySaveBar();
 
         // Close abj404-settings-content and abj404-container
-        echo $this->tpl('viewSettingsContainerClose.html');
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerClose.html'));
     }
 
 }

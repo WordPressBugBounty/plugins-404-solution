@@ -21,12 +21,21 @@ class ABJ_404_Solution_PermalinkCacheRepository {
         $this->dbCore = $dbCore;
     }
 
-    /** @return void */
-    public function truncatePermalinkCacheTable(): void {
+    /**
+     * Empty the permalink cache. The database error is already logged by queryAndGetResults(); it is returned as well
+     * so a caller that tells a person "flushed" can say "not flushed".
+     *
+     * @return string Empty when the table was emptied; otherwise the database's own error text.
+     */
+    public function truncatePermalinkCacheTable(): string {
         $query = "truncate table {wp_abj404_permalink_cache}";
-        $this->dbCore->queryAndGetResults($query);
+        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+            $this->dbCore->queryAndGetResults($query),
+            'The permalink cache truncate did not confirm success.'
+        );
 
-        abj_service('ngram_filter')->invalidateCoverageCaches();
+        ABJ_404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
+        return $error;
     }
 
     /** @param int $post_id @return void */
@@ -34,7 +43,7 @@ class ABJ_404_Solution_PermalinkCacheRepository {
         $query = "delete from {wp_abj404_permalink_cache} where id = %d";
         $this->dbCore->queryAndGetResults($query, array('query_params' => array($post_id)));
 
-        abj_service('ngram_filter')->invalidateCoverageCaches();
+        ABJ_404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
     }
 
     /**
@@ -107,19 +116,91 @@ class ABJ_404_Solution_PermalinkCacheRepository {
         return $results;
     }
 
-    /** @return array<string, mixed> */
+    /** Levels of parent pages one call resolves: a page nested deeper than this finishes on a later call. */
+    const MAX_PARENT_PASSES = 15;
+
+    /**
+     * Give every cached page whose parent is cached the parent's URL as a prefix, and the parent's own parent as its
+     * parent, until no page has a cached parent left to take. One pass moves every page up one level; each pass runs
+     * as key-range statements of at most one batch of pages (BoundedWriteSweep), and the cache is its own state: a page
+     * that was moved no longer matches, so a call that spends its budget leaves the rest for the next call, which
+     * prefixes nothing twice. A page whose parent is not cached (a draft, say) is left as it is.
+     *
+     * @return array{rows_affected: int, last_error: string, query_succeeded: bool, timed_out: bool, complete: bool}
+     *     complete is false when the call stopped on its budget or on an error with pages still to move.
+     */
     public function updatePermalinkCacheParentPages() {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ .
-            "/../sql/updatePermalinkCacheParentPages.sql");
+        $updateSql = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ .
+            "/../sql/updatePermalinkCacheParentPagesBatch.sql");
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
 
-        $depthSoFar = 0;
-        $results = array();
-        do {
-            $results = $this->dbCore->queryAndGetResults($query);
-            $depthSoFar++;
-        } while ($results['rows_affected'] != 0 && $depthSoFar < 15);
+        $moved = 0;
+        for ($pass = 1; $pass <= self::MAX_PARENT_PASSES; $pass++) {
+            $outcome = $this->moveEveryPageUpOneLevel($sweep, $updateSql);
+            $moved += $outcome['moved'];
+            if ($outcome['error'] !== '' || !$outcome['finished']) {
+                return self::parentPagesReceipt($moved, $outcome['error'], false);
+            }
+            if ($outcome['moved'] === 0) {
+                break;
+            }
+        }
+        return self::parentPagesReceipt($moved, '', true);
+    }
 
-        return $results;
+    /**
+     * One pass over the cached pages that have a cached parent, in key order.
+     *
+     * @param ABJ_404_Solution_BoundedWriteSweep $sweep The paced run this pass belongs to.
+     * @param string $updateSql The batch statement.
+     * @return array{moved: int, finished: bool, error: string} finished is false when the sweep ran out of budget
+     *     before the pass reached the end of the cache.
+     */
+    private function moveEveryPageUpOneLevel(ABJ_404_Solution_BoundedWriteSweep $sweep, string $updateSql): array {
+        $moved = 0;
+        $after = 0;
+        while (!$sweep->isSpent()) {
+            $limit = $sweep->batchSize();
+            $found = $sweep->readIds(
+                "select main.id from {wp_abj404_permalink_cache} main
+                inner join {wp_abj404_permalink_cache} parent on main.post_parent = parent.id
+                where main.post_parent != 0 and main.id > %d order by main.id limit %d",
+                array($after, $limit),
+                'permalink parent page read'
+            );
+            if ($found['error'] !== '') {
+                return array('moved' => $moved, 'finished' => false, 'error' => $found['error']);
+            }
+            $ids = $found['ids'];
+            if (empty($ids)) {
+                return array('moved' => $moved, 'finished' => true, 'error' => '');
+            }
+
+            $upper = max($ids);
+            $written = $sweep->write($updateSql, array($after, $upper, $after, $upper), 'permalink parent page update');
+            $moved += $written['affected'];
+            if ($written['error'] !== '') {
+                return array('moved' => $moved, 'finished' => false, 'error' => $written['error']);
+            }
+            $after = $upper;
+            if (count($ids) < $limit) {
+                return array('moved' => $moved, 'finished' => true, 'error' => '');
+            }
+        }
+        return array('moved' => $moved, 'finished' => false, 'error' => '');
+    }
+
+    /**
+     * The receipt PermalinkCache::cacheMutationSucceeded() reads, plus whether any page still has a parent to take.
+     *
+     * @param int $moved Pages moved up a level by the call.
+     * @param string $error The database's error text, or '' when none.
+     * @param bool $complete Whether nothing is left for a later call.
+     * @return array{rows_affected: int, last_error: string, query_succeeded: bool, timed_out: bool, complete: bool}
+     */
+    private static function parentPagesReceipt(int $moved, string $error, bool $complete): array {
+        return array('rows_affected' => $moved, 'last_error' => $error, 'query_succeeded' => $error === '',
+            'timed_out' => false, 'complete' => $complete);
     }
 
     /** @return int */

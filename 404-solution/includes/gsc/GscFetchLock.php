@@ -40,7 +40,7 @@ final class ABJ_404_Solution_GscFetchLock {
 
     public function claim(): bool {
         $this->initializeAtomicLockMigrationState();
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $readyAt = $this->atomicReadyAt === null ? PHP_INT_MAX : $this->atomicReadyAt;
         if ($now < $readyAt
             || $this->store->legacyOwner() !== false
@@ -77,7 +77,7 @@ final class ABJ_404_Solution_GscFetchLock {
         if ($this->atomicReadyAt === null) {
             return true;
         }
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         if ($now < $this->atomicReadyAt) {
             return true;
         }
@@ -92,7 +92,7 @@ final class ABJ_404_Solution_GscFetchLock {
         if ($this->lease === null) {
             return true;
         }
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         if (($now - $this->lease->renewedAt()) < intdiv(ABJ_404_Solution_GscConfig::LOCK_TTL, 3)) {
             return true;
         }
@@ -115,7 +115,7 @@ final class ABJ_404_Solution_GscFetchLock {
             return $storedReadyAt;
         }
 
-        $readyAt = abj_clock()->now() + ABJ_404_Solution_GscConfig::ATOMIC_LOCK_MIGRATION_DELAY;
+        $readyAt = ABJ_404_Solution_ServiceLocator::clock()->now() + ABJ_404_Solution_GscConfig::ATOMIC_LOCK_MIGRATION_DELAY;
         if ($this->store->persistAtomicReadyAt($readyAt)) {
             return $readyAt;
         }

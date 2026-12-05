@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_AutoRedirectHandler {
 
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
     /** @var ABJ_404_Solution_MatchingEngineOrchestrator */
@@ -22,7 +22,7 @@ class ABJ_404_Solution_AutoRedirectHandler {
     private $hitRecorder;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepository
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
      * @param ABJ_404_Solution_MatchingEngineOrchestrator $matchingEngineOrchestrator
      * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
      * @param ABJ_404_Solution_FrontendHitRecorder $hitRecorder
@@ -67,6 +67,7 @@ class ABJ_404_Solution_AutoRedirectHandler {
 
         $resolvedLink = $this->resolveMatchLink($matchResult);
         $this->hitRecorder->record($requestedURL, $resolvedLink, $matchResult->getEngineName(), null, $trace->getSteps());
+        ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'auto', 0, '', (int)ABJ404_STATUS_AUTO);
         return $this->notFoundResponse->forceRedirect(esc_url_raw($resolvedLink), (int)$defaultRedirect);
     }
 

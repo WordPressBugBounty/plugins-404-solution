@@ -37,10 +37,6 @@ class ABJ_404_Solution_CoreServiceRegistration {
             );
         });
 
-        $container->set('request_input_normalizer', function($c) {
-            return new ABJ_404_Solution_RequestInputNormalizer();
-        });
-
         $container->set('pii_redactor', function($c) {
             return new ABJ_404_Solution_PiiRedactor($c->get('functions'));
         });
@@ -85,10 +81,6 @@ class ABJ_404_Solution_CoreServiceRegistration {
                 $c->get('clock'),
                 $c->get('logging')
             );
-        });
-
-        $container->set('error_handler', function($c) {
-            return 'ABJ_404_Solution_ErrorHandler';
         });
     }
 }

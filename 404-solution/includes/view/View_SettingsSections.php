@@ -45,6 +45,21 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         return $this->f->renderTemplate((string)$html, $this->braceKeys($vars));
     }
 
+    /**
+     * A stored free-text setting as the text of a textarea.
+     *
+     * A textarea body is raw text to the browser, so the one escaping that keeps it text is esc_textarea(), applied
+     * here, once, as the value enters the template (wp_kses_post() is an HTML-body filter: it keeps `</textarea>`
+     * and `<button>`, which would close the field and render live). Line breaks stored as the two characters
+     * backslash and n are shown as line breaks. The final AdminOutput pass leaves the character references intact,
+     * so the admin sees and edits exactly the stored characters.
+     *
+     * @param string $stored The stored option value.
+     */
+    private function textareaText(string $stored): string {
+        return esc_textarea(str_replace('\\n', "\n", $stored));
+    }
+
     /** @param array<string, mixed> $options */
     function getAdminOptionsPageAutoRedirects(array $options): string {
         $options = $this->optionsPresenter->normalizeOptionsForView($options);
@@ -94,14 +109,14 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
             ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedContent.html"),
             array(
                 '{recognized_post_types}' =>
-                    str_replace('\\n', "\n", wp_kses_post($this->optionsPresenter->optStr($options, 'recognized_post_types'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'recognized_post_types')),
                 '{all_post_types}' => $allPostTypes,
                 '{recognized_categories}' =>
-                    str_replace('\\n', "\n", wp_kses_post($this->optionsPresenter->optStr($options, 'recognized_categories'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'recognized_categories')),
                 '{folders_files_ignore}' =>
-                    str_replace('\\n', "\n", wp_kses_post($this->optionsPresenter->optStr($options, 'folders_files_ignore'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'folders_files_ignore')),
                 '{suggest_regex_exclusions}' =>
-                    str_replace('\\n', "\n", esc_textarea($this->optionsPresenter->optStr($options, 'suggest_regex_exclusions'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'suggest_regex_exclusions')),
                 '{add-exclude-page-data-url}' =>
                     "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=false&includeSpecial=false&nonce=" . wp_create_nonce('abj404_ajax'),
                 '{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => __('(Type a page name)', '404-solution'),
@@ -127,6 +142,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         $kbFileSizePretty = number_format($kbFileSize, 2, ".", ",");
         $mbFileSize = $this->logger->getDebugFileSize() / 1024 / 1000;
         $mbFileSizePretty = number_format($mbFileSize, 2, ".", ",");
+        /* translators: %1$s: file size in kilobytes. %2$s: file size in megabytes. */
         $debugFileSize = sprintf(__('Debug file size: %1$s KB (%2$s MB).', '404-solution'),
                 $kbFileSizePretty, $mbFileSizePretty);
 
@@ -138,9 +154,9 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
                 '{<a>View</a> the debug file.}' => $debugExplanation,
                 '{Debug file size: %s KB.}' => $debugFileSize,
                 '{ignore_dontprocess}' =>
-                    str_replace('\\n', "\n", wp_kses_post($this->optionsPresenter->optStr($options, 'ignore_dontprocess'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'ignore_dontprocess')),
                 '{ignore_doprocess}' =>
-                    str_replace('\\n', "\n", wp_kses_post($this->optionsPresenter->optStr($options, 'ignore_doprocess'))),
+                    $this->textareaText($this->optionsPresenter->optStr($options, 'ignore_doprocess')),
             )
         );
     }
@@ -162,7 +178,10 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         } else {
             $pluginAdminUsers = is_string($pluginAdminUsersRaw2) ? $pluginAdminUsersRaw2 : '';
         }
-        $pluginAdminUsers = str_replace('\\n', "\n", wp_kses_post($pluginAdminUsers));
+
+        // KD-591: only a real administrator may change the list of delegated plugin admins. A delegate sees it
+        // read-only, with one quiet line saying why; the server ignores a delegate's changes either way.
+        $mayChangeAdminUsers = ABJ_404_Solution_PluginAdminListAccess::currentUserMayChange();
 
         return $this->f->renderTemplate(
             ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedSystem.html"),
@@ -176,7 +195,10 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
                 '{OPTION_AUTO_SCORE_CONTENT}' => esc_attr($this->optionsPresenter->optStr($options, 'auto_score_content')),
                 '{OPTION_TEMPLATE_REDIRECT_PRIORITY}' => esc_attr($this->optionsPresenter->optStr($options, 'template_redirect_priority')),
                 '{days_wait_before_major_update}' => esc_attr($this->optionsPresenter->optStr($options, 'days_wait_before_major_update')),
-                '{plugin_admin_users}' => wp_kses_post($pluginAdminUsers),
+                '{plugin_admin_users}' => $this->textareaText($pluginAdminUsers),
+                '{plugin_admin_users_readonly}' => $mayChangeAdminUsers ? '' : 'readonly',
+                '{plugin_admin_users_note}' => $mayChangeAdminUsers ? ''
+                    : $this->renderSettingsTemplate('settingsAdminUsersReadOnlyNote.html', array()),
             )
         );
     }
@@ -314,6 +336,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
             $enabled = $sendErrorLogs === '1' || $sendErrorLogs === 1 || $sendErrorLogs === true;
             $state = $enabled ? esc_html__('enabled', '404-solution') : esc_html__('disabled', '404-solution');
             $description = sprintf(
+                /* translators: %s: the diagnostic reporting status, enabled or disabled. */
                 esc_html__('This site has diagnostic reporting %s. You can download everything stored on the developer\'s server for this site, or permanently delete it.', '404-solution'),
                 $state
             );
@@ -332,7 +355,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         }
 
         return $this->fillSettingsTemplate('viewSettingsDiagnosticDataSection.html', array(
-            'downloadDate' => esc_attr(gmdate('Y-m-d', abj_clock()->now())),
+            'downloadDate' => esc_attr(gmdate('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now())),
             'exportNonce'  => esc_attr($exportNonce),
             'deleteNonce'  => esc_attr($deleteNonce),
             'hasToken'     => $hasToken ? '1' : '0',

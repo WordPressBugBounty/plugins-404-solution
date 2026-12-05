@@ -95,10 +95,9 @@ class ABJ_404_Solution_LogsQueueFlusher {
                 return;
             }
 
-            list($formats, $flattenedValues) = $this->buildValuePlaceholders($sanitizedEntries, $validatedColumns);
-            $sql = "INSERT IGNORE INTO `{$tableName}` ({$columnList}) VALUES " . implode(', ', $formats);
-            // DAO-bypass-approved: queue flusher batches dynamic INSERT placeholders and must inspect wpdb last_error on the same connection.
-            $prepared = $wpdb->prepare($sql, $flattenedValues);
+            // Every value is bound as its own cell (boundCell); the statement text is only the validated
+            // table and column names plus those bound cells, so no unbound value can reach it.
+            $prepared = $this->insertHead($tableName, $columnList) . $this->buildValueRows($sanitizedEntries, $validatedColumns);
             $this->dbCore->connectionManager()->resetForRetry();
             // DAO-bypass-approved: batch log insert must preserve same-handle last_error for recovery classification.
             $result = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
@@ -155,31 +154,58 @@ class ABJ_404_Solution_LogsQueueFlusher {
     }
 
     /**
+     * The fixed front of every log INSERT. The table name is the plugin's own resolved table and the
+     * column names passed insertColumns(): an identifier cannot be a bound placeholder, so neither
+     * goes through prepare().
+     */
+    private function insertHead(string $tableName, string $columnList): string {
+        return "INSERT IGNORE INTO `" . $tableName . "` (" . $columnList . ") VALUES ";
+    }
+
+    /**
+     * The VALUES rows for a batch: one bound row per entry, joined by commas.
+     *
      * @param array<int, array<string, mixed>> $entries
      * @param array<int, string> $validatedColumns
-     * @return array{0: array<int, string>, 1: array<int, mixed>}
      */
-    private function buildValuePlaceholders(array $entries, array $validatedColumns): array {
-        $formats = [];
-        $flattenedValues = [];
+    private function buildValueRows(array $entries, array $validatedColumns): string {
+        $rows = [];
         foreach ($entries as $entry) {
-            $rowFormats = [];
-            foreach ($validatedColumns as $col) {
-                $value = $entry[$col];
-                if ($value === null) {
-                    $rowFormats[] = 'NULL';
-                    continue;
-                }
-                if (is_int($value)) {
-                    $rowFormats[] = '%d';
-                } else {
-                    $rowFormats[] = '%s';
-                }
-                $flattenedValues[] = $value;
-            }
-            $formats[] = '(' . implode(', ', $rowFormats) . ')';
+            $rows[] = $this->boundRow($entry, $validatedColumns);
         }
-        return array($formats, $flattenedValues);
+        return implode(', ', $rows);
+    }
+
+    /**
+     * One parenthesised VALUES row with each cell bound on its own: NULL stays the SQL literal NULL
+     * (a placeholder cannot produce it) and a value is bound as an integer or a string.
+     *
+     * @param array<string, mixed> $entry
+     * @param array<int, string> $validatedColumns
+     */
+    private function boundRow(array $entry, array $validatedColumns): string {
+        $cells = [];
+        foreach ($validatedColumns as $col) {
+            $cells[] = $this->boundCell($entry[$col]);
+        }
+        return '(' . implode(', ', $cells) . ')';
+    }
+
+    /**
+     * @param mixed $value A sanitized log value: null, an integer or a string.
+     * @throws ABJ_404_Solution_StatementPreparationException When wpdb refuses to bind the value.
+     */
+    private function boundCell($value): string {
+        global $wpdb;
+        if ($value === null) {
+            return 'NULL';
+        }
+        // DAO-bypass-approved: queue flusher binds each log cell through wpdb prepare (read-only string formatting) and executes the batch on the same connection to inspect wpdb last_error.
+        $bound = is_int($value) ? $wpdb->prepare('%d', $value) : $wpdb->prepare('%s', $value);
+        if (!is_string($bound) || $bound === '') {
+            throw new ABJ_404_Solution_StatementPreparationException('a log entry value');
+        }
+        return $bound;
     }
 
     /**
@@ -258,25 +284,10 @@ class ABJ_404_Solution_LogsQueueFlusher {
         $lastSuccessfulWriteEvidence = null;
 
         foreach ($sanitizedEntries as $index => $entry) {
-            $rowFormats = [];
-            $rowValues = [];
-            foreach ($validatedColumns as $col) {
-                $value = $entry[$col];
-                if ($value === null) {
-                    $rowFormats[] = 'NULL';
-                } else {
-                    $rowFormats[] = is_int($value) ? '%d' : '%s';
-                    $rowValues[] = $value;
-                }
-            }
-            $rowPlaceholder = '(' . implode(', ', $rowFormats) . ')';
-            /** @var literal-string $singleSqlTemplate */
-            $singleSqlTemplate = "INSERT IGNORE INTO `{$tableName}` ({$columnList}) VALUES {$rowPlaceholder}";
-            // DAO-bypass-approved: row-level fallback reuses wpdb prepare/query so recovery can classify last_error per row.
-            $singleSql = $wpdb->prepare($singleSqlTemplate, $rowValues);
+            $singleSql = $this->insertHead($tableName, $columnList) . $this->boundRow($entry, $validatedColumns);
             $connectionReady = $this->dbCore->connectionManager()->resetForRetry($batchError);
             // DAO-bypass-approved: row-level retry must preserve same-handle last_error for per-row recovery.
-            $singleResult = $connectionReady ? ABJ_404_Solution_DatabaseDriverCall::query($wpdb, (string)$singleSql) : false;
+            $singleResult = $connectionReady ? ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $singleSql) : false;
 
             if ($singleResult === false) {
                 $lastError = !empty($wpdb->last_error)

@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -39,11 +40,55 @@ class ABJ_404_Solution_UserRequest {
         self::$instance = $instance;
     }
 
+    /**
+     * Run $work while the request being answered is the one for $address, read exactly as a visit to it would
+     * be: REQUEST_URI carries the address, and the first getInstance() inside $work parses it the way the front
+     * end parses a visitor's request (doubled slashes collapsed, home directory removed, query sorted, comment
+     * page split off). The request that was being answered is put back afterwards, also when $work throws.
+     *
+     * For the tools that report what a visit to an address would get (the REST test route, `wp abj404 test`),
+     * which are not themselves a visit to that address.
+     *
+     * @template T
+     * @param string $address A path with an optional query ("/old-page/?utm=1"), or a full address on this site.
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function whileAnswering(string $address, callable $work) {
+        $saved = self::$instance;
+        self::$instance = null;
+        try {
+            return RequestInput::withRoute(array(), self::asRequestUri($address), $work);
+        } finally {
+            self::$instance = $saved;
+        }
+    }
+
+    /**
+     * The address as a server reports a request for it: a path and query string with no fragment, so a full
+     * address is reduced to those two parts, and the home directory is not removed (the parser does that).
+     */
+    private static function asRequestUri(string $address): string {
+        $address = trim($address);
+        $fragmentAt = strpos($address, '#');
+        if ($fragmentAt !== false) {
+            $address = substr($address, 0, $fragmentAt);
+        }
+        if (preg_match('~^[a-z][a-z0-9+.-]*://~i', $address) === 1) {
+            $parts = parse_url($address);
+            if (is_array($parts)) {
+                $path = isset($parts['path']) && $parts['path'] !== '' ? $parts['path'] : '/';
+                $address = $path . (isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '');
+            }
+        }
+        return ($address === '' || $address[0] !== '/') ? '/' . $address : $address;
+    }
+
     /** @return self|null */
     public static function getInstance() {
         if (self::$instance == null) {
             if (!self::initialize()) {
-                $abj404logging = abj_service('logging');
+                $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
                 $abj404logging->errorMessage('Issue initializing ' . __CLASS__, 
                         new Exception('Issue initializing ' . __CLASS__));
             }
@@ -56,12 +101,13 @@ class ABJ_404_Solution_UserRequest {
     public static function initialize(): bool {
         global $wp_rewrite;
         
-        $abj404logging = abj_service('logging');
-        $f = abj_service('functions');
-        $abj404logic = abj_service('plugin_logic');
-        $sanitizer = abj_service('sanitizer');
+        $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $sanitizer = ABJ_404_Solution_ServiceLocator::get('sanitizer');
 
-        $urlToParse = $sanitizer->normalizeUrlString($_SERVER['REQUEST_URI'] ?? '');
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
+        $urlToParse = $sanitizer->normalizeUrlString($requestUri);
       	
         // if the user somehow requested an invalid URL that's too long then fix it.
         if ($f->strlen($urlToParse) > ABJ404_MAX_URL_LENGTH) {
@@ -95,7 +141,7 @@ class ABJ_404_Solution_UserRequest {
         $urlParts = parse_url($urlToParse);
         if (!is_array($urlParts)) {
             $abj404logging->errorMessage('parse_url returned a non-array value. REQUEST_URI: "' .
-                    $sanitizer->normalizeUrlString($_SERVER['REQUEST_URI']) . '", parse_url result: "' . json_encode($urlParts) . '", ' .
+                    $sanitizer->normalizeUrlString($requestUri) . '", parse_url result: "' . json_encode($urlParts) . '", ' .
                     'urlToParse result: ' . $urlToParse);
             return false;
         }
@@ -196,13 +242,13 @@ class ABJ_404_Solution_UserRequest {
         $requestedURL = $this->getPath();
         /** @var array<string, string> $urlPartsForSort */
         $urlPartsForSort = $this->getUrlParts() ?? array();
-        $urlParts = abj_service('query_string_helper')->sortQueryString($urlPartsForSort);
+        $urlParts = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsForSort);
         if ($urlParts != null && trim($urlParts) != '') {
         	$requestedURL .= '?' . $urlParts;
         }
         
         // otherwise various queries break.
-        $requestedURL = abj_service('url_encoder')->urlencodeEmojis($requestedURL);
+        $requestedURL = ABJ_404_Solution_ServiceLocator::get('url_encoder')->urlencodeEmojis($requestedURL);
 
         return $requestedURL;
     }
@@ -212,7 +258,7 @@ class ABJ_404_Solution_UserRequest {
      * @return string
      */
     function getOnlyTheSlug() {
-        $abj404logic = abj_service('plugin_logic');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
         $path = $this->getRequestURIWithoutCommentsPage();
         return $abj404logic->urlNormalization()->removeHomeDirectory($path);
     }

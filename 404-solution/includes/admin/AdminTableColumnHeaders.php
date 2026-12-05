@@ -97,7 +97,7 @@ class ABJ_404_Solution_AdminTableColumnHeaders {
         // Captured tab, post-upgrade window: the URL / Destination sorts cannot be
         // served index-ordered until their narrow sort-key backfill converges, and
         // ordering by the wide source column would filesort the captured majority
-        // (a max_statement_time risk on large sites). Render the header
+        // (a a statement timeout risk on large sites). Render the header
         // non-sortable with a progress tooltip instead of offering a sort that
         // would hang or silently fall back. Self-heals: once the latch flips the
         // header becomes sortable again with no user action.
@@ -105,7 +105,7 @@ class ABJ_404_Solution_AdminTableColumnHeaders {
         if ($pendingTooltip !== '') {
             $sortState['isSortable'] = false;
             $column['title_attr'] = $pendingTooltip;
-            $reader = abj_service_optional('admin_table_reader');
+            $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
             if (!$reader instanceof ABJ_404_Solution_AdminTableReadRepository || !$reader->isDegraded()) {
                 // The lazy drain only owns URL/Destination preparation. A
                 // general degraded read queues maintenance independently.
@@ -209,7 +209,7 @@ class ABJ_404_Solution_AdminTableColumnHeaders {
             if (array_key_exists('pending_sort_orderby', $column) && is_scalar($column['pending_sort_orderby'])) {
                 $tooltipHtml = str_replace(
                     'class="abj404-header-tooltip lefty-tooltip"',
-                    'class="abj404-header-tooltip lefty-tooltip" data-abj404-pending-sort="' . esc_attr((string)$column['pending_sort_orderby']) . '"',
+                    'class="abj404-header-tooltip lefty-tooltip" data-abj-pending-sort="' . esc_attr((string)$column['pending_sort_orderby']) . '"',
                     $tooltipHtml
                 );
             }

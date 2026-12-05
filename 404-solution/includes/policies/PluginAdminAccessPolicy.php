@@ -14,7 +14,7 @@ require_once __DIR__ . '/PluginAdminAuthorization.php';
  *
  * Owns logic previously hosted on PluginLogic (userIsPluginAdmin and
  * the static override_user_can_access_admin_page filter callback).
- * Composed through abj_service('admin_access_policy'). The static
+ * Composed through ABJ_404_Solution_ServiceLocator::get('admin_access_policy'). The static
  * `wpUserHasCapFilter` is wired into WordPress by
  * WordPressHookRegistrar::registerAdminHooks() during bootstrap so the
  * filter signature matches WP's expectations.
@@ -114,7 +114,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
         self::$checkingIsAdmin = true;
         try {
             $options = $this->loadOptions();
-            $logger = $this->logger !== null ? $this->logger : abj_service('logging');
+            $logger = $this->logger !== null ? $this->logger : ABJ_404_Solution_ServiceLocator::get('logging');
             $logger = is_object($logger) ? $logger : null;
             $currentUserName = $this->currentUserName();
             $capability = $this->currentUserAdminCapability();
@@ -140,10 +140,24 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
     }
 
     /**
+     * Whether the signed-in user holds administrator rights in their own right:
+     * manage_options or the administrator role as WordPress computes them, or a
+     * multisite super admin. Being listed in plugin_admin_users, the
+     * abj404_userIsPluginAdmin filter and the manage_options this plugin lends a
+     * delegate on its own screen (wpUserHasCapFilter) do not count, so a delegate
+     * is never mistaken for a real administrator.
+     *
+     * @return bool
+     */
+    public function currentUserHoldsAdminInOwnRight(): bool {
+        return $this->currentUserAdminCapability()['is_plugin_admin'];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function loadOptions(): array {
-        $optionsRepo = $this->optionsRepo !== null ? $this->optionsRepo : abj_service('options_repository');
+        $optionsRepo = $this->optionsRepo !== null ? $this->optionsRepo : ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (!is_object($optionsRepo) || !method_exists($optionsRepo, 'getOptions')) {
             return array();
         }
@@ -164,17 +178,27 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
     }
 
     /**
+     * What WordPress itself says about the signed-in user, without the grant this
+     * plugin adds. On the plugin's own screen wpUserHasCapFilter() makes
+     * current_user_can('manage_options') true for a delegate; it asks isPluginAdmin(),
+     * which answers false while $checkingIsAdmin is set, so the flag is held for the
+     * reads and put back as it was (isPluginAdmin() already holds it).
+     *
      * @return array{can_manage_options: bool, is_plugin_admin: bool}
      */
     private function currentUserAdminCapability(): array {
         $canManageOptions = false;
         $hasAdministratorRole = false;
+        $wasChecking = self::$checkingIsAdmin;
+        self::$checkingIsAdmin = true;
         try {
             $canManageOptions = function_exists('current_user_can') && current_user_can('manage_options');
             $hasAdministratorRole = function_exists('current_user_can') && current_user_can('administrator');
         } catch (\Throwable $e) {
             $this->warn('plugin admin capability lookup failed (code ' .
                 $e->getCode() . '): ' . $e->getMessage());
+        } finally {
+            self::$checkingIsAdmin = $wasChecking;
         }
 
         $isPluginAdmin = $canManageOptions || $hasAdministratorRole;
@@ -216,20 +240,22 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * @return array<int, string>
      */
     private function normalizeExtraAdmins($extraAdmins): array {
-        $functions = $this->functions !== null ? $this->functions : abj_service('functions');
+        $functions = $this->functions !== null ? $this->functions : ABJ_404_Solution_ServiceLocator::get('functions');
 
         if (is_array($extraAdmins)) {
             if (is_object($functions) && method_exists($functions, 'removeEmptyCustom')) {
                 $extraAdmins = array_filter($extraAdmins, array($functions, 'removeEmptyCustom'));
             } else {
-                $extraAdmins = array_filter($extraAdmins);
+                // Same rule as removeEmptyCustom(): a user named "0" is not an empty entry.
+                $extraAdmins = array_filter($extraAdmins, static fn($name): bool => $name !== null && $name !== false && $name !== '');
             }
             return $this->stringList($extraAdmins);
         }
 
         if (is_string($extraAdmins) && is_object($functions) && method_exists($functions, 'explodeNewline')) {
             $splitAdmins = $functions->explodeNewline($extraAdmins);
-            return is_array($splitAdmins) ? $this->stringList(array_filter($splitAdmins)) : array();
+            // explodeNewline() has already dropped the empty lines; a further bare array_filter() would drop a user named "0".
+            return is_array($splitAdmins) ? $this->stringList($splitAdmins) : array();
         }
 
         return array();
@@ -285,7 +311,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
     }
 
     private function warn(string $message): void {
-        $logger = $this->logger !== null ? $this->logger : (function_exists('abj_service_optional') ? abj_service_optional('logging') : null);
+        $logger = $this->logger !== null ? $this->logger : (class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('logging') : null);
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;
@@ -299,13 +325,18 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * of the plugin's own admin screens, grant `manage_options` so WP's
      * capability gate lets them through even if their WP role does not.
      *
+     * The grant is for the signed-in user only. This filter runs for every
+     * `user_can($someUser, ...)` as well as `current_user_can()`, and
+     * isPluginAdmin() answers about the signed-in user, so a check about any
+     * other user is left exactly as WordPress computed it (KD-589).
+     *
      * Static because WordPress invokes filter callbacks by name with a
      * fixed (allcaps, caps, args, user) signature.
      *
      * @param array<string, bool> $allcaps
      * @param array<int, string>  $caps
      * @param array<int, mixed>   $args
-     * @param \WP_User            $user
+     * @param mixed               $user The \WP_User the capability is being checked for.
      * @return array<string, bool>
      */
     public static function wpUserHasCapFilter($allcaps, $caps, $args, $user) {
@@ -314,16 +345,23 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
         }
 
         try {
-            $policy = abj_service('admin_access_policy');
+            // Core list screens can check capabilities for every item they load.
+            if (!self::isRequestForPluginAdminPage()) {
+                return $allcaps;
+            }
+
+            // isPluginAdmin() describes the signed-in user, so it may only
+            // widen the answer for that same user.
+            if (!self::isSignedInUser($user)) {
+                return $allcaps;
+            }
+
+            $policy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
             if (!is_object($policy) || !method_exists($policy, 'isPluginAdmin')) {
                 return $allcaps;
             }
 
-            if (!$policy->isPluginAdmin()) {
-                return $allcaps;
-            }
-
-            if (self::isRequestForPluginAdminPage()) {
+            if ($policy->isPluginAdmin()) {
                 $allcaps['manage_options'] = true;
             }
         } catch (\Throwable $e) {
@@ -340,6 +378,22 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
         }
 
         return $allcaps;
+    }
+
+    /**
+     * Whether the user a capability check is asking about is the signed-in
+     * user. Id 0 is WordPress's "nobody" and never matches, so an
+     * unauthenticated request (0 on both sides) is not treated as a match, and
+     * anything that does not carry a whole-number id is not the signed-in user.
+     *
+     * @param mixed $user The `user_has_cap` filter's `$user` argument.
+     */
+    private static function isSignedInUser($user): bool {
+        if (!is_object($user) || !isset($user->ID)) {
+            return false;
+        }
+        $checkedId = ABJ_404_Solution_ExactInteger::read($user->ID, 1);
+        return $checkedId !== null && $checkedId === (int)get_current_user_id();
     }
 
     /**
@@ -364,14 +418,20 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * @return bool
      */
     public static function isRequestForPluginAdminPage(): bool {
-        if (self::currentAdminPageQueryVar() !== ABJ404_PP) {
-            return false;
-        }
-
         $pagenow = isset($GLOBALS['pagenow']) && is_string($GLOBALS['pagenow'])
             ? $GLOBALS['pagenow'] : '';
 
-        return $pagenow === 'admin.php' || $pagenow === 'options-general.php';
+        return ($pagenow === 'admin.php' || $pagenow === 'options-general.php')
+            && self::currentAdminPageQueryVar() === ABJ404_PP;
+    }
+
+    /** Whether WordPress is handling a core list entry point, including custom post types. */
+    public static function isRequestForCoreAdminList(): bool {
+        return is_admin() && in_array($GLOBALS['pagenow'] ?? '', array(
+            'edit.php', 'upload.php', 'users.php', 'edit-comments.php', 'edit-tags.php',
+            'link-manager.php', 'plugins.php', 'plugin-install.php', 'themes.php', 'theme-install.php',
+            'sites.php', 'site-users.php', 'site-themes.php', 'export-personal-data.php', 'erase-personal-data.php',
+        ), true);
     }
 
     /**

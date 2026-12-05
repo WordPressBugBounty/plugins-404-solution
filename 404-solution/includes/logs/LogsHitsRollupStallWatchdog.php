@@ -139,7 +139,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             return;
         }
         $firstStall = $this->readFirstStallInstant();
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         if ($firstStall <= 0) {
             $this->noticeState->setDurableFlag(self::FIRST_STALL_FLAG, $now);
             return;
@@ -232,10 +232,10 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             );
             return false;
         }
-        if ($event === null || $event['timestamp'] > abj_clock()->now()) {
+        if ($event === null || $event['timestamp'] > ABJ_404_Solution_ServiceLocator::clock()->now()) {
             return false;
         }
-        return (new ABJ_404_Solution_CronDispatchStallEvidence(abj_cron_scheduler(), $this->inspector))->isProven($event['timestamp']);
+        return (new ABJ_404_Solution_CronDispatchStallEvidence(ABJ_404_Solution_ServiceLocator::cronScheduler(), $this->inspector))->isProven($event['timestamp']);
     }
 
     /**
@@ -268,7 +268,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
     private function claimDeferredRebuildWindow(): bool {
         $rawLast = $this->noticeState->getRuntimeFlag(self::DEFERRED_REBUILD_FLAG . $this->flagNamespace);
         $lastAttempt = is_scalar($rawLast) ? (int)$rawLast : 0;
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         if ($lastAttempt > 0 && ($now - $lastAttempt) < self::DEFERRED_REBUILD_COOLDOWN_SECONDS) {
             return false;
         }
@@ -308,6 +308,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             }
             $hours = max(1, intval(floor($ageSeconds / 3600)));
             $message = sprintf(
+                /* translators: %d: hours since the statistics were last current. */
                 __('The Hits and Last Used columns on the Page Redirects screen have been out of date for at least %d hour(s). 404 Solution has not been able to finish rebuilding its hit-count summary in that time.', '404-solution'),
                 $hours
             );

@@ -82,14 +82,12 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 	 * @return array<string, string>
 	 */
 	public function removeExcludedPagesWithRegex(array $options, array $permalinks, int $maxCacheCount): array {
-		if (!isset($options['suggest_regex_exclusions_usable']) ||
-			!is_array($options['suggest_regex_exclusions_usable']) ||
-			empty($options['suggest_regex_exclusions_usable'])) {
+		$regexExclusions = ABJ_404_Solution_WildcardLineRegexes::fromText($this->f, $options['suggest_regex_exclusions'] ?? null);
+		if (empty($regexExclusions)) {
 			return $permalinks;
 		}
 
 		$suggestionsKeptSoFar = 0;
-		$regexExclusions = $options['suggest_regex_exclusions_usable'];
 		$keys_to_check = array_keys($permalinks);
 
 		foreach ($keys_to_check as $key) {
@@ -164,20 +162,15 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 	}
 
 	/**
-	 * @param array<int, mixed> $regexExclusions
+	 * @param array<int, string> $regexExclusions
 	 */
 	private function matchesAnyRegexExclusion(array $regexExclusions, string $stringToMatch, string $key): bool {
 		foreach ($regexExclusions as $pattern) {
-			if (!is_scalar($pattern)) {
-				$this->logger->debugMessage("Skipping non-scalar regex exclusion pattern.");
-				continue;
-			}
-			$patternToExcludeNoSlashes = stripslashes((string)$pattern);
 			$matches = array();
 
-			if ($this->f->regexMatch($patternToExcludeNoSlashes, $stringToMatch, $matches)) {
+			if ($this->f->regexMatch($pattern, $stringToMatch, $matches)) {
 				$this->logger->debugMessage("Regex excluded suggestion. Key: " . $key .
-					", Path: '" . esc_html($stringToMatch) . "', Pattern: '" . esc_html($patternToExcludeNoSlashes) . "'");
+					", Path: '" . esc_html($stringToMatch) . "', Pattern: '" . esc_html($pattern) . "'");
 				return true;
 			}
 		}

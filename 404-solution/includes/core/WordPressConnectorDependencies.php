@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  *
  * Replaces a 7-positional-parameter constructor (criterion 220 Interface
  * Size). Every field is nullable; the connector keeps its per-field
- * ?? abj_service(...) resolution and its duck-typed logsRepository /
+ * ?? ABJ_404_Solution_ServiceLocator::get(...) resolution and its duck-typed logsRepository /
  * statsRepository fallbacks (which inspect the raw redirectsRepository).
  * Fields are untyped to preserve the existing null-tolerant parameters.
  */

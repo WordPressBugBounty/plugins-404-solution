@@ -72,7 +72,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
 
     /** @return mixed */
     private function internalSourceEvidenceRepository() {
-        return abj_service('internal_source_evidence_repository');
+        return ABJ_404_Solution_ServiceLocator::get('internal_source_evidence_repository');
     }
 
     /**
@@ -94,6 +94,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
         $trigger = $this->fillTpl('capturedSourceTrigger.html', array(
             '{panel_id}' => esc_attr($panelId),
             '{row_id}' => esc_attr($rowId),
+            /* translators: %d: number of recorded sources. */
             '{trigger_label}' => esc_html(sprintf(__('Sources (%d)', '404-solution'), $sourceCount)),
         ));
 
@@ -116,6 +117,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
         $truncation = '';
         if ($sourceCount > $displayedCount) {
             $truncation = $this->fillTpl('capturedSourceTruncation.html', array(
+                /* translators: %1$d: sources shown. %2$d: total sources. */
                 '{truncation_text}' => esc_html(sprintf(__('Showing %1$d of %2$d sources.', '404-solution'), $displayedCount, $sourceCount)),
             ));
         }

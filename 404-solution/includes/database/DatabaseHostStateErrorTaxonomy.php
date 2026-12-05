@@ -133,7 +133,7 @@ class ABJ_404_Solution_DatabaseHostStateErrorTaxonomy {
     }
 
     /**
-     * True when a failed SET STATEMENT max_statement_time wrapper can be
+     * True when a failed SET STATEMENT timeout wrapper can be
      * stripped and retried.
      *
      * @param string $errorText

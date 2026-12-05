@@ -30,12 +30,12 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
         }
         // When another network worker owns the lock, the event itself retains
         // the request. That worker or a later dispatch initializes it safely.
-        if (abj_cron_scheduler()->nextScheduled($hookName)) {
+        if (ABJ_404_Solution_ServiceLocator::cronScheduler()->nextScheduled($hookName)) {
             $this->logger->debugMessage("Background multisite $label already scheduled.");
             return;
         }
 
-        $scheduled = abj_cron_scheduler()->scheduleSingle($hookName, 30);
+        $scheduled = ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle($hookName, 30);
 
         if ($scheduled === false) {
             $this->logger->errorMessage("Failed to schedule background multisite $label. Remaining sites will not be processed automatically.");
@@ -96,7 +96,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
 
         $processedThisRun = 0;
         foreach ($sitesToProcess as $siteId) {
-            if ($deadline !== null && abj_clock()->nowFloat() >= $deadline) { break; }
+            if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
             try {
                 switch_to_blog($siteId);
                 $this->logger->debugMessage(sprintf("Processing $label for site ID %d...", $siteId));
@@ -127,7 +127,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 "Batch complete. Rescheduling for %d remaining sites.",
                 $stillRemaining
             ));
-            abj_cron_scheduler()->scheduleSingle($hookName, 30);
+            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle($hookName, 30);
             return false;
         } else {
             delete_site_option($optionPrefix . '_processed_blogs');
@@ -169,8 +169,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
             'activation',
             function (int $siteId): void {
                 $this->upgrades()->bootstrapUpgrade()->runInitialCreateTables();
-                $this->upgrades()->collationDriftUpgrade()->correctCollations();
-                $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+                $this->upgrades()->selfHealUpgrade()->repairTableStorage();
                 $this->upgrades()->indexesUpgrade()->createIndexes();
                 $this->upgrades()->canonicalUrlBackfillUpgrade()->backfillRedirectsCanonicalUrl();
                 $this->upgrades()->bootstrapUpgrade()->renameAbj404TablesToLowerCase();
@@ -182,7 +181,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
 
                 $this->logic->registerCrons();
 
-                abj_service('version_upgrade')->stampDbVersion();
+                ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
             }, $deadline
         );
     }
@@ -222,8 +221,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 // createDatabaseTables() — that would re-schedule more background tasks.
                 $this->upgrades()->tableRepairUpgrade()->correctIssuesBefore();
                 $this->upgrades()->bootstrapUpgrade()->runInitialCreateTables();
-                $this->upgrades()->collationDriftUpgrade()->correctCollations();
-                $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+                $this->upgrades()->selfHealUpgrade()->repairTableStorage();
                 $this->upgrades()->indexesUpgrade()->createIndexes();
                 $this->upgrades()->canonicalUrlBackfillUpgrade()->backfillRedirectsCanonicalUrl();
                 $this->upgrades()->bootstrapUpgrade()->renameAbj404TablesToLowerCase();
@@ -235,7 +233,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 // as the daily cron tick.
                 $this->upgrades()->selfHealUpgrade()->runSelfHealPrologue();
 
-                abj_service('version_upgrade')->stampDbVersion();
+                ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
             }, $deadline
         );
     }
@@ -278,8 +276,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
 
                 // Create tables for this site
                 $this->upgrades()->bootstrapUpgrade()->runInitialCreateTables();
-                $this->upgrades()->collationDriftUpgrade()->correctCollations();
-                $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB();
+                $this->upgrades()->selfHealUpgrade()->repairTableStorage();
                 $this->upgrades()->indexesUpgrade()->createIndexes();
                 $this->upgrades()->canonicalUrlBackfillUpgrade()->backfillRedirectsCanonicalUrl();
 

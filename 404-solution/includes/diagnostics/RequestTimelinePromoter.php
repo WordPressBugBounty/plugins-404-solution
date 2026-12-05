@@ -108,6 +108,29 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
     }
 
     /**
+     * Keep an authorized table request that shutdown reached before a response.
+     * LSAPI aborts can run PHP cleanup; retirement must not erase their account.
+     *
+     * @param array{started_at_ms: int, channel: string, action: string, pid: int|null} $identity
+     * @param array<string, mixed> $timeline
+     * @param callable(): (int|null) $clock Census wall clock, read only when saving an interrupted request.
+     */
+    public static function preserveInterruptedAccount(array $identity, string $phase, array $timeline, callable $clock): void {
+        $stamps = isset($timeline['t']) && is_array($timeline['t']) ? $timeline['t'] : array();
+        if (!isset($stamps['shutdown']) || isset($stamps['echoed'])) {
+            return;
+        }
+        $now = $clock();
+        ABJ_404_Solution_StrandedRequestLedger::record(array(array(
+            'started_at_ms' => $identity['started_at_ms'],
+            'channel' => $identity['channel'], 'action' => $identity['action'],
+            'pid' => $identity['pid'], 'phase' => $phase,
+            'age_ms' => $now === null ? 0 : max(0, $now - $identity['started_at_ms']),
+            'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
+        )));
+    }
+
+    /**
      * A successful HTTP response can still carry a failed query or diagnostic write.
      *
      * @param array<string, mixed> $timeline

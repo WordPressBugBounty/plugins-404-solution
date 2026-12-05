@@ -32,7 +32,7 @@ final class ABJ_404_Solution_TimeLimitReportView {
     const ANCHOR = 'abj404-timeLimitReport';
 
     /** Bar segment shades, cycled; theme vars from adminThemes.css. */
-    const SHADES = array('var(--abj404-chart-1)', 'var(--abj404-chart-2)', 'var(--abj404-chart-3)', 'var(--abj404-chart-4)', 'var(--abj404-chart-5)', 'var(--abj404-chart-6)');
+    const SHADES = array('abj404-tl-shade-1', 'abj404-tl-shade-2', 'abj404-tl-shade-3', 'abj404-tl-shade-4', 'abj404-tl-shade-5', 'abj404-tl-shade-6');
 
     /**
      * Which lifecycle window each recorded phase belongs to. A window starts
@@ -105,8 +105,8 @@ final class ABJ_404_Solution_TimeLimitReportView {
                     ? ' ' . sprintf(__('(CPU %s)', '404-solution'), ABJ_404_Solution_TimeLimitReportRenderer::seconds($segment['cpu_ms']))
                     : '');
             $segmentsHtml .= strtr($segmentTemplate, array('{title}' => esc_attr($label),
-                '{percent}' => self::percent($segment['ms'], $scale), '{color}' => $color));
-            $legendHtml .= strtr($legendTemplate, array('{label}' => esc_html($label), '{color}' => $color));
+                '{percent}' => self::percent($segment['ms'], $scale), '{shade}' => $color));
+            $legendHtml .= strtr($legendTemplate, array('{label}' => esc_html($label), '{shade}' => $color));
         }
 
         $rowTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportRow.html');

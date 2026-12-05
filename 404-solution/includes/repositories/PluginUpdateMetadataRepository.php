@@ -39,8 +39,8 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
         if ($functions !== null && !is_object($functions)) {
             throw new InvalidArgumentException('Plugin update functions dependency must be an object.');
         }
-        $this->functions = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /** @return array{version: string, last_updated: string|null} */
@@ -148,8 +148,8 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
         $oldTable = $wpdb->prefix . 'wbz404_redirects';
         $tableStatus = $this->dbCore->tableNameResolver()->tableExistenceStatus($oldTable);
         if ($tableStatus === ABJ_404_Solution_DatabaseTableNameResolver::TABLE_ABSENT) {
-            /* translators: %s is the legacy Redirectioner source table name. */
             $message = sprintf(
+                /* translators: %s: name of the legacy Redirectioner source table. */
                 __('[ABJ404-IMPORT-SOURCE-NOT-FOUND] Legacy Redirectioner source table "%s" was not found; no records were imported. Confirm that the legacy redirects are present in this WordPress installation before retrying the import.', '404-solution'),
                 $oldTable
             );
@@ -197,7 +197,7 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
             // Bootstrap owns the import policy. Supply this reader's own
             // dependencies so a custom/injected database is never replaced
             // with the globally registered connection during row admission.
-            $importRows = abj_service('redirectioner_row_importer');
+            $importRows = ABJ_404_Solution_ServiceLocator::get('redirectioner_row_importer');
             if (!is_callable($importRows)) {
                 $resolvedType = is_object($importRows) ? get_class($importRows) : gettype($importRows);
                 $lastError = 'Legacy Redirectioner import refused: redirectioner_row_importer resolved to ' .

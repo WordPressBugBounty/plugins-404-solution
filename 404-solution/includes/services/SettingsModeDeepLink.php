@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -66,25 +68,24 @@ class ABJ_404_Solution_SettingsModeDeepLink {
      * @return bool True when the preference was switched.
      */
     public static function applyIfRequested(): bool {
-        if (!isset($_GET[self::QUERY_ARG])) {
+        if (!RequestInput::query()->has(self::QUERY_ARG)) {
             return false;
         }
         if (!function_exists('wp_verify_nonce')) {
             return false;
         }
 
-        $policy = abj_service('admin_access_policy');
+        $policy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
         if (!is_object($policy) || !method_exists($policy, 'isPluginAdmin') || !$policy->isPluginAdmin()) {
             return false;
         }
 
-        $nonce = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => '_wpnonce'));
+        $nonce = RequestInput::query()->line('_wpnonce') ?? '';
         if ($nonce === '' || !wp_verify_nonce($nonce, self::NONCE_ACTION)) {
             return false;
         }
 
-        $preference = abj_service('settings_mode_preference');
+        $preference = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference');
         if (!is_object($preference) || !method_exists($preference, 'setMode')) {
             return false;
         }
@@ -100,8 +101,8 @@ class ABJ_404_Solution_SettingsModeDeepLink {
 
     private static function reportModeWriteFailure(): void {
         $message = 'Advanced-settings deep link could not persist the current user mode.';
-        $logger = function_exists('abj_service_optional')
-            ? abj_service_optional('logging')
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator')
+            ? ABJ_404_Solution_ServiceLocator::optional('logging')
             : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);

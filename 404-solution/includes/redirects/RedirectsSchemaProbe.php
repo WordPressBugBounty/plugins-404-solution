@@ -23,6 +23,7 @@ if (!defined('ABSPATH')) {
  * Stateless: nothing is memoized here. A caller that wants a stable view
  * across one pass keeps the returned set itself, so a later request
  * rediscovers a schema that changed in between.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_RedirectsSchemaProbe {
 
@@ -37,7 +38,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      *
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param string $redirectsTable Fully-qualified redirects table name.
-     * @param callable():array<string,mixed>|null $beforeQuery
+     * @param (callable(): QueryOptions)|null $beforeQuery
      * @param-out string $error Empty on success, otherwise the failure cause.
      * @return array<string,bool>
      */
@@ -86,7 +87,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      *
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param string $logsHitsTable Fully-qualified logs_hits table name.
-     * @param callable():array<string,mixed>|null $beforeQuery
+     * @param (callable(): QueryOptions)|null $beforeQuery
      */
     public static function requestedUrlIndexIsOptimizerUsable(
         ABJ_404_Solution_DatabaseCore $dbCore,
@@ -116,7 +117,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      * yield on; an unbudgeted caller keeps the out-parameter error path.
      *
      * @param array<string,mixed> $result A queryAndGetResults() result.
-     * @param callable():array<string,mixed>|null $beforeQuery
+     * @param (callable(): QueryOptions)|null $beforeQuery
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When budgeted and timed out.
      */
     private static function yieldOnBudgetedTimeout(array $result, ?callable $beforeQuery, string $operation): void {
@@ -150,7 +151,7 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      *
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param string $tableToken Table placeholder such as {wp_abj404_logs_hits}.
-     * @param callable():array<string,mixed>|null $beforeQuery
+     * @param (callable(): QueryOptions)|null $beforeQuery
      * @param-out string $error Empty when the probe ran, otherwise the failure cause.
      */
     public static function tableExists(

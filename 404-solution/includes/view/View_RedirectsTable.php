@@ -53,7 +53,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
      * @return void
      */
     public function echoAdminRedirectsPage() {
-        echo $this->pagePresenter()->render();
+        ABJ_404_Solution_AdminOutput::emit($this->pagePresenter()->render());
     }
 
     /**
@@ -63,7 +63,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
      * @return void
      */
     public function echoAddRedirectModal($tableOptions) {
-        echo $this->addModalPresenter()->render($tableOptions);
+        ABJ_404_Solution_AdminOutput::emit($this->addModalPresenter()->render($tableOptions));
     }
 
     /**
@@ -128,7 +128,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
                 $displayedRedirectIds[] = (int) $row['id'];
             }
         }
-        $deadDestIds = abj_service('redirect_dead_destination_checker')->findDeadDestinationIds($displayedRedirectIds);
+        $deadDestIds = ABJ_404_Solution_ServiceLocator::get('redirect_dead_destination_checker')->findDeadDestinationIds($displayedRedirectIds);
 
         $displayed = 0;
         $y = 1;
@@ -145,7 +145,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
             // No matches in a bounded candidate window cannot prove that the
             // full source is empty. Keep the existing quiet pending affordance.
             $incomplete = !empty($tableOptions['_abj404_allow_degraded_read'])
-                && abj_service('admin_table_reader')->isDegraded();
+                && ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded();
             $bodyRows .= ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
                 'redirect_empty_state',
                 'No Redirect Records To Display|Redirects will appear here once created',

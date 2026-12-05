@@ -101,11 +101,12 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
                 $failure = array('error' => $commitError, 'cause' => $commitCause, 'statement' => 'COMMIT');
                 $this->restoreFailureError($connection, $failure);
                 $this->reportFailureAfterCleanup($failure, false);
-                throw $this->typedFailure(
+                $exception = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $commitError,
                     $commitCause
                 );
+                throw $exception;
             }
 
             $cleanupFailure = $connection->rollbackOwned();
@@ -118,11 +119,12 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
             $this->reportFailureAfterCleanup($failure, $cleanupFailure === null);
             if ($cleanupFailure !== null || !$this->core->errorClassifier()->isDeadlockOrLockTimeoutError($result['error'])
                 || $attempt >= $maxAttempts) {
-                throw $this->typedFailure(
+                $exception = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $error,
                     $result['cause']
                 );
+                throw $exception;
             }
             usleep(100000 + random_int(0, 200000));
         }
@@ -206,11 +208,12 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
         $failure['cause'] = $firstCause;
         $this->restoreFailureError($connection, $failure);
         $this->reportFailureAfterCleanup($failure, false);
-        throw $this->typedFailure(
+        $exception = $this->typedFailure(
             ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
             $failure['error'],
             $failure['cause']
         );
+        throw $exception;
     }
 
     /**
@@ -221,11 +224,12 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
         try {
             $connection->restoreLastError($failure['error']);
         } catch (Throwable $restoreFailure) {
-            throw $this->typedFailure(
+            $exception = $this->typedFailure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 $failure['error'] . '; last_error restoration failed: ' . $restoreFailure->getMessage(),
                 $failure['cause'] ?: $restoreFailure
             );
+            throw $exception;
         }
     }
 
@@ -237,11 +241,12 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
                 $this->logger->errorMessage('SQL causing the transaction error: ' . $failure['statement']);
             }
         } catch (Throwable $reportFailure) {
-            throw $this->typedFailure(
+            $exception = $this->typedFailure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 $failure['error'] . '; failure reporting failed: ' . $reportFailure->getMessage(),
                 $failure['cause'] ?: $reportFailure
             );
+            throw $exception;
         }
     }
 
@@ -253,18 +258,20 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
     private function validateBorrowedStatements(array $statementArray): void {
         foreach ($statementArray as $index => $statement) {
             if (preg_match('/\/\*!\s*|\/\*M!\s*/i', $statement) === 1) {
-                throw $this->typedFailure(
+                $exception = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     'Borrowed transaction refuses executable SQL version comments at index ' . $index . '.',
                     null
                 );
+                throw $exception;
             }
             $candidate = ltrim($statement);
             while ($candidate !== '') {
                 if (substr($candidate, 0, 2) === '/*') {
                     $end = strpos($candidate, '*/', 2);
                     if ($end === false) {
-                        throw $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction refuses an unterminated leading SQL comment at index ' . $index . '.', null);
+                        $exception = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction refuses an unterminated leading SQL comment at index ' . $index . '.', null);
+                        throw $exception;
                     }
                     $candidate = ltrim(substr($candidate, $end + 2));
                     continue;
@@ -286,20 +293,23 @@ final class ABJ_404_Solution_DatabaseStatementGroupTransaction {
                 break;
             }
             if (preg_match('/^([A-Za-z]+)/', $candidate, $matches) !== 1) {
-                throw $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction requires a direct DML statement at index ' . $index . '.', null);
+                $exception = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction requires a direct DML statement at index ' . $index . '.', null);
+                throw $exception;
             }
             $verb = strtoupper($matches[1]);
             if (!in_array($verb, array('INSERT', 'UPDATE', 'DELETE', 'REPLACE'), true)) {
-                throw $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction refuses implicit-commit statement verb ' . $verb . ' at index ' . $index . '.', null);
+                $exception = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, 'Borrowed transaction refuses implicit-commit statement verb ' . $verb . ' at index ' . $index . '.', null);
+                throw $exception;
             }
         }
     }
 
     private function newSavepointName(): string {
-        $token = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken();
+        $token = ABJ_404_Solution_ProcessIdentity::processToken();
         $token = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$token);
         if (!is_string($token) || $token === '') {
-            throw $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'The process capability adapter returned an invalid savepoint token.', null);
+            $exception = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'The process identity class returned an invalid savepoint token.', null);
+            throw $exception;
         }
         static $counter = 1;
         $id = $counter++;

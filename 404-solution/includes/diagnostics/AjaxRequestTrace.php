@@ -65,16 +65,19 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
      */
     public static function start(array $context): ?self {
         try {
-            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve($context);
+            $unfiltered = null;
+            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve($context, $unfiltered);
             if ($directory === '') {
                 self::reportStaticFailure('AJAX trace uploads directory is unavailable.');
                 return null;
             }
-            if (!ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
+            $preparedDirectory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            if ($preparedDirectory === '') {
                 self::reportStaticFailure('AJAX trace directory could not be created: ' . $directory);
                 return null;
             }
-            $trace = new self($context, $directory, abj_clock());
+            $directory = $preparedDirectory;
+            $trace = new self($context, $directory, ABJ_404_Solution_ServiceLocator::clock());
             $trace->journal->recoverAbandoned();
             // Handler-entry and response-time sentinels preserve evidence if one
             // shutdown mechanism is skipped. The tracer brackets WordPress's
@@ -108,7 +111,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         $pendingPath = $directory . 'abj404_ajax_trace_'
             . $this->context['request_id'] . '_' . $this->context['part'] . '_'
             . $this->context['retry_count'] . '_'
-            . ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken()
+            . ABJ_404_Solution_ProcessIdentity::processToken()
             . '_' . $stamp . '.pending.jsonl';
         $this->journal = new ABJ_404_Solution_AjaxTraceJournal($directory, $pendingPath, $clock);
         $this->teardownRecorder = new ABJ_404_Solution_AjaxTeardownRecorder(

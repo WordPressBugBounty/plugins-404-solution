@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
  *
  * Replaces a 6-positional-parameter constructor and a 6-positional facade
  * argument list (criterion 220 Interface Size, findings #1 and #6). Every
- * field is nullable; the normalizer keeps its per-field ?? abj_service(...)
+ * field is nullable; the normalizer keeps its per-field ?? ABJ_404_Solution_ServiceLocator::get(...)
  * resolution. Fields are untyped to preserve the existing null-tolerant
  * parameters (optionsProvider is any object exposing getOptions()).
  */
@@ -31,7 +31,7 @@ class ABJ_404_Solution_RequestIgnoreNormalizerDependencies {
     /** @var ABJ_404_Solution_RedirectsRepositoryInterface|null */
     public $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogsRepositoryInterface|null */
+    /** @var ABJ_404_Solution_LogWriteInterface|null */
     public $logsRepo;
 
     /** @var ABJ_404_Solution_NotFoundResponseService|null */
@@ -42,7 +42,7 @@ class ABJ_404_Solution_RequestIgnoreNormalizerDependencies {
      * @param ABJ_404_Solution_Functions|null $functions
      * @param ABJ_404_Solution_Logging|null $logging
      * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo
-     * @param ABJ_404_Solution_LogsRepositoryInterface|null $logsRepo
+     * @param ABJ_404_Solution_LogWriteInterface|null $logsRepo
      * @param ABJ_404_Solution_NotFoundResponseService|null $notFoundResponse
      */
     public function __construct($optionsProvider = null, $functions = null, $logging = null,

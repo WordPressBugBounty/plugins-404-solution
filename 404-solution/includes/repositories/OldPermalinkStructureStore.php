@@ -119,6 +119,6 @@ class ABJ_404_Solution_OldPermalinkStructureStore {
 
     /** @return int */
     private function now(): int {
-        return abj_clock()->now();
+        return ABJ_404_Solution_ServiceLocator::clock()->now();
     }
 }

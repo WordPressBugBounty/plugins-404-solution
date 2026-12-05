@@ -152,10 +152,10 @@ final class ABJ_404_Solution_RedirectSpec {
      */
     private static function requiredStringOrInt(array $fields, string $name) {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . esc_html($name));
         }
         if (!is_int($fields[$name]) && !is_string($fields[$name])) {
-            throw new InvalidArgumentException('RedirectSpec field must be string or int: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec field must be string or int: ' . esc_html($name));
         }
         return $fields[$name];
     }
@@ -165,10 +165,10 @@ final class ABJ_404_Solution_RedirectSpec {
      */
     private static function requiredString(array $fields, string $name): string {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . esc_html($name));
         }
         if (!is_string($fields[$name])) {
-            throw new InvalidArgumentException('RedirectSpec field must be string: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec field must be string: ' . esc_html($name));
         }
         return $fields[$name];
     }
@@ -178,10 +178,10 @@ final class ABJ_404_Solution_RedirectSpec {
      */
     private static function requiredInt(array $fields, string $name): int {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . esc_html($name));
         }
         if (!is_int($fields[$name]) && !(is_string($fields[$name]) && is_numeric($fields[$name]))) {
-            throw new InvalidArgumentException('RedirectSpec field must be int: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec field must be int: ' . esc_html($name));
         }
         return (int)$fields[$name];
     }
@@ -191,10 +191,10 @@ final class ABJ_404_Solution_RedirectSpec {
      */
     private static function requiredFloat(array $fields, string $name): float {
         if (!array_key_exists($name, $fields)) {
-            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec is missing required field: ' . esc_html($name));
         }
         if (!is_int($fields[$name]) && !is_float($fields[$name]) && !(is_string($fields[$name]) && is_numeric($fields[$name]))) {
-            throw new InvalidArgumentException('RedirectSpec field must be numeric: ' . $name);
+            throw new InvalidArgumentException('RedirectSpec field must be numeric: ' . esc_html($name));
         }
         return (float)$fields[$name];
     }

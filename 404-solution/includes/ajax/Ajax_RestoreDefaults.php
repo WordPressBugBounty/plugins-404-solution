@@ -6,14 +6,14 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
-require_once __DIR__ . '/../services/OptionCacheInvalidator.php';
+require_once __DIR__ . '/../settings/BoundSettingsRead.php';
 
 /**
  * AJAX handler for restoring plugin settings to canonical defaults.
  *
  * Entry point: wp_ajax_abj404_restore_defaults.
  * Gates: valid nonce ('abj404_restore_defaults') AND plugin admin capability.
- * Action: writes PluginLogic::getDefaultOptions() through PluginLogic::updateOptions(),
+ * Action: writes PluginLogicDefaults::defaults() through PluginLogic::updateOptions(),
  * preserving the DB_VERSION key so a settings restore does not trigger a schema downgrade.
  */
 class ABJ_404_Solution_Ajax_RestoreDefaults {
@@ -53,23 +53,22 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
 
     /**
      * Handle the restore-defaults AJAX request. Verifies nonce + admin
-     * capability, then overwrites abj404_settings with getDefaultOptions().
+     * capability, then overwrites abj404_settings with PluginLogicDefaults::defaults().
      * DB_VERSION is preserved from the current settings so a settings reset
      * does not look like a schema downgrade to DatabaseUpgradesEtc.
      * @return void
      */
     function handleRestoreDefaults(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-restore-defaults')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_restore_defaults');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-restore-defaults', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_restore_defaults');
-
-        $abj404logic = abj_service('plugin_logic');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
 
         $defaults = ABJ_404_Solution_PluginLogicDefaults::defaults();
 
-        $repository = abj_service('options_repository');
+        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (!is_callable(array($repository, 'getRawSettingsSnapshot'))
             || !is_callable(array($repository, 'updateOptionsChecked'))) {
             wp_send_json_error(array(
@@ -108,42 +107,27 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
      */
     private function restoreOptionsChecked($repository, array $defaults,
         ABJ_404_Solution_SiteResourceLock $lock): bool {
-        ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-        if (is_callable(array($repository, 'clearCache'))) {
-            call_user_func(array($repository, 'clearCache'));
-        }
         // Preserve DB_VERSION so the restore does not appear as a schema
         // downgrade to the upgrade engine.
-        $before = $repository->getRawSettingsSnapshot();
-        $current = $repository->getOptions(true);
-        $expected = $repository->getRawSettingsSnapshot();
-        if (!$this->sameRawSettingsSnapshot($before, $expected)) {
-            if (is_callable(array($repository, 'clearCache'))) {
-                call_user_func(array($repository, 'clearCache'));
-            }
-            ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-            $before = $expected;
-            $current = $repository->getOptions(true);
-            $expected = $repository->getRawSettingsSnapshot();
-            if (!$this->sameRawSettingsSnapshot($before, $expected)) {
-                return false;
-            }
+        $bound = ABJ_404_Solution_BoundSettingsRead::read($repository,
+            static fn() => $repository->getOptions(true));
+        if ($bound === null) {
+            return false;
         }
+        $current = $bound['options'];
+        $expected = $bound['expected'];
         if (is_array($current) && array_key_exists('DB_VERSION', $current)) {
             $defaults['DB_VERSION'] = $current['DB_VERSION'];
+        }
+        // KD-591: only a user who holds administrator rights in their own right may change the list of
+        // delegated plugin admins, and restoring defaults resets it to empty. A delegate's restore keeps it.
+        if (array_key_exists('plugin_admin_users', $current)
+            && !ABJ_404_Solution_PluginAdminListAccess::currentUserMayChange()) {
+            $defaults['plugin_admin_users'] = $current['plugin_admin_users'];
         }
         if ($repository->updateOptionsChecked($defaults, $expected, $lock) !== true) {
             return false;
         }
         return true;
-    }
-
-    /**
-     * @param array{status:string,value:string} $left
-     * @param array{status:string,value:string} $right
-     */
-    private function sameRawSettingsSnapshot(array $left, array $right): bool {
-        return isset($left['status'], $left['value'], $right['status'], $right['value'])
-            && $left['status'] === $right['status'] && $left['value'] === $right['value'];
     }
 }

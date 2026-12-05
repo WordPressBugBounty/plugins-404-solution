@@ -1,4 +1,8 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -36,13 +40,8 @@ if (!defined('ABSPATH')) {
  * and before `spl_autoload_register()`, so the invalidated files are recompiled
  * from disk for the very request that detects the upgrade.
  *
- * The file set is DERIVED, never hand-listed: a hand-maintained list is
- * drift-prone by construction and would miss the next subclass that happens to
- * sit at a stable path. The derivation asks the opcode cache which of ITS
- * cached scripts live under the plugin directory, which is both exact (a file
- * the cache does not hold cannot be stale) and free of filesystem access. A
- * bounded directory walk is kept only as a fallback for hosts that expose
- * `opcache_invalidate()` without `opcache_get_status()`.
+ * The file set is DERIVED, never hand-listed: see OpcacheFlushTargets.php, which
+ * this file loads only once its version gate has decided a flush is due.
  *
  * What this CANNOT protect, stated plainly so nobody re-derives it: the upgrade
  * that first ships this guard. `404-solution.php` keeps its path across
@@ -70,9 +69,9 @@ if (!function_exists('abj404_opcache_api_is_restricted')) {
      * Decide whether `opcache_invalidate()` is callable from this file.
      *
      * Hosts can set `opcache.restrict_api` to a path prefix; PHP then emits an
-     * E_WARNING and refuses the call for any script outside that prefix. See the
-     * note at includes/core/ErrorHandler.php about suppressed
-     * `@opcache_invalidate()` warnings reaching the email reporter on such hosts.
+     * E_WARNING and refuses the call for any script outside that prefix. Even
+     * a suppressed `@opcache_invalidate()` warning is a wasted failing call on
+     * such hosts (it once reached the email reporter 24 times in one debug zip).
      * Checking the prefix up front means we never make the restricted call at
      * all, instead of making it several hundred times and suppressing each one.
      *
@@ -97,144 +96,6 @@ if (!function_exists('abj404_opcache_api_is_restricted')) {
             return stripos($callerFile, $prefix) !== 0;
         }
         return strpos($callerFile, $prefix) !== 0;
-    }
-}
-
-if (!function_exists('abj404_opcache_scripts_under')) {
-    /**
-     * Select the cached scripts that live under the plugin directory.
-     *
-     * `opcache_get_status(true)` reports every script currently held in the
-     * shared opcode cache, keyed by absolute path. That list IS the set of
-     * files that can serve stale bytecode: a file the cache does not hold gets
-     * compiled from disk on first include and cannot be stale by definition.
-     * Filtering it by the plugin root therefore derives the exact target set
-     * with no filesystem access at all, which is what makes this affordable to
-     * run from the boot path.
-     *
-     * @param mixed  $scripts The `scripts` member of an opcache_get_status(true) result.
-     * @param string $root    Absolute plugin directory, trailing separator optional.
-     * @return string[] Absolute paths, sorted.
-     */
-    function abj404_opcache_scripts_under($scripts, $root) {
-        if (!is_array($scripts) || !is_string($root) || $root === '') {
-            return array();
-        }
-        // Compare with a single trailing separator on both sides so a sibling
-        // plugin directory sharing our prefix (`404-solution-pro/`) cannot be
-        // swept into the flush.
-        $prefix = rtrim(str_replace('\\', '/', $root), '/') . '/';
-        $caseInsensitive = (DIRECTORY_SEPARATOR === '\\');
-
-        $matched = array();
-        foreach ($scripts as $path => $ignored) {
-            if (!is_string($path) || $path === '') {
-                continue;
-            }
-            $normalized = str_replace('\\', '/', $path);
-            $isMatch = $caseInsensitive
-                ? (stripos($normalized, $prefix) === 0)
-                : (strpos($normalized, $prefix) === 0);
-            if ($isMatch) {
-                $matched[] = $path;
-            }
-        }
-        sort($matched);
-
-        return $matched;
-    }
-}
-
-if (!function_exists('abj404_opcache_collect_plugin_php_files')) {
-    /**
-     * FALLBACK derivation: every PHP file the plugin can include at runtime.
-     *
-     * Only used when `opcache_get_status()` is unavailable (a host that put it
-     * in `disable_functions` while leaving `opcache_invalidate()` callable).
-     * The cached-script list is preferred because it is both exact and free;
-     * this walk costs a stat per directory entry, which is a few milliseconds
-     * on a release tree (~520 PHP files) but grows with whatever else the site
-     * owner has left inside the plugin directory. Hence the caps.
-     *
-     * Walks $root breadth-first, skipping dot-directories (`.git`, `.queue`,
-     * ...) and `node_modules`. Neither can hold PHP this plugin includes, and
-     * both are excluded from the release package, so pruning them is a property
-     * of the tree rather than a maintained exclusion list. Everything else is
-     * included, so a future top-level source directory is covered without
-     * anyone remembering to add it here.
-     *
-     * Symlinked directories are not followed. A self-referential link inside
-     * the plugin directory would otherwise make this walk run forever at boot
-     * (for example, a `vendor/vendor` link to its parent), and code reached only through
-     * a link out of the plugin directory is not this plugin's bytecode to flush.
-     *
-     * @param string $root       Absolute directory to walk.
-     * @param int    $maxFiles   Runaway guard; a plugin release ships ~520 PHP files.
-     * @param float  $maxSeconds Wall-clock budget. A stray backup or media
-     *                           directory inside the plugin folder can hold tens
-     *                           of thousands of entries on slow shared storage;
-     *                           a boot-path walk must give up rather than spend
-     *                           the request's whole execution budget. Reported as
-     *                           truncated, never as full coverage.
-     * @return array{files: string[], truncated: bool}
-     */
-    function abj404_opcache_collect_plugin_php_files($root, $maxFiles = 20000, $maxSeconds = 2.0) {
-        /** @var string[] $files */
-        $files = array();
-        $truncated = false;
-
-        if (!is_string($root) || $root === '' || !is_dir($root) || $maxFiles < 1) {
-            return array('files' => $files, 'truncated' => false);
-        }
-
-        // No clock adapter exists this early in the boot: the autoloader has
-        // not been registered yet, by design. microtime() is the only option.
-        $deadline = ($maxSeconds > 0) ? (microtime(true) + $maxSeconds) : null;
-
-        /** @var string[] $pending */
-        $pending = array(rtrim($root, '/\\'));
-        while ($pending !== array()) {
-            if ($deadline !== null && microtime(true) > $deadline) {
-                $truncated = true;
-                break;
-            }
-            $directory = array_pop($pending);
-            $entries = @scandir($directory);
-            if (!is_array($entries)) {
-                // Unreadable directory (permissions, open_basedir). Skipping it
-                // costs coverage of that subtree only; opcache's own timestamp
-                // revalidation remains the backstop there.
-                continue;
-            }
-            foreach ($entries as $entry) {
-                if ($entry === '.' || $entry === '..' || $entry === '') {
-                    continue;
-                }
-                $path = $directory . DIRECTORY_SEPARATOR . $entry;
-                if (is_link($path)) {
-                    continue;
-                }
-                if (is_dir($path)) {
-                    if ($entry[0] === '.' || $entry === 'node_modules') {
-                        continue;
-                    }
-                    $pending[] = $path;
-                    continue;
-                }
-                if (substr($entry, -4) !== '.php') {
-                    continue;
-                }
-                if (count($files) >= $maxFiles) {
-                    $truncated = true;
-                    break 2;
-                }
-                $files[] = $path;
-            }
-        }
-
-        sort($files);
-
-        return array('files' => $files, 'truncated' => $truncated);
     }
 }
 
@@ -293,99 +154,6 @@ if (!function_exists('abj404_opcache_write_version_stamp')) {
             return (bool) update_option(ABJ404_OPCACHE_VERSION_OPTION, $version);
         }
         return false;
-    }
-}
-
-if (!function_exists('abj404_opcache_scripts_from_status')) {
-    /**
-     * Decide whether an opcache_get_status() result can name our target files.
-     *
-     * Split out from the caller so this judgement is directly testable against
-     * crafted status arrays; the shapes below are configurations a test process
-     * cannot enter and leave at will.
-     *
-     * Returns null (meaning "ask the filesystem instead") when:
-     *
-     *  - the call failed, or the host reports opcache disabled for this SAPI;
-     *  - `opcache.file_cache_only` is on. PHP omits the `scripts` key entirely
-     *    then, because there is no shared-memory table to report. Treating
-     *    "no scripts reported" as "nothing is cached" would be wrong, so we
-     *    look at the disk instead. Measured caveat, so nobody re-derives it:
-     *    on a PURE file-cache-only host neither `opcache_invalidate()` nor
-     *    `opcache_reset()` can evict an entry (both operate on the shared
-     *    memory table that does not exist there), so the flush is a no-op and
-     *    opcache's own timestamp revalidation remains the only recovery. The
-     *    fallback still matters for mixed setups, where a file cache backs a
-     *    live shared-memory cache that this branch would otherwise skip;
-     *  - the script list is present but empty. Either the cache is genuinely
-     *    cold (the walk then invalidates nothing, costing a few milliseconds
-     *    once) or the host is reporting something we do not understand. Both
-     *    are better served by looking at the disk than by concluding there is
-     *    no work to do.
-     *
-     * @param mixed  $status Return value of opcache_get_status(true).
-     * @param string $root   Absolute plugin directory.
-     * @return string[]|null Absolute paths, or null when the status cannot answer.
-     */
-    function abj404_opcache_scripts_from_status($status, $root) {
-        if (!is_array($status)) {
-            return null;
-        }
-        if (array_key_exists('opcache_enabled', $status) && !$status['opcache_enabled']) {
-            return null;
-        }
-        if (!empty($status['file_cache_only'])) {
-            return null;
-        }
-        if (!isset($status['scripts']) || !is_array($status['scripts']) || $status['scripts'] === array()) {
-            return null;
-        }
-        return abj404_opcache_scripts_under($status['scripts'], $root);
-    }
-}
-
-if (!function_exists('abj404_opcache_target_files')) {
-    /**
-     * Derive the set of plugin files whose bytecode may be stale.
-     *
-     * Preferred source is the shared opcode cache's own script list, which is
-     * exact (only cached files can be stale) and costs no filesystem access.
-     * The directory walk is the fallback for every configuration where that
-     * list cannot answer; see abj404_opcache_scripts_from_status().
-     *
-     * @param string $root Absolute plugin directory.
-     * @return array{files: string[], source: string, truncated: bool}
-     */
-    function abj404_opcache_target_files($root) {
-        // Load the dependency-free capability boundary only after the upgrade
-        // guard has been consulted. Loading any ordinary plugin class before
-        // that decision would recreate the stale class-linking fatal this
-        // guard exists to prevent.
-        require_once dirname(__DIR__) . '/core/PhpRuntimeCapabilityAdapter.php';
-        require_once dirname(__DIR__) . '/core/OpcacheAdapter.php';
-        if (ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('opcache_get_status')) {
-            // Suppressed because a host with opcache compiled in but disabled
-            // for this SAPI raises a warning here rather than returning false.
-            $fromStatus = abj404_opcache_scripts_from_status(
-                ABJ_404_Solution_OpcacheAdapter::status(true),
-                $root
-            );
-            if ($fromStatus !== null) {
-                return array(
-                    'files' => $fromStatus,
-                    'source' => 'opcache-script-list',
-                    'truncated' => false,
-                );
-            }
-        }
-
-        $collected = abj404_opcache_collect_plugin_php_files($root);
-
-        return array(
-            'files' => $collected['files'],
-            'source' => 'directory-walk',
-            'truncated' => $collected['truncated'],
-        );
     }
 }
 
@@ -465,11 +233,20 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
             return $result;
         }
 
-        // This final, dependency-free class is safe to link only after the
-        // persistent version gate above has made the upgrade decision.
-        require_once dirname(__DIR__) . '/core/PhpRuntimeCapabilityAdapter.php';
-        require_once dirname(__DIR__) . '/core/OpcacheAdapter.php';
-        if (!ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('opcache_invalidate')) {
+        // Load the dependency-free wrappers and the flush-target derivation after
+        // the version gate, before either autoloader is available. A partial
+        // bundle cannot refresh OPcache.
+        $runtimeFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/PhpRuntime.php';
+        $opcacheFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/Opcache.php';
+        $targetsFile = __DIR__ . '/OpcacheFlushTargets.php';
+        if (!is_file($runtimeFile) || !is_file($opcacheFile) || !is_file($targetsFile)) {
+            $result['reason'] = 'opcache-unavailable';
+            return $result;
+        }
+        require_once $runtimeFile;
+        require_once $opcacheFile;
+        require_once $targetsFile;
+        if (!PhpRuntime::isFunctionAvailable('opcache_invalidate')) {
             $result['reason'] = 'opcache-unavailable';
             return $result;
         }
@@ -486,7 +263,7 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
         foreach ($collected['files'] as $file) {
             // A file that is not currently cached returns false; that is a
             // normal outcome here, not an error, so only successes are recorded.
-            if (ABJ_404_Solution_OpcacheAdapter::invalidate($file, true)) {
+            if (Opcache::invalidate($file, true)) {
                 $result['invalidated'][] = $file;
             }
         }

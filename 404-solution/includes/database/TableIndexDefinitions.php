@@ -59,6 +59,7 @@ if (!defined('ABSPATH')) {
  * refuses to produce a signature for anything it says no to, so the caller
  * cannot end up comparing an index nobody described and reading the mismatch as
  * a reason to rewrite the table.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_TableIndexDefinitions {
 
@@ -87,7 +88,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
      * DDL against it. Callers must handle null explicitly.
      *
      * @param string $tableName Fully-qualified table name.
-     * @param array<string, mixed> $options Query options, including the caller's active timeout.
+     * @param QueryOptions $options Query options, including the caller's active timeout.
      * @return array<string, array{name: string, columns: array<int, array{column: string, prefix: int|null}>, unique: bool, describable: bool, optimizer_usable: bool}>|null
      */
     public function readLive(string $tableName, array $options = array()) {
@@ -107,6 +108,57 @@ class ABJ_404_Solution_TableIndexDefinitions {
             return null;
         }
         return self::fromShowIndexRows(array_values($showIndexResult['rows']));
+    }
+
+    /**
+     * The lowercased column names the table actually has, so an index that
+     * references a column this install does not carry can be skipped rather
+     * than attempted (schema-drift tolerance, defensive philosophy #1/#7).
+     *
+     * Returns null when the probe could not be answered, never an empty list.
+     * "This table has no columns" is not a thing a live table can report, so
+     * an empty answer only ever meant "the read failed" -- and read as a
+     * result it says every index column is present, which is the one
+     * conclusion that issues DDL against a table we cannot introspect. That
+     * is the same inference readLive() refuses for SHOW INDEX, and it
+     * reached production as "Key column 'canonical_url' doesn't exist in
+     * table" on any host that denies the column read.
+     *
+     * @param string $tableName Fully-qualified table name.
+     * @return array<int, string>|null
+     */
+    public function readColumnNames(string $tableName): ?array {
+        $existingColumns = [];
+        $quotedTableName = self::quoteIdentifier($tableName);
+        if ($quotedTableName === null) {
+            // Not a name we can safely put in a statement, so the probe is
+            // unanswerable rather than empty -- same contract as readLive().
+            return null;
+        }
+        $showColResult = $this->dbCore->queryAndGetResults("SHOW COLUMNS FROM " . $quotedTableName);
+        $lastError = isset($showColResult['last_error']) && is_scalar($showColResult['last_error'])
+            ? (string)$showColResult['last_error'] : '';
+        if ($lastError !== '' || !is_array($showColResult['rows'] ?? null)) {
+            return null;
+        }
+        $showColRows = $showColResult['rows'];
+        foreach ($showColRows as $colRow) {
+            if (!is_array($colRow)) { continue; }
+            foreach ($colRow as $key => $value) {
+                if (strtolower((string)$key) === 'field' && is_scalar($value)) {
+                    $existingColumns[] = strtolower((string)$value);
+                    break;
+                }
+            }
+        }
+        if (empty($existingColumns)) {
+            // A live table always has columns, so a successful read that names
+            // none is not an answer either -- the rows came back in a shape
+            // this version cannot read. Reporting it as "no columns" would
+            // warn once per index about columns that are probably all there.
+            return null;
+        }
+        return $existingColumns;
     }
 
     /**

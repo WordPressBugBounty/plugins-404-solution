@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -163,20 +166,21 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                 return '';
             }
             $action = self::actionForThisRequest();
-            $pid = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId();
+            $pid = PhpRuntime::processId();
             if ($action === self::TABLE_ENDPOINT_ACTION) {
-                ABJ_404_Solution_RequestFailureFrame::start($_REQUEST);
+                ABJ_404_Solution_RequestFailureFrame::start(self::observedFields(array(
+                    'action', 'requestId', 'subpage', 'part', 'page', 'paged', 'rowsPerPage', 'rows_per_page',
+                    'filter', 'filterText', 'filter_text_bytes',
+                )));
                 // Described BEFORE registration so the very first row already
                 // carries the request's identity: a request killed before its
                 // first phase transition still has its timeline attributed.
-                ABJ_404_Solution_RequestPhaseTimeline::describeRequest(array(
-                    'requestId' => $_REQUEST['requestId'] ?? '',
-                    'retryCount' => $_REQUEST['retryCount'] ?? '',
-                    'retryParentId' => $_REQUEST['retryParentId'] ?? '',
-                    'part' => $_REQUEST['part'] ?? '',
-                    'subpage' => $_REQUEST['subpage'] ?? '',
-                    'clientSentAt' => $_REQUEST['clientSentAt'] ?? '',
-                ));
+                ABJ_404_Solution_RequestPhaseTimeline::describeRequest(array_merge(array(
+                    'requestId' => '', 'retryCount' => '', 'retryParentId' => '',
+                    'part' => '', 'subpage' => '', 'clientSentAt' => '',
+                ), self::observedFields(array(
+                    'requestId', 'retryCount', 'retryParentId', 'part', 'subpage', 'clientSentAt',
+                ))));
                 // Deliberately no request id: the census is not debug-gated, and a
                 // durable record per table request would put a file write on the
                 // unarmed path. The empty id makes this bracket persist nothing;
@@ -199,7 +203,7 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                     'phase' => self::PHASE_BOOT,
                     'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
                 ),
-                ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken()
+                ABJ_404_Solution_ProcessIdentity::processToken()
             );
             if ($optionName === '') {
                 if ($action === self::TABLE_ENDPOINT_ACTION) { ABJ_404_Solution_RequestFailureFrame::storageFailed(); }
@@ -339,7 +343,8 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                     && $identity['action'] === self::TABLE_ENDPOINT_ACTION
                     && $rid !== ''
                     && $rid !== ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID) {
-                self::preserveInterruptedAccount($identity, $phase, $described);
+                ABJ_404_Solution_RequestTimelinePromoter::preserveInterruptedAccount(
+                    $identity, $phase, $described, static fn(): ?int => self::nowMs());
                 ABJ_404_Solution_SameSiteRequestRegistry::retire($optionName, array(
                     'started_at_ms' => $identity['started_at_ms'],
                     'channel' => $identity['channel'],
@@ -366,28 +371,6 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
         } catch (Throwable $e) {
             self::reportFailure('same-site census leave failed: ' . $e->getMessage());
         }
-    }
-
-    /**
-     * Keep an authorized table request that shutdown reached before a response.
-     * LSAPI aborts can run PHP cleanup; retirement must not erase their account.
-     *
-     * @param array{started_at_ms: int, channel: string, action: string, pid: int|null} $identity
-     * @param array<string, mixed> $timeline
-     */
-    private static function preserveInterruptedAccount(array $identity, string $phase, array $timeline): void {
-        $stamps = isset($timeline['t']) && is_array($timeline['t']) ? $timeline['t'] : array();
-        if (!isset($stamps['shutdown']) || isset($stamps['echoed'])) {
-            return;
-        }
-        $now = self::nowMs();
-        ABJ_404_Solution_StrandedRequestLedger::record(array(array(
-            'started_at_ms' => $identity['started_at_ms'],
-            'channel' => $identity['channel'], 'action' => $identity['action'],
-            'pid' => $identity['pid'], 'phase' => $phase,
-            'age_ms' => $now === null ? 0 : max(0, $now - $identity['started_at_ms']),
-            'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
-        )));
     }
 
     /**
@@ -450,9 +433,25 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
 
     /** The WordPress action this request names, bounded and character-restricted. */
     private static function actionForThisRequest(): string {
-        $raw = isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])
-            ? (string)$_REQUEST['action'] : '';
+        $raw = RequestInput::observe('action') ?? '';
         return preg_match('/^[A-Za-z0-9_-]{1,64}$/', $raw) === 1 ? $raw : '';
+    }
+
+    /**
+     * The named request fields that are present as strings, read only to describe the request.
+     *
+     * @param list<string> $names
+     * @return array<string, string>
+     */
+    private static function observedFields(array $names): array {
+        $fields = array();
+        foreach ($names as $name) {
+            $value = RequestInput::observe($name);
+            if ($value !== null) {
+                $fields[$name] = $value;
+            }
+        }
+        return $fields;
     }
 
     /**
@@ -474,11 +473,11 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
      * what this null is here to prevent.
      */
     public static function nowFloat(): ?float {
-        if (!function_exists('abj_clock')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator', false)) {
             return null;
         }
         try {
-            return abj_clock()->nowFloat();
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         } catch (Throwable $e) {
             self::reportFailure('same-site census clock unavailable: ' . $e->getMessage());
             return null;

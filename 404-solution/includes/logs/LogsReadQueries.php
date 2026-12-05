@@ -185,17 +185,17 @@ class ABJ_404_Solution_LogsReadQueries {
             $tableOptions['_abj404_logs_timestamp_index_ready'] = $timestampReady;
             $pending = $ready ? array() : array('url', 'requested_url');
             if (!$timestampReady) { $pending[] = 'timestamp'; }
-            abj_service('admin_table_reader')->setPendingSortColumns($pending);
+            ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->setPendingSortColumns($pending);
             $sortPending = in_array($tableOptions['orderby'] ?? 'timestamp', $pending, true);
         }
         $query = $this->buildLogRecordsQuery($tableOptions);
         try {
             if (!empty($tableOptions['_abj404_prepare_count'])) {
-                abj_service('view_read_service')->getLogsCount(
+                ABJ_404_Solution_ServiceLocator::get('view_read_service')->getLogsCount(
                     $this->positiveIntOption($tableOptions, 'logsid', 0), $tableOptions);
             }
             $rows = !empty($tableOptions['_abj404_allow_degraded_read'])
-                ? abj_service('admin_table_reader')->read(array(
+                ? ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->read(array(
                     'statement' => array('sql' => $query, 'params' => array()),
                     'fallback' => array('sql' => $this->buildLogRecordsQuery($tableOptions, true), 'params' => array()),
                     'subpage' => 'abj404_logs', 'tableOptions' => $tableOptions,
@@ -306,7 +306,8 @@ class ABJ_404_Solution_LogsReadQueries {
                 $tableOptions['_abj404_query_timeout'], 1, 0
             );
             if ($timeout > 0) {
-                $options['timeout'] = $timeout;
+                $options['timeout'] = ABJ_404_Solution_StatementTimeout::interactiveRead($timeout,
+                    'The calling Logs view preserves its current rows or marks the read incomplete');
             }
         }
         if (array_key_exists('query_params', $context)) {
@@ -406,7 +407,7 @@ class ABJ_404_Solution_LogsReadQueries {
         $cacheKey = $maxLogId === null ? null : 'abj404_trend_v3_' . $blogId . '_' . $days . '_' . $maxLogId;
         if ($cacheKey !== null && function_exists('get_transient')) { $cached = get_transient($cacheKey); if (is_array($cached)) { return $cached; } }
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $cutoff = $now - ($days * 86400);
         $notFoundDest = '404';
         $query = "SELECT `timestamp` DIV 86400 AS `day_index`, SUM(CASE WHEN `dest_url` = %s THEN 1 ELSE 0 END) AS `hits_404`, SUM(CASE WHEN `dest_url` <> %s THEN 1 ELSE 0 END) AS `hits_redirect` FROM " . $logsTable . " WHERE `timestamp` >= " . intval($cutoff) . " GROUP BY `timestamp` DIV 86400 ORDER BY `day_index` ASC";
@@ -421,7 +422,8 @@ class ABJ_404_Solution_LogsReadQueries {
             $readFailure = $failure;
         }
         if ($readFailure !== null) {
-            throw $this->trendQueryFailure($readFailure);
+            $exception = $this->trendQueryFailure($readFailure);
+            throw $exception;
         }
         $byDayIndex = array();
         foreach ($rows as $row) {

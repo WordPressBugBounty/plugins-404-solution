@@ -29,9 +29,6 @@ msgstr "取消"
 msgid "Deactivate Plugin"
 msgstr "停用插件"
 
-msgid "Deactivating"
-msgstr "正在停用"
-
 msgid "Saving..."
 msgstr "正在保存..."
 
@@ -284,9 +281,6 @@ msgstr "反馈发送成功。"
 msgid "Note: Feedback email could not be sent."
 msgstr "注意：反馈邮件无法发送。"
 
-msgid "Thanks for the feedback!"
-msgstr "感谢您的反馈！"
-
 msgid "All"
 msgstr "全部"
 
@@ -301,9 +295,6 @@ msgstr "启用分类建议"
 
 msgid "Allow tag suggestions"
 msgstr "启用标签建议"
-
-msgid "An unknown error has occurred."
-msgstr "发生未知错误。"
 
 msgid "Apply"
 msgstr "应用"
@@ -540,8 +531,8 @@ msgstr "错误：未找到编辑请求的 ID。"
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "错误：未为批量操作指定 ID。(%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "错误：为批量操作指定的ID过多（最多%d个）。（%s）"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "错误：为批量操作指定的ID过多（最多%1$d个）。（%2$s）"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "错误：未导入任何记录。SQL 结果：%s"
@@ -636,8 +627,8 @@ msgstr "外部"
 msgid "External Page"
 msgstr "外部页面"
 
-msgid "External User Agents - Do Not Log"
-msgstr "外部用户代理 - 不记录日志"
+msgid "External User Agents - Do Not Capture"
+msgstr "外部用户代理 - 不捕获"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "文件和文件夹忽略字符串 - 不处理"
@@ -825,8 +816,8 @@ msgstr "匹配置信度"
 msgid "High (≥80%)"
 msgstr "高 (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "中 (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "中 (50至79%)"
 
 msgid "Low (<50%)"
 msgstr "低 (<50%)"
@@ -836,9 +827,6 @@ msgstr "手动（无分数）"
 
 msgid "Avg confidence: %s%%"
 msgstr "平均置信度：%s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "手动重定向 — 无置信度分数"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1709,136 +1697,116 @@ msgstr "N-gram 缓存重建已计划并将在后台运行。在大型网站上�
 msgid "Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration."
 msgstr "无法计划 N-gram 缓存重建。请重试或检查您的 WordPress cron 配置。"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "停用而不提供反馈"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "处理中..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "在停用之前，选择如何处理您的数据："
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "保留我的重定向（%d）"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— 如果您重新安装，将保存它们以备后用"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— 保留历史数据"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "缓存表始终被删除（可以重建）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "具体是什么不起作用？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "重定向未触发/不起作用"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "设置未保存"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "管理页面显示错误"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "建议未显示"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "与其他插件冲突"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "其他问题（请在下面说明）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "什么类型的性能问题？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "管理仪表板缓慢"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "前端页面加载缓慢"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "数据库使用率高"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "内存问题"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "其他（请在下面说明）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "什么让人困惑？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "设置令人困惑"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "选项太多"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "文档不清楚"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "您要切换到哪个插件？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "插件名称（可选）"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "请告诉我们更多信息（可选）："
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "您停用的原因是什么？"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "其他详细信息（可选）："
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "有关该问题的任何其他信息..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "如有需要，用于后续跟进"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "包括技术详细信息（系统信息 + 已清理的日志摘录）以帮助诊断问题"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "无法发送反馈。"
 
@@ -1999,7 +1967,7 @@ msgid "Captured 404 URL"
 msgstr "已捕获的 404 URL"
 
 msgid "Ignored URL - will not be suggested"
-msgstr "已忽略的 URL — 不会被推荐"
+msgstr "已忽略的 URL - 不会被推荐"
 
 msgid "Edit"
 msgstr "编辑"
@@ -2383,7 +2351,7 @@ msgstr "data-pagination-auto-refresh"
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-started-text"
-msgstr "正在后台刷新数据…"
+msgstr "正在后台刷新数据..."
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-finished-text"
@@ -2418,8 +2386,8 @@ msgid "OFF"
 msgstr "关闭"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "正在后台刷新数据…"
+msgid "Refreshing data in background..."
+msgstr "正在后台刷新数据..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2473,9 +2441,6 @@ msgstr "检测到数据库排序规则不匹配。已在可能的情况下使用
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "缺少一些必需的插件文件。请重新安装插件包。"
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "请联系您的主机提供商。这通常是由数据库配额、表空间限制或 /tmp 分区已满引起的——不一定是整个磁盘已满。"
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "您的数据库当前处于只读模式。请联系您的主机提供商。"
@@ -2599,8 +2564,8 @@ msgstr "打开文件时出错。"
 
 #: includes/ajax/ImportRedirects.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "试运行完成。有效重定向：%d 个。无效行：%d 行。处理总行数：%d 行。"
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "试运行完成。有效重定向：%1$d 个。无效行：%2$d 行。处理总行数：%3$d 行。"
 
 #: includes/ajax/ImportRedirects.php
 msgid "Preview issues:"
@@ -2651,30 +2616,15 @@ msgstr "MySQL临时表已损坏，通常由磁盘或硬件问题引起。插件�
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "404 Solution的日志表已满。插件已自动清除最旧的1,000条记录以释放空间，但日志记录可能仍然受限。请联系您的主机提供商了解磁盘空间情况。"
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "数据库临时表已损坏——这通常由磁盘空间不足或磁盘故障引起。请联系您的主机。（MySQL错误1034）"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "404 Solution的日志表已满，无法接受新条目。这通常由磁盘空间不足引起。请联系您的主机提供商，或手动清理日志表。"
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "重建后固定链接缓存似乎为空 — 建议可能会降级。请尝试重新重建，或检查可用磁盘空间。"
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "固定链接缓存似乎为空。请尝试从工具选项卡重建，或检查您的网站是否有足够的磁盘空间。"
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "目标最近返回了404 — 重定向已暂停，直到目标恢复。"
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "数据库锁等待超时。如果此问题持续发生，请联系您的主机提供商 — 可能有其他进程持有长时间运行的锁。"
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "InnoDB 表空间似乎已耗尽。删除插件数据不会释放此空间。请联系您的主机提供商扩展 InnoDB 表空间（ibdata1）。"
@@ -2699,9 +2649,6 @@ msgstr "临时 307（保留请求方法）"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "永久 308（保留请求方法）"
-
-msgid "Loading chart data…"
-msgstr "正在加载图表数据…"
 
 msgid "Could not load chart data."
 msgstr "无法加载图表数据。"
@@ -2835,8 +2782,8 @@ msgstr "HTTP 头"
 msgid "Condition type"
 msgstr "条件类型"
 
-msgid "— Select type —"
-msgstr "— 选择类型 —"
+msgid "Select type"
+msgstr "选择类型"
 
 msgid "equals"
 msgstr "等于"
@@ -2876,6 +2823,9 @@ msgstr "错误：选择的邮件通知频率无效"
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "错误：摘要限制必须是大于或等于 1 的数字"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "请输入您在 Search Console 中登记的资源地址。网址应以 HTTP 或 HTTPS 开头，网域资源请按 sc-domain:example.com 的格式填写。"
 
 msgid "Google Search Console credentials saved."
 msgstr "您的 Google Search Console 授权凭据已成功保存。"
@@ -2961,8 +2911,8 @@ msgstr "断开连接"
 msgid "Connected to Google Search Console"
 msgstr "已成功连接到 Google Search Console 并开始获取搜索数据"
 
-msgid "Credentials saved — authorization required"
-msgstr "凭据已保存 — 需要授权"
+msgid "Credentials saved, authorization required"
+msgstr "凭据已保存，需要授权"
 
 msgid "Authorization failed"
 msgstr "授权失败"
@@ -3086,8 +3036,8 @@ msgstr "已发送"
 msgid "Plugin"
 msgstr "插件"
 
-msgid "404 Solution Digest — %s"
-msgstr "404 Solution 重定向摘要通知 — %s"
+msgid "404 Solution Digest: %s"
+msgstr "404 Solution 重定向摘要通知：%s"
 
 msgid "Advanced Options"
 msgstr "高级选项"
@@ -3164,8 +3114,8 @@ msgstr "因法律原因不可用"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "当页面移至回收站或删除时创建重定向"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "当已发布的页面被移至回收站或永久删除时，从其旧URL创建到首页的重定向。"
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "当已发布的页面被移至回收站或永久删除时，从其旧URL创建到最近的上级的重定向：上级分类、上级页面或内容类型归档；如果都不存在，则重定向到首页。"
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3174,9 +3124,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "正在重定向…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "正在为您重定向。如果未自动重定向，请点击链接。"
 
@@ -3184,14 +3131,14 @@ msgstr "正在为您重定向。如果未自动重定向，请点击链接。"
 msgid "Engine Profiles"
 msgstr "引擎配置文件"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "默认情况下，当访客访问 404 URL 时，所有建议方法都会运行：Slug 匹配、拼写纠正、标题匹配、内容搜索、分类/标签匹配、URL 修复和存档回退。引擎配置文件允许您针对网站的特定部分覆盖此设置——精确选择当 404 URL 落在您定义的 URL 模式范围内时运行哪些方法。"
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "默认情况下，当访客访问 404 URL 时，所有建议方法都会运行：Slug 匹配、拼写纠正、标题匹配、内容搜索、分类/标签匹配、URL 修复和存档回退。引擎配置文件允许您针对网站的特定部分覆盖此设置：精确选择当 404 URL 落在您定义的 URL 模式范围内时运行哪些方法。"
 
 msgid "Example 1:"
 msgstr "示例 1："
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "您的商店位于 /products/。拼写纠正在博客文章中效果很好，但在产品区您只需要精确的 Slug 匹配和 URL 修复——模糊的拼写建议可能会指向错误的产品。创建一个 URL 模式为 /products/* 的配置文件，仅勾选\"Slug 匹配\"和\"URL 修复\"。"
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "您的商店位于 /products/。拼写纠正在博客文章中效果很好，但在产品区您只需要精确的 Slug 匹配和 URL 修复：模糊的拼写建议可能会指向错误的产品。创建一个 URL 模式为 /products/* 的配置文件，仅勾选\"Slug 匹配\"和\"URL 修复\"。"
 
 msgid "Example 2:"
 msgstr "示例 2："
@@ -3205,8 +3152,8 @@ msgstr "配置文件的应用方式："
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "每个配置文件都有一个 URL 模式（例如 /products/*），该模式会与传入的 404 URL 进行匹配。"
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "配置文件按优先级顺序检查——数字越小，越先检查。"
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "配置文件按优先级顺序检查：数字越小，越先检查。"
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "第一个 URL 模式与 404 URL 匹配的配置文件获胜。只有您在该配置文件中选择的引擎才会运行。"
@@ -3382,8 +3329,8 @@ msgstr "确认导入"
 msgid "Back"
 msgstr "返回"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "找到%d个来自%s的重定向，是否继续导入？"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "找到%1$d个来自%2$s的重定向，是否继续导入？"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "在%s中未找到重定向。没有可导入的内容。"
@@ -3435,7 +3382,7 @@ msgstr "结果"
 msgid "Not ignored"
 msgstr "未被忽略"
 
-msgid "Matched — request ignored"
+msgid "Matched - request ignored"
 msgstr "匹配 - 请求已忽略"
 
 msgid "Found existing redirect"
@@ -3450,7 +3397,7 @@ msgstr "所有条件已满足"
 msgid "Blocked by conditions"
 msgstr "被条件阻止"
 
-msgid "Destination unreachable — skipped"
+msgid "Destination unreachable - skipped"
 msgstr "目标不可达 - 已跳过"
 
 msgid "Matched"
@@ -3474,7 +3421,7 @@ msgstr "已显示404页面"
 msgid "Redirected to external URL"
 msgstr "已重定向到外部链接"
 
-msgid "No redirect — showed 404 page"
+msgid "No redirect - showed 404 page"
 msgstr "无重定向 - 已显示404页面"
 
 msgid "Engine: %s"
@@ -3486,8 +3433,51 @@ msgstr "已重定向（%s）"
 msgid "Responded with %s"
 msgstr "以%s响应"
 
-msgid "Showed 404 page — %s"
+msgid "Showed 404 page - %s"
 msgstr "已显示404页面 - %s"
+
+msgid "Time budget"
+msgstr "时间预算"
+
+msgid "Exhausted"
+msgstr "已用尽"
+
+msgid "WordPress URL guess"
+msgstr "WordPress URL猜测"
+
+msgid "Skipped: auto_redirects off"
+msgstr "已跳过：自动重定向已关闭"
+
+msgid "Skipped: engine profile/filter"
+msgstr "已跳过：引擎配置文件/过滤器"
+
+msgid "Ignored self-redirect guess"
+msgstr "已忽略指向自身的重定向猜测"
+
+msgid "Matched candidate"
+msgstr "已匹配候选项"
+
+msgid "Excluded destination: skipped"
+msgstr "目标已排除：已跳过"
+
+msgid "Matched: redirecting"
+msgstr "已匹配：正在重定向"
+
+msgid "Redirect blocked: continued"
+msgstr "重定向被阻止：已继续"
+
+msgid "WordPress canonical"
+msgstr "WordPress规范链接"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "已显示404页面 - 重定向目标无效"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "不是 404 - 显示 WordPress 找到的页面"
 
 msgid "Attach PDF report to digest email"
 msgstr "将 PDF 报告附加到摘要邮件"
@@ -3658,12 +3648,6 @@ msgstr "已处理"
 msgid "Dismiss"
 msgstr "忽略"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "一切正常：%d个重定向处于活动状态，没有URL需要处理"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d个重定向处于活动状态：%2$d个已捕获的URL有回访访客"
-
 msgid "View"
 msgstr "View"
 
@@ -3704,28 +3688,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "正在加载状态…"
+msgid "Loading redirects..."
+msgstr "正在加载重定向..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "正在加载重定向…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "正在加载已捕获的网址…"
+msgid "Loading captured URLs..."
+msgstr "正在加载已捕获的网址..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "正在加载日志…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "正在加载…"
+msgid "Loading logs..."
+msgstr "正在加载日志..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "正在加载Google Search Console部分…"
+msgid "Loading Google Search Console section..."
+msgstr "正在加载Google Search Console部分..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3803,8 +3779,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "来自开发者端点的 HTTP %d"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "请求未到达开发者端点"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress 无法完成对开发者端点的请求"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3819,8 +3795,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "HTTP 传输因未知原因失败"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "通过 wp_mail() 的电子邮件后备也失败了。请检查此站点能否发送邮件。"
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "未能确认已通过 wp_mail() 备用方式发送邮件。请检查此网站能否发送邮件。"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3830,11 +3806,11 @@ msgstr "未尝试电子邮件后备。"
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "无法发送支持请求：%1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "隐私详情（留存期限、删除路径、处理区域）：%s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "附上技术详情（站点地址、系统信息、扩展数量以及经过脱敏处理的日志片段），以协助诊断该问题"
 
@@ -3974,10 +3950,6 @@ msgstr "错误：已收集URL的删除值必须是大于或等于零的数字"
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "错误：手动重定向的删除值必须是大于或等于零的数字"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "错误：日志的删除值必须是大于或等于零的数字"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4716,3 +4688,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] 未找到 Legacy Redirectioner 源数�
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "数据库未确认成功读取源数据。请先检查源插件数据和数据库连接，再重试。"
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "按时段查看活动"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "每个时段使用独立刻度。所有条形均从零开始。"
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "不同的网址"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "独立访客"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "不同的引荐来源"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "精确数值"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "中等（50% 至低于 80%）"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "有评分"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "在 %s 条有评分记录中的占比"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "在全部 %s 条有效记录中的占比"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "无评分表示该记录没有保存匹配置信度，例如手动重定向或未找到匹配项的 404。评分为 0% 的记录归入低置信度。"
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "日期采用协调世界时。新增捕获系列使用与 404 访问次数相同的每日计数。"
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "正在加载图表数据..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "您为什么要停用该插件？"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "如果您重新安装，将保留以备后用"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "数据库临时表 %1$s 已损坏。（MySQL 错误 %2$d）"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "请联系主机提供商，检查数据库服务器磁盘是否已满或设备是否故障。"
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "数据库表 %1$s 已损坏。404 Solution 不会修改它。（MySQL 错误 %2$d）"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "请联系主机提供商，对 %s 执行 CHECK TABLE 和 REPAIR TABLE，或从备份中恢复该表。"
+
+msgid "Exclusion options are available after the post is published."
+msgstr "文章发布后才可使用排除选项。"
+
+msgid "Rebuilding..."
+msgstr "正在重建缓存..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "不支持重定向代码「%1$s」。请使用以下之一：%2$s。"
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "错误：无法清除拼写缓存（%s）。"
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "已删除 %s 个 URL。其余 URL 仍在回收站中，因为数量过多，无法在一次请求中全部删除。请再次点击「清空回收站」继续。"
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "清除已停止，因为数据库报告：%s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "其余所选重定向仍保留原处，因为数量过多，无法在一次请求中全部移动。请再次执行清除以继续。"
+
+msgid "The link you followed has expired. Please try again."
+msgstr "您点击的链接已过期。请重试。"
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "只有 WordPress 管理员才能更改此列表。"

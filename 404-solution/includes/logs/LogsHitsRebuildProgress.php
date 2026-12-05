@@ -105,7 +105,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             throw new InvalidArgumentException('Invalid logs-hits rebuild snapshot bounds.');
         }
 
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $claimSeed = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
         $state = array(
             'version' => 1,
@@ -147,7 +147,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
      */
     public function writeRecord(array $state): void {
         if (is_int($state['created_at'] ?? null)) {
-            $state['updated_at'] = max($state['created_at'], abj_clock()->now());
+            $state['updated_at'] = max($state['created_at'], ABJ_404_Solution_ServiceLocator::clock()->now());
         }
         if (!$this->isValidRecord($state)) {
             throw new InvalidArgumentException('Invalid logs-hits rebuild checkpoint state.');
@@ -183,10 +183,11 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             ));
         }
         if (!$saved) {
-            throw new RuntimeException(
+            $failure = new RuntimeException(
                 'Logs-hits rebuild checkpoint CAS refused for ' . $this->optionName,
                 409
             );
+            throw $failure;
         }
         $this->rawValue = $encoded;
         $this->hasRead = true;
@@ -207,10 +208,11 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             'optionName' => $this->optionName,
             'value' => $current,
         ))) {
-            throw new RuntimeException(
+            $failure = new RuntimeException(
                 'Logs-hits rebuild checkpoint release refused for ' . $this->optionName,
                 409
             );
+            throw $failure;
         }
         $this->rawValue = '';
         $this->hasRead = true;
@@ -233,7 +235,8 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
     /** @param array<string,mixed> $snapshot */
     private function requiredInteger(array $snapshot, string $key): int {
         if (!array_key_exists($key, $snapshot) || !is_int($snapshot[$key])) {
-            throw new InvalidArgumentException('Missing integer snapshot field: ' . $key);
+            $failure = new InvalidArgumentException('Missing integer snapshot field: ' . $key);
+            throw $failure;
         }
         return $snapshot[$key];
     }

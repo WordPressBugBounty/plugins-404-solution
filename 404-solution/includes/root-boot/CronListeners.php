@@ -26,7 +26,7 @@ if (!function_exists('abj404_dailyMaintenanceCronJobListener')) {
 function abj404_dailyMaintenanceCronJobListener($passId = null) {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $retentionService = abj_service('redirects_retention_service');
+        $retentionService = ABJ_404_Solution_ServiceLocator::get('redirects_retention_service');
         $retentionService->runScheduledMaintenance($passId);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron maintenance failed', $e);
@@ -39,9 +39,9 @@ if (!function_exists('abj404_updateLogsHitsTableListener')) {
 function abj404_updateLogsHitsTableListener() {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $logsRepo = abj_service('logs_repository');
+        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
         $logsRepo->createRedirectsForViewHitsTable();
-        abj_service('stats_rollup')->continueRefresh();
+        ABJ_404_Solution_ServiceLocator::get('stats_rollup')->continueRefresh();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron logs/hits refresh failed', $e);
     }
@@ -54,7 +54,7 @@ function abj404_repairCollationsListener(): void {
     try {
         require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
         (new ABJ_404_Solution_QueuedCollationRepair(
-            abj_service('database_upgrades')->components()->collationDriftUpgrade()))->runScheduled();
+            ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->collationDriftUpgrade()))->runScheduled();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron collation repair failed', $e);
     }
@@ -66,7 +66,7 @@ if (!function_exists('abj404_adminTableRepairListener')) {
 function abj404_adminTableRepairListener(): void {
     try {
         require_once(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
-        abj_service('database_upgrades')->components()->selfHealUpgrade()->repairAdminTables();
+        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->selfHealUpgrade()->repairAdminTables();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron admin table repair failed', $e);
     }
@@ -97,28 +97,10 @@ function abj404_refreshStatusCountsListener($scope): void {
         if (!is_string($scope)) {
             throw new \InvalidArgumentException('Status-count refresh scope must be a string.');
         }
-        $viewReadService = abj_service('view_read_service');
+        $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         $viewReadService->refreshStatusCounts($scope);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron status-count refresh failed', $e);
-    }
-}
-}
-
-if (!function_exists('abj404_sendQueuedReportListener')) {
-/**
- * Cron handler for FeedbackTransport queued sends. Loads Loader.php so the
- * autoloader resolves ABJ_404_Solution_FeedbackTransport, then dispatches.
- *
- * @param string $uuid
- * @return void
- */
-function abj404_sendQueuedReportListener($uuid) {
-    try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        ABJ_404_Solution_FeedbackTransport::handleQueuedSend(is_string($uuid) ? $uuid : '');
-    } catch (\Throwable $e) {
-        abj404_logRuntimeWarning('Cron feedback transport failed', $e);
     }
 }
 }

@@ -2,7 +2,7 @@
  * Tools page: "Migrate from Another Plugin" two-step preview/confirm flow.
  *
  * Reads ajaxUrl, nonce, and translatable messages from a JSON blob on the
- * configuration carrier element's `data-abj404-migrate` attribute
+ * configuration carrier element's `data-abj-migrate` attribute
  * (#abj404-migrate-config). Click "Preview Import" -> AJAX preview ->
  * show count + Confirm Import (or "Nothing to import" + Back).
  */
@@ -33,7 +33,7 @@
     function readConfig() {
         var el = document.getElementById('abj404-migrate-config');
         if (!el) { return null; }
-        var raw = el.getAttribute('data-abj404-migrate');
+        var raw = el.getAttribute('data-abj-migrate');
         if (!raw) { return null; }
         try {
             return JSON.parse(raw);
@@ -44,7 +44,7 @@
             // non-cfg-dependent message instead of wiring a click handler
             // that would silently do nothing.
             if (window.console && window.console.error) {
-                window.console.error('404 Solution: abj404-migrate-config data-abj404-migrate attribute is not valid JSON', raw, e);
+                window.console.error('404 Solution: abj404-migrate-config data-abj-migrate attribute is not valid JSON', raw, e);
             }
             return null;
         }
@@ -64,7 +64,7 @@
         var form   = document.getElementById('abj404-migrate-confirm-form');
         var noForm = document.getElementById('abj404-migrate-back-noform');
         if (count > 0) {
-            msgEl.textContent = cfg.msgFound.replace('%d', count).replace('%s', label);
+            msgEl.textContent = cfg.msgFound.replace('%1$d', count).replace('%2$s', label);
             document.getElementById('abj404-migrate-confirm-source').value = source;
             form.style.display = '';
             noForm.style.display = 'none';

@@ -60,11 +60,11 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
     public function buildFinalRedirectDestination($location, $requestedURL = '', $isCustom404 = false, ?string $queryMode = null) {
         $location = $this->urlNormalization->maybeTranslateRedirectUrl($location, $requestedURL);
 
-        $commentPartAndQueryPart = $this->notFoundResponse->getCommentPartAndQueryPartOfRequest();
-        if ($queryMode === 'ignore') {
-            $commentPartAndQueryPart = explode('?', $commentPartAndQueryPart, 2)[0];
-        }
-        $finalDestination = (string)$location . $commentPartAndQueryPart;
+        $finalDestination = ABJ_404_Solution_DestinationUrlSuffix::appendRequestSuffix(
+            (string)$location,
+            $this->notFoundResponse->getCommentPartAndQueryPartOfRequest(),
+            $queryMode
+        );
 
         if ($isCustom404 && is_string($requestedURL) && $requestedURL !== '') {
             $refUrlResult = preg_replace('/\?.*/', '', $requestedURL);
@@ -164,11 +164,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
             if ($taxonomy == 'category') {
                 continue;
             }
-            if (!array_key_exists($taxonomy, $customTagsEtc) || $customTagsEtc[$taxonomy] == null) {
-                $customTagsEtc[$taxonomy] = array($cat);
-            } else {
-                array_push($customTagsEtc[$taxonomy], $cat);
-            }
+            $customTagsEtc[$taxonomy][] = $cat;
 
         }
         return $customTagsEtc;
@@ -333,7 +329,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
      */
     function emailCaptured404Notification() {
 
-        $options = abj_service('options_repository')->getOptions(true);
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         $frequency = isset($options['admin_notification_frequency']) && is_string($options['admin_notification_frequency'])
             ? $options['admin_notification_frequency']
@@ -345,7 +341,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
 
         if ($frequency !== 'instant') {
             $emailDigest = new ABJ_404_Solution_EmailDigest(
-                abj_service('logs_repository'),
+                ABJ_404_Solution_ServiceLocator::get('logs_repository'),
                 ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
                 $this->logger
             );
@@ -365,25 +361,14 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
             dirname(__DIR__) . '/html/emailCapturedNotificationBody.html',
             false
         );
-        $body = str_replace(
-            array(
-                '{captured_count}',
-                '{captured_url}',
-                '{settings_url}',
-                '{sent_at}',
-                '{php_version}',
-                '{plugin_version}',
-            ),
-            array(
-                esc_html((string)$captured404Count),
-                esc_url($captured404URLSettings),
-                esc_url($generalSettings),
-                esc_html(date('Y/m/d h:i:s T', abj_clock()->now())),
-                esc_html(PHP_VERSION),
-                esc_html(ABJ404_VERSION),
-            ),
-            $bodyTemplate
-        );
+        $body = strtr($bodyTemplate, array(
+            '{captured_count}' => esc_html((string)$captured404Count),
+            '{captured_url}' => esc_url($captured404URLSettings),
+            '{settings_url}' => esc_url($generalSettings),
+            '{sent_at}' => esc_html(date('Y/m/d h:i:s T', ABJ_404_Solution_ServiceLocator::clock()->now())),
+            '{php_version}' => esc_html(PHP_VERSION),
+            '{plugin_version}' => esc_html(ABJ404_VERSION),
+        ));
         $headers = array('Content-Type: text/html; charset=UTF-8');
         $adminEmail = get_option('admin_email');
         $adminEmailStr = is_string($adminEmail) ? $adminEmail : '';
@@ -400,7 +385,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
      * @return boolean
      */
     function shouldNotifyAboutCaptured404s($captured404Count) {
-        $options = abj_service('options_repository')->getOptions(true);
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (isset($options['admin_notification']) && $options['admin_notification'] != '0') {
             if ($captured404Count >= $options['admin_notification']) {

@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
  * rather than the nullable display value: exactly backwards. Every optional
  * column therefore goes through candidateIfPresent().
  *
- * The probe is memoized per instance because a captured 404 is the plugin's
+ * The probe is memoized for the current table because a captured 404 is the plugin's
  * highest-frequency write; re-reading the column list per insert would put a
  * metadata query on the frontend 404 path. An unreadable or empty column list
  * omits every optional column and logs the failed probe. That preserves the
@@ -41,8 +41,8 @@ class ABJ_404_Solution_RedirectsLiveColumnSet {
      */
     private $columns = array();
 
-    /** @var bool Whether the live schema probe has already been attempted. */
-    private $loaded = false;
+    /** @var string|null Table for which the live schema probe was attempted. */
+    private $loadedTable = null;
 
     /**
      * @param array{
@@ -72,24 +72,23 @@ class ABJ_404_Solution_RedirectsLiveColumnSet {
      */
     public function has(string $columnName): bool {
         $key = strtolower($columnName);
-        if ($this->loaded) {
+        $redirectsTable = $this->tableMetadata->getPrefixedTableName('abj404_redirects');
+        if ($this->loadedTable === $redirectsTable) {
             return isset($this->columns[$key]);
         }
-        $this->loaded = true;
-        $redirectsTable = $this->tableMetadata->getPrefixedTableName('abj404_redirects');
+        $this->loadedTable = $redirectsTable;
         $columns = $this->tableMetadata->getTableColumnNames($redirectsTable);
+        $this->columns = array_fill_keys(array_map('strtolower', $columns), true);
         if ($columns === array()) {
             global $wpdb;
             $lastError = isset($wpdb) && isset($wpdb->last_error) && is_string($wpdb->last_error)
                 ? trim($wpdb->last_error) : '';
             $this->logger->warn(
-                'Could not read the live redirects-table columns; optional redirect fields are omitted'
-                . ' so the base row can still be inserted.'
+                'Could not read the live redirects-table columns; using the base schema.'
                 . ($lastError === '' ? '' : ' Database error: ' . $lastError)
             );
             return false;
         }
-        $this->columns = array_fill_keys(array_map('strtolower', $columns), true);
         return isset($this->columns[$key]);
     }
 }

@@ -7,57 +7,54 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
- * Last-resort wp_mail() transport for feedback reports. Used when the HTTP
- * POST in FeedbackHttpClient fails. Routes to type-specific email body
- * builders so the email and HTTP transports share a single source of truth
- * for what the developer receives.
- *
- *   - 'uninstall'        delegates to UninstallModal::sendFeedbackEmail
- *   - 'error'/'heartbeat' delegates to Logging::emailLogFileToDeveloper
- *   - 'support_request'  built inline (user message + reply email + standard
- *                         diagnostic block + log excerpt)
- *
- * Also owns the development-environment detection that FeedbackPayloadBuilder
- * uses to tag local reports.
+ * First-failure mail fallback. Both delivery channels use the same frozen
+ * JSON, including the original reply address and diagnostic evidence.
  */
 class ABJ_404_Solution_FeedbackEmailFallback {
 
     /**
-     * Send the payload via wp_mail(), routing to the type-specific body
-     * builder. Returns true on send success.
-     *
-     * @param array<string, mixed> $payload
-     * @param string $type
-     * @return bool
+     * Send the exact report JSON and return whether WordPress confirmed mail.
      */
-    public static function send(array $payload, string $type): bool {
+    public static function send(string $payloadJson, string $type): bool {
         if (!function_exists('wp_mail')) {
+            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'abj404_transport: wp_mail is unavailable (email_unavailable)');
             return false;
         }
-        if ($type === 'uninstall' && class_exists('ABJ_404_Solution_UninstallModal')) {
-            return ABJ_404_Solution_UninstallModal::sendFeedbackEmail($payload);
+        $payload = json_decode($payloadJson, true, 513, JSON_THROW_ON_ERROR);
+        if (!is_array($payload)) {
+            throw new ABJ_404_Solution_FeedbackReportError(
+                'report_mail_payload_invalid', 'The frozen email fallback payload is invalid.',
+                'Check the report projection and outbox record.'
+            );
         }
-        if ($type === 'support_request') {
-            return self::supportRequest($payload);
-        }
-        if (($type === 'error' || $type === 'heartbeat') && function_exists('abj_service_optional')) {
-            try {
-                $logger = abj_service_optional('logging');
-                if (is_object($logger) && method_exists($logger, 'emailLogFileToDeveloper')) {
-                    return (bool) $logger->emailLogFileToDeveloper($payload);
-                }
-            } catch (\Throwable $e) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackEmailFallback delegate (' . $type . ') failed: ' . $e->getMessage());
-            }
-        }
+        $mail = $type === 'support_request'
+            ? self::supportRequest($payload, $payloadJson)
+            : self::genericReport($payload, $payloadJson, $type);
         $to = defined('ABJ404_AUTHOR_EMAIL') ? ABJ404_AUTHOR_EMAIL : 'support@forethought-studio.com';
-        $version = defined('ABJ404_VERSION') ? ABJ404_VERSION : '';
-        $subject = sprintf('[404 Solution] %s report (HTTP fallback) v%s', $type, $version);
-        $json = function_exists('wp_json_encode') ? wp_json_encode($payload, JSON_PRETTY_PRINT) : json_encode($payload, JSON_PRETTY_PRINT);
-        $body = is_string($json) ? $json : '';
         $headers = array('Content-Type: text/plain; charset=UTF-8');
-        $result = wp_mail($to, $subject, $body, $headers);
-        return (bool)$result;
+        if ($mail['reply'] !== '') {
+            $headers[] = 'Reply-To: ' . $mail['reply'];
+        }
+        $confirmed = wp_mail($to, $mail['subject'], $mail['body'], $headers) === true;
+        if (!$confirmed) {
+            ABJ_404_Solution_FeedbackTransportLog::log(
+                'warn', 'abj404_transport: wp_mail() did not confirm a send (email_unconfirmed)'
+            );
+        }
+        return $confirmed;
+    }
+
+    /**
+     * @param array<mixed, mixed> $payload
+     * @return array{subject: string, body: string, reply: string}
+     */
+    private static function genericReport(array $payload, string $payloadJson, string $type): array {
+        return [
+            'subject' => sprintf('[404 Solution] %s report (HTTP fallback) v%s',
+                $type, self::text($payload['plugin_version'] ?? null)),
+            'body' => $payloadJson,
+            'reply' => self::replyAddress($payload['contact_email'] ?? null),
+        ];
     }
 
     /**
@@ -67,22 +64,16 @@ class ABJ_404_Solution_FeedbackEmailFallback {
      * diagnostic block. The standard payload dump and any captured log
      * excerpt follow as appendices.
      *
-     * @param array<string, mixed> $payload
-     * @return bool
+     * @param array<mixed, mixed> $payload
+     * @return array{subject: string, body: string, reply: string}
      */
-    private static function supportRequest(array $payload): bool {
-        $to = defined('ABJ404_AUTHOR_EMAIL') ? ABJ404_AUTHOR_EMAIL : 'support@forethought-studio.com';
-        $version = defined('ABJ404_VERSION') ? ABJ404_VERSION : '';
-        $subject = sprintf('[404 Solution] Support request v%s', $version);
+    private static function supportRequest(array $payload, string $payloadJson): array {
+        $version = self::text($payload['plugin_version'] ?? null);
 
-        $userMessage = isset($payload['user_message']) && is_scalar($payload['user_message'])
-            ? (string)$payload['user_message'] : '';
-        $replyEmail = isset($payload['reply_email']) && is_scalar($payload['reply_email'])
-            ? (string)$payload['reply_email'] : '';
-        $triggeredFrom = isset($payload['triggered_from']) && is_scalar($payload['triggered_from'])
-            ? (string)$payload['triggered_from'] : '';
-        $logExcerpt = isset($payload['debug_log_excerpt']) && is_scalar($payload['debug_log_excerpt'])
-            ? (string)$payload['debug_log_excerpt'] : '';
+        $userMessage = self::text($payload['user_message'] ?? null);
+        $replyEmail = self::replyAddress($payload['reply_email'] ?? null);
+        $triggeredFrom = self::text($payload['triggered_from'] ?? null);
+        $logExcerpt = self::text($payload['debug_log_excerpt'] ?? null);
 
         $bodyLines = array();
         $bodyLines[] = '=== USER SUPPORT REQUEST ===';
@@ -95,14 +86,11 @@ class ABJ_404_Solution_FeedbackEmailFallback {
         $bodyLines[] = '';
         $bodyLines[] = '=== DIAGNOSTICS ===';
         $bodyLines[] = '';
-        $scalar = static function ($v, string $fallback = ''): string {
-            return is_scalar($v) ? (string)$v : $fallback;
-        };
-        $bodyLines[] = 'Plugin version: ' . $scalar($payload['plugin_version'] ?? null);
-        $bodyLines[] = 'PHP version: ' . $scalar($payload['php_version'] ?? null, PHP_VERSION);
-        $bodyLines[] = 'WP version: ' . $scalar($payload['wp_version'] ?? null);
-        $bodyLines[] = 'DB: ' . $scalar($payload['db_type'] ?? null) . ' ' . $scalar($payload['db_version'] ?? null);
-        $bodyLines[] = 'Site URL: ' . $scalar($payload['site_url'] ?? null);
+        $bodyLines[] = 'Plugin version: ' . $version;
+        $bodyLines[] = 'PHP version: ' . self::text($payload['php_version'] ?? null);
+        $bodyLines[] = 'WP version: ' . self::text($payload['wp_version'] ?? null);
+        $bodyLines[] = 'DB: ' . self::text($payload['db_type'] ?? null) . ' ' . self::text($payload['db_version'] ?? null);
+        $bodyLines[] = 'Site URL: ' . self::text($payload['site_url'] ?? null);
         $bodyLines[] = 'Multisite: ' . (!empty($payload['is_multisite']) ? 'yes' : 'no');
         $bodyLines[] = '';
         if ($logExcerpt !== '') {
@@ -112,15 +100,22 @@ class ABJ_404_Solution_FeedbackEmailFallback {
             $bodyLines[] = '';
         }
         $bodyLines[] = '=== FULL PAYLOAD (JSON) ===';
-        $json = function_exists('wp_json_encode') ? wp_json_encode($payload, JSON_PRETTY_PRINT) : json_encode($payload, JSON_PRETTY_PRINT);
-        $bodyLines[] = is_string($json) ? $json : '';
+        $bodyLines[] = $payloadJson;
 
-        $body = implode("\n", $bodyLines);
-        $headers = array('Content-Type: text/plain; charset=UTF-8');
-        if ($replyEmail !== '') {
-            $headers[] = 'Reply-To: ' . $replyEmail;
-        }
-        $result = wp_mail($to, $subject, $body, $headers);
-        return (bool)$result;
+        return [
+            'subject' => sprintf('[404 Solution] Support request v%s', $version),
+            'body' => implode("\n", $bodyLines),
+            'reply' => $replyEmail,
+        ];
+    }
+
+    /** @param mixed $value Frozen display field. */
+    private static function text($value): string {
+        return is_scalar($value) ? (string)$value : '';
+    }
+
+    /** @param mixed $address Frozen Reply-To field. */
+    private static function replyAddress($address): string {
+        return is_string($address) ? $address : '';
     }
 }

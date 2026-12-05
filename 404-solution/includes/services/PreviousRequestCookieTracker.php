@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -23,7 +25,7 @@ class ABJ_404_Solution_PreviousRequestCookieTracker {
      * @param ABJ_404_Solution_Logging|null $logging
      */
     function __construct($logging = null) {
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /** @return string */
@@ -31,10 +33,9 @@ class ABJ_404_Solution_PreviousRequestCookieTracker {
         $cookieName = ABJ404_PP . '_REQUEST_URI';
         $cookieNameShort = $cookieName . '_SHORT';
 
-        if (array_key_exists($cookieNameShort, $_COOKIE) &&
-                array_key_exists($cookieName, $_COOKIE) &&
-                is_scalar($_COOKIE[$cookieName])) {
-            return (string)$_COOKIE[$cookieName];
+        $previous = RequestInput::cookie()->literal($cookieName);
+        if (RequestInput::cookie()->has($cookieNameShort) && $previous !== null) {
+            return $previous;
         }
 
         return '';
@@ -59,13 +60,13 @@ class ABJ_404_Solution_PreviousRequestCookieTracker {
         if (array_key_exists($source, $this->sourceDecisions)) {
             return $this->sourceDecisions[$source];
         }
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $cookieName = ABJ404_PP . '_REDIRECT_SOURCES';
-        $raw = $_COOKIE[$cookieName] ?? null;
-        // wp_magic_quotes() escapes COOKIE before template/admin callbacks.
-        // Decode the original JSON bytes, not WordPress's escaped copy.
-        $history = is_string($raw) && strlen($raw) <= 2048
-            ? json_decode(wp_unslash($raw), true) : null;
+        // wp_magic_quotes() escapes COOKIE before template/admin callbacks: the reader unslashes, so this
+        // decodes the original JSON bytes, not WordPress's escaped copy.
+        $raw = RequestInput::cookie()->literal($cookieName);
+        $history = $raw !== null && strlen($raw) <= 2048
+            ? json_decode($raw, true) : null;
         $clean = array();
         if (is_array($history)) {
             foreach (array_slice($history, -self::LOOP_HISTORY_LIMIT, null, true) as $key => $entry) {
@@ -93,41 +94,53 @@ class ABJ_404_Solution_PreviousRequestCookieTracker {
         return $this->sourceDecisions[$source] = $entry['count'] >= self::LOOP_SOURCE_LIMIT;
     }
 
+    /**
+     * Tell the custom 404 page the visitor is on its way there, so the page answers with a 404 status
+     * when it renders (read back by the Frontend404Listener). Lives for twenty seconds.
+     *
+     * @return void
+     */
+    function markSentToCustom404Page(): void {
+        setcookie(ABJ404_PP . '_STATUS_404', 'true', ABJ_404_Solution_ServiceLocator::clock()->now() + 20, '/');
+    }
+
     /** @return void */
     function setCookieWithPreviousRequest(): void {
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
-        $requestedUrlRaw = abj_service('sanitizer')->normalizeUrlString($requestUri);
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
+        $requestedUrlRaw = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUri);
         $requestedUrlCleaned = preg_replace('/\?.*$/', '', $requestedUrlRaw);
         $requestedUrl = is_string($requestedUrlCleaned) ? $requestedUrlCleaned : $requestedUrlRaw;
 
         $cookieName = ABJ404_PP . '_REQUEST_URI';
         $cookieNameShort = $cookieName . '_SHORT';
         try {
-            setcookie($cookieName, $requestedUrl, abj_clock()->now() + (60 * 4), "/");
-            setcookie($cookieNameShort, $requestedUrl, abj_clock()->now() + (5), "/");
+            setcookie($cookieName, $requestedUrl, ABJ_404_Solution_ServiceLocator::clock()->now() + (60 * 4), "/");
+            setcookie($cookieNameShort, $requestedUrl, ABJ_404_Solution_ServiceLocator::clock()->now() + (5), "/");
 
-            if (!isset($_COOKIE[$cookieName . '_UPDATE_URL']) ||
-                    empty($_COOKIE[$cookieName . '_UPDATE_URL'])) {
-                $updateUrlRaw = abj_service('sanitizer')->normalizeUrlString($requestUri);
+            if (empty(RequestInput::cookie()->literal($cookieName . '_UPDATE_URL'))) {
+                $updateUrlRaw = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUri);
                 $updateUrlCleaned = preg_replace('/\?.*$/', '', $updateUrlRaw);
                 $updateUrl = is_string($updateUrlCleaned) ? $updateUrlCleaned : $updateUrlRaw;
-                setcookie($cookieName . '_UPDATE_URL', $updateUrl, abj_clock()->now() + (60 * 4), "/");
+                setcookie($cookieName . '_UPDATE_URL', $updateUrl, ABJ_404_Solution_ServiceLocator::clock()->now() + (60 * 4), "/");
             }
 
         } catch (Exception $e) {
             $this->logger->warnCaught('There was an issue setting a cookie; falling back to the script-set cookie.', $e);
-            $expireTime = date("D, d M Y H:i:s T", abj_clock()->now() + (60 * 4));
+            $expireTime = date("D, d M Y H:i:s T", ABJ_404_Solution_ServiceLocator::clock()->now() + (60 * 4));
             $template = ABJ_404_Solution_FileSystemService::readFileContents(
                 dirname(__DIR__) . '/html/previousRequestCookieFallbackScript.html',
                 false
             );
-            echo "\n" . str_replace(
-                array('{cookie_name}', '{requested_url}', '{expires}'),
-                array(esc_js($cookieName), esc_js($requestedUrl), esc_js($expireTime)),
-                $template
-            ) . "\n";
+            // Match setcookie() so PHP decodes the same cookie value from either writer.
+            $cookieValue = rawurlencode($requestedUrl);
+            $flags = ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS;
+            ABJ_404_Solution_TemplateOutput::emit("\n" . strtr($template, array(
+                '{cookie_name}' => (string)wp_json_encode($cookieName, $flags),
+                '{requested_url}' => (string)wp_json_encode($cookieValue, $flags),
+                '{expires}' => (string)wp_json_encode($expireTime, $flags),
+            )) . "\n");
         }
 
-        abj_service('request_context')->requested_url = $requestedUrl;
+        ABJ_404_Solution_ServiceLocator::get('request_context')->requested_url = $requestedUrl;
     }
 }

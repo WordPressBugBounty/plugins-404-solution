@@ -12,32 +12,26 @@ class ABJ_404_Solution_Ajax_TrashLink {
      * @return void
      */
     static function trashAction(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-trash-link')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_ajaxTrash', '_wpnonce');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-trash-link', $post)) {
             return;
         }
 
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
-        /** @var ABJ_404_Solution_RequestInputNormalizer $requestReader */
-        $requestReader = $container->has('request_input_normalizer')
-            ? $container->get('request_input_normalizer')
-            : abj_service('request_input_normalizer');
         /** @var ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository */
-        $redirectsRepository = abj_service('redirects_repository');
+        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
         /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-        $viewReadService = abj_service('view_read_service');
-        $abj404logic = abj_service('plugin_logic');
+        $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
         $abj404view = $GLOBALS['abj404view'] ?? null;
         if ($abj404view === null && class_exists('ABJ_404_Solution_View')) {
-            $abj404view = abj_service('view');
+            $abj404view = ABJ_404_Solution_ServiceLocator::get('view');
         }
 
         /** @var ABJ_404_Solution_PluginLogic $abj404logic */
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_ajaxTrash', '_wpnonce');
-        
-        $idToTrash = $requestReader->getPostOrGetSanitize('id');
-        $trashAction = $requestReader->getPostOrGetSanitize('trash');
-        $subpage = $requestReader->getPostOrGetSanitize('subpage');
+        $idToTrash = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'id');
+        $trashAction = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'trash');
+        $subpage = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage');
         
         $data = array();
         $data['resultset'] = $redirectsRepository->moveRedirectsToTrash((int)$idToTrash, (int)$trashAction);
@@ -65,7 +59,7 @@ class ABJ_404_Solution_Ajax_TrashLink {
         if ($data['result'] === 'success') {
             wp_send_json_success($data, 200);
         } else {
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $resultsetForLog = is_scalar($data['resultset'])
                     ? (string)$data['resultset']
@@ -76,8 +70,10 @@ class ABJ_404_Solution_Ajax_TrashLink {
                     ', dao_resultset=' . (string)$resultsetForLog .
                     '. Returning HTTP 500 to AJAX caller.');
             }
+            // The page shows only "message" (as plain text in an alert), so the database's own reason travels in it.
+            $reason = is_string($data['resultset']) ? ' ' . $data['resultset'] : '';
             wp_send_json_error(array(
-                'message' => __('Error: Unable to move redirect to trash.', '404-solution'),
+                'message' => __('Error: Unable to move redirect to trash.', '404-solution') . $reason,
                 'resultset' => $data['resultset'],
                 'result' => 'fail',
             ), 500);

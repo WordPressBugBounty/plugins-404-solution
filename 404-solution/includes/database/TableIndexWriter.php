@@ -20,7 +20,8 @@ if (!defined('ABSPATH')) {
  * (MariaDB 10.5+ takes ADD INDEX IF NOT EXISTS, MySQL never has), whether the
  * online-DDL hints are worth trying before a plain ALTER, and what each answer
  * it gives back actually means. The decision of WHICH indexes need repairing,
- * in what order, and how often a rebuild may be re-attempted stays with
+ * and in what order, is {@see ABJ_404_Solution_IndexRepairPlanner}'s; how often
+ * a rebuild may be re-attempted stays with
  * {@see ABJ_404_Solution_DatabaseUpgradeIndexes}, which is schema policy and
  * changes for entirely different reasons.
  *
@@ -57,6 +58,54 @@ class ABJ_404_Solution_TableIndexWriter {
     public function __construct($dbCore, $logger) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
+    }
+
+    /**
+     * Drop every non-primary index on a table, ahead of a table conversion
+     * (engine or collation) that the existing indexes would block.
+     *
+     * @param string $tableName
+     * @param ABJ_404_Solution_Functions $functions The caller's case-normalization dependency.
+     * @return void
+     */
+    public function dropNonPrimaryIndexes(string $tableName, $functions): void {
+        // get the indexes list.
+        $results = $this->dbCore->queryAndGetResults("show index from " . $tableName .
+            " where key_name != 'PRIMARY'");
+        /** @var array<int, array<string, mixed>> $rows */
+        $rows = isset($results['rows']) && is_array($results['rows']) ? $results['rows'] : [];
+
+        if (empty($rows)) {
+            return;
+        }
+
+        // SHOW INDEX lists one row per indexed column, so a composite index appears
+        // once per column. Validate every row before issuing any DDL: a partial
+        // metadata answer must never produce a partial set of destructive drops.
+        $indexNames = [];
+        $seenNames = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                $this->logger->errorMessage("Cannot drop indexes on " . $tableName .
+                    ": SHOW INDEX returned malformed metadata; skipping all drops.");
+                return;
+            }
+            $indexName = ABJ_404_Solution_ShowIndexRowReader::normalizedFields($row)['key_name'] ?? null;
+            if (!is_string($indexName) || $indexName === '') {
+                $this->logger->errorMessage("Cannot drop indexes on " . $tableName .
+                    ": SHOW INDEX returned a row without a readable key name; skipping all drops.");
+                return;
+            }
+            $normalizedName = $functions->strtolower($indexName);
+            if (!isset($seenNames[$normalizedName])) {
+                $seenNames[$normalizedName] = true;
+                $indexNames[] = $indexName;
+            }
+        }
+
+        $query = "alter table " . $tableName . " drop index " . implode(', drop index ',
+            $indexNames);
+        $this->dbCore->queryAndGetResults($query);
     }
 
     /**

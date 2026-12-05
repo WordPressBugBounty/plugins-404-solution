@@ -48,8 +48,8 @@ interface ABJ_404_Solution_ContentRepositoryInterface extends
     // exists because resolving a post ID -> permalink is too expensive to do
     // per-request on large sites, so a denormalized table keeps the answer ready.
 
-    /** @return void */
-    public function truncatePermalinkCacheTable(): void;
+    /** @return string Empty when the permalink cache was emptied; otherwise the database's own error text. */
+    public function truncatePermalinkCacheTable(): string;
 
     /** @param int $post_id @return void */
     public function removeFromPermalinkCache(int $post_id): void;
@@ -87,16 +87,19 @@ interface ABJ_404_Solution_ContentRepositoryInterface extends
     /**
      * @param string $requestedURLRaw
      * @param mixed $returnValue
+     * @param ABJ_404_Solution_SpellingMatchScope $scope The kinds of content the match looked at; a result is only an answer for its own scope.
      * @return void
      */
-    public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue): void;
+    public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue,
+            ABJ_404_Solution_SpellingMatchScope $scope): void;
 
     /**
      * @param string $requestedURLRaw
+     * @param ABJ_404_Solution_SpellingMatchScope $scope Only the result stored for this scope is returned.
      * @return mixed
      */
-    public function getSpellingPermalinksFromCache(string $requestedURLRaw);
+    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ABJ_404_Solution_SpellingMatchScope $scope);
 
-    /** @return void */
-    public function deleteSpellingCache(): void;
+    /** @return string Empty when the spelling cache was emptied; otherwise the database's own error text. */
+    public function deleteSpellingCache(): string;
 }

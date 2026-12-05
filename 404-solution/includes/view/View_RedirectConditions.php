@@ -17,38 +17,30 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
      * @return void
      */
     public function echoRedirectConditionsSection(): void {
-        $redirectId = 0;
-        $getId = $_GET['id'] ?? null;
-        $postId = $_POST['id'] ?? null;
-        if (is_scalar($getId) && $this->f->regexMatch('[0-9]+', (string)$getId)) {
-            $redirectId = absint($getId);
-        } elseif (is_scalar($postId) && $this->f->regexMatch('[0-9]+', (string)$postId)) {
-            $redirectId = absint($postId);
-        }
+        $redirectId = $this->shared->viewRequestedRedirectId();
 
         $existingConditions = ($redirectId > 0) ? $this->redirectsRepository->getRedirectConditions($redirectId) : [];
 
         $openTpl = $this->loadTemplate('redirectConditionsSectionOpen.html');
-        echo strtr($openTpl, [
+        ABJ_404_Solution_AdminOutput::emit(strtr($openTpl, [
             '{section_label}' => esc_html__('Conditions (optional)', '404-solution'),
             '{section_help}'  => esc_html__('This redirect only fires when all conditions are met. Leave empty to always redirect.', '404-solution'),
-        ]);
+            '{initial_index}' => (string)max(1, count($existingConditions)),
+        ]));
 
         foreach ($existingConditions as $i => $cond) {
             $this->echoConditionRow($i, $cond);
         }
 
         $closeTpl = $this->loadTemplate('redirectConditionsSectionClose.html');
-        echo strtr($closeTpl, [
+        ABJ_404_Solution_AdminOutput::emit(strtr($closeTpl, [
             '{add_label}' => esc_html__('+ Add Condition', '404-solution'),
-        ]);
+        ]));
 
         // Hidden template row (display:none) cloned by JS.
-        echo $this->loadTemplate('redirectConditionsRowTemplateOpen.html');
+        ABJ_404_Solution_AdminOutput::emit($this->loadTemplate('redirectConditionsRowTemplateOpen.html'));
         $this->echoConditionRow('__IDX__', []);
-        echo $this->loadTemplate('redirectConditionsRowTemplateClose.html');
-
-        $this->echoConditionsJavaScript();
+        ABJ_404_Solution_AdminOutput::emit($this->loadTemplate('redirectConditionsRowTemplateClose.html'));
     }
 
     /**
@@ -90,14 +82,13 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
         ], $operator);
 
         $rowTpl = $this->loadTemplate('redirectConditionRow.html');
-        echo strtr($rowTpl, [
+        ABJ_404_Solution_AdminOutput::emit(strtr($rowTpl, [
             '{index}'            => esc_attr((string)$index),
             '{name_prefix}'      => esc_attr($namePrefix),
             '{logic_aria}'       => esc_attr__('Logic', '404-solution'),
             '{logic_options}'    => $logicOptions,
             '{type_aria}'        => esc_attr__('Condition type', '404-solution'),
-            // allow-em-dash: preserving translated placeholder label.
-            '{type_placeholder}' => esc_html__('— Select type —', '404-solution'),
+            '{type_placeholder}' => esc_html__('Select type', '404-solution'),
             '{type_options}'     => $typeOptions,
             '{operator_aria}'    => esc_attr__('Operator', '404-solution'),
             '{operator_options}' => $operatorOptions,
@@ -107,7 +98,7 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
             '{sort_order}'       => esc_attr((string)$sortOrder),
             '{remove_aria}'      => esc_attr__('Remove condition', '404-solution'),
             '{remove_label}'     => esc_html__('Remove', '404-solution'),
-        ]);
+        ]));
     }
 
     /**
@@ -128,26 +119,6 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
             ]);
         }
         return $out;
-    }
-
-    /**
-     * Output inline JavaScript that manages dynamic condition rows.
-     *
-     * @return void
-     */
-    public function echoConditionsJavaScript(): void {
-        $redirectId = 0;
-        if (isset($_GET['id']) && is_scalar($_GET['id']) && ctype_digit((string)$_GET['id'])) {
-            $redirectId = (int)$_GET['id'];
-        } elseif (isset($_POST['id']) && is_scalar($_POST['id']) && ctype_digit((string)$_POST['id'])) {
-            $redirectId = (int)$_POST['id'];
-        }
-        $initialIndex = ($redirectId > 0) ? max(1, count($this->redirectsRepository->getRedirectConditions($redirectId))) : 1;
-
-        $tpl = $this->loadTemplate('redirectConditionsScript.html');
-        echo strtr($tpl, [
-            '{initial_index}' => (string)(int)$initialIndex,
-        ]);
     }
 
     /**

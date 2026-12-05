@@ -41,7 +41,7 @@ final class ABJ_404_Solution_TableStorageRepository {
             $free = ABJ_404_Solution_ExactInteger::read($row['data_free'] ?? null, 0);
             $extent = ABJ_404_Solution_ExactInteger::read($row['extent_bytes'] ?? null, 1);
             if (!is_string($row['engine'] ?? null) || $data === null || $index === null || $free === null || $extent === null) {
-                throw new UnexpectedValueException('Unreadable allocation metadata for ' . $table);
+                throw new UnexpectedValueException(\esc_html('Unreadable allocation metadata for ' . $table));
             }
             return ['engine' => $row['engine'], 'allocated_bytes' => $data + $index, 'free_bytes' => $free, 'extent_bytes' => $extent];
         } finally {
@@ -92,8 +92,8 @@ final class ABJ_404_Solution_TableStorageRepository {
             if ($type === 'error' || $type === 'warning') { $failures[] = $text; }
         }
         if (!$ok || $failures !== []) {
-            throw new UnexpectedValueException('OPTIMIZE ' . $table . ': '
-                . ($failures !== [] ? implode('; ', $failures) : 'no positive native status'));
+            throw new UnexpectedValueException(\esc_html('OPTIMIZE ' . $table . ': '
+                . ($failures !== [] ? implode('; ', $failures) : 'no positive native status')));
         }
     }
 
@@ -115,7 +115,7 @@ final class ABJ_404_Solution_TableStorageRepository {
             $time = is_array($record) ? ABJ_404_Solution_ExactInteger::read($record['attempted_at'] ?? null, 0) : null;
             $outcome = is_array($record) ? ($record['outcome'] ?? null) : null;
             if ($time === null || !in_array($outcome, ['started', 'ok', 'failed', 'unsupported', 'unchanged'], true)) {
-                if ($strict) { throw new UnexpectedValueException('Invalid table rebuild checkpoint for ' . $table); }
+                if ($strict) { throw new UnexpectedValueException(\esc_html('Invalid table rebuild checkpoint for ' . $table)); }
                 continue;
             }
             $records[$table] = ['attempted_at' => $time, 'outcome' => $outcome];
@@ -130,13 +130,13 @@ final class ABJ_404_Solution_TableStorageRepository {
         $records[$table] = $record;
         if (!update_option(self::STATE_OPTION, ['version' => 1, 'tables' => $records], false)) {
             global $wpdb;
-            throw new UnexpectedValueException('Table rebuild checkpoint refused for ' . $table . ': '
-                . (string)($wpdb->last_error ?? 'option write did not confirm success'));
+            throw new UnexpectedValueException(\esc_html('Table rebuild checkpoint refused for ' . $table . ': '
+                . (string)($wpdb->last_error ?? 'option write did not confirm success')));
         }
     }
 
     private function tableName(string $table): string {
-        if (!isset(self::TABLES[$table])) { throw new InvalidArgumentException('Unknown rebuild table: ' . $table); }
+        if (!isset(self::TABLES[$table])) { throw new InvalidArgumentException(\esc_html('Unknown rebuild table: ' . $table)); }
         return $this->core->doTableNameReplacements(self::TABLES[$table]);
     }
 
@@ -158,12 +158,15 @@ final class ABJ_404_Solution_TableStorageRepository {
      * @return array<string,mixed>
      */
     private function query(string $sql, array $params = []): array {
-        $result = $this->core->queryAndGetResults($sql, ['query_params' => $params, 'timeout' => 25,
+        // Single-table metadata and OPTIMIZE are indivisible server operations.
+        // The optional reclaim keeps its previous outcome on a refused query.
+        $result = $this->core->queryAndGetResults($sql, ['query_params' => $params,
+            'timeout' => ABJ_404_Solution_StatementTimeout::safetyNet(),
             'log_errors' => false, 'log_too_slow' => false, 'skip_repair' => true]);
         if (($result['query_succeeded'] ?? null) !== true || !empty($result['timed_out']) || !empty($result['last_error'])) {
             $error = isset($result['last_error']) && is_scalar($result['last_error']) ? (string)$result['last_error'] : 'unreadable query result';
-            throw new UnexpectedValueException('Table storage query failed: '
-                . $error . (!empty($result['timed_out']) ? ' (timed out)' : ''));
+            throw new UnexpectedValueException(\esc_html('Table storage query failed: '
+                . $error . (!empty($result['timed_out']) ? ' (timed out)' : '')));
         }
         return $result;
     }

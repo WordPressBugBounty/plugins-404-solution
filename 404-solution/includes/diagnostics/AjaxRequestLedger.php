@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -56,22 +59,25 @@ final class ABJ_404_Solution_AjaxRequestLedger {
      * timestamp (for queue/boot-delta math), the validated request-ID
      * header, and Cloudflare's own per-request trace ID.
      *
-     * @param ABJ_404_Solution_RequestInputNormalizer $requestReader Docblock-typed
-     *   only (no native parameter type): tests substitute request-reader doubles
-     *   that are not literally ABJ_404_Solution_RequestInputNormalizer, and a
-     *   native type declaration would TypeError on those at call time.
+     * @param RequestSource $post The verified POST source of the request.
      * @return array{session_id: string, retry_parent_id: string, client_sent_at: string, header_request_id: string, cf_ray: string}
      */
-    public static function readFields($requestReader): array {
+    public static function readFields(RequestSource $post): array {
         return array(
             'session_id' => ABJ_404_Solution_Utf8SafeRecord::clip(
-                (string)$requestReader->getPostOrGetSanitize('sessionId', ''), 64),
-            'retry_parent_id' => self::normalizeId($requestReader->getPostOrGetSanitize('retryParentId', ''), ''),
+                self::field($post, 'sessionId'), 64),
+            'retry_parent_id' => self::normalizeId(
+                self::field($post, 'retryParentId'), ''),
             'client_sent_at' => ABJ_404_Solution_Utf8SafeRecord::clip(
-                (string)$requestReader->getPostOrGetSanitize('clientSentAt', ''), 64),
+                self::field($post, 'clientSentAt'), 64),
             'header_request_id' => self::readRequestIdHeader(),
             'cf_ray' => self::readCfRayHeader(),
         );
+    }
+
+    /** One ledger field: the verified POST body first, then the query string, as a sanitized line of text. */
+    private static function field(RequestSource $post, string $name): string {
+        return $post->line($name) ?? RequestInput::query()->line($name) ?? '';
     }
 
     /**
@@ -79,13 +85,12 @@ final class ABJ_404_Solution_AjaxRequestLedger {
      * request header to $_SERVER['HTTP_X_ABJ404_REQUEST_ID'].
      */
     public static function readRequestIdHeader(): string {
-        return self::normalizeId($_SERVER['HTTP_X_ABJ404_REQUEST_ID'] ?? '', '');
+        return self::normalizeId(RequestInput::server()->line('HTTP_X_ABJ404_REQUEST_ID') ?? '', '');
     }
 
     /** Cloudflare's per-request trace ID, captured into the journal when present. */
     public static function readCfRayHeader(): string {
-        $header = $_SERVER['HTTP_CF_RAY'] ?? '';
-        return is_scalar($header) ? ABJ_404_Solution_Utf8SafeRecord::clip((string)$header, 64) : '';
+        return ABJ_404_Solution_Utf8SafeRecord::clip(RequestInput::server()->line('HTTP_CF_RAY') ?? '', 64);
     }
 
     /**

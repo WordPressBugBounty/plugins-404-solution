@@ -5,155 +5,330 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/DatabaseMutationFailedException.php';
-require_once __DIR__ . '/../core/PhpRuntimeCapabilityAdapter.php';
+require_once __DIR__ . '/../core/DatabaseDriverCall.php';
+require_once __DIR__ . '/../core/ProcessIdentity.php';
+require_once __DIR__ . '/../core/ExactInteger.php';
+require_once __DIR__ . '/StatementTextCharsetCheck.php';
 
 /**
- * Owns one captured native database session for transaction work.
+ * One transaction's database session, reached only through wpdb's public API.
  *
- * This boundary intentionally never calls wpdb::query(): wpdb may reconnect
- * and replay a query. The physical PDO/mysqli object captured at construction
- * is the only transport used after that point.
+ * wpdb::query() reconnects after "MySQL server has gone away" (2006) and sends
+ * the statement again, through _do_query(), on the new session (WordPress 5.0
+ * and current core alike). The new session is in autocommit and the server has
+ * already rolled back the transaction the old session held, so a statement
+ * meant to run inside that transaction would commit alone. No check made
+ * before the send can prevent that: the session can die after the check and
+ * before the send. So a statement that can change data is sent in a form that
+ * can only run on the session that holds the transaction:
+ *
+ * - It is prepared on the session as a named SQL prepared statement (its text
+ *   set into a session variable as a binary string so no character set
+ *   conversion touches it, PREPARE ... FROM that variable) and then run
+ *   with EXECUTE. A prepared statement belongs to the session that prepared
+ *   it. When wpdb sends the EXECUTE again on a new session, the server refuses
+ *   it as an unknown prepared statement (1243), so the replay changes nothing;
+ *   a replayed SET or PREPARE changes no data either.
+ * - The session is identified by the wpdb connection object captured at
+ *   construction. wpdb replaces that object when it reconnects (db_connect()
+ *   allocates a new one), and mysqlnd, the driver every supported PHP build
+ *   uses, has no in-place reconnect (mysqli.reconnect was ignored by mysqlnd
+ *   and removed in PHP 8.2), so a different object means a different session.
+ *   It is compared after every send. A replaced session abandons this
+ *   connection before anything else is sent, so a PREPARE that wpdb sent again
+ *   on the new session is never followed by its EXECUTE there: ROLLBACK
+ *   closes anything a replayed statement opened on the new session, the
+ *   statement is reported failed, and every later statement, ROLLBACK
+ *   included, is refused without being sent.
+ * - wpdb records affected rows and the insert id only for SQL that starts with
+ *   INSERT, UPDATE, DELETE or REPLACE, so after an EXECUTE of one of those the
+ *   statement's receipt, ROW_COUNT() and LAST_INSERT_ID(), is read on the same
+ *   session.
+ *
+ * Read and transaction-control statements are sent as they are: a replay of
+ * one of them changes no data, and the identity check after it still reports
+ * the transaction failed.
+ *
+ * Simpler designs that do not hold: setting reconnect_retries to 0 skips the
+ * reconnect loop but still lets check_connection() call bail() and dead_db(),
+ * ending the request, before template_redirect; detecting the replacement
+ * after the statement (the previous design) is too late, the replay has
+ * already committed; turning autocommit off on the new session from the
+ * incompatible_sql_modes filter, the only hook inside db_connect(), misses
+ * servers whose sql_mode is empty, where set_sql_mode() returns before the
+ * filter runs.
  *
  * @phpstan-type NativeResult array{
- *     rows:array<int,mixed>,
+ *     rows:array<int,array<string,mixed>>,
  *     last_error:string,
- *     last_result:array<int,mixed>,
+ *     last_result:array<int,array<string,mixed>>,
  *     rows_affected:int,
  *     insert_id:int,
  *     num_rows:int,
  *     query_succeeded:bool,
- *     cause:Throwable|null,
- *     native_code:int|null,
- *     sqlstate:string|null
+ *     cause:Throwable|null
  * }
  */
 final class ABJ_404_Solution_DatabaseTransactionConnection {
 
     private const SOURCE_LABEL = 'DatabaseTransactionConnection::execute';
 
+    /**
+     * Statements whose replay on a fresh autocommit session changes no data.
+     * Anything not matched (including a CTE that writes) runs as a prepared
+     * statement.
+     */
+    private const REPLAY_SAFE_STATEMENT = '/^\s*(?:SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|DO|START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE\s+SAVEPOINT|SET\s+(?:SESSION\s+)?TRANSACTION)\b/i';
+
     /** @var wpdb WordPress-compatible database envelope. */
     private $wpdb;
 
-    /** @var PDO|mysqli */
-    private $connection;
+    /** @var object The wpdb connection object this transaction's session lives on. */
+    private $session;
+
+    /** @var string|null Why this connection was abandoned, once its session was replaced. */
+    private $abandonedBecause = null;
 
     /** @var int */
     private static $nextSavepointId = 1;
 
     /**
-     * @param object $wpdb WordPress-compatible envelope; runtime compatibility is validated by the native reflection checks.
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException
+     * @param object $wpdb WordPress-compatible envelope (core wpdb, a drop-in subclass or a compatible double).
+     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when it is not one or has no connection.
      */
     public function __construct($wpdb) {
         if (!is_object($wpdb) || !$this->isWordPressEnvelope($wpdb)) {
-            throw $this->failure('The active wpdb handle is not an object.', null);
+            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                'The active wpdb handle is not a WordPress database object.');
+            throw $failure;
         }
-        $connection = $this->readConnection($wpdb);
-        if ($connection instanceof PDO) {
-            try {
-                if ($connection->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
-                    throw $this->failure('The active PDO handle is not a MySQL connection.', null);
-                }
-            } catch (ABJ_404_Solution_DatabaseMutationFailedException $failure) {
-                throw $failure;
-            } catch (Throwable $exception) {
-                throw $this->failure('The native PDO driver could not be identified: ' . $exception->getMessage(), $exception);
-            }
-        } elseif (class_exists('mysqli', false) && $connection instanceof mysqli) {
-            // Native mysqli is supported without any wpdb transport fallback.
-        } else {
-            throw $this->failure('The active wpdb handle does not expose a supported native MySQL session.', null);
+        $session = self::sessionOf($wpdb);
+        if ($session === null) {
+            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                'The active wpdb handle has no open database connection.');
+            throw $failure;
         }
         $this->wpdb = $wpdb;
-        $this->connection = $connection;
+        $this->session = $session;
     }
 
     /**
-     * Probe the captured session without touching wpdb's result envelope.
-     * SAVEPOINT outside a transaction is a no-op; RELEASE then reports the
-     * native ER_SP_DOES_NOT_EXIST code 1305. Every other native refusal is
-     * setup failure, not evidence that this session is owned.
+     * The connection object wpdb currently sends statements on, read only for
+     * identity. Core declares dbh protected and serves it through
+     * wpdb::__get(); drop-ins and compatible envelopes may declare it public.
+     * Null when wpdb has no open connection (a failed reconnect leaves none).
+     */
+    private static function sessionOf(object $wpdb): ?object {
+        $session = $wpdb->dbh ?? null;
+        return is_object($session) ? $session : null;
+    }
+
+    /**
+     * Whether this session is inside a transaction someone already opened.
+     * SAVEPOINT outside a transaction is a no-op, so RELEASE of the same
+     * savepoint then fails with "SAVEPOINT <name> does not exist". The server
+     * names the savepoint in that message in every language, so the probe keys
+     * on the unique name rather than on English wording. Any other refusal
+     * proves nothing about ownership and is a setup failure.
+     *
+     * The refusal is the answer, not a failure, so an answer leaves no trace:
+     * wpdb's last_error, last_query and $EZSQL_ERROR are put back as they were
+     * (a failed statement on every ordinary request is what debug panels
+     * would otherwise list). A refusal that is not the answer keeps its trace.
+     *
+     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when the probe cannot decide.
      */
     public function hasActiveTransaction(): bool {
         $savepoint = $this->newSavepointName();
-        try {
-            $this->nativeExecute('SAVEPOINT ' . $savepoint);
-            try {
-                $this->nativeExecute('RELEASE SAVEPOINT ' . $savepoint);
-                return true;
-            } catch (Throwable $releaseFailure) {
-                if ($this->nativeErrorCode($releaseFailure) === 1305) {
-                    return false;
-                }
-                throw $releaseFailure;
-            }
-        } catch (Throwable $exception) {
-            throw $this->failure(
-                'The native transaction ownership probe failed: ' . $exception->getMessage(),
-                $exception,
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED
-            );
+        // beginProbe() and discardProbeTrace() are newer than 4.4.2's DatabaseDriverCall, which has neither, and this
+        // file never runs over that class. 4.4.2's includes/Loader.php line 86 (SlugChangeHandler::init()) requires
+        // its DatabaseTransactionConnection (include index 70) before DatabaseDriverCall (index 101) in one
+        // statement, so a request that holds 4.4.2's DatabaseDriverCall already holds 4.4.2's connection, and this
+        // file is only loaded by a request that loads DatabaseDriverCall from the current files too. Verdict:
+        // deliverables/t_261014_162202_670/kd565-old-caller-reachability-verdict.md; order reproduced from the 4.4.2
+        // tree by deliverables/kd569-bundle-window/work/bootorder442.php.
+        $trace = ABJ_404_Solution_DatabaseDriverCall::beginProbe($this->wpdb);
+        $opened = $this->execute('SAVEPOINT ' . $savepoint);
+        if (!$opened['query_succeeded']) {
+            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                'The transaction ownership probe failed: ' . $opened['last_error']);
+            throw $failure;
         }
+        $released = $this->execute('RELEASE SAVEPOINT ' . $savepoint);
+        if ($released['query_succeeded']) {
+            ABJ_404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
+            return true;
+        }
+        if ($this->abandonedBecause === null && strpos($released['last_error'], $savepoint) !== false) {
+            ABJ_404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
+            return false;
+        }
+        $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            'The transaction ownership probe failed: ' . $released['last_error']);
+        throw $failure;
     }
 
     /**
-     * Execute on the captured native session and mirror the result envelope
-     * on the captured wpdb object. The return shape remains wpdb-like while
-     * retaining the native cause for the lifecycle owner.
+     * Run one statement through wpdb on this transaction's session and return
+     * what wpdb recorded. A failure is returned, not thrown, with the
+     * database's own text in last_error.
      *
      * @return NativeResult
      */
     public function execute(string $sql): array {
-        $clock = abj_clock();
-        $startedAt = $clock->nowFloat();
-        try {
-            // Core prepare() protects percent bytes until wpdb's query filter
-            // removes its tokens. Native transport must perform that one step
-            // on the captured envelope, without invoking arbitrary query filters.
-            $remove = array($this->wpdb, 'remove_placeholder_escape');
-            if (is_callable($remove)) {
-                $decoded = call_user_func($remove, $sql);
-                if (!is_string($decoded) || $decoded === '') {
-                    throw $this->failure('The captured wpdb placeholder decoder returned invalid SQL.', null,
-                        ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED);
-                }
-                $sql = $decoded;
+        if ($this->abandonedBecause !== null) {
+            return $this->failedResult($this->abandonedBecause);
+        }
+        if (preg_match(self::REPLAY_SAFE_STATEMENT, $sql) === 1) {
+            $returned = $this->send($sql);
+            if ($this->sessionReplaced()) {
+                return $this->abandon('while the statement ran');
             }
-            $result = $this->nativeExecute($sql);
-            $this->writeEnvelope($sql, $result);
-            return $result;
-        } catch (Throwable $e) {
-            $result = array(
-                'rows' => array(),
-                'last_error' => $e->getMessage(),
-                'last_result' => array(),
-                'rows_affected' => 0,
-                'insert_id' => 0,
-                'num_rows' => 0,
-                'query_succeeded' => false,
-                'cause' => $e,
-                'native_code' => $this->nativeErrorCode($e),
-                'sqlstate' => $this->nativeSqlState($e),
-            );
-            $this->writeEnvelope($sql, $result);
-            return $result;
+            return $this->resultFromEnvelope($returned);
+        }
+        // wpdb cannot find the written table in the SET below, so its check
+        // for text the table cannot store is applied here.
+        $unstorable = ABJ_404_Solution_StatementTextCharsetCheck::refusalFor($this->wpdb, $sql);
+        if ($unstorable !== null) {
+            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $unstorable);
+            return $this->reportedAsRun($sql, $this->failedResult($unstorable));
+        }
+        // The user variable carries the text to PREPARE: a quoted literal after
+        // PREPARE ... FROM is read in the server's system character set
+        // (utf8mb3), which silently turns every 4-byte character into '?'.
+        // The variable holds the text as a binary string (the _binary
+        // introducer), never as a string in the connection character set:
+        // MySQL converts a variable to character_set_connection before it
+        // parses the text in character_set_client, so a variable in the
+        // connection set is misread (cut at the first character the two sets
+        // store differently, or 4-byte characters turned into '?') whenever
+        // the session's client and connection sets differ, as they do after
+        // anything but SET NAMES changed the session's collation. A binary
+        // string is not converted, so the parser reads exactly the bytes wpdb
+        // sent, as it does for a statement sent directly (KD-624).
+        // One statement name is enough: each statement is prepared and run
+        // before the next is prepared, and preparing a name that exists
+        // replaces it, so a session never holds more than one.
+        // DAO-bypass-approved: builds one statement for send(); wpdb itself escapes the value.
+        $carrier = $this->wpdb->prepare('SET @abj404_txn_statement_text = _binary %s', $sql);
+        if (!is_string($carrier) || $carrier === '') {
+            // wpdb::prepare() returns nothing for a call it rejects, and has
+            // already reported why through _doing_it_wrong().
+            $error = 'wpdb could not prepare the statement that carries this transaction statement; it was not run.';
+            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+            return $this->reportedAsRun($sql, $this->failedResult($error));
+        }
+        $steps = array(
+            $carrier,
+            'PREPARE abj404_txn_statement FROM @abj404_txn_statement_text',
+            'EXECUTE abj404_txn_statement',
+        );
+        $returned = false;
+        foreach ($steps as $step) {
+            $returned = $this->send($step);
+            if ($this->sessionReplaced()) {
+                return $this->abandon('before the statement could run on it; the statement was not run there');
+            }
+            if ($returned === false || (string)$this->wpdb->last_error !== '') {
+                return $this->reportedAsRun($sql, $this->resultFromEnvelope($returned));
+            }
+        }
+        $result = $this->resultFromEnvelope($returned);
+        // wpdb records nothing for EXECUTE, so every write reads its own
+        // receipt, whatever comment or SET STATEMENT wrapper leads it.
+        if (ABJ_404_Solution_DatabaseMutationReceipt::writeCommand($sql) !== null) {
+            $result = $this->withReceipt($sql, $result);
+        }
+        return $this->reportedAsRun($sql, $result);
+    }
+
+    /**
+     * Name the carried statement in wpdb's last_query, as wpdb would after
+     * sending it directly: decoded by its own placeholder filter. The carrier,
+     * PREPARE, EXECUTE and receipt are this class's bookkeeping, and the
+     * failure diagnostics that report last_query must name the statement the
+     * server ran or refused. An abandoned connection keeps the ROLLBACK it
+     * sent last, which is what the abandon reason describes.
+     *
+     * @param NativeResult $result
+     * @return NativeResult
+     */
+    private function reportedAsRun(string $sql, array $result): array {
+        if ($this->abandonedBecause === null) {
+            ABJ_404_Solution_DatabaseDriverCall::setLastQuery($this->wpdb, (string)$this->wpdb->remove_placeholder_escape($sql));
+        }
+        return $result;
+    }
+
+    /**
+     * Send one statement through wpdb::query() with core's error printer off
+     * (this class reports every failure to its caller, so core's error line
+     * would be a second report of the same statement).
+     *
+     * @return int|bool|mixed What wpdb::query() returned.
+     */
+    private function send(string $statement) {
+        $clock = ABJ_404_Solution_ServiceLocator::clock();
+        $startedAt = $clock->nowFloat();
+        $printer = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
+        try {
+            // DAO-bypass-approved: a transaction statement runs once on the session holding the transaction; queryAndGetResults() would reconnect, retry or repair it outside that session.
+            return ABJ_404_Solution_DatabaseDriverCall::query($this->wpdb, $statement);
         } finally {
-            $elapsedMs = ($clock->nowFloat() - $startedAt) * 1000.0;
+            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
             if (function_exists('abj404_query_budget_record')) {
-                abj404_query_budget_record(self::SOURCE_LABEL, $elapsedMs, 0);
+                abj404_query_budget_record(self::SOURCE_LABEL, ($clock->nowFloat() - $startedAt) * 1000.0, 0);
             }
         }
     }
 
-    /** Restore only the diagnostic field after lifecycle cleanup. */
+    /** Whether wpdb now sends on a different connection than the one that holds the transaction. */
+    private function sessionReplaced(): bool {
+        return self::sessionOf($this->wpdb) !== $this->session;
+    }
+
+    /**
+     * Add the executed statement's affected rows and insert id, read on the
+     * same session. A receipt that cannot be read fails the statement, so the
+     * caller rolls the transaction back rather than act on a guessed count.
+     *
+     * @param NativeResult $result
+     * @return NativeResult
+     */
+    private function withReceipt(string $sql, array $result): array {
+        // The leading comment of the receipt query routes it, like the PREPARE
+        // and EXECUTE before it, to the writer connection under HyperDB and
+        // LudicrousDB.
+        $returned = $this->send(ABJ_404_Solution_DatabaseMutationReceipt::QUERY);
+        if ($this->sessionReplaced()) {
+            return $this->abandon('after the statement ran, before its receipt was read');
+        }
+        $read = $this->resultFromEnvelope($returned);
+        $receipt = $read['query_succeeded']
+            ? ABJ_404_Solution_DatabaseMutationReceipt::fromRow($sql, $read['rows'][0] ?? null) : null;
+        if ($receipt === null) {
+            $error = 'The transaction statement ran, but its affected-row receipt could not be read'
+                . ($read['last_error'] !== '' ? ': ' . $read['last_error'] : '.');
+            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+            return $this->failedResult($error);
+        }
+        $result['rows_affected'] = $receipt->rowCount();
+        $result['insert_id'] = $receipt->insertId();
+        return $result;
+    }
+
+    /**
+     * Put the original error back in wpdb's last_error after lifecycle cleanup
+     * statements overwrote it.
+     *
+     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when wpdb does not keep it.
+     */
     public function restoreLastError(string $error): void {
-        try {
-            $this->wpdb->last_error = $error;
-            if ((string)$this->wpdb->last_error !== $error) {
-                throw $this->failure('wpdb last_error did not retain the original error.', null);
-            }
-        } catch (Throwable $exception) {
-            throw $this->failure('The original database error could not be restored: ' . $exception->getMessage(), $exception);
+        ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+        if ((string)$this->wpdb->last_error !== $error) {
+            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                'wpdb last_error did not retain the original error.');
+            throw $failure;
         }
     }
 
@@ -161,84 +336,46 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      * Run one session-control statement (START TRANSACTION, SAVEPOINT, SET
      * TRANSACTION ...) that must succeed before any work can begin.
      *
-     * @param string $statement
-     * @return void
      * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when the database refuses it.
      */
     public function runSetupStatement(string $statement): void {
         $result = $this->execute($statement);
-        if ($result['query_succeeded'] && $result['last_error'] === '') {
+        if ($result['query_succeeded']) {
             return;
         }
-        throw $this->failure(
-            $result['last_error'] !== '' ? $result['last_error'] : 'Database refused: ' . $statement,
-            $result['cause'] instanceof Throwable ? $result['cause'] : null
-        );
+        $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $result['last_error']);
+        throw $failure;
     }
 
     /**
      * Roll back the transaction this caller opened. A refusal is returned, not
      * thrown, so the caller can finish its own cleanup and report both errors.
+     * After the session was replaced there is nothing left to roll back here:
+     * the server discarded the transaction with the lost session, so the
+     * abandonment is returned as the cleanup failure and nothing is retried.
      *
      * @return Throwable|null Null when the rollback succeeded.
      */
     public function rollbackOwned(): ?Throwable {
         $result = $this->execute('ROLLBACK');
-        if ($result['query_succeeded'] && $result['last_error'] === '') {
+        if ($result['query_succeeded']) {
             return null;
         }
-        return $result['cause'] instanceof Throwable
-            ? $result['cause']
-            : $this->failure(
-                $result['last_error'] !== '' ? $result['last_error'] : 'Database refused ROLLBACK.',
-                null,
-                ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
-            );
+        return $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $result['last_error']);
     }
 
     /**
-     * @param object $wpdb WordPress-compatible envelope.
-     * @return object
-     */
-    private function readConnection($wpdb): object {
-        $readErrors = array();
-        $firstReadError = null;
-        foreach (array('dbh', 'pdo') as $field) {
-            if (!property_exists($wpdb, $field)) {
-                continue;
-            }
-            try {
-                $property = new ReflectionProperty($wpdb, $field);
-                if (PHP_VERSION_ID < 80100) {
-                    $property->setAccessible(true);
-                }
-                $connection = $property->getValue($wpdb);
-                if (is_object($connection)) {
-                    return $connection;
-                }
-                if ($connection !== null) {
-                    $readErrors[] = $field . ': native handle was not an object';
-                }
-            } catch (Throwable $e) {
-                $firstReadError = $firstReadError ?: $e;
-                $readErrors[] = $field . ': ' . $e->getMessage();
-            }
-        }
-        if ($readErrors !== array()) {
-            throw $this->failure('The native wpdb handle could not be read: ' . implode('; ', $readErrors), $firstReadError);
-        }
-        throw $this->failure('The active wpdb handle has no native dbh connection.', null);
-    }
-
-    /**
-     * Validate the structural WordPress database envelope without requiring a
-     * concrete wpdb class, because compatible drop-ins are supported.
+     * Validate the WordPress database envelope by capability, without
+     * requiring the concrete wpdb class, because compatible drop-ins are
+     * supported. prepare() escapes the statement text this class sends to
+     * PREPARE.
      *
      * @phpstan-assert-if-true wpdb $wpdb
      */
     private function isWordPressEnvelope(object $wpdb): bool {
-        return is_callable(array($wpdb, 'prepare'))
-            && property_exists($wpdb, 'last_query')
+        return is_callable(array($wpdb, 'query'))
+            && is_callable(array($wpdb, 'prepare'))
+            && property_exists($wpdb, 'dbh')
             && property_exists($wpdb, 'last_error')
             && property_exists($wpdb, 'last_result')
             && property_exists($wpdb, 'rows_affected')
@@ -246,176 +383,102 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
     }
 
     /**
+     * @param int|bool|mixed $returned What wpdb::query() returned.
      * @return NativeResult
      */
-    private function nativeExecute(string $sql): array {
-        if ($this->connection instanceof PDO) {
-            $statement = $this->connection->query($sql);
-            if ($statement === false) {
-                $info = $this->connection->errorInfo();
-                $message = is_array($info) && isset($info[2]) && is_string($info[2]) ? $info[2] : 'Native PDO query failed.';
-                $parsedCode = is_array($info) && isset($info[1])
-                    ? ABJ_404_Solution_ExactInteger::read($info[1], PHP_INT_MIN)
-                    : null;
-                $code = $parsedCode ?? 0;
-                $nativeFailure = new PDOException($message, $code);
-                $nativeFailure->errorInfo = is_array($info) ? $info : null;
-                throw $this->failure(
-                    $message,
-                    $nativeFailure,
-                    ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
-                );
-            }
-            $rows = array();
-            $numRows = 0;
-            if ($statement instanceof PDOStatement && $statement->columnCount() > 0) {
-                $fetched = $this->fetchPdoRows($statement);
-                $rows = $fetched['rows'];
-                $numRows = $fetched['num_rows'];
-            }
-            $rowsAffected = $statement instanceof PDOStatement ? (int)$statement->rowCount() : 0;
-            return array(
-                'rows' => $rows,
-                'last_error' => '',
-                'last_result' => $rows,
-                'rows_affected' => $rowsAffected,
-                'insert_id' => $rowsAffected > 0 && preg_match('/^\s*(?:INSERT|REPLACE)\s/i', $sql) === 1
-                    ? (int)$this->connection->lastInsertId() : 0,
-                'num_rows' => $numRows,
-                'query_succeeded' => true,
-                'cause' => null,
-                'native_code' => null,
-                'sqlstate' => null,
-            );
+    private function resultFromEnvelope($returned): array {
+        $error = (string)$this->wpdb->last_error;
+        if ($returned === false && $error === '') {
+            // wpdb returns false without an error text when it refuses the
+            // statement before sending it (invalid characters for the charset).
+            $error = 'wpdb refused the statement without a database error.';
+            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
         }
-
-        /** @var mysqli $connection */
-        $connection = $this->connection;
-        $nativeResult = $connection->query($sql);
-        if ($nativeResult === false) {
-            $message = (string)$connection->error;
-            $nativeFailure = new PDOException($message !== '' ? $message : 'Native mysqli query failed.', (int)$connection->errno);
-            $nativeFailure->errorInfo = array((string)$connection->sqlstate, (int)$connection->errno, $message);
-            throw $this->failure(
-                $message !== '' ? $message : 'Native mysqli query failed.',
-                $nativeFailure,
-                ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
-            );
+        if ($returned === false || $error !== '') {
+            return $this->failedResult($error);
         }
         $rows = array();
-        $numRows = 0;
-        if ($nativeResult instanceof mysqli_result) {
-            while ($row = $nativeResult->fetch_assoc()) {
-                $rows[] = $row;
-            }
-            $numRows = count($rows);
-            $nativeResult->free();
+        $lastResult = is_array($this->wpdb->last_result) ? $this->wpdb->last_result : array();
+        foreach ($lastResult as $row) {
+            $rows[] = (array)$row;
         }
         return array(
             'rows' => $rows,
             'last_error' => '',
             'last_result' => $rows,
-            'rows_affected' => (int)$connection->affected_rows,
-            'insert_id' => (int)$connection->insert_id,
-            'num_rows' => $numRows,
+            'rows_affected' => 0,
+            'insert_id' => 0,
+            'num_rows' => count($rows),
             'query_succeeded' => true,
             'cause' => null,
-            'native_code' => null,
-            'sqlstate' => null,
         );
     }
 
     /**
-     * @return array{rows:array<int,mixed>,num_rows:int}
+     * Stop using this connection: its session was replaced, so the
+     * transaction it carried is gone. One ROLLBACK goes to the replacement
+     * session so a replayed START TRANSACTION or SAVEPOINT cannot leave the
+     * request's later writes inside a transaction nobody commits.
+     *
+     * @return NativeResult
      */
-    private function fetchPdoRows(PDOStatement $statement): array {
-        $fetchedRows = $statement->fetchAll(PDO::FETCH_ASSOC);
-        if (!is_array($fetchedRows)) {
-            $fetchFailure = new PDOException('Native PDO result fetch failed.');
-            $fetchFailure->errorInfo = $statement->errorInfo();
-            throw $this->failure(
-                'Native PDO result fetch failed.',
-                $fetchFailure,
-                ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
-            );
+    private function abandon(string $when): array {
+        $reason = 'The database connection was replaced ' . $when . '. wpdb reconnected after losing'
+            . ' the transaction\'s session, and the server rolled that transaction back, so the transaction'
+            . ' is reported failed and nothing more runs in it.';
+        $printer = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
+        try {
+            // DAO-bypass-approved: one ROLLBACK on the replacement session, never retried; the failure is reported in the abandon reason below.
+            $closed = ABJ_404_Solution_DatabaseDriverCall::query($this->wpdb, 'ROLLBACK');
+        } finally {
+            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
         }
-        return array('rows' => $fetchedRows, 'num_rows' => count($fetchedRows));
+        if ($closed === false) {
+            $reason .= ' ROLLBACK on the replacement session also failed: ' . (string)$this->wpdb->last_error;
+        }
+        $this->abandonedBecause = $reason;
+        ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $reason);
+        return $this->failedResult($reason);
     }
 
     /**
-     * @param NativeResult $result
-     * @return void
+     * @return NativeResult
      */
-    private function writeEnvelope(string $sql, array $result): void {
-        try {
-            $this->wpdb->last_query = $sql;
-            $this->wpdb->last_error = (string)$result['last_error'];
-            $lastResult = array();
-            foreach ($result['last_result'] as $row) {
-                $lastResult[] = $row instanceof stdClass ? $row : (object)$row;
-            }
-            $this->wpdb->last_result = $lastResult;
-            $this->wpdb->rows_affected = (int)$result['rows_affected'];
-            $this->wpdb->insert_id = (int)$result['insert_id'];
-            if (property_exists($this->wpdb, 'num_rows')) {
-                $this->wpdb->num_rows = (int)$result['num_rows'];
-            }
-        } catch (Throwable $exception) {
-            throw $this->failure('The wpdb result envelope could not be updated: ' . $exception->getMessage(), $exception);
-        }
+    private function failedResult(string $error): array {
+        return array(
+            'rows' => array(),
+            'last_error' => $error,
+            'last_result' => array(),
+            'rows_affected' => 0,
+            'insert_id' => 0,
+            'num_rows' => 0,
+            'query_succeeded' => false,
+            'cause' => null,
+        );
     }
 
     private function newSavepointName(): string {
-        if (!class_exists('ABJ_404_Solution_PhpRuntimeCapabilityAdapter')) {
-            throw $this->failure('The process capability adapter is unavailable for savepoint naming.', null);
-        }
-        $token = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken();
-        $token = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$token);
+        $token = preg_replace('/[^A-Za-z0-9_]/', '_', (string)ABJ_404_Solution_ProcessIdentity::processToken());
         if (!is_string($token) || $token === '') {
-            throw $this->failure('The process capability adapter returned an invalid savepoint token.', null);
+            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                'The process identity returned an invalid savepoint token.');
+            throw $failure;
         }
         $counter = self::$nextSavepointId++;
         return 'abj404_txn_' . substr($token, 0, 20) . '_' . $counter
-            . '_' . substr(hash('sha256', (string)$token . ':' . $counter), 0, 10);
+            . '_' . substr(hash('sha256', $token . ':' . $counter), 0, 10);
     }
 
-    private function nativeErrorCode(Throwable $exception): ?int {
-        if ($exception instanceof PDOException && isset($exception->errorInfo[1])) {
-            $driverCode = ABJ_404_Solution_ExactInteger::read($exception->errorInfo[1], PHP_INT_MIN);
-            if ($driverCode !== null && $driverCode !== 0) {
-                return $driverCode;
-            }
-        }
-        $code = $exception->getCode();
-        if (is_int($code) && $code !== 0) {
-            return $code;
-        }
-        $parsedCode = ABJ_404_Solution_ExactInteger::read($code, PHP_INT_MIN);
-        if ($parsedCode !== null && $parsedCode !== 0) {
-            return $parsedCode;
-        }
-        return $exception->getPrevious() instanceof Throwable ? $this->nativeErrorCode($exception->getPrevious()) : null;
-    }
-
-    private function nativeSqlState(Throwable $exception): ?string {
-        if ($exception instanceof PDOException && isset($exception->errorInfo[0]) && is_string($exception->errorInfo[0])
-            && $exception->errorInfo[0] !== '') {
-            return $exception->errorInfo[0];
-        }
-        if (method_exists($exception, 'getSqlState')) {
-            $state = $exception->getSqlState();
-            if (is_string($state) && $state !== '') {
-                return $state;
-            }
-        }
-        return $exception->getPrevious() instanceof Throwable ? $this->nativeSqlState($exception->getPrevious()) : null;
-    }
-
-    private function failure(string $message, ?Throwable $cause, ?string $code = null): ABJ_404_Solution_DatabaseMutationFailedException {
+    /**
+     * The message is escaped for output; the database's own text stays
+     * readable for classification in the context's database_error entry.
+     */
+    private function failure(string $code, string $databaseError): ABJ_404_Solution_DatabaseMutationFailedException {
         return new ABJ_404_Solution_DatabaseMutationFailedException(
-            $code ?: ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
-            $message,
-            $cause
+            $code,
+            \esc_html($databaseError),
+            null,
+            array('database_error' => $databaseError)
         );
     }
 }

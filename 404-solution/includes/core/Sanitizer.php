@@ -47,7 +47,7 @@ class ABJ_404_Solution_Sanitizer {
         } else {
             throw new InvalidArgumentException(
                 'ABJ_404_Solution_Sanitizer requires an MbStringAdapter or Functions instance; got '
-                . (is_object($adapter) ? get_class($adapter) : gettype($adapter))
+                . esc_html(is_object($adapter) ? get_class($adapter) : gettype($adapter))
             );
         }
     }

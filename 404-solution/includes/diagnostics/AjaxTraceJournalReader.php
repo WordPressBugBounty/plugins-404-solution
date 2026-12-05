@@ -18,8 +18,7 @@ if (!defined('ABSPATH')) {
  * Consumers: ABJ_404_Solution_DiagnosticChannelEvidence (the bounded support
  * excerpt), the evidence classes that read the trace whole
  * (CanaryReceiptEvidence, EncodedTableResponseSize, FailingSessionEvidence,
- * ResponseBodyDeliveryEvidence) and ABJ_404_Solution_DeveloperLogMailer (the
- * unbounded archive).
+ * ResponseBodyDeliveryEvidence).
  */
 final class ABJ_404_Solution_AjaxTraceJournalReader {
 
@@ -109,37 +108,6 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
                 'paths' => array(),
                 'writer_arming' => self::writerArming(),
             );
-        }
-    }
-
-    /**
-     * Existing journal and pending-spool files, for a channel that carries
-     * them WHOLE. See CheckpointJournalReader::supportArchivePaths().
-     *
-     * @return array<int, string>
-     */
-    public static function supportArchivePaths(): array {
-        try {
-            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve();
-            if ($directory === '') {
-                return array();
-            }
-            $paths = array();
-            foreach (array(
-                ABJ_404_Solution_AjaxTraceJournal::JOURNAL_FILE,
-                ABJ_404_Solution_AjaxTraceJournal::ROTATED_FILE,
-            ) as $name) {
-                $exists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                    static function () use ($directory, $name): bool { return is_file($directory . $name); }
-                );
-                if ($exists['result']) {
-                    $paths[] = $directory . $name;
-                }
-            }
-            return array_merge($paths, self::pendingPaths($directory));
-        } catch (Throwable $e) {
-            self::reportFailure('AJAX trace archive path resolution failed: ' . $e->getMessage());
-            return array();
         }
     }
 

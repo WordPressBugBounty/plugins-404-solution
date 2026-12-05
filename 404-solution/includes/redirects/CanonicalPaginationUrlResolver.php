@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -71,6 +73,18 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
     const STATUS_MATCHED = 'matched';
     const STATUS_SKIPPED = 'skipped';
 
+    /** @var string|null The method the request is answered for; null is the method the request arrived with. */
+    private $requestMethod;
+
+    /**
+     * @param string|null $requestMethod The HTTP method to answer for. A tool that asks what a visit to an
+     *     address would get is not that visit and arrives by whatever method it was called with (a REST POST,
+     *     no method at all under WP-CLI), so it names the visit's own: GET. Null reads the request's.
+     */
+    function __construct(?string $requestMethod = null) {
+        $this->requestMethod = $requestMethod;
+    }
+
     /**
      * The canonical destination for the request being answered.
      *
@@ -120,7 +134,7 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
         }
 
         $remainingQuery = $this->queryWithoutPaginationVars($requestQuery);
-        $canonicalUrl = $permalink . ($remainingQuery === '' ? '' : '?' . $remainingQuery);
+        $canonicalUrl = ABJ_404_Solution_DestinationUrlSuffix::appendQuery($permalink, $remainingQuery);
 
         if ($this->pathAndQuery($canonicalUrl) === $this->joinPathAndQuery(array(
             'path' => $requestPath,
@@ -167,8 +181,7 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
      * @return bool
      */
     private function requestIsSafeToCanonicalize(): bool {
-        $method = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD'])
-            ? strtoupper($_SERVER['REQUEST_METHOD']) : '';
+        $method = strtoupper($this->requestMethod ?? RequestInput::server()->line('REQUEST_METHOD') ?? '');
         if ($method !== 'GET' && $method !== 'HEAD') {
             return false;
         }

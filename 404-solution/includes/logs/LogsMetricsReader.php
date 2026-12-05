@@ -165,14 +165,15 @@ class ABJ_404_Solution_LogsMetricsReader {
     /** @param array<string, mixed> $tableOptions Preserve legacy strict reads outside the admin endpoint. */
     private function readCount(string $query, array $tableOptions): int {
         if (!empty($tableOptions['_abj404_allow_degraded_read'])) {
-            return abj_service('admin_table_reader')->count(array(
+            return ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->count(array(
                 'statement' => array('sql' => $query, 'params' => array()), 'subpage' => 'abj404_logs',
                 'tableOptions' => $tableOptions, 'operation' => 'getLogsCount',
             ));
         }
         $timeout = ABJ_404_Solution_ExactInteger::read($tableOptions['_abj404_query_timeout'] ?? null, 1);
         $result = $this->dbCore->queryAndGetResults($query,
-            $timeout === null ? array() : array('timeout' => $timeout));
+            $timeout === null ? array() : array('timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(
+                $timeout, 'Incomplete log counts do not replace pagination totals')));
         return (new ABJ_404_Solution_LogsReadResult($result, 'getLogsCount'))->integerAggregate();
     }
 

@@ -70,7 +70,7 @@ return array(
         'ABJ_404_Solution_DatabaseUpgradeMultiSite',
         'ABJ_404_Solution_DatabaseUpgradeSchemaDiff',
     ),
-    'ABJ_404_Solution_FeedbackTransport' => array(
+    'ABJ_404_Solution_FeedbackPayloadBuilder' => array(
         'ABJ_404_Solution_FeedbackEnvironmentExtras',
         'ABJ_404_Solution_MysqlServerStateProbe',
         'ABJ_404_Solution_PluginSchemaMetadataProbe',

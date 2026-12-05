@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -26,10 +28,17 @@ class ABJ_404_Solution_SaveGscSettingsHandler implements ABJ_404_Solution_AdminA
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $logger = abj_service('logging');
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. That call carries no verified request, so the handler takes the
+    // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        if ($post === null) {
+            return '';
+        }
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $gsc = new ABJ_404_Solution_GoogleSearchConsole($logger);
-        $error = $gsc->oauthStore()->saveSettings($_POST);
+        $error = $gsc->oauthStore()->saveSettings($post);
         return ($error === '')
             ? __('Google Search Console credentials saved.', '404-solution')
             : $error;

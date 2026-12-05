@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -18,8 +20,8 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{page: int, per_page: int}
      */
     public function pagination($request): array {
-        $rawPage    = $request->get_param('page');
-        $rawPerPage = $request->get_param('per_page');
+        $rawPage    = RestInput::param($request, 'page');
+        $rawPerPage = RestInput::param($request, 'per_page');
 
         return array(
             'page'     => max(1, absint(is_scalar($rawPage) ? $rawPage : 1)),
@@ -33,8 +35,8 @@ final class ABJ_404_Solution_RestApiRequestParser {
      */
     public function redirectsList($request) {
         $pagination = $this->pagination($request);
-        $rawStatus  = $request->get_param('status');
-        $rawFilter  = $request->get_param('filter');
+        $rawStatus  = RestInput::param($request, 'status');
+        $rawFilter  = RestInput::param($request, 'filter');
         $status     = sanitize_text_field(is_scalar($rawStatus) ? (string)$rawStatus : '');
         $filter     = sanitize_text_field(is_scalar($rawFilter) ? (string)$rawFilter : '');
 
@@ -60,13 +62,13 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{from: string, to: string, code: int, regex: bool, query_mode?: string|null}|WP_Error
      */
     public function createRedirect($request) {
-        $rawFrom  = $request->get_param('from');
-        $rawTo    = $request->get_param('to');
-        $rawCode  = $request->get_param('code');
-        $rawRegex = $request->get_param('regex');
+        $rawFrom  = RestInput::literal($request, 'from');
+        $rawTo    = RestInput::literal($request, 'to');
+        $rawCode  = RestInput::param($request, 'code');
+        $rawRegex = RestInput::param($request, 'regex');
 
-        $from = trim(is_scalar($rawFrom) ? (string)$rawFrom : '');
-        $to   = trim(is_scalar($rawTo) ? (string)$rawTo : '');
+        $from = trim($rawFrom ?? '');
+        $to   = trim($rawTo ?? '');
         if ($from === '') {
             return new \WP_Error('missing_from', __('The "from" URL is required.', '404-solution'), array('status' => 400));
         }
@@ -77,12 +79,14 @@ final class ABJ_404_Solution_RestApiRequestParser {
             return new \WP_Error('invalid_destination', __('The "to" URL must be a relative path or an http/https URL.', '404-solution'), array('status' => 400));
         }
 
+        $code = $this->redirectCode($rawCode);
+        if ($code instanceof \WP_Error) { return $code; }
         $mode = $this->queryModeInput($request);
         if ($mode instanceof \WP_Error) { return $mode; }
         return $mode + array(
             'from'  => $from,
             'to'    => $to,
-            'code'  => $this->redirectCode($rawCode),
+            'code'  => $code,
             'regex' => (bool)$rawRegex,
         );
     }
@@ -92,15 +96,15 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{id: int, from: string, to: string, code: int, regex: bool, query_mode?: string|null}|WP_Error
      */
     public function updateRedirect($request) {
-        $rawId    = $request->get_param('id');
-        $rawFrom  = $request->get_param('from');
-        $rawTo    = $request->get_param('to');
-        $rawCode  = $request->get_param('code');
-        $rawRegex = $request->get_param('regex');
+        $rawId    = RestInput::param($request, 'id');
+        $rawFrom  = RestInput::literal($request, 'from');
+        $rawTo    = RestInput::literal($request, 'to');
+        $rawCode  = RestInput::param($request, 'code');
+        $rawRegex = RestInput::param($request, 'regex');
 
         $id   = absint(is_scalar($rawId) ? $rawId : 0);
-        $from = trim(is_scalar($rawFrom) ? (string)$rawFrom : '');
-        $to   = trim(is_scalar($rawTo) ? (string)$rawTo : '');
+        $from = trim($rawFrom ?? '');
+        $to   = trim($rawTo ?? '');
 
         if ($id <= 0) {
             return new \WP_Error('invalid_id', __('Invalid redirect ID.', '404-solution'), array('status' => 400));
@@ -112,13 +116,15 @@ final class ABJ_404_Solution_RestApiRequestParser {
             return new \WP_Error('invalid_destination', __('The "to" URL must be a relative path or an http/https URL.', '404-solution'), array('status' => 400));
         }
 
+        $code = $this->redirectCode($rawCode);
+        if ($code instanceof \WP_Error) { return $code; }
         $mode = $this->queryModeInput($request);
         if ($mode instanceof \WP_Error) { return $mode; }
         return $mode + array(
             'id'    => $id,
             'from'  => $from,
             'to'    => $to,
-            'code'  => $this->redirectCode($rawCode),
+            'code'  => $code,
             'regex' => (bool)$rawRegex,
         );
     }
@@ -128,12 +134,12 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{id: int, to: string, code: int, query_mode?: string|null}|WP_Error
      */
     public function capturedRedirect($request) {
-        $rawId   = $request->get_param('id');
-        $rawTo   = $request->get_param('to');
-        $rawCode = $request->get_param('code');
+        $rawId   = RestInput::param($request, 'id');
+        $rawTo   = RestInput::literal($request, 'to');
+        $rawCode = RestInput::param($request, 'code');
 
         $id = absint(is_scalar($rawId) ? $rawId : 0);
-        $to = trim(is_scalar($rawTo) ? (string)$rawTo : '');
+        $to = trim($rawTo ?? '');
 
         if ($id <= 0) {
             return new \WP_Error('invalid_id', __('Invalid captured 404 ID.', '404-solution'), array('status' => 400));
@@ -145,12 +151,14 @@ final class ABJ_404_Solution_RestApiRequestParser {
             return new \WP_Error('invalid_destination', __('The "to" URL must be a relative path or an http/https URL.', '404-solution'), array('status' => 400));
         }
 
+        $code = $this->redirectCode($rawCode);
+        if ($code instanceof \WP_Error) { return $code; }
         $mode = $this->queryModeInput($request);
         if ($mode instanceof \WP_Error) { return $mode; }
         return $mode + array(
             'id'   => $id,
             'to'   => $to,
-            'code' => $this->redirectCode($rawCode),
+            'code' => $code,
         );
     }
 
@@ -159,7 +167,7 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{id: int}|WP_Error
      */
     public function redirectId($request) {
-        $rawId = $request->get_param('id');
+        $rawId = RestInput::param($request, 'id');
         $id    = absint(is_scalar($rawId) ? $rawId : 0);
 
         if ($id <= 0) {
@@ -174,12 +182,12 @@ final class ABJ_404_Solution_RestApiRequestParser {
      * @return array{url: string}|WP_Error
      */
     public function testRedirect($request) {
-        $rawUrl = $request->get_param('url');
+        $rawUrl = RestInput::literal($request, 'url');
         if ($rawUrl === null) {
             return new \WP_Error('missing_url', __('The "url" parameter is required.', '404-solution'), array('status' => 400));
         }
 
-        return array('url' => trim(is_scalar($rawUrl) ? (string)$rawUrl : ''));
+        return array('url' => trim($rawUrl));
     }
 
     /**
@@ -203,12 +211,21 @@ final class ABJ_404_Solution_RestApiRequestParser {
     }
 
     /**
+     * The request's redirect code. An absent code means the permanent redirect; a code the site cannot serve is
+     * refused with the policy's own message instead of being rewritten to one the caller did not ask for.
+     *
      * @param mixed $rawCode
-     * @return int
+     * @return int|\WP_Error
      */
-    private function redirectCode($rawCode): int {
-        $code = absint(is_scalar($rawCode) ? $rawCode : 301);
-        return in_array($code, array(301, 302), true) ? $code : 301;
+    private function redirectCode($rawCode) {
+        if ($rawCode === null || $rawCode === '') {
+            return 301;
+        }
+        $code = ABJ_404_Solution_RedirectCodePolicy::read($rawCode);
+        if ($code === null) {
+            return new \WP_Error('invalid_code', ABJ_404_Solution_RedirectCodePolicy::refusal($rawCode), array('status' => 400));
+        }
+        return $code;
     }
 
     /**
@@ -218,7 +235,7 @@ final class ABJ_404_Solution_RestApiRequestParser {
     private function queryModeInput($request) {
         if (!$request->has_param('query_mode')) { return array(); }
         try {
-            return array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode($request->get_param('query_mode')));
+            return array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode(RestInput::param($request, 'query_mode')));
         } catch (InvalidArgumentException $e) {
             return new \WP_Error('invalid_query_mode', $e->getMessage(), array('status' => 400));
         }
@@ -232,7 +249,8 @@ final class ABJ_404_Solution_RestApiRequestParser {
             return false;
         }
 
-        $scheme = parse_url($to, PHP_URL_SCHEME);
-        return $scheme === null || $scheme === false || $scheme === '';
+        // The shared scheme rule reads the address as a browser does, so a scheme hidden behind a tab or a
+        // control byte, or a "host:port" address, is refused the same as javascript:.
+        return ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo($to);
     }
 }

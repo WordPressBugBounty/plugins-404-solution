@@ -24,7 +24,7 @@ class ABJ_404_Solution_WPCLICommandPresenter {
             return;
         }
         if ($type === 'content') {
-            echo $this->scalarString($result, 'content', '');
+            $this->presentContent($this->scalarString($result, 'content', ''));
             return;
         }
         if ($type === 'success') {
@@ -51,6 +51,22 @@ class ABJ_404_Solution_WPCLICommandPresenter {
                 \WP_CLI::$method((string)$message);
             }
         }
+    }
+
+    /**
+     * Print export text (CSV, JSON, server rules) unchanged on stdout.
+     *
+     * WP_CLI::line() prints its argument followed by one newline, so a trailing newline the content already
+     * ends with is handed over as that newline: a redirected export file keeps the exact bytes.
+     *
+     * @param string $content Export text.
+     * @return void
+     */
+    private function presentContent(string $content): void {
+        if ($content === '') {
+            return;
+        }
+        \WP_CLI::line(substr($content, -1) === "\n" ? substr($content, 0, -1) : $content);
     }
 
     /** @param array<string, mixed> $result @return void */

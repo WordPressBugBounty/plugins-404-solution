@@ -418,12 +418,12 @@ class ABJ_404_Solution_PublishedTermsProvider {
 
     /** @return ABJ_404_Solution_Functions */
     private function functions() {
-        return $this->f !== null ? $this->f : abj_service('functions');
+        return $this->f !== null ? $this->f : ABJ_404_Solution_ServiceLocator::get('functions');
     }
 
     /** @return array<string, mixed> */
     private function getRuntimeOptions(): array {
-        $provider = $this->optionsProvider !== null ? $this->optionsProvider : abj_service('options_repository');
+        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ_404_Solution_ServiceLocator::get('options_repository');
         if (is_object($provider) && method_exists($provider, 'getOptions')) {
             $options = $provider->getOptions();
             return is_array($options) ? $options : array();

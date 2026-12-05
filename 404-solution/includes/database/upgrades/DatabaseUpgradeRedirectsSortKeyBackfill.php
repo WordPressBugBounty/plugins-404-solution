@@ -117,7 +117,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
      */
     public function runDeferredSortKeyBackfillPass(?float $timeBudgetSec = null): void {
         $budget = $timeBudgetSec ?? (float)$this->getRedirectsDenormBackfillTimeBudgetSec();
-        $deadline = abj_clock()->nowFloat() + $budget;
+        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + $budget;
         $this->backfillRedirectsDestSortKey($deadline);
         $this->backfillRedirectsUrlSortKey($deadline);
     }
@@ -172,11 +172,11 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
 
         $sourceGuard = $guardSourceNotNull ? (' AND ' . $sourceColumn . ' IS NOT NULL') : '';
         $chunkSize = max(1, (int)$this->getRedirectsDenormBackfillChunkSize());
-        $start = abj_clock()->nowFloat();
+        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $deadline = $deadlineFloat ?? ($start + (float)$this->getRedirectsDenormBackfillTimeBudgetSec());
         $totalRepaired = 0;
 
-        while (abj_clock()->nowFloat() < $deadline) {
+        while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
             $ids = $this->fetchNextSortKeyChunkIds($redirectsTable, $targetColumn, $sourceGuard, $chunkSize);
             if ($ids === null) {
                 if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Sort key chunk read failed'; }
@@ -207,7 +207,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
                 "drainNarrowSortKey(%s): populated %d redirect sort keys in %.2fs.",
                 $targetColumn,
                 $totalRepaired,
-                abj_clock()->nowFloat() - $start
+                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
 
@@ -229,8 +229,9 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill extends ABJ_404_S
     /** Check the table and both columns before reading a narrow sort key. */
     private function sortKeySchemaAvailable(string $table, string $source, string $target): bool {
         global $wpdb;
+        $tablePattern = $wpdb->esc_like($table);
         // DAO-bypass-approved: tolerate a genuinely absent table during schema repair.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($table) . "'");
+        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $wpdb->prepare('SHOW TABLES LIKE %s', $tablePattern));
         return $found === $table && $this->columnExists($table, $source) === true
             && $this->columnExists($table, $target) === true;
     }

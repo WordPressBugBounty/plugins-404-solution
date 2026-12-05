@@ -23,7 +23,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
     /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
     /** @var ABJ_404_Solution_NotFoundResponseService */
@@ -37,7 +37,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
 
     /**
      * @param ABJ_404_Solution_PluginLogicUrlNormalization $urlNormalization
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepository
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
      * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
      * @param ABJ_404_Solution_RedirectExclusionPolicy $exclusionPolicy
      * @param mixed $logsRepository Object with logRedirectHit(); shape is duck-typed.
@@ -57,10 +57,14 @@ class ABJ_404_Solution_WordPressGuessFallback {
      * @param ABJ_404_Solution_FrontendPipelineTrace $trace
      */
     function tryFallback(bool $autoRedirectsAreOn, string $requestedURL, array $options, ABJ_404_Solution_FrontendPipelineTrace $trace): void {
-        $wpGuessFallbackEnabled = $autoRedirectsAreOn && $this->shouldRunGuess($requestedURL);
-        if (!$wpGuessFallbackEnabled) {
-            $reason = !$autoRedirectsAreOn ? 'auto_redirects off' : 'engine profile/filter';
-            $trace->add('WordPress URL guess', 'Skipped: ' . $reason);
+        // Each skip reason is its own literal outcome so the logs page can translate it
+        // (AdminTraceLabels maps the whole text; see AdminTraceLabelsTest).
+        if (!$autoRedirectsAreOn) {
+            $trace->add('WordPress URL guess', 'Skipped: auto_redirects off');
+            return;
+        }
+        if (!$this->shouldRunGuess($requestedURL)) {
+            $trace->add('WordPress URL guess', 'Skipped: engine profile/filter');
             return;
         }
 
@@ -129,6 +133,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
             'engine' => $wpGuessEngineName,
         )));
         $this->writeHit($requestedURL, $wpGuess, $wpGuessEngineName, null, $trace->getSteps());
+        ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'wp_guess', 0, '', (int)ABJ404_STATUS_AUTO);
         $redirectSent = $this->notFoundResponse->forceRedirect(esc_url_raw($wpGuess), (int)$defaultRedirect);
         if ($redirectSent !== false) {
             exit;
@@ -180,7 +185,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
      * @return string
      */
     private function normalizeGuessedUrlToRequestShape(string $guessedUrl): string {
-        $normalized = abj_service('sanitizer')->normalizeUrlString($guessedUrl);
+        $normalized = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($guessedUrl);
         if ($normalized === '') {
             return '';
         }
@@ -204,7 +209,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
 
         /** @var array<string, string> $urlPartsStr */
         $urlPartsStr = array_map('strval', $parts);
-        $sortedQuery = abj_service('query_string_helper')->sortQueryString($urlPartsStr);
+        $sortedQuery = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
         return $path . $sortedQuery;
     }
 

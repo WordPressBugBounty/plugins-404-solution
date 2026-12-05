@@ -381,7 +381,7 @@ class ABJ_404_Solution_RedirectRowPresenter {
     }
 
     private function codeDisplay(string $rowCode): string {
-        if (abj_service('settings_mode_preference')->getMode() === 'simple') {
+        if (ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple') {
             return ABJ_404_Solution_View_RedirectTypeUI::getPlainLanguageCodeLabel($rowCode);
         }
         return $rowCode;
@@ -400,7 +400,7 @@ class ABJ_404_Solution_RedirectRowPresenter {
     /** @return array{class: string, normalStyle: string, warningStyle: string} */
     private function regexState(string $rowUrl, int $rowStatus): array {
         /** @var ABJ_404_Solution_RegexHelper $regexHelper */
-        $regexHelper = abj_service('regex_helper');
+        $regexHelper = ABJ_404_Solution_ServiceLocator::get('regex_helper');
         $urlLooksLikeRegex = $regexHelper->urlLooksLikeRegex($rowUrl);
         if ($urlLooksLikeRegex && $rowStatus != ABJ404_STATUS_REGEX) {
             return array('class' => ' url-looks-like-regex', 'normalStyle' => 'display: none;', 'warningStyle' => '');

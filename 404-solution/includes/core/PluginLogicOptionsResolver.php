@@ -235,7 +235,7 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
         if ($skip_db_check == false) {
             if (ABJ_404_Solution_SettingsVersionStamp::isStale($options)) {
                 try {
-                    if (abj_service('db_core')->transactionExecutor()->hasActiveTransaction()) {
+                    if (ABJ_404_Solution_ServiceLocator::get('db_core')->transactionExecutor()->hasActiveTransaction()) {
                         // CREATE/ALTER would implicitly commit the post writer.
                         // Keep this read uncached as "checked" so a later safe
                         // request can run the still-required schema upgrade.
@@ -246,7 +246,7 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
                         . $failure->getMessage());
                     return $options;
                 }
-                $versionUpgrade = abj_service('version_upgrade');
+                $versionUpgrade = ABJ_404_Solution_ServiceLocator::get('version_upgrade');
                 if (is_object($versionUpgrade) && method_exists($versionUpgrade, 'upgradeIfNeeded')) {
                     $options = ABJ_404_Solution_StoredSettingsReconciler::servedForm($versionUpgrade->upgradeIfNeeded($options));
                 } else {

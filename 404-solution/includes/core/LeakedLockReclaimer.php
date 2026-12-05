@@ -84,7 +84,7 @@ class ABJ_404_Solution_LeakedLockReclaimer {
 
 		$createTime = $uniqueIDInfo[0];
 
-		$timePassed = abj_clock()->nowFloat() - (float)$createTime;
+		$timePassed = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - (float)$createTime;
 
 		$staleThreshold = $this->staleThresholdSeconds();
 
@@ -201,7 +201,7 @@ class ABJ_404_Solution_LeakedLockReclaimer {
 	 * @return void
 	 */
 	private function report($message) {
-		$logger = abj_service('logging');
+		$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 		$logger->warn($message);
 	}
 }

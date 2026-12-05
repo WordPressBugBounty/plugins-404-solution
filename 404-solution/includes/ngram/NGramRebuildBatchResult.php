@@ -31,8 +31,8 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
 
         if (!is_array($stats) || !isset($stats['processed']) || !is_numeric($stats['processed'])) {
             throw new RuntimeException(
-                'N-gram rebuilder returned no readable processed count at offset ' . $afterId .
-                ' (got ' . gettype($stats) . '); refusing to read that as end-of-data.'
+                'N-gram rebuilder returned no readable processed count at offset ' . esc_html((string)$afterId) .
+                ' (got ' . esc_html(gettype($stats)) . '); refusing to read that as end-of-data.'
             );
         }
 
@@ -43,8 +43,8 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
         $processed = (int)$stats['processed'];
         if ($processed < 0 || $processed > $size) {
             throw new RuntimeException(
-                'N-gram rebuilder reported ' . $processed . ' rows processed for a batch of '
-                . $size . ' at offset ' . $afterId . '; refusing to advance on a count '
+                'N-gram rebuilder reported ' . esc_html((string)$processed) . ' rows processed for a batch of '
+                . esc_html((string)$size) . ' at offset ' . esc_html((string)$afterId) . '; refusing to advance on a count '
                 . 'that cannot describe this batch.'
             );
         }
@@ -54,7 +54,7 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
         // what lets the caller publish the cache as complete.
         if (!isset($stats['failed']) || !is_numeric($stats['failed'])) {
             throw new RuntimeException(
-                'N-gram rebuilder returned no readable failed count at offset ' . $afterId
+                'N-gram rebuilder returned no readable failed count at offset ' . esc_html((string)$afterId)
                 . '; refusing to read an unreadable batch as a clean one.'
             );
         }

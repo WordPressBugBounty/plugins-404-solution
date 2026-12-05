@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -10,9 +12,9 @@ if (!defined('ABSPATH')) {
  * Deliberately separate from ABJ_404_Solution_AjaxRequestTrace: every normal
  * record opens, locks, appends, flushes, unlocks, and closes immediately. A
  * minimal intent lands first through ABJ_404_Solution_CheckpointIntentStore's
- * fixed system-temp sink, before uploads resolution can block. There is no
- * pending/promotion state machine or in-memory batching, so a bug in the trace
- * class under test cannot erase this evidence.
+ * boot-precomputed sink, before the ordinary journal resolves its path.
+ * There is no pending/promotion state machine or in-memory batching, so a
+ * bug in the trace class under test cannot erase this evidence.
  *
  * Every public method is failure-safe: it never lets an internal write
  * failure escape as an exception. around() re-throws only the wrapped
@@ -30,7 +32,7 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
      * from canonical source and prevents a covered code change from shipping
      * with an old marker.
      */
-    const DIAGNOSTIC_BUILD_ID = '4106780e5e7e697237be71763f5b883cfcf62c2b';
+    const DIAGNOSTIC_BUILD_ID = 'f5064df3ea7e75a16f4ae3c34c55ce8e0a106c17';
 
     const CHECKPOINT_FILE = ABJ_404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE;
     const ROTATED_FILE = ABJ_404_Solution_CheckpointJournalWriter::ROTATED_FILE;
@@ -102,15 +104,9 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
     public static function resolveDirectory(): string {
         self::$recordingDepth++;
         try {
-            $directory = self::resolveDirectoryPath();
-            if ($directory === '') {
-                return '';
-            }
-            if (!class_exists('ABJ_404_Solution_FileSystemService')
-                    || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
-                return '';
-            }
-            return $directory;
+            $unfiltered = null;
+            $directory = self::resolveDirectoryPath($unfiltered);
+            return ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
         } catch (Throwable $e) {
             self::reportFailure('AJAX checkpoint directory resolution failed: ' . $e->getMessage());
             return '';
@@ -129,9 +125,12 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
      * cannot write" indistinguishable from "there was nothing to read".
      * Public for exactly that consumer:
      * ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource().
+     *
+     * @param string|null $unfiltered Receives the path before the trace filter.
+     * @param-out string|null $unfiltered
      */
-    public static function resolveDirectoryPath(): string {
-        return ABJ_404_Solution_DiagnosticDirectoryResolver::resolve();
+    public static function resolveDirectoryPath(?string &$unfiltered = null): string {
+        return ABJ_404_Solution_DiagnosticDirectoryResolver::resolve(array(), $unfiltered);
     }
 
     /**
@@ -149,21 +148,16 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
             $checkpointId = self::checkpointId($callStartedNs);
             $intentWrite = self::appendIntent($requestId, $event, $checkpointId);
             $phaseStartedNs = self::monotonicNanoseconds();
-            $directory = self::resolveDirectoryPath();
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::rememberResolvedDirectory(
-                $requestId,
-                $directory
-            );
+            $unfiltered = null;
+            $directory = self::resolveDirectoryPath($unfiltered);
             $phases = array(
                 'intent_append' => self::nonNegativeInt($intentWrite['elapsed_us'] ?? null),
                 'directory_resolve' => self::elapsedMicroseconds($phaseStartedNs),
             );
-            if ($directory === '') {
-                return;
-            }
             $phaseStartedNs = self::monotonicNanoseconds();
-            if (!class_exists('ABJ_404_Solution_FileSystemService')
-                    || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
+            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            ABJ_404_Solution_AjaxFrequentCheckpointWriter::rememberResolvedDirectory($requestId, $directory);
+            if ($directory === '') {
                 return;
             }
             $phases['directory_create'] = self::elapsedMicroseconds($phaseStartedNs);
@@ -185,9 +179,13 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
                     'request_id' => $requestId,
                     'event' => $event,
                     'checkpoint_id' => $checkpointId,
-                    'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+                    'pid' => PhpRuntime::processId(),
                 ))
             );
+            $intentSkipped = $GLOBALS['abj404_checkpoint_intent_skipped'] ?? 0;
+            if (is_int($intentSkipped) && $intentSkipped > 0) {
+                $record['intent_skipped'] = $intentSkipped;
+            }
             $phases['envelope_build'] = self::elapsedMicroseconds($phaseStartedNs);
 
             $writeTelemetry = ABJ_404_Solution_CheckpointJournalWriter::append($directory, $record);
@@ -239,17 +237,16 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
         try {
             $checkpointId = self::checkpointId(self::monotonicNanoseconds());
             self::appendIntent($requestId, $event, $checkpointId);
-            $directory = self::resolveDirectoryPath();
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::rememberResolvedDirectory(
-                $requestId,
-                $directory
-            );
+            $unfiltered = null;
+            $directory = self::resolveDirectoryPath($unfiltered);
+            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            ABJ_404_Solution_AjaxFrequentCheckpointWriter::rememberResolvedDirectory($requestId, $directory);
             ABJ_404_Solution_AjaxFrequentCheckpointWriter::append(
                 $requestId,
                 $event,
                 $fields,
                 $directory,
-                false,
+                true,
                 $checkpointId
             );
         } catch (Throwable $e) {
@@ -360,7 +357,7 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
                 'event' => $event,
                 'checkpoint_id' => $checkpointId,
                 'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
-                'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
+                'pid' => PhpRuntime::processId(),
             ))
         );
     }
@@ -368,7 +365,7 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
     private static function checkpointId(int $startedNs): string {
         self::$checkpointSequence++;
         return self::alphabeticHex(
-            ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processNumericToken()
+            ABJ_404_Solution_ProcessIdentity::processNumericToken()
         ) . '-'
             . self::alphabeticHex($startedNs) . '-'
             . self::alphabeticHex(self::$checkpointSequence);
@@ -399,10 +396,10 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
      * Seconds as a float from the clock seam, or null when this process has
      * no clock at all. Three states, because this logger runs in all three:
      *
-     *  1. Container up: abj_clock(), so FrozenClock drives it in tests.
+     *  1. Container up: ABJ_404_Solution_ServiceLocator::clock(), so FrozenClock drives it in tests.
      *  2. Boot window: 404-solution.php records `boot_plugin_entry` right
      *     after spl_autoload_register(), long before Loader.php requires
-     *     service-locator.php. SystemClock is what abj_clock() would return
+     *     ServiceLocator.php. SystemClock is what ABJ_404_Solution_ServiceLocator::clock() would return
      *     there anyway, so this is the same reading, not a second source.
      *  3. Neither: a corrupt plugin directory (the safe autoloader returns
      *     SILENTLY for a missing class) or the response-tail subprocess
@@ -430,8 +427,8 @@ final class ABJ_404_Solution_AjaxCheckpointLogger {
     }
 
     private static function nowFloat(): ?float {
-        if (function_exists('abj_clock')) {
-            return abj_clock()->nowFloat();
+        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         }
         if (class_exists('ABJ_404_Solution_SystemClock')) {
             return (new ABJ_404_Solution_SystemClock())->nowFloat();

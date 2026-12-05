@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -45,8 +47,15 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $message = $this->addAdminRedirect();
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. That call carries no verified request, so the handler takes the
+    // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        if ($post === null) {
+            return '';
+        }
+        $message = $this->addAdminRedirect($post);
         if ($message == '') {
             return __('New Redirect Added Successfully!', '404-solution');
         }
@@ -58,31 +67,35 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
      * PluginLogicAdminActions::addAdminRedirect() shim and existing tests can
      * call it directly.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string error message, '' on success
      */
-    public function addAdminRedirect(): string {
+    public function addAdminRedirect(RequestSource $post): string {
         $message = "";
         $urlNormalization = $this->parent->getUrlNormalization();
         $redirectsRepo = $this->parent->getRedirectsRepo();
         $logger = $this->parent->getLogger();
 
-        if (!isset($_POST['manual_redirect_url']) || $_POST['manual_redirect_url'] == "") {
+        // The entered URL or pattern is compared and stored as typed: the reader unslashes it and strips control
+        // characters only, so a regular expression keeps its markup-like syntax such as (?<name>...).
+        $postedManualURL = $post->literal('manual_redirect_url') ?? '';
+        if ($postedManualURL === '') {
             $message .= __('Error: URL is a required field.', '404-solution') . "<BR/>";
             return $message;
         }
 
         $statusType = ABJ404_STATUS_MANUAL;
-        if (isset($_POST['is_regex_url']) && $_POST['is_regex_url'] != '0') {
+        $regexFlag = $post->line('is_regex_url');
+        if ($regexFlag !== null && $regexFlag !== '0') {
             $statusType = ABJ404_STATUS_REGEX;
         }
 
-        $postedManualURL = $this->postedManualUrl();
         $originalManualURL = $urlNormalization->sanitizeRedirectSource($postedManualURL);
         $autoPromoteAdd = $this->resolver->resolveSource($statusType, $originalManualURL);
         $statusType = $autoPromoteAdd['statusType'];
         $manualURL = $autoPromoteAdd['url'];
 
-        $typeAndDest = $this->resolver->getRedirectTypeAndDest(array(
+        $typeAndDest = $this->resolver->getRedirectTypeAndDest($post, array(
             'isRegex' => $statusType === ABJ404_STATUS_REGEX,
             'sourcePattern' => $manualURL,
         ));
@@ -94,10 +107,9 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
 
         $tdType2 = is_scalar($typeAndDest['type']) ? (string)$typeAndDest['type'] : '';
         $tdDest2 = is_scalar($typeAndDest['dest']) ? (string)$typeAndDest['dest'] : '';
-        $postedCodeForCheck2 = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'code'));
-        $code410 = $postedCodeForCheck2 === '410' || $postedCodeForCheck2 === '451';
-        if ($tdType2 != "" && ($tdDest2 !== "" || $code410)) {
+        $postedCodeForCheck2 = $post->line('code') ?? '';
+        $codeNeedsNoDestination = ABJ_404_Solution_RedirectCodePolicy::isTerminal($postedCodeForCheck2);
+        if ($tdType2 != "" && ($tdDest2 !== "" || $codeNeedsNoDestination)) {
             $code = $postedCodeForCheck2 !== '' ? $postedCodeForCheck2 : '301';
 
             try {
@@ -133,14 +145,5 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
         }
 
         return $message;
-    }
-
-    private function postedManualUrl(): string {
-        if (!isset($_POST['manual_redirect_url']) || !is_scalar($_POST['manual_redirect_url'])) {
-            return '';
-        }
-
-        $unslashed = wp_unslash((string)$_POST['manual_redirect_url']);
-        return is_string($unslashed) ? $unslashed : '';
     }
 }

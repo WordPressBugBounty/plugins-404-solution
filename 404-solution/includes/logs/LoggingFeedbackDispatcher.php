@@ -5,14 +5,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// allow-no-test-found: covered by tests/LoggingTest.php public Logging feedback entry-point tests.
+// allow-no-test-found: covered by tests/LoggingFeedbackTest.php public Logging feedback entry-point tests.
 
 /**
  * Orchestrates debug-log feedback reports from the Logging facade.
  *
  * Owns the cron-context decisions for developer error reports and heartbeat
  * reports: debug-file presence checks, latest-error dedupe state, update
- * eligibility, FeedbackTransport payload construction, and weekly heartbeat
+ * eligibility, feedback payload construction, and weekly heartbeat
  * guarding. File reading/writing and transport delivery remain delegated to
  * their existing collaborators.
  */
@@ -36,7 +36,7 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
     }
 
     /**
-     * Send a developer error report when the debug log contains a new error.
+     * Queue a developer error report when the debug log contains a new error.
      *
      * @return bool
      */
@@ -45,11 +45,6 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
             return false;
         }
         $debugFilePath = $this->logging->getDebugFilePath();
-        if (!file_exists($debugFilePath)) {
-            $this->logging->debugMessage("No log file found so no errors were found.");
-            return false;
-        }
-
         $latestErrorLineFound = $this->logging->getLatestErrorLine();
         if ($latestErrorLineFound['num'] == -1) {
             $this->logging->debugMessage("No errors found in the log file.");
@@ -57,8 +52,7 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
         }
 
         $dedupe = $this->getDedupeState();
-        $sentinelFilePath = $this->logging->getDebugFilePathSentFile();
-        $sentLine = $dedupe->readSentLine($sentinelFilePath);
+        $sentLine = $dedupe->readSentLine();
         $this->logging->debugMessage("Dedupe pointer: sentLine=" . $sentLine);
 
         if ($dedupe->isAlreadySent($sentLine, $latestErrorLineFound, $debugFilePath)) {
@@ -67,23 +61,22 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
             return false;
         }
 
-        $pluginUpdateRepo = abj_service('plugin_update_metadata_repository');
+        $pluginUpdateRepo = ABJ_404_Solution_ServiceLocator::get('plugin_update_metadata_repository');
         if (!$pluginUpdateRepo->shouldEmailErrorFileFor($pluginUpdateRepo->getLatestPluginVersion())) {
             return false;
         }
 
-        if (!$dedupe->recordSent($sentinelFilePath, $debugFilePath, $latestErrorLineFound)) {
-            $this->logging->errorMessage("There was an issue writing to the file " . $sentinelFilePath);
+        if (!$dedupe->recordSentLine($debugFilePath, $latestErrorLineFound)) {
+            $this->logging->warn('Could not verify the error report dedupe pointer in logging settings.');
             return false;
         }
 
         try {
-            $payload = ABJ_404_Solution_FeedbackTransport::buildPayload('error', array(
+            return ABJ_404_Solution_FeedbackSubmitter::reportError(array(
                 'error_signature' => (string)($latestErrorLineFound['line'] ?? ''),
                 'previously_sent_line' => (int)$sentLine,
                 'error_count_in_log' => (int)$latestErrorLineFound['total_error_count'],
             ));
-            return ABJ_404_Solution_FeedbackTransport::sendNow($payload, 'error');
         } catch (\Throwable $e) {
             // buildPayload() throws if the payload fails its schema
             // contract; a build/transport failure must never escape this
@@ -97,18 +90,28 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
     }
 
     /**
-     * Send a heartbeat at most once per week after the plugin has been active
-     * for five days. The timestamp is persisted only after a successful
-     * transport send so failed reports retry on the next maintenance run.
+     * Queue a due heartbeat and acknowledge the exact snapshot delivered.
      *
      * @return bool True if a heartbeat was sent successfully.
      */
     public function sendHeartbeatIfDueWeekly(): bool {
+        try {
+            $state = $this->getLoggingStateStore();
+            $errorCount = $this->heartbeatDue($state)
+                ? fn(): int => (int)$this->logging->getLatestErrorLine()['total_error_count'] : null;
+            return ABJ_404_Solution_FeedbackHeartbeat::advance($state, $errorCount);
+        } catch (\Throwable $e) {
+            $this->logDispatchFailure('sendHeartbeatIfDueWeekly: report intake/reconciliation failed', $e);
+            return false;
+        }
+    }
+
+    private function heartbeatDue(ABJ_404_Solution_LoggingStateStore $state): bool {
         if (!$this->isErrorLogSendingEnabled()) {
             $this->logging->debugMessage("Weekly heartbeat skipped: send_error_logs is disabled or unavailable.");
             return false;
         }
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $installedAt = $this->installedAt();
         if ($installedAt <= 0) {
             $this->logging->debugMessage("Weekly heartbeat skipped: installed time unavailable.");
@@ -122,30 +125,13 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
             return false;
         }
 
-        $state = $this->getLoggingStateStore();
         $lastSentAt = $state->getLastHeartbeatSentAt();
         if ($lastSentAt > 0 && ($now - $lastSentAt) < self::HEARTBEAT_INTERVAL_SECONDS) {
             $this->logging->debugMessage("Weekly heartbeat skipped: last sent at {$lastSentAt}.");
             return false;
         }
 
-        if (!file_exists($this->logging->getDebugFilePath())) {
-            return false;
-        }
-
-        $this->logging->debugMessage("Weekly heartbeat due. Sending heartbeat log.");
-        $errorInfo = $this->logging->getLatestErrorLine();
-
-        try {
-            $sent = ABJ_404_Solution_FeedbackTransport::sendHeartbeat((int)$errorInfo['total_error_count']);
-            if ($sent) {
-                $state->setLastHeartbeatSentAt($now);
-            }
-            return $sent;
-        } catch (\Throwable $e) {
-            $this->logDispatchFailure('sendHeartbeatIfDueWeekly: report build/send failed', $e);
-            return false;
-        }
+        return file_exists($this->logging->getDebugFilePath());
     }
 
     /**
@@ -179,14 +165,20 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
      * or OOM that could not phone home at the time gets reported on the next
      * healthy maintenance run (after a plugin update, for an every-request OOM).
      *
-     * Delegates to FeedbackTransport (the Core telemetry facade this dispatcher
-     * already routes error/heartbeat sends through) so the crash-beacon reporter
-     * lives beside the other transports in the Core layer.
+     * A request that booted on 4.4.2 while the plugin was being updated may hold that release's reporter (FeedbackTransport
+     * requires it), which has no drainCurrentSite(), and this dispatcher is built after the files were swapped. The beacon is
+     * still on disk and the next maintenance pass runs on current classes, so the drain waits for it instead of ending in an
+     * Error. The check asks the class in memory rather than trapping the missing method.
      *
-     * @return bool True if a crash beacon was reported.
+     * Delete with 4.4.2 update support: call ABJ_404_Solution_CrashBeaconReporter::drainCurrentSite() directly.
+     *
+     * @return bool True when the crash report was accepted for delivery.
      */
     public function drainCrashBeaconIfNecessary(): bool {
-        return ABJ_404_Solution_FeedbackTransport::drainCrashBeacon();
+        if (!(new ReflectionClass('ABJ_404_Solution_CrashBeaconReporter'))->hasMethod('drainCurrentSite')) {
+            return false;
+        }
+        return ABJ_404_Solution_CrashBeaconReporter::drainCurrentSite();
     }
 
     /**
@@ -216,18 +208,6 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
     }
 
     private function isErrorLogSendingEnabled(): bool {
-        $repository = function_exists('abj_service_optional')
-            ? abj_service_optional('options_repository')
-            : null;
-        if (!is_object($repository) || !method_exists($repository, 'getRawSettingValue')) {
-            return false;
-        }
-        try {
-            $enabled = $repository->getRawSettingValue('send_error_logs');
-        } catch (\Throwable $e) {
-            $this->logDispatchFailure('Feedback dispatcher: send_error_logs setting read failed', $e);
-            return false;
-        }
-        return $enabled === '1' || $enabled === 1 || $enabled === true;
+        return function_exists('abj404_report_consent') && abj404_report_consent();
     }
 }

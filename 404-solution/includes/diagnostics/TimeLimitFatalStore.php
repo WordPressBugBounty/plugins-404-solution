@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -128,7 +130,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
      * @return void
      */
     public static function disarmIfExpired(): void {
-        $now = ABJ_404_Solution_ExactInteger::readOr($_SERVER['REQUEST_TIME'] ?? null, 0, 0);
+        $now = (int)(RequestInput::server()->float('REQUEST_TIME') ?? 0);
         if ($now <= 0) {
             return;
         }

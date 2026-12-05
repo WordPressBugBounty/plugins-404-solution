@@ -57,7 +57,10 @@ class ABJ_404_Solution_StatsDigestDataProvider {
         }
 
         $query = $this->buildTopCapturedForDigestQuery($limit);
-        $result = $this->dbCore->queryAndGetResults($query, array('timeout' => 60));
+        // The optional digest ranking is one ordered result in the server's
+        // URL collation. The summary can still be sent if it is unavailable.
+        $result = $this->dbCore->queryAndGetResults($query,
+            array('timeout' => ABJ_404_Solution_StatementTimeout::safetyNet()));
 
         if (!empty($result['timed_out']) || (isset($result['last_error']) && $result['last_error'] != '')) {
             $errRaw = $result['last_error'] ?? '';
@@ -152,7 +155,7 @@ class ABJ_404_Solution_StatsDigestDataProvider {
 
     /** @return int */
     public function getCapturedCountForNotification(): int {
-        $viewRead = abj_service('view_read_service');
+        $viewRead = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         return $viewRead->getRecordCount(array(ABJ404_STATUS_CAPTURED));
     }
 }

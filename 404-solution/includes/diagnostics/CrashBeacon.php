@@ -17,19 +17,8 @@ require_once __DIR__ . '/../core/RequestKind.php';
  * in the uploads dir and survives the plugin-directory replacement) can phone
  * home a post-mortem `error` report.
  *
- * Two hard constraints shape this class:
- *
- *   1. It is built inside the fatal shutdown handler where memory may already be
- *      exhausted. fromLastError() therefore uses ONLY primitives (no WP APIs, no
- *      service container, no heavy normalizer class) and does a cheap inline
- *      redaction. The full canonical normalization happens later, at report
- *      time, when memory is plentiful.
- *
- *   2. The serialized form is a forward-compatibility contract: a beacon written
- *      by plugin version X is read by the recovered version Y (which may be older
- *      OR newer). The format is versioned (SCHEMA_VERSION) and read tolerantly;
- *      a reader that does not recognise the version leaves the file alone rather
- *      than destroying evidence (handled by ABJ_404_Solution_CrashBeaconStore).
+ * The shared runtime writes the versioned record, and the recovered plugin
+ * reads it tolerantly. CrashBeaconStore leaves newer formats untouched.
  *
  * PII: the persisted message is redacted AT REST (absolute paths folded to
  * basename, non-printable bytes dropped, long digit runs folded) because the
@@ -43,10 +32,6 @@ final class ABJ_404_Solution_CrashBeacon {
      * discard older shapes and leave newer shapes untouched (see CrashBeaconStore).
      */
     const SCHEMA_VERSION = 1;
-
-    /** Hard cap on the persisted message so a runaway error string cannot bloat
-     *  the beacon file during an OOM write. Kept small deliberately (PII + memory). */
-    const MESSAGE_MAX_LEN = 256;
 
     /** @var string */
     private $pluginVersion;
@@ -85,88 +70,6 @@ final class ABJ_404_Solution_CrashBeacon {
         $this->failureFrame = null;
         $this->requestKind = null;
         $this->requestAction = null;
-    }
-
-    /**
-     * Build from a PHP error_get_last() shape using only primitives so it is
-     * safe to call inside the OOM fatal handler.
-     *
-     * @param array<string,mixed> $lasterror error_get_last() shape (type/file/line/message).
-     * @param string $pluginVersion ABJ404_VERSION.
-     * @param string $pluginRoot ABJ404_PATH (a define; no allocation) used to make the path plugin-relative.
-     * @param int    $now epoch seconds (pass time() directly in the OOM path; do not load the clock service).
-     * @param array<string,mixed>|null $requestContext Named request context with optional failure_frame, request_kind, request_action.
-     * @return self
-     */
-    public static function fromLastError(array $lasterror, string $pluginVersion, string $pluginRoot, int $now, ?array $requestContext = null): self {
-        $type = isset($lasterror['type']) && is_scalar($lasterror['type']) ? (int)$lasterror['type'] : 0;
-        $file = isset($lasterror['file']) && is_string($lasterror['file']) ? $lasterror['file'] : '';
-        $line = isset($lasterror['line']) && is_scalar($lasterror['line']) ? (int)$lasterror['line'] : 0;
-        $rawMsg = isset($lasterror['message']) && is_string($lasterror['message']) ? $lasterror['message'] : '';
-
-        $beacon = new self(
-            $pluginVersion,
-            $type,
-            self::toPluginRelative($file, $pluginRoot),
-            $line,
-            self::lightRedact($rawMsg),
-            $now
-        );
-        $beacon->applyRequestContext($requestContext);
-        return $beacon;
-    }
-
-    /**
-     * Strip an absolute path to a plugin-relative one (e.g.
-     * "includes/core/PluginLogicOptionsResolver.php"). For a file outside the
-     * plugin root (foreign-scope fatal) fall back to the bare basename. NEVER
-     * returns an absolute path, so the server filesystem layout and any username
-     * in the path are not disclosed.
-     *
-     * @param string $file
-     * @param string $pluginRoot
-     * @return string
-     */
-    private static function toPluginRelative(string $file, string $pluginRoot): string {
-        if ($file === '') {
-            return '';
-        }
-        if ($pluginRoot !== '' && strpos($file, $pluginRoot) === 0) {
-            $rel = substr($file, strlen($pluginRoot));
-            return is_string($rel) && $rel !== '' ? $rel : basename($file);
-        }
-        return basename($file);
-    }
-
-    /**
-     * Cheap, dependency-free redaction safe to run during an OOM. Mirrors the
-     * first regexes of the canonical normalizer
-     * (ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures::normalizeErrorSignature),
-     * which cannot be loaded in the fatal handler. Truncate FIRST to cap
-     * allocation, then fold absolute paths to basename (PII at rest), drop
-     * non-printable/invalid-UTF-8 bytes (so json_encode cannot fail on the
-     * message), then fold long digit runs.
-     *
-     * The digit fold exempts a run immediately followed by "bytes": PHP's own
-     * OOM message ("Allowed memory size of N bytes exhausted (tried to
-     * allocate N bytes)") is the single most common message this captures,
-     * and a byte count is never PII -- it is the memory_limit/allocation-size
-     * diagnostic this whole crash-beacon feature exists to report. Folding it
-     * away defeated the feature for its primary case.
-     *
-     * @param string $msg
-     * @return string
-     */
-    private static function lightRedact(string $msg): string {
-        if (strlen($msg) > self::MESSAGE_MAX_LEN) {
-            $msg = substr($msg, 0, self::MESSAGE_MAX_LEN);
-        }
-        $msg = preg_replace('#/[A-Za-z0-9_\-\./]+/([A-Za-z0-9_\-]+\.php)#', '$1', $msg);
-        $msg = is_string($msg) ? $msg : '';
-        $msg = preg_replace('/[^\x20-\x7E]/', '', $msg);
-        $msg = is_string($msg) ? $msg : '';
-        $msg = preg_replace('/\b\d{4,}\b(?!\s*bytes\b)/i', 'N', $msg);
-        return is_string($msg) ? trim($msg) : '';
     }
 
     /**
@@ -209,61 +112,36 @@ final class ABJ_404_Solution_CrashBeacon {
         if ($ver !== self::SCHEMA_VERSION) {
             return null;
         }
+        $defaults = array(
+            'plugin_version' => '',
+            'error_type' => 0,
+            'file' => '',
+            'line' => 0,
+            'message' => '',
+            'captured_at' => 0,
+        );
+        $values = array_filter(array_intersect_key($data, $defaults), 'is_scalar') + $defaults;
         $beacon = new self(
-            isset($data['plugin_version']) && is_scalar($data['plugin_version']) ? (string)$data['plugin_version'] : '',
-            isset($data['error_type']) && is_scalar($data['error_type']) ? (int)$data['error_type'] : 0,
-            isset($data['file']) && is_scalar($data['file']) ? (string)$data['file'] : '',
-            isset($data['line']) && is_scalar($data['line']) ? (int)$data['line'] : 0,
-            isset($data['message']) && is_scalar($data['message']) ? (string)$data['message'] : '',
-            isset($data['captured_at']) && is_scalar($data['captured_at']) ? (int)$data['captured_at'] : 0
+            (string)$values['plugin_version'],
+            (int)$values['error_type'],
+            (string)$values['file'],
+            (int)$values['line'],
+            (string)$values['message'],
+            (int)$values['captured_at']
         );
-        $beacon->applyRequestContext(self::requestContextFromStoredRecord($data), true);
+        $rawFrame = $data['failure_frame'] ?? null;
+        if (is_array($rawFrame) && class_exists('ABJ_404_Solution_RequestFailureFrame')) {
+            $beacon->failureFrame = ABJ_404_Solution_RequestFailureFrame::normalize($rawFrame);
+        }
+        $beacon->requestKind = self::normalizeRequestKind($data['request_kind'] ?? null);
+        $beacon->requestAction = $beacon->requestKind === ABJ_404_Solution_RequestKind::KIND_ADMIN_AJAX
+            ? ABJ_404_Solution_RequestKind::sanitizeAjaxAction($data['request_action'] ?? null) : null;
         return $beacon;
-    }
-
-    /**
-     * Decode only the optional context fields from a stored beacon record.
-     *
-     * @param array<mixed, mixed> $data
-     * @return array{failure_frame: mixed, request_kind: string|null, request_action: string|null}
-     */
-    private static function requestContextFromStoredRecord(array $data): array {
-        return array(
-            'failure_frame' => $data['failure_frame'] ?? null,
-            'request_kind' => isset($data['request_kind']) && is_scalar($data['request_kind'])
-                ? (string)$data['request_kind'] : null,
-            'request_action' => isset($data['request_action']) && is_scalar($data['request_action'])
-                ? (string)$data['request_action'] : null,
-        );
-    }
-
-    /** @param mixed $context */
-    private function applyRequestContext($context, bool $normalizeFailureFrame = false): void {
-        if (!is_array($context)) {
-            return;
-        }
-        $rawFrame = $context['failure_frame'] ?? null;
-        if (!is_array($rawFrame)) {
-            $this->failureFrame = null;
-        } else {
-            $frame = array_filter($rawFrame, static function ($key): bool {
-                return is_string($key);
-            }, ARRAY_FILTER_USE_KEY);
-            $this->failureFrame = $normalizeFailureFrame
-                ? (class_exists('ABJ_404_Solution_RequestFailureFrame')
-                    ? ABJ_404_Solution_RequestFailureFrame::normalize($frame) : null)
-                : $frame;
-        }
-        $this->requestKind = self::normalizeRequestKind($context['request_kind'] ?? null);
-        $requestAction = $context['request_action'] ?? null;
-        $this->requestAction = $this->requestKind === ABJ_404_Solution_RequestKind::KIND_ADMIN_AJAX
-            ? ABJ_404_Solution_RequestKind::sanitizeAjaxAction($requestAction) : null;
     }
 
     /** @return array<string, mixed>|null */
     public function failureFrame(): ?array {
-        return $this->failureFrame !== null && class_exists('ABJ_404_Solution_RequestFailureFrame', false)
-            ? ABJ_404_Solution_RequestFailureFrame::normalize($this->failureFrame) : null;
+        return $this->failureFrame;
     }
 
     /** @return string */

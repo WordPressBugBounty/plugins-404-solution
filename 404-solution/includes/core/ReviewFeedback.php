@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -50,9 +52,9 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     static function echoDashboardNotification() {
-        $connector = abj_service('wordpress_connector');
+        $connector = ABJ_404_Solution_ServiceLocator::get('wordpress_connector');
 
-        if (!is_admin() || !abj_service('admin_access_policy')->isPluginAdmin()) {
+        if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             $connector->getLogger()->logUserCapabilities("echoDashboardNotification");
             return;
         }
@@ -62,8 +64,9 @@ class ABJ_404_Solution_ReviewFeedback {
         global $pagenow;
         global $abj404view;
 
-        $isPluginPage = array_key_exists('page', $_GET) && $_GET['page'] == ABJ404_PP;
-        $isDashboard  = $pagenow == 'index.php' && !isset($_GET['page']);
+        $query = RequestInput::query();
+        $isPluginPage = $query->line('page') === ABJ404_PP;
+        $isDashboard  = $pagenow == 'index.php' && !$query->has('page');
 
         if ($isPluginPage) {
             $dbNotice = get_transient('abj404_plugin_db_notice');
@@ -84,24 +87,46 @@ class ABJ_404_Solution_ReviewFeedback {
                         );
                         $cssClass = in_array($type, $warningTypes, true) ? 'notice-warning' : 'notice-error';
                         $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/notice.html");
-                        $f = abj_service('functions');
+                        $f = ABJ_404_Solution_ServiceLocator::get('functions');
                         $html = $f->str_replace('{class}', esc_attr('notice ' . $cssClass), $html);
                         $html = $f->str_replace('{message}', esc_html($message), $html);
-                        echo $html;
+                        ABJ_404_Solution_TemplateOutput::emit($html);
                     }
                 }
             }
+            self::echoRedirectExportNotice();
         }
 
         if ($isPluginPage || $isDashboard) {
             $captured404Count = $connector->getCapturedCountForNotification();
             if ($connector->getPluginLogic()->pageOrdering()->shouldNotifyAboutCaptured404s($captured404Count)) {
                 $msg = $abj404view->getDashboardNotificationCaptured($captured404Count);
-                echo $msg;
+                ABJ_404_Solution_TemplateOutput::emit($msg);
             }
 
             self::maybeShowReviewRequest();
         }
+    }
+
+    /**
+     * Show, once, what the person who just downloaded a redirect export needs to know about it: the file is
+     * shorter than their list, or the export did not happen. Only the plugin's own screen calls this, and it is
+     * the one renderer of that notice, kept apart from the database-health notice above (the notice lives in
+     * ABJ_404_Solution_RedirectExportNotice, one per user, deleted when taken).
+     *
+     * @return void
+     */
+    private static function echoRedirectExportNotice(): void {
+        $notice = ABJ_404_Solution_RedirectExportNotice::take();
+        if ($notice === null) {
+            return;
+        }
+        $isError = $notice['severity'] === ABJ_404_Solution_RedirectExportNotice::SEVERITY_ERROR;
+        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/notice.html");
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $html = $f->str_replace('{class}', esc_attr('notice ' . ($isError ? 'notice-error' : 'notice-warning')), $html);
+        $html = $f->str_replace('{message}', esc_html($notice['message']), $html);
+        ABJ_404_Solution_TemplateOutput::emit($html);
     }
 
     /**
@@ -113,21 +138,21 @@ class ABJ_404_Solution_ReviewFeedback {
         if (!is_admin()) {
             return;
         }
-        if (!isset($_GET['page']) || $_GET['page'] !== ABJ404_PP) {
+        if (RequestInput::query()->line('page') !== ABJ404_PP) {
             return;
         }
         if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             return;
         }
 
-        if (isset($_GET['abj404_review_response'])) {
+        if (RequestInput::query()->has('abj404_review_response')) {
             self::handleReviewQualificationResponse();
             return;
         }
 
         // An invalid leaving-review nonce falls through to the feedback check,
         // matching the original control flow.
-        if (isset($_GET['abj404_leaving_review']) && self::handleLeavingReviewClick()) {
+        if (RequestInput::query()->has('abj404_leaving_review') && self::handleLeavingReviewClick()) {
             return;
         }
 
@@ -141,13 +166,13 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     private static function handleReviewQualificationResponse(): void {
-        $rawResponseNonce = isset($_GET['_wpnonce']) ? $_GET['_wpnonce'] : '';
-        $responseNonce = sanitize_text_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($rawResponseNonce));
+        $query = RequestInput::query();
+        $responseNonce = $query->line('_wpnonce') ?? '';
         if ($responseNonce === '' || !wp_verify_nonce($responseNonce, 'abj404_review_response')) {
             return;
         }
 
-        $response = sanitize_text_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_GET['abj404_review_response']));
+        $response = $query->line('abj404_review_response') ?? '';
         $allowedResponses = array('yes', 'not_yet', 'ask_later', 'close_x', 'never');
         if (!in_array($response, $allowedResponses, true)) {
             return;
@@ -186,10 +211,10 @@ class ABJ_404_Solution_ReviewFeedback {
                 $repo->advanceToFeedbackStep();
                 break;
             case 'ask_later':
-                $repo->snoozeReminderUntil(abj_clock()->now() + (self::ASK_LATER_DELAY_DAYS * 86400));
+                $repo->snoozeReminderUntil(ABJ_404_Solution_ServiceLocator::clock()->now() + (self::ASK_LATER_DELAY_DAYS * 86400));
                 break;
             case 'close_x':
-                $repo->snoozeReminderUntil(abj_clock()->now() + (self::CLOSE_X_SNOOZE_DAYS * 86400));
+                $repo->snoozeReminderUntil(ABJ_404_Solution_ServiceLocator::clock()->now() + (self::CLOSE_X_SNOOZE_DAYS * 86400));
                 break;
             case 'never':
                 $repo->dismissPermanently();
@@ -206,8 +231,7 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return bool true when the click was handled, false to fall through
      */
     private static function handleLeavingReviewClick(): bool {
-        $rawLeavingReviewNonce = isset($_GET['_wpnonce']) ? $_GET['_wpnonce'] : '';
-        $leavingReviewNonce = sanitize_text_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($rawLeavingReviewNonce));
+        $leavingReviewNonce = RequestInput::query()->line('_wpnonce') ?? '';
         if ($leavingReviewNonce === '' || !wp_verify_nonce($leavingReviewNonce, 'abj404_leaving_review')) {
             return false;
         }
@@ -233,22 +257,21 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     private static function handleFeedbackSubmission(): void {
-        $rawFeedbackNonce = isset($_POST['abj404_feedback_nonce']) ? $_POST['abj404_feedback_nonce'] : '';
-        $feedbackNonce = sanitize_text_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($rawFeedbackNonce));
-        if (!isset($_POST['abj404_submit_feedback']) ||
+        $post = RequestInput::post();
+        $feedbackNonce = $post->line('abj404_feedback_nonce') ?? '';
+        if (!$post->has('abj404_submit_feedback') ||
             $feedbackNonce === '' ||
             !wp_verify_nonce($feedbackNonce, 'abj404_submit_feedback')) {
             return;
         }
 
-        $issuesRaw = isset($_POST['feedback_issues']) ? $_POST['feedback_issues'] : array();
-        $issues = ABJ_404_Solution_RequestInputNormalizer::sanitizeFeedbackIssues($issuesRaw);
-
-        $feedbackDetailsRaw = isset($_POST['feedback_details']) ? $_POST['feedback_details'] : '';
-        $feedback_details = sanitize_textarea_field(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($feedbackDetailsRaw));
+        $issues = array_values(array_filter($post->lines('feedback_issues') ?? array(), static function (string $issue): bool {
+            return $issue !== '';
+        }));
+        $feedback_details = $post->textarea('feedback_details') ?? '';
 
         $feedback_data = array(
-            'timestamp' => abj_clock()->wpNowMysql(),
+            'timestamp' => ABJ_404_Solution_ServiceLocator::clock()->wpNowMysql(),
             'user_id' => get_current_user_id(),
             'site_url' => get_site_url(),
             'issues' => $issues,
@@ -273,9 +296,9 @@ class ABJ_404_Solution_ReviewFeedback {
      */
     private static function echoReviewRedirectScript(): void {
         $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewRedirectScript.html");
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{review_url}', esc_js('https://wordpress.org/support/plugin/404-solution/reviews/#new-post'), $html);
-        echo $html;
+        ABJ_404_Solution_TemplateOutput::emit($html);
     }
 
     /**
@@ -284,13 +307,13 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     private static function maybeShowReviewRequest() {
-        if (!isset($_GET['page']) || $_GET['page'] !== ABJ404_PP) {
+        if (RequestInput::query()->line('page') !== ABJ404_PP) {
             return;
         }
 
         if (self::$feedbackSubmitted) {
             $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackSuccessNotice.html");
-            echo $html;
+            ABJ_404_Solution_TemplateOutput::emit($html);
             return;
         }
 
@@ -301,7 +324,7 @@ class ABJ_404_Solution_ReviewFeedback {
         }
 
         $remindLaterUntil = $repo->getReminderTimestamp();
-        if ($remindLaterUntil > 0 && abj_clock()->now() < $remindLaterUntil) {
+        if ($remindLaterUntil > 0 && ABJ_404_Solution_ServiceLocator::clock()->now() < $remindLaterUntil) {
             return;
         }
 
@@ -310,7 +333,7 @@ class ABJ_404_Solution_ReviewFeedback {
             return;
         }
 
-        $days_installed = (abj_clock()->now() - $installedTime) / 86400;
+        $days_installed = (ABJ_404_Solution_ServiceLocator::clock()->now() - $installedTime) / 86400;
         if ($days_installed < self::INITIAL_DELAY_DAYS) {
             return;
         }
@@ -384,13 +407,13 @@ class ABJ_404_Solution_ReviewFeedback {
         );
 
         $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewQualificationQuestion.html");
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{yes_url}', esc_attr($yes_url), $html);
         $html = $f->str_replace('{not_yet_url}', esc_attr($not_yet_url), $html);
         $html = $f->str_replace('{ask_later_url}', esc_attr($ask_later_url), $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        echo $html;
+        ABJ_404_Solution_TemplateOutput::emit($html);
     }
 
     /** @return void */
@@ -410,11 +433,11 @@ class ABJ_404_Solution_ReviewFeedback {
         );
 
         $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewLinkNotice.html");
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{review_link_url}', esc_attr($review_link_url), $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        echo $html;
+        ABJ_404_Solution_TemplateOutput::emit($html);
     }
 
     /** @return void */
@@ -434,10 +457,10 @@ class ABJ_404_Solution_ReviewFeedback {
         if ($nonce_field === false) { $nonce_field = ''; }
 
         $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackFormNotice.html");
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{nonce_field}', $nonce_field, $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        echo $html;
+        ABJ_404_Solution_TemplateOutput::emit($html);
     }
 }

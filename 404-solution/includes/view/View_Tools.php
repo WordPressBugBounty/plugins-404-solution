@@ -23,19 +23,24 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
 
     /** @return void */
     function echoAdminDebugFile() {
-        $isPluginAdmin = abj_service('admin_access_policy')->isPluginAdmin();
+        $isPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
         if ($isPluginAdmin) {
-            $filesToEcho = array($this->logger->getDebugFilePath(),
-                    $this->logger->getDebugFilePathOld());
-            $wrapperTpl = $this->tpl('viewStatsDebugFileWrapper.html');
+            // A logger that booted on 4.4.2 and is still in memory while an update replaces the files has neither
+            // the archive lookup nor a buffer: its archive is the file beside the active log, and nothing is
+            // buffered. Delete with 4.4.2 update support.
+            $archivePath = is_callable(array($this->logger, 'getReadableDebugArchivePath'))
+                ? $this->logger->getReadableDebugArchivePath() : $this->logger->getDebugFilePathOld();
+            $bufferedLines = is_callable(array($this->logger, 'getBufferedDebugLines'))
+                ? $this->logger->getBufferedDebugLines() : array();
+            $filesToEcho = array($this->logger->getDebugFilePath(), $archivePath);
+            // The file's lines are escaped one by one as they are printed (a debug file can run to a million
+            // lines), so the wrapper is printed in two halves around them.
+            list($wrapperHead, $wrapperTail) = explode('{contents}', $this->tpl('viewStatsDebugFileWrapper.html'), 2);
             for ($i = 0; $i < count($filesToEcho); $i++) {
                 $currentFile = $filesToEcho[$i];
-                ob_start();
-                $this->echoFileContents($currentFile);
-                $contents = (string)ob_get_clean();
-                $row = $this->f->str_replace('{file_name}', esc_html((string)$currentFile), $wrapperTpl);
-                $row = $this->f->str_replace('{contents}', $contents, $row);
-                echo $row;
+                ABJ_404_Solution_AdminOutput::emit($this->f->str_replace('{file_name}', esc_html((string)$currentFile), $wrapperHead));
+                $this->echoFileContents($currentFile, $i === 0 ? $bufferedLines : array());
+                ABJ_404_Solution_AdminOutput::emit($wrapperTail);
             }
 
         } else {
@@ -55,9 +60,10 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
 
     /**
      * @param string $fileName
+     * @param list<string> $bufferedLines
      * @return void
      */
-    function echoFileContents($fileName) {
+    function echoFileContents($fileName, array $bufferedLines = array()) {
         if (!is_string($fileName)) {
             $fileName = '';
         }
@@ -73,7 +79,7 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
                         echo nl2br(esc_html($line));
 
                         if ($linesRead > 1000000) {
-                            echo $this->f->str_replace('{lines_read}', esc_html((string)$linesRead), $truncatedTpl);
+                            ABJ_404_Solution_AdminOutput::emit($this->f->str_replace('{lines_read}', esc_html((string)$linesRead), $truncatedTpl));
                             break;
                         }
                     }
@@ -95,8 +101,11 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
                 }
             }
 
-        } else {
-            echo nl2br(__('(The log file does not exist.)', '404-solution'));
+        } elseif ($bufferedLines === array()) {
+            echo nl2br(esc_html__('(The log file does not exist.)', '404-solution'));
+        }
+        foreach ($bufferedLines as $line) {
+            echo nl2br(esc_html($line));
         }
     }
 
@@ -110,7 +119,7 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         $header = $this->tpl('viewStatsToolsPageHeader.html');
         $header = $this->f->str_replace('{title}', esc_html__('Tools', '404-solution'), $header);
         $header = $this->f->str_replace('{expand_all}', esc_html__('Expand All', '404-solution'), $header);
-        echo $header;
+        ABJ_404_Solution_AdminOutput::emit($header);
 
         $link = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_exportRedirects");
         $html = $this->f->renderTemplate(
@@ -151,14 +160,13 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         // Requests PHP's time limit killed inside our code, with where their
         // time went. The card exists only when there is such a record, and
         // opens expanded while it holds one the admin has not seen (c305).
-        $timeLimitCard = ABJ_404_Solution_TimeLimitAdminReport::toolsCard(abj_clock()->now());
+        $timeLimitCard = ABJ_404_Solution_TimeLimitAdminReport::toolsCard(ABJ_404_Solution_ServiceLocator::clock()->now());
         if ($timeLimitCard !== null) {
             $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-time-limits', ABJ_404_Solution_TimeLimitReportView::ANCHOR,
                 __('Timed-out requests', '404-solution'), $timeLimitCard['html'], $timeLimitCard['unseen'], $view->getCardIcon('clock')));
         }
 
         $link = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_runMaintenance");
-        $link .= '&manually_fired=true';
         $html = $this->f->renderTemplate(
             ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsEtcForm.html"),
             array('{toolsMaintenanceFormActionLink}' => $link)
@@ -168,7 +176,7 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         $html = $this->getMigrateFromPluginMarkup();
         $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-migrate', 'abj404-migrateFromPlugin', __('Migrate from Another Plugin', '404-solution'), $html, false, $view->getCardIcon('upload')));
 
-        echo $this->tpl('viewStatsToolsPageFooter.html');
+        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsToolsPageFooter.html'));
     }
 
     /**
@@ -180,11 +188,11 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         // Use the redirects repository already injected into this component
         // (ViewComponent::$redirectsRepository) rather than re-resolving it from
         // the service container. The dependency is in hand; reaching for
-        // abj_service() here would bypass the component's own wiring.
+        // ABJ_404_Solution_ServiceLocator::get() here would bypass the component's own wiring.
         $redirectsRepo = is_object($this->redirectsRepository)
             ? $this->redirectsRepository
-            : abj_service('redirects_repository');
-        $logger        = abj_service('logging');
+            : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        $logger        = ABJ_404_Solution_ServiceLocator::get('logging');
         $importer = new ABJ_404_Solution_CrossPluginImporter($redirectsRepo, $logger);
 
         try {
@@ -236,8 +244,8 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
             $sourceOptionsHtml .= $opt;
         }
 
-        // allow-em-dash: preserving shipped translation string verbatim (extracted, not authored, here)
-        $msgFound = __('Found %d redirect(s) from %s — proceed with import?', '404-solution');
+        /* translators: %1$d: how many redirects were found, %2$s: the name of the plugin they come from. */
+        $msgFound = __('Found %1$d redirect(s) from %2$s. Proceed with import?', '404-solution');
         // Encoded through ABJ_404_Solution_JsonResponseEncoder: every value below is a
         // __() result, and a `gettext` filter returning bytes json_encode() cannot
         // represent would otherwise make this false, then '' after the cast, then a
@@ -246,6 +254,7 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
             'ajaxUrl'  => $ajaxUrl,
             'nonce'    => $previewNonce,
             'msgFound' => $msgFound,
+            /* translators: %s: the name of the plugin the redirects would come from. */
             'msgNone'  => __('No redirects found in %s. Nothing to import.', '404-solution'),
             'msgError' => __('Could not fetch preview. Please try again.', '404-solution'),
         ))->json();

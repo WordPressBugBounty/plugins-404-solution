@@ -12,6 +12,10 @@ if (!defined('ABSPATH')) {
 interface ABJ_404_Solution_LogWriteInterface {
 
     /**
+     * Record what a visitor's request got. One request is one row: a hit logged after another in the
+     * same request replaces it, so the row left is the last outcome the pipeline decided (the earlier
+     * row's pipeline trace is kept when the later hit carries none).
+     *
      * @param ABJ_404_Solution_RedirectHitLogEntry $entry
      * @return void
      */

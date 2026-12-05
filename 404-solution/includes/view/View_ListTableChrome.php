@@ -84,8 +84,7 @@ class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewCompone
             'all'    => __('All', '404-solution'),
             // allow-em-dash: pre-existing translation string with U+2265 in published .po files
             'high'   => __('High (≥80%)', '404-solution'),
-            // allow-em-dash: pre-existing translation string with U+2013 in published .po files
-            'medium' => __('Medium (50–79%)', '404-solution'),
+            'medium' => __('Medium (50 to 79%)', '404-solution'),
             'low'    => __('Low (<50%)', '404-solution'),
             // Value stays 'manual' (it is in bookmarked URLs); the LABEL says
             // what the option actually selects. A row without a score is not
@@ -165,7 +164,7 @@ class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewCompone
             $row = str_replace('{classAttr}', $classAttr,                      $row);
             $row = str_replace('{filter}',    esc_attr((string)$filter),       $row);
             $row = str_replace('{label}',     esc_html($label),                $row);
-            $row = str_replace('{count}',     '&hellip;',                      $row);
+            $row = str_replace('{count}',     '...',                           $row);
             $row = str_replace('{separator}', $separator,                      $row);
             $itemsHtml .= $row;
         }

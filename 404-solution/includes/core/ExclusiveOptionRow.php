@@ -65,7 +65,8 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 */
 	public function __construct($scope = self::SCOPE_CURRENT_BLOG) {
 		if (!in_array($scope, array(self::SCOPE_CURRENT_BLOG, self::SCOPE_NETWORK_MAIN_SITE), true)) {
-			throw new InvalidArgumentException('Unknown exclusive option-row scope: ' . (string)$scope);
+			$failure = new InvalidArgumentException('Unknown exclusive option-row scope: ' . (string)$scope);
+			throw $failure;
 		}
 		$this->scope = $scope;
 	}
@@ -81,16 +82,19 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @phpstan-impure
 	 */
 	public static function uniqueClaimValue($prefix) {
-		return $prefix . ':' . ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken() . ':' . uniqid('', true);
+		return $prefix . ':' . ABJ_404_Solution_ProcessIdentity::processToken() . ':' . uniqid('', true);
 	}
 
 	/** Take $optionName, but only if no row exists for it yet.
 	 *
 	 * @param array{optionName: string, value: string} $claim
+	 * @param string|null $storageError The captured statement error, if requested.
+	 * @param-out string $storageError
 	 * @return bool true only if this call created the row.
 	 * @phpstan-impure
 	 */
-	public function claim(array $claim) {
+	public function claim(array $claim, ?string &$storageError = null) {
+		$storageError = '';
 		$optionName = $claim['optionName'];
 		$value = $claim['value'];
 		$wpdb = $this->wpdbOrNull();
@@ -99,8 +103,9 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 			return false;
 		}
 
-		$boundRow = $this->bind($wpdb, '%s, %s', array($optionName, (string)$value));
-		if ($boundRow === '') {
+		// DAO-bypass-approved: the claim must bind its values on the same handle that executes it.
+		$boundRow = $wpdb->prepare('%s, %s', $optionName, (string)$value);
+		if (!is_string($boundRow) || $boundRow === '') {
 			return false;
 		}
 
@@ -115,7 +120,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
                 return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "INSERT IGNORE INTO `" . $table . "` "
                     . "(option_name, option_value, autoload) VALUES (" . $boundRow . ", 'no')");
             },
-        ));
+        ), $storageError);
 
 		// IGNORE turns the duplicate-key rejection into zero affected rows, so
 		// "somebody else got there first" arrives as data rather than as an
@@ -129,7 +134,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 		// synchronized section that depends on it. Indistinguishable in
 		// behavior, opposite in meaning, so the second one gets logged.
 		if ($rowsInserted === false) {
-			$this->logStorageFailure('claim the options row "' . $optionName . '"', $wpdb);
+			$this->logStorageFailure('claim the options row "' . $optionName . '"', $storageError);
 			return false;
 		}
 
@@ -140,17 +145,20 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * not from WordPress's option cache.
 	 *
 	 * @param string $optionName
+	 * @param string|null $storageError The captured statement error, if requested.
+	 * @param-out string $storageError
 	 * @return string '' when no row exists, or when the storage cannot answer.
 	 * @phpstan-impure
 	 */
-	public function valueOf($optionName) {
+	public function valueOf($optionName, ?string &$storageError = null) {
+		$storageError = '';
 		$wpdb = $this->wpdbOrNull();
 		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
 		if ($wpdb === null || $table === '') {
 			return '';
 		}
 
-		$boundName = $this->bind($wpdb, '%s', array($optionName));
+		$boundName = $this->bindValue($wpdb, $optionName);
 		if ($boundName === '') {
 			return '';
 		}
@@ -163,7 +171,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
                 return ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SELECT option_value FROM `" . $table . "` "
                     . "WHERE option_name = " . $boundName . " LIMIT 1");
             },
-        ));
+        ), $storageError);
 
 		// get_var() answers null for "no such row" and for "the statement was
 		// refused", and every other statement in this class tells those two
@@ -174,9 +182,8 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 		// silently: a host that refuses this SELECT refuses the claim next to
 		// it too, which stops every synchronized section on the site with
 		// nothing anywhere saying why.
-		$lastError = $this->stringPropertyOf($wpdb, 'last_error');
-		if ($lastError !== null && $lastError !== '') {
-			$this->logStorageFailure('read the options row "' . $optionName . '"', $wpdb);
+		if ($storageError !== '') {
+			$this->logStorageFailure('read the options row "' . $optionName . '"', $storageError);
 		}
 
 		return is_string($value) ? $value : '';
@@ -194,26 +201,67 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @phpstan-impure
 	 */
 	public function releaseIfValueIs(array $claim) {
-		return $this->deleteRow($claim);
-	}
-
-	/**
-	 * Replace an owned row without opening a delete/reclaim gap.
-	 *
-	 * @param array{optionName: string, currentValue: string, replacementValue: string} $replacement
-	 * @return bool true only when the row still held currentValue and was renewed.
-	 * @phpstan-impure
-	 */
-	public function replaceValueIfMatches(array $replacement) {
+		$optionName = $claim['optionName'];
 		$wpdb = $this->wpdbOrNull();
 		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
 		if ($wpdb === null || $table === '') {
 			return false;
 		}
 
-		$boundReplacement = $this->bind($wpdb, '%s', array($replacement['replacementValue']));
-		$boundName = $this->bind($wpdb, '%s', array($replacement['optionName']));
-		$boundCurrent = $this->bind($wpdb, '%s', array($replacement['currentValue']));
+		$boundName = $this->bindValue($wpdb, $optionName);
+		if ($boundName === '') {
+			return false;
+		}
+		$sql = "DELETE FROM `" . $table . "` WHERE option_name = " . $boundName;
+
+		$boundValue = $this->bindValue($wpdb, $claim['value']);
+		if ($boundValue === '') {
+			return false;
+		}
+		$sql .= " AND option_value = " . $boundValue;
+
+		// DAO-bypass-approved: releasing a lock must not itself need one, and this runs in finally blocks and on shutdown, after the DAO may already have been torn down.
+        $storageError = '';
+        $rowsDeleted = $this->runWithBoundedMetadataLockWait($wpdb, array(
+            'description' => 'releasing the options row "' . $optionName . '"',
+            'operation' => function () use ($wpdb, $sql) {
+                // DAO-bypass-approved: guarded conditional release runs during finally/shutdown paths outside DAO lifetime.
+                return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $sql);
+            },
+        ), $storageError);
+
+		// Same reasoning as claim(): removing no row is the ordinary outcome of
+		// a conditional release whose row somebody else now holds, while a
+		// refused statement means a held lock can never be given back, and the
+		// two must not read the same way in the log.
+		if ($rowsDeleted === false) {
+			$this->logStorageFailure('release the options row "' . $optionName . '"', $storageError);
+			return false;
+		}
+
+		return ABJ_404_Solution_ExactInteger::readOr($rowsDeleted, 0, 0) > 0;
+	}
+
+	/**
+	 * Replace an owned row without opening a delete/reclaim gap.
+	 *
+	 * @param array{optionName: string, currentValue: string, replacementValue: string} $replacement
+	 * @param string|null $storageError The captured statement error, if requested.
+	 * @param-out string $storageError
+	 * @return bool true only when the row still held currentValue and was renewed.
+	 * @phpstan-impure
+	 */
+	public function replaceValueIfMatches(array $replacement, ?string &$storageError = null) {
+		$storageError = '';
+		$wpdb = $this->wpdbOrNull();
+		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
+		if ($wpdb === null || $table === '') {
+			return false;
+		}
+
+		$boundReplacement = $this->bindValue($wpdb, $replacement['replacementValue']);
+		$boundName = $this->bindValue($wpdb, $replacement['optionName']);
+		$boundCurrent = $this->bindValue($wpdb, $replacement['currentValue']);
 		if ($boundReplacement === '' || $boundName === '' || $boundCurrent === '') {
 			return false;
 		}
@@ -226,58 +274,12 @@ class ABJ_404_Solution_ExclusiveOptionRow {
                 return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "UPDATE `" . $table . "` SET option_value = " . $boundReplacement
                     . " WHERE option_name = " . $boundName . " AND option_value = " . $boundCurrent);
             },
-        ));
+        ), $storageError);
 		if ($rowsUpdated === false) {
-			$this->logStorageFailure('renew the options row "' . $replacement['optionName'] . '"', $wpdb);
+			$this->logStorageFailure('renew the options row "' . $replacement['optionName'] . '"', $storageError);
 			return false;
 		}
 		return ABJ_404_Solution_ExactInteger::readOr($rowsUpdated, 0, 0) === 1;
-	}
-
-	/**
-	 * @param array{optionName: string, value: string} $claim
-	 * @return bool
-	 */
-	private function deleteRow(array $claim) {
-		$optionName = $claim['optionName'];
-		$requiredValue = $claim['value'];
-		$wpdb = $this->wpdbOrNull();
-		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
-		if ($wpdb === null || $table === '') {
-			return false;
-		}
-
-		$boundName = $this->bind($wpdb, '%s', array($optionName));
-		if ($boundName === '') {
-			return false;
-		}
-		$sql = "DELETE FROM `" . $table . "` WHERE option_name = " . $boundName;
-
-		$boundValue = $this->bind($wpdb, '%s', array($requiredValue));
-		if ($boundValue === '') {
-			return false;
-		}
-		$sql .= " AND option_value = " . $boundValue;
-
-		// DAO-bypass-approved: releasing a lock must not itself need one, and this runs in finally blocks and on shutdown, after the DAO may already have been torn down.
-        $rowsDeleted = $this->runWithBoundedMetadataLockWait($wpdb, array(
-            'description' => 'releasing the options row "' . $optionName . '"',
-            'operation' => function () use ($wpdb, $sql) {
-                // DAO-bypass-approved: guarded conditional release runs during finally/shutdown paths outside DAO lifetime.
-                return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $sql);
-            },
-        ));
-
-		// Same reasoning as claim(): removing no row is the ordinary outcome of
-		// a conditional release whose row somebody else now holds, while a
-		// refused statement means a held lock can never be given back, and the
-		// two must not read the same way in the log.
-		if ($rowsDeleted === false) {
-			$this->logStorageFailure('release the options row "' . $optionName . '"', $wpdb);
-			return false;
-		}
-
-		return ABJ_404_Solution_ExactInteger::readOr($rowsDeleted, 0, 0) > 0;
 	}
 
 	/** Report a statement the database refused.
@@ -289,22 +291,20 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * stops rebuilding anything with nothing anywhere saying why.
 	 *
 	 * @param string $attempted what the statement was trying to do
-	 * @param \wpdb $wpdb the handle that refused it
 	 * @return void
 	 */
-	private function logStorageFailure($attempted, $wpdb) {
-		if (!function_exists('abj_service')) {
+	private function logStorageFailure($attempted, string $storageError) {
+		if (!class_exists('ABJ_404_Solution_ServiceLocator', false)) {
 			return;
 		}
 
-		$logger = abj_service('logging');
+		$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 		if (!is_object($logger) || !method_exists($logger, 'warn')) {
 			return;
 		}
 
-		$lastError = $this->stringPropertyOf($wpdb, 'last_error');
 		$logger->warn('Could not ' . $attempted . '; treating the lock as unavailable. '
-			. 'Database error: ' . ($lastError === null || $lastError === '' ? '(none reported)' : $lastError));
+			. 'Database error: ' . ($storageError === '' ? '(none reported)' : $storageError));
 	}
 
 	/**
@@ -312,16 +312,18 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @param array{description: string, operation: callable(): mixed} $request
 	 * @return mixed
 	 */
-	private function runWithBoundedMetadataLockWait($wpdb, array $request) {
+	private function runWithBoundedMetadataLockWait($wpdb, array $request, string &$storageError) {
 		$guard = new ABJ_404_Solution_DatabaseMetadataLockWaitGuard(static function () {
-			$candidate = function_exists('abj_service') ? abj_service('logging') : null;
+			$candidate = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
 			return $candidate instanceof ABJ_404_Solution_Logging ? $candidate : null;
 		});
 		$result = $guard->runWithBoundedWait($wpdb, $request);
+		// Warning logging can itself query options on this handle.
+		$storageError = $result['error'];
 		return $result['value'];
 	}
 
-	/** Bind $values into $fragment and hand back the escaped SQL text.
+	/** Bind an option value as an escaped SQL literal.
 	 *
 	 * Only VALUES are ever passed through wpdb::prepare(); the table name is
 	 * concatenated by the caller, after optionsTable() has reduced it to
@@ -332,17 +334,12 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * and which half is validated visible at every call site.
 	 *
 	 * @param \wpdb $wpdb
-	 * @param literal-string $fragment placeholders only, no identifiers
-	 * @param array<int, string> $values
+	 * @param string $value An option name or value, never an identifier.
 	 * @return string '' when wpdb declined to bind, which aborts the statement.
 	 */
-	private function bind($wpdb, $fragment, array $values) {
-		// Spread rather than passing $values as one array argument: both forms
-		// are valid for wpdb::prepare(), but the variadic one is what every
-		// call site in the wild uses and therefore the only one a replacement
-		// handle can be relied on to implement.
+	private function bindValue($wpdb, $value) {
 		// DAO-bypass-approved: value binding for the statements above; escaping has to happen on the same handle that will execute them.
-		$prepared = $wpdb->prepare($fragment, ...array_values($values));
+		$prepared = $wpdb->prepare('%s', $value);
 
 		return is_string($prepared) ? $prepared : '';
 	}
@@ -485,8 +482,8 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 		$visibleTable = substr(str_replace(array("\r", "\n"), array('\\r', '\\n'), $table), 0, 200);
 		$message = 'Refusing to use an invalid options-table identifier: "' . $visibleTable . '".';
 
-		if (function_exists('abj_service')) {
-			$logger = abj_service('logging');
+		if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+			$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 			if (is_object($logger) && method_exists($logger, 'warn')) {
 				$logger->warn($message);
 				return;

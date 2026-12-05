@@ -31,7 +31,7 @@ class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
 
     /** @return void */
     function echoAdminLogsPage() {
-        echo $this->pageShell()->render();
+        ABJ_404_Solution_AdminOutput::emit($this->pageShell()->render());
     }
 
     /**

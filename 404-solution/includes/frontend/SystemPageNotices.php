@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -41,7 +43,7 @@ class ABJ_404_Solution_SystemPageNotices {
         }
 
         // Only show on our plugin's settings page
-        $page = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'page'));
+        $page = RequestInput::query()->line('page');
         if ($page !== ABJ404_PP) {
             return;
         }
@@ -58,7 +60,7 @@ class ABJ_404_Solution_SystemPageNotices {
         $body = esc_html__('Your 404 suggestion page was deleted.', '404-solution')
             . ' <a href="' . esc_url($recreateUrl) . '">' . esc_html__('Recreate it', '404-solution') . '</a>'
             . ' ' . esc_html__('or choose a different option below.', '404-solution');
-        echo strtr($tpl, ['{message_with_link}' => $body]);
+        ABJ_404_Solution_TemplateOutput::emit(strtr($tpl, ['{message_with_link}' => $body]));
 
         delete_transient(self::DELETED_TRANSIENT);
     }
@@ -80,7 +82,7 @@ class ABJ_404_Solution_SystemPageNotices {
         );
         $body = esc_html__('This page is used by 404 Solution to display suggested pages to visitors.', '404-solution')
             . ' <a href="' . esc_url($settingsUrl) . '">' . esc_html__('Learn more', '404-solution') . '</a>';
-        echo strtr($tpl, ['{message_with_link}' => $body]);
+        ABJ_404_Solution_TemplateOutput::emit(strtr($tpl, ['{message_with_link}' => $body]));
     }
 
     /**
@@ -110,11 +112,11 @@ class ABJ_404_Solution_SystemPageNotices {
             $tpl = ABJ_404_Solution_FileSystemService::readFileContents(
                 dirname(__DIR__) . '/html/systemPageAdminFrontend404Banner.html'
             );
-            echo strtr($tpl, [
+            ABJ_404_Solution_TemplateOutput::emit(strtr($tpl, [
                 '{message}'        => esc_html__('Your 404 Solution suggestion page was deleted. Visitors are seeing this default 404 page instead.', '404-solution'),
                 '{settings_url}'   => esc_url($settingsUrl),
                 '{settings_label}' => esc_html__('Go to settings', '404-solution'),
-            ]);
+            ]));
         });
     }
 
@@ -132,8 +134,7 @@ class ABJ_404_Solution_SystemPageNotices {
         }
 
         // Check if the current post is the system page.
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $postId = (isset($_GET['post']) && is_scalar($_GET['post'])) ? (int) $_GET['post'] : 0;
+        $postId = RequestInput::query()->int('post') ?? 0;
         if (!$postId || !ABJ_404_Solution_SystemPage::isSystemPage($postId)) {
             return;
         }

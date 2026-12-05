@@ -155,10 +155,10 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                 // it ran. The plugin's pages keep working, so both are a WARN
                 // (defensive rule 8): durable in the log and in the stranded
                 // ledger, but never an ERROR, evidence or a heartbeat count.
-                abj_service('logging')->warn($answered ? $message . ' answered=1' : $message);
+                ABJ_404_Solution_ServiceLocator::get('logging')->warn($answered ? $message . ' answered=1' : $message);
                 return;
             }
-            abj_service('logging')->errorMessage($message);
+            ABJ_404_Solution_ServiceLocator::get('logging')->errorMessage($message);
             self::captureEvidence($rid, $message);
         } catch (Throwable $e) {
             abj404_logPhpFallback('ajax-failure-reporter',
@@ -199,7 +199,7 @@ final class ABJ_404_Solution_AjaxFailureReporter {
      */
     private static function claimHourlySlot(string $action, string $phase): bool {
         $key = 'abj404_ajax_failure_' . md5($action . ':' . $phase);
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $mirrored = function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache();
         if ($mirrored) {
             $cachedExpiry = ABJ_404_Solution_ExactInteger::read(get_transient($key), 0);
@@ -255,7 +255,7 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                     $break = strpos($combined, "\n");
                     $combined = $notice . ($break === false ? '' : substr($combined, $break + 1));
                 }
-                $now = abj_clock()->now();
+                $now = ABJ_404_Solution_ServiceLocator::clock()->now();
                 $version = is_array($record) && is_int($record['version'] ?? null)
                     ? $record['version'] + 1 : 1;
                 return ABJ_404_Solution_Utf8SafeRecord::encode(array_replace($record ?? array(), array(
@@ -280,7 +280,7 @@ final class ABJ_404_Solution_AjaxFailureReporter {
     private static function logEvidencePersistenceIssue(string $reason): void {
         $message = 'AJAX failure evidence ' . $reason;
         try {
-            abj_service('logging')->warn($message);
+            ABJ_404_Solution_ServiceLocator::get('logging')->warn($message);
         } catch (Throwable $e) {
             abj404_logPhpFallback('ajax-failure-reporter', $message);
         }

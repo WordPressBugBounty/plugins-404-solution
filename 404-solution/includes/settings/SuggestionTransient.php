@@ -82,7 +82,7 @@ final class ABJ_404_Solution_SuggestionTransient {
      * Normalize a requested URL once for both storage and key derivation.
      */
     public static function normalizedUrl(string $requestedUrl): string {
-        return abj_service('url_encoder')->normalizeURLForCacheKey($requestedUrl);
+        return ABJ_404_Solution_ServiceLocator::get('url_encoder')->normalizeURLForCacheKey($requestedUrl);
     }
 
     /**

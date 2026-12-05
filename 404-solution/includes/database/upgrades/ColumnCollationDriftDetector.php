@@ -97,7 +97,7 @@ final class ABJ_404_Solution_ColumnCollationDriftDetector {
             $colCollation = trim($rawColCollation);
 
             $expected = $this->expectedColumnCollation($row, $targetCollation, $declaredColumns);
-            if ($colCollation !== $expected) {
+            if (!ABJ_404_Solution_PluginTableCollationPolicy::isSameCollation($colCollation, $expected)) {
                 return true;
             }
         }

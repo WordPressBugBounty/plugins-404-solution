@@ -45,7 +45,7 @@ class ABJ_404_Solution_RedirectLookupService {
         if (!empty($exact['last_error']) || ABJ_404_Solution_ExactInteger::readOr($exact['id'] ?? null, 1, 0) !== 0 || strpos($url, '?') === false) {
             return $exact;
         }
-        $routingKey = abj_service('query_string_helper')->routingKey($url);
+        $routingKey = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->routingKey($url);
         if ($routingKey !== $url) {
             $routing = $this->findFirstCandidate($routingKey, function($candidate) use ($degradedMode) {
                 return $this->lookupRepository->getActiveRedirectForNormalizedUrl($candidate, $degradedMode, 'routing');
@@ -70,7 +70,7 @@ class ABJ_404_Solution_RedirectLookupService {
      */
     public function getExistingRedirectForURL($url): array {
         return $this->findFirstCandidate($url, function($candidate) {
-            return $this->lookupRepository->getExistingRedirectForNormalizedUrl($candidate);
+            return $this->lookupRepository->getExistingRedirectForPage($candidate);
         });
     }
 
@@ -125,8 +125,8 @@ class ABJ_404_Solution_RedirectLookupService {
         if ($this->urlNormalization !== null) {
             return $this->urlNormalization;
         }
-        $pluginLogic = function_exists('abj_service_optional')
-            ? abj_service_optional('plugin_logic') : null;
+        $pluginLogic = class_exists('ABJ_404_Solution_ServiceLocator')
+            ? ABJ_404_Solution_ServiceLocator::optional('plugin_logic') : null;
         if (is_object($pluginLogic) && method_exists($pluginLogic, 'urlNormalization')) {
             $normalization = $pluginLogic->urlNormalization();
             if ($normalization instanceof ABJ_404_Solution_PluginLogicUrlNormalization) {

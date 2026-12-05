@@ -5,13 +5,14 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Wire-schema for ABJ_404_Solution_FeedbackTransport payloads.
+ * Wire schema for 404 Solution report payloads.
  *
  * This file is the contract between:
- *   - the PHP producer (FeedbackTransport::buildPayload), tested by
+ *   - the PHP producer (FeedbackPayloadBuilder::build), tested by
  *     FeedbackPayloadSchemaContractTest;
- *   - the JS producer of the uninstall AJAX form (uninstall-modal.js),
- *     which ships the user-facing extras the PHP builder folds in;
+ *   - the survey projector (SurveyProjector), which maps the shared
+ *     deactivation dialog's answers to the user-facing extras the PHP
+ *     builder folds in;
  *   - the reports server endpoint, which accepts these fields and stores
  *     them in typed columns or the environment JSON passthrough.
  *
@@ -93,7 +94,7 @@ return (function (): array {
         'php_version'     => ['type' => 'string'],
         'server_software' => [
             'type' => 'string',
-            'description' => 'Server software banner, with the Apache mod_status "Server at <host> Port <n>" footer stripped before transmit and capped to 100 chars. See FeedbackTransport::sanitizeServerSoftware().',
+            'description' => 'Server software banner, with the Apache mod_status "Server at <host> Port <n>" footer stripped before transmit and capped to 100 chars. See FeedbackRuntimeEnvironment::sanitizeServerSoftware().',
         ],
 
         // Resource limits. Every value is bytes (for size fields) or
@@ -188,7 +189,7 @@ return (function (): array {
         // existing `extras_json` field on the reports row), keyed by
         // a stable namespace so future probes can land here without
         // schema changes on either side. Producer-side detail:
-        // FeedbackTransport::environmentExtras().
+        // FeedbackEnvironmentExtras.
         'environment_extras' => [
             'type' => 'object',
             'key_type' => 'string',

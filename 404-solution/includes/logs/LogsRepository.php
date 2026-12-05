@@ -92,8 +92,8 @@ class ABJ_404_Solution_LogsRepository implements ABJ_404_Solution_LogsRepository
         $collationHelper = null,
         $noticeState = null
     ) {
-        $f = $functions !== null ? $functions : abj_service('functions');
-        $logger = $logging !== null ? $logging : abj_service('logging');
+        $f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $ec = $errorClassifier !== null ? $errorClassifier : $dbCore->errorClassifier();
         $ch = $collationHelper !== null ? $collationHelper : $dbCore->collationHelper();
         $ns = $noticeState !== null ? $noticeState : $dbCore->noticeState();
@@ -102,7 +102,7 @@ class ABJ_404_Solution_LogsRepository implements ABJ_404_Solution_LogsRepository
         } else {
             $this->rollup = new ABJ_404_Solution_LogsHitsRollupService($dbCore, $logger, $rebuildHealth);
         }
-        $this->lookups = new ABJ_404_Solution_LogsLookupRepository($dbCore);
+        $this->lookups = new ABJ_404_Solution_LogsLookupRepository($dbCore, $logger);
         $this->privacy = new ABJ_404_Solution_LogsPrivacyService($dbCore);
         $this->reads = new ABJ_404_Solution_LogsReadQueries($dbCore, $f, $logger);
         $this->hitsPopulator = new ABJ_404_Solution_LogsHitsDataPopulator($dbCore);
@@ -184,8 +184,19 @@ class ABJ_404_Solution_LogsRepository implements ABJ_404_Solution_LogsRepository
     // Log writes (delegated to LogsWriter)
     // =========================================================================
 
-    /** @inheritDoc */
+    /**
+     * Also the one place that decides whether a visit gets a row at all: a visit whose user agent is on the
+     * "Internal Process User Agents - Do Not Log" list leaves none, whichever step of the visit asked for it (see
+     * ABJ_404_Solution_RequestContext::$ignore_donotlog). The writer is reachable only through this repository, so
+     * every step that records a hit comes through here, and a step added later cannot write the row of a visit the
+     * admin put off the log.
+     *
+     * @inheritDoc
+     */
     function logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry $entry): void {
+        if (ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotlog) {
+            return;
+        }
         $this->writer->logRedirectHit($entry);
     }
 

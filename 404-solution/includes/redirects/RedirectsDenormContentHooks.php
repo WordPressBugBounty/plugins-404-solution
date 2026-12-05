@@ -83,8 +83,8 @@ class ABJ_404_Solution_RedirectsDenormContentHooks {
     private function maintenance() {
         if ($this->maintenance === null) {
             $this->maintenance = new ABJ_404_Solution_RedirectsDenormMaintenanceService(
-                abj_service('db_core'),
-                abj_service('logging')
+                ABJ_404_Solution_ServiceLocator::get('db_core'),
+                ABJ_404_Solution_ServiceLocator::get('logging')
             );
         }
         return $this->maintenance;

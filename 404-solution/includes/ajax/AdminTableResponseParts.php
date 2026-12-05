@@ -159,7 +159,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
                 }
                 $data = array_merge($data, self::$method($request, $context));
             }
-            $reader = abj_service_optional('admin_table_reader');
+            $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
             if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
                 // Degradation is request-scoped. Complete the envelope here so
                 // a later, independent part cannot restore full-list controls
@@ -183,7 +183,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
 
     /** Reset only the request-scoped reader; no database or repair work. */
     public static function beginRead(): void {
-        $reader = abj_service_optional('admin_table_reader');
+        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
         if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository) { $reader->begin(); }
     }
 
@@ -229,7 +229,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * @return array<string, mixed>
      */
     public static function readMetadata(array $context): array {
-        $reader = abj_service_optional('admin_table_reader');
+        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
         if (!$reader instanceof ABJ_404_Solution_AdminTableReadRepository) { return array(); }
         $repairEnqueued = ($reader->isDegraded() || $reader->hasPendingSorts())
             && ABJ_404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();

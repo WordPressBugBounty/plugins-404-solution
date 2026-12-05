@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -68,15 +70,15 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
     }
 
     /**
-     * Fold active counts into the pending snapshot and return its wire payload
-     * with a private token. Call completeHeartbeat() only after send success.
+     * Reserve a pending snapshot, or reuse the one a due check already opened.
+     * Replace it only when the caller observed the matching failed delivery.
      *
      * A fresh token is created even for an empty window, so a successful
      * zero-count heartbeat advances the persisted window start as well.
      *
      * @return array{payload: array{ajax_failure_counts: HeartbeatWirePayload}, token: int}
      */
-    public static function beginHeartbeat(): array {
+    public static function beginHeartbeat(?int $replaceToken = null): array {
         $snapshot = null;
         $decodeError = '';
         try {
@@ -84,9 +86,13 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             $initialStart = self::initialWindowStart($now);
             $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
                 'optionName' => self::OPTION_NAME,
-                'compute' => static function (?string $current) use (&$snapshot, &$decodeError, $now, $initialStart): ?string {
+                'compute' => static function (?string $current) use (&$snapshot, &$decodeError, $now, $initialStart, $replaceToken): ?string {
                     $state = self::decodeState($current, $now, $initialStart, $decodeError);
                     if ($state === null) {
+                        return null;
+                    }
+                    if ($state['pending_token'] > 0 && $state['pending_token'] !== $replaceToken) {
+                        $snapshot = self::wireSnapshot($state, $now);
                         return null;
                     }
                     $pendingCounts = ABJ_404_Solution_HeartbeatFailureCounts::merge(
@@ -97,14 +103,9 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                         $state['next_token'] ?? null, 0, 0));
                     $state['next_token'] = $token;
                     $state['pending_token'] = $token;
+                    unset($state['pending_report']);
                     self::markUpdated($state, $now);
-                    $snapshot = array(
-                        'payload' => array('ajax_failure_counts' =>
-                            ABJ_404_Solution_HeartbeatFailureCounts::toWire(
-                                $pendingCounts, $now,
-                                ABJ_404_Solution_ExactInteger::readOr($state['window_started_at'] ?? null, 0, 0))),
-                        'token' => $token,
-                    );
+                    $snapshot = self::wireSnapshot($state, $now);
                     return self::encodeState($state);
                 },
             ));
@@ -113,7 +114,10 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                     new UnexpectedValueException($decodeError));
                 return self::emptySnapshot($now);
             }
-            if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
+            if (in_array($result, [
+                ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
+                ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
+            ], true)) {
                 return is_array($snapshot) ? $snapshot : self::emptySnapshot($now);
             }
             self::logFailure('heartbeat snapshot unavailable', new RuntimeException(
@@ -123,6 +127,67 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             self::logFailure('heartbeat snapshot failed', $e);
             return self::emptySnapshot(self::now());
         }
+    }
+
+    /** @return array{token: int, report: array<mixed, mixed>}|null The frozen pending delivery. */
+    public static function pendingReport(): ?array {
+        $raw = ABJ_404_Solution_OptionRowCompareAndSwap::read(self::OPTION_NAME);
+        if ($raw === null) {
+            return null;
+        }
+        $error = '';
+        $state = self::decodeState($raw, 0, 0, $error);
+        if ($state === null) {
+            self::logFailure('could not read pending report', new UnexpectedValueException($error));
+            return null;
+        }
+        $report = $state['pending_report'] ?? null;
+        $token = $state['pending_token'] ?? null;
+        if (!is_int($token) || $token < 1 || !is_array($report)) {
+            return null;
+        }
+        return ['token' => $token, 'report' => $report];
+    }
+
+    /**
+     * Attach the frozen report to the reserved token and return the winning
+     * bytes if another due check built the same snapshot concurrently.
+     *
+     * @param array<string, mixed> $report
+     * @return array<string, mixed>|null
+     */
+    public static function rememberReport(int $token, array $report): ?array {
+        $chosen = null;
+        $error = '';
+        $now = self::now();
+        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update([
+            'optionName' => self::OPTION_NAME,
+            'compute' => static function (?string $current) use ($token, $report, $now, &$chosen, &$error): ?string {
+                $chosen = null;
+                $state = self::decodeState($current, $now, $now, $error);
+                if ($state === null || $state['pending_token'] !== $token) {
+                    return null;
+                }
+                if (is_array($state['pending_report'] ?? null)) {
+                    $chosen = $state['pending_report'];
+                    return null;
+                }
+                $state['pending_report'] = $report;
+                self::markUpdated($state, $now);
+                $encoded = self::encodeState($state);
+                if ($encoded !== null) {
+                    $chosen = $report;
+                }
+                return $encoded;
+            },
+        ]);
+        if ($error !== '') {
+            self::logFailure('could not attach pending report', new UnexpectedValueException($error));
+        }
+        return in_array($result, [
+            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
+            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
+        ], true) ? $chosen : null;
     }
 
     /**
@@ -149,6 +214,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                     }
                     $state['pending'] = ABJ_404_Solution_HeartbeatFailureCounts::empty();
                     $state['pending_token'] = 0;
+                    unset($state['pending_report']);
                     $state['window_started_at'] = $now;
                     self::markUpdated($state, $now);
                     return self::encodeState($state);
@@ -164,6 +230,20 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             self::logFailure('heartbeat completion failed', $e);
             return false;
         }
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     * @return array{payload: array{ajax_failure_counts: HeartbeatWirePayload}, token: int}
+     */
+    private static function wireSnapshot(array $state, int $now): array {
+        return [
+            'payload' => ['ajax_failure_counts' => ABJ_404_Solution_HeartbeatFailureCounts::toWire(
+                self::stateCounts($state, 'pending'), $now,
+                ABJ_404_Solution_ExactInteger::readOr($state['window_started_at'] ?? null, 0, 0)
+            )],
+            'token' => ABJ_404_Solution_ExactInteger::readOr($state['pending_token'] ?? null, 0, 0),
+        ];
     }
 
     /** @return array{payload: array{ajax_failure_counts: HeartbeatWirePayload}, token: int} */
@@ -317,7 +397,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
     }
 
     private static function now(): int {
-        $clockNow = ABJ_404_Solution_ExactInteger::read(abj_clock()->now(), 1);
+        $clockNow = ABJ_404_Solution_ExactInteger::read(ABJ_404_Solution_ServiceLocator::clock()->now(), 1);
         if ($clockNow === null) {
             throw new UnexpectedValueException('injected clock returned an invalid Unix timestamp');
         }
@@ -334,7 +414,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             abj404_logPhpFallback('heartbeat-failure-aggregate', $message);
             return;
         }
-        ABJ_404_Solution_PhpRuntimeCapabilityAdapter::writeErrorLog(
+        PhpRuntime::writeErrorLog(
             '404 Solution heartbeat-failure-aggregate: ' . $message);
     }
 }

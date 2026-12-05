@@ -11,7 +11,9 @@ require_once __DIR__ . '/DatabaseTransactionConnection.php';
 
 /**
  * Owns transaction lifecycle while DatabaseTransactionConnection owns the
- * physical native session. No operation in this class calls wpdb::query().
+ * session: every statement goes through that connection, which runs it with
+ * wpdb::query() and refuses to continue once wpdb has reconnected to another
+ * session mid-transaction.
  *
  * Grouped write statements (executeAsTransaction) are delegated to
  * ABJ_404_Solution_DatabaseStatementGroupTransaction; this class keeps the
@@ -42,7 +44,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
     /** @var ABJ_404_Solution_DatabaseTransactionConnection|null */
     private $connection;
 
-    /** @var wpdb|null The wpdb envelope paired with the captured native handle. */
+    /** @var wpdb|null The wpdb envelope the current connection runs on. */
     private $wpdbHandle;
 
     /** @var ABJ_404_Solution_DatabaseTransactionConnection|null */
@@ -86,7 +88,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         });
     }
 
-    /** True only when the captured native session currently has a caller transaction. */
+    /** True only when the database session currently has a caller transaction. */
     public function hasActiveTransaction(): bool {
         return $this->withConnectionScope(function ($connection): bool {
             return $connection->hasActiveTransaction();
@@ -111,7 +113,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
 
     /**
      * Run one callback in a new SERIALIZABLE transaction on the captured
-     * native session. The callback is never retried: it may have completion
+     * database session. The callback is never retried: it may have completion
      * effects. Cleanup precedes propagation and logging/classification.
      *
      * @template T
@@ -120,11 +122,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
      */
     public function runSerializableTransaction(callable $operation) {
         if ($this->serializableConnection !== null) {
-            throw $this->typedFailure(
+            $nested = $this->typedFailure(
                 ABJ_404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
                 'A SERIALIZABLE transaction is already owned by this executor.',
                 null
             );
+            throw $nested;
         }
 
         // Reset before binding/probing the session or entering the metadata
@@ -134,11 +137,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         return $this->withConnectionScope(function ($connection) use ($operation) {
             if ($connection->hasActiveTransaction()) {
                 $this->serializableState = self::SERIALIZABLE_STATE_AMBIENT_REFUSED;
-                throw $this->typedFailure(
+                $ambient = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
                     'A caller-owned transaction is already active; SERIALIZABLE work was not attempted.',
                     null
                 );
+                throw $ambient;
             }
             $wpdb = $this->requireWpdbHandle();
             $guarded = $this->metadataLockWaitGuard->runWithBoundedWait($wpdb, array(
@@ -149,11 +153,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             ));
             if ($guarded['status'] !== 'completed') {
                 $this->serializableState = self::SERIALIZABLE_STATE_SETUP_FAILED;
-                throw $this->typedFailure(
+                $unguarded = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                     $guarded['error'] !== '' ? $guarded['error'] : 'Could not establish a bounded metadata-lock timeout.',
                     $guarded['cause'] instanceof Throwable ? $guarded['cause'] : null
                 );
+                throw $unguarded;
             }
             return $guarded['value'];
         });
@@ -169,9 +174,9 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         $postCommitOperations = array();
         $this->postCommitOperations = array();
         try {
-            // SET TRANSACTION changes only the next transaction on this pinned
-            // session; keep the native handle fixed through the callback and
-            // commit so the DAO cannot be replayed on another connection.
+            // SET TRANSACTION changes only the next transaction on this
+            // session; the connection refuses every statement once wpdb has
+            // moved to another session, so the work cannot be replayed there.
             $connection->runSetupStatement('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
             $connection->runSetupStatement('START TRANSACTION');
             $this->serializableState = self::SERIALIZABLE_STATE_ACTIVE;
@@ -180,11 +185,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             $this->serializableState = self::SERIALIZABLE_STATE_COMMITTING;
             $commit = $connection->execute('COMMIT');
             if (!$commit['query_succeeded'] || $commit['last_error'] !== '') {
-                throw $this->typedFailure(
+                $commitRefused = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $commit['last_error'] !== '' ? $commit['last_error'] : 'Database refused COMMIT.',
                     $commit['cause'] instanceof Throwable ? $commit['cause'] : null
                 );
+                throw $commitRefused;
             }
             $this->serializableState = self::SERIALIZABLE_STATE_COMMITTED;
             $this->serializableConnection = null;
@@ -208,26 +214,28 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                 $this->serializableState = self::SERIALIZABLE_STATE_SETUP_FAILED;
             }
             $this->serializableConnection = null;
-            $message = $failure->getMessage();
+            $message = $this->databaseError($failure);
             if ($cleanupFailure !== null) {
-                $message .= '; transaction cleanup failed: ' . $cleanupFailure->getMessage();
+                $message .= '; transaction cleanup failed: ' . $this->databaseError($cleanupFailure);
             }
             try {
                 $connection->restoreLastError($message);
             } catch (Throwable $restoreFailure) {
                 $this->serializableState = self::SERIALIZABLE_STATE_CLEANUP_FAILED;
-                throw $this->typedFailure(
+                $unrestored = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
-                    $message . '; last_error restoration failed: ' . $restoreFailure->getMessage(),
+                    $message . '; last_error restoration failed: ' . $this->databaseError($restoreFailure),
                     $failure
                 );
+                throw $unrestored;
             }
             if ($cleanupFailure !== null) {
-                throw $this->typedFailure(
+                $uncleaned = $this->typedFailure(
                     ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $message,
                     $failure
                 );
+                throw $uncleaned;
             }
             throw $failure;
         }
@@ -265,18 +273,20 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         if ($failures === array()) {
             return;
         }
-        throw new ABJ_404_Solution_DatabaseMutationFailedException(
+        $summary = 'Transaction COMMITTED; post-commit completion failed: ' . implode('; ', array_map(static function (array $failure): string {
+            return '#' . $failure['index'] . ' ' . $failure['class'] . ' (code '
+                . $failure['code'] . '): ' . $failure['message'];
+        }, $failures));
+        $completionFailed = new ABJ_404_Solution_DatabaseMutationFailedException(
             ABJ_404_Solution_DatabaseMutationFailedException::POST_COMMIT_FAILED,
-            'Transaction COMMITTED; post-commit completion failed: ' . implode('; ', array_map(static function (array $failure): string {
-                return '#' . $failure['index'] . ' ' . $failure['class'] . ' (code '
-                    . $failure['code'] . '): ' . $failure['message'];
-            }, $failures)),
+            \esc_html($summary),
             $firstFailure,
             array(
                 'transaction_state' => self::SERIALIZABLE_STATE_COMMITTED,
                 'completion_failures' => $failures,
             )
         );
+        throw $completionFailed;
     }
 
     /**
@@ -294,9 +304,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
      * @return array{rows:array<int,mixed>,last_error:string,last_result:array<int,mixed>,rows_affected:int,insert_id:int}
      */
     private function executeSerializableMutationScoped(array $request): array {
-        // The DAO prepares against the wpdb envelope paired with this native
-        // session; the adapter removes core's placeholder escapes and executes
-        // without arbitrary query filters, reconnect or replay.
+        // The DAO prepares against the wpdb envelope this connection runs on;
+        // wpdb::query() then removes core's placeholder escapes as usual.
         $wpdb = $this->requireWpdbHandle();
         $prepared = $this->prepareMutation($wpdb, $request['sql'], $request['params']);
         if ($this->serializableConnection !== null) {
@@ -319,7 +328,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                     return $this->executeMutationOnConnection($connection, $prepared);
                 });
                 if (!is_array($value)) {
-                    throw $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'Serializable mutation returned an invalid result.', null);
+                    $invalid = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'Serializable mutation returned an invalid result.', null);
+                    throw $invalid;
                 }
                 return array(
                     'rows' => array_values($value['rows']),
@@ -335,7 +345,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                 if (!$retryable || $attempt >= $attempts) {
                     $refused = $failure instanceof ABJ_404_Solution_DatabaseMutationFailedException
                         ? $failure
-                        : $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $failure->getMessage(), $failure);
+                        : $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $this->databaseError($failure), $failure);
                     if ($this->serializableConnection === null) {
                         $this->reportRefusedMutation($refused, $request['description']);
                     }
@@ -347,30 +357,28 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         }
     }
 
+    /**
+     * wpdb reports a failed statement by its text only (last_error), so a
+     * deadlock (1213) or lock wait timeout (1205) is recognized by the
+     * server's wording, read raw, never from an escaped message.
+     */
     private function isRetryableSerializableFailure(Throwable $failure): bool {
-        $nativeCode = $this->nativeErrorCode($failure);
-        if ($nativeCode !== null) {
-            return in_array($nativeCode, array(1205, 1213), true);
-        }
-        return $this->core->errorClassifier()->isDeadlockOrLockTimeoutError($failure->getMessage());
+        return $this->core->errorClassifier()->isDeadlockOrLockTimeoutError($this->databaseError($failure));
     }
 
-    private function nativeErrorCode(Throwable $failure): ?int {
-        if ($failure instanceof PDOException && isset($failure->errorInfo[1])) {
-            $driverCode = ABJ_404_Solution_ExactInteger::read($failure->errorInfo[1], 1);
-            if ($driverCode !== null) {
-                return $driverCode;
+    /**
+     * The database's own text for a failure: the raw database_error a
+     * mutation failure carries beside its escaped message, or the message of
+     * any other Throwable.
+     */
+    private function databaseError(Throwable $failure): string {
+        if ($failure instanceof ABJ_404_Solution_DatabaseMutationFailedException) {
+            $context = $failure->getContext();
+            if (isset($context['database_error']) && is_string($context['database_error'])) {
+                return $context['database_error'];
             }
         }
-        $code = $failure->getCode();
-        if (is_int($code) && $code > 0) {
-            return $code;
-        }
-        $numericCode = ABJ_404_Solution_ExactInteger::read($code, 1);
-        if ($numericCode !== null) {
-            return $numericCode;
-        }
-        return $failure->getPrevious() instanceof Throwable ? $this->nativeErrorCode($failure->getPrevious()) : null;
+        return $failure->getMessage();
     }
 
     /**
@@ -380,11 +388,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
     private function executeMutationOnConnection(ABJ_404_Solution_DatabaseTransactionConnection $connection, string $statement): array {
         $result = $connection->execute($statement);
         if (!$result['query_succeeded'] || $result['last_error'] !== '') {
-            throw $this->typedFailure(
+            $refused = $this->typedFailure(
                 ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 $result['last_error'] !== '' ? $result['last_error'] : 'Database mutation failed.',
                 $result['cause'] instanceof Throwable ? $result['cause'] : null
             );
+            throw $refused;
         }
         return $result;
     }
@@ -405,19 +414,20 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
     }
 
     /**
-     * The native constructor validates a WordPress-compatible envelope by
-     * capability; PDO-backed adapters need not inherit the nominal wpdb class.
+     * The connection validates a WordPress-compatible envelope by capability;
+     * compatible drop-ins and adapters need not inherit the nominal wpdb class.
      *
      * @return wpdb WordPress-compatible envelope for the shared metadata guard.
      * @throws ABJ_404_Solution_DatabaseMutationFailedException
      */
     private function requireWpdbHandle(): object {
         if ($this->wpdbHandle === null || !is_object($this->wpdbHandle)) {
-            throw $this->typedFailure(
+            $unavailable = $this->typedFailure(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The pinned WordPress database envelope is unavailable.',
                 null
             );
+            throw $unavailable;
         }
         return $this->wpdbHandle;
     }
@@ -428,14 +438,15 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         }
         // Setup/probe and cleanup failures do not prove ownership. Never run
         // an infrastructure repair that could implicitly commit a caller's
-        // transaction while the native scope is unknown.
+        // transaction while the session's transaction scope is unknown.
         if ($refused->getFailureCode() !== ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
             || $this->serializableState !== self::SERIALIZABLE_STATE_ROLLED_BACK_STATEMENT) {
-            $this->logger->warn('Database setup or cleanup refusal for ' . $description . ': ' . $refused->getMessage());
+            $this->logger->warn('Database setup or cleanup refusal for ' . $description . ': ' . $this->databaseError($refused));
             return;
         }
-        if (!$this->core->errorClassifier()->classifyAndHandleInfrastructureError($refused->getMessage())) {
-            $this->logger->errorMessage('Error ' . $description . ': ' . $refused->getMessage());
+        $databaseError = $this->databaseError($refused);
+        if (!$this->core->errorClassifier()->classifyAndHandleInfrastructureError($databaseError)) {
+            $this->logger->errorMessage('Error ' . $description . ': ' . $databaseError);
         }
     }
 
@@ -461,7 +472,16 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         }
     }
 
-    private function typedFailure(string $code, string $message, ?Throwable $cause): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException($code, $message, $cause);
+    /**
+     * The message is escaped for output; the database's own text stays
+     * readable for classification and logs in the context's database_error.
+     */
+    private function typedFailure(string $code, string $databaseError, ?Throwable $cause): ABJ_404_Solution_DatabaseMutationFailedException {
+        return new ABJ_404_Solution_DatabaseMutationFailedException(
+            $code,
+            \esc_html($databaseError),
+            $cause,
+            array('database_error' => $databaseError)
+        );
     }
 }

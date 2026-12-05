@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
  *
  * Consumers: ABJ_404_Solution_SupportEvidenceExcerpt (the bounded support
  * payload), ABJ_404_Solution_DetachAbEvidence (verdicts read straight off the
- * journal), and ABJ_404_Solution_DeveloperLogMailer (the unbounded archive).
+ * journal).
  */
 final class ABJ_404_Solution_CheckpointJournalReader {
 
@@ -402,38 +402,6 @@ final class ABJ_404_Solution_CheckpointJournalReader {
             $directory . ABJ_404_Solution_CheckpointJournalWriter::ROTATED_FILE,
             $directory . ABJ_404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE,
         );
-    }
-
-    /**
-     * Existing journal files, for a channel that carries them WHOLE.
-     *
-     * The support excerpt is bounded by a byte budget and a ranking, and a
-     * budget decision must never again be the single point of loss for a
-     * session we only get once. The developer log archive has no such bound,
-     * so it carries both journals in full alongside the debug logs.
-     *
-     * @return array<int, string>
-     */
-    public static function supportArchivePaths(): array {
-        $directory = self::journalDirectory();
-        if ($directory === '') {
-            return array();
-        }
-        $paths = array();
-        foreach (array(ABJ_404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE,
-                ABJ_404_Solution_CheckpointJournalWriter::ROTATED_FILE) as $name) {
-            $path = $directory . $name;
-            $fileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
-            if ($fileResult['warning'] !== null) {
-                self::reportFailure('AJAX checkpoint archive path check warning: ' . $path
-                    . ' (' . $fileResult['warning'] . ')');
-                continue;
-            }
-            if ($fileResult['result']) {
-                $paths[] = $path;
-            }
-        }
-        return $paths;
     }
 
     /**

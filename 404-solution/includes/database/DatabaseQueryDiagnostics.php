@@ -103,8 +103,7 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
         $identity = ABJ_404_Solution_RequestFailureFrame::beginQuery(array(
             'sql_id' => $redactor->sqlIdForShape($redactor->redactSqlShape($query)),
             'timeout_seconds' => min(86400, $timeoutSeconds), 'state' => 'in_progress',
-            'deadline_mode' => preg_match('/\bSET\s+STATEMENT\s+max_statement_time\s*=/i', $query) === 1
-                ? 'applied_wrapper' : (stripos($query, 'MAX_EXECUTION_TIME') !== false ? 'requested_hint' : 'unwrapped')));
+            'deadline_mode' => ABJ_404_Solution_DatabaseQueryTimeoutManager::deadlineMode($query)));
         if ($identity !== null && ABJ_404_Solution_RequestFailureFrame::shouldCheckpointQuery()) {
             ABJ_404_Solution_SameSiteRequestCensus::checkpoint();
         }
@@ -121,7 +120,7 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
         // Later retries may have a different cause; the frame keeps the first.
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
         if ($error !== '') {
-            $taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy(abj_service('functions'));
+            $taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy(ABJ_404_Solution_ServiceLocator::get('functions'));
             $rejectedStatement = $taxonomy->schema()->isMalformedStatementError($error)
                 || $taxonomy->hostState()->classifySetStatementFailure($error);
             $result['timed_out'] = !$rejectedStatement && $taxonomy->connectivity()->isQueryTimeoutError($error);
@@ -160,14 +159,14 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
     /**
      * Attach the strongest DB-level timeout mode observed during the active
      * AJAX stage. MariaDB's persisted wrapper-rejection state is explicitly
-     * recorded as unwrapped because its MAX_EXECUTION_TIME comment is ignored.
+     * recorded as unwrapped because it ignores the MySQL timeout hint.
      */
     public function recordAjaxTimeoutMode(string $query): void {
         $mode = 'none';
         if (class_exists('ABJ_404_Solution_DatabaseRuntimeState')
                 && ABJ_404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported()) {
             $mode = 'unwrapped';
-        } else if (preg_match('/MAX_EXECUTION_TIME|max_statement_time/i', $query) === 1) {
+        } else if (ABJ_404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($query)) {
             $mode = 'wrapped';
         }
         if (class_exists('ABJ_404_Solution_AjaxStageDiagnostics')) {

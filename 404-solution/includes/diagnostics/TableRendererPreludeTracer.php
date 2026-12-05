@@ -208,7 +208,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         return array(
             'mode' => 'journal',
             'fields' => $fields,
-            'started_at' => function_exists('abj_clock') ? abj_clock()->nowFloat() : null,
+            'started_at' => class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null,
         );
     }
 
@@ -232,7 +232,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $this->write('table_prelude_hook_callback_end', array_merge($token['fields'], array(
             'status' => 'complete',
             'elapsed_ms' => $startedAt === null ? null
-                : max(0, (int)round((abj_clock()->nowFloat() - $startedAt) * 1000)),
+                : max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
         )));
         $this->callbackRecordCount++;
     }
@@ -250,7 +250,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $fields['locale'] = $this->locale;
         $fields['operation_id'] = $this->operationId($eventPrefix, $fields);
         $this->write($eventPrefix . '_start', $fields);
-        $startedAt = function_exists('abj_clock') ? abj_clock()->nowFloat() : null;
+        $startedAt = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
         try {
             $result = $work();
         } catch (Throwable $e) {
@@ -260,7 +260,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $this->write($eventPrefix . '_end', array_merge($fields, array(
             'status' => 'complete',
             'elapsed_ms' => $startedAt === null ? null
-                : max(0, (int)round((abj_clock()->nowFloat() - $startedAt) * 1000)),
+                : max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
         )));
         return $result;
     }

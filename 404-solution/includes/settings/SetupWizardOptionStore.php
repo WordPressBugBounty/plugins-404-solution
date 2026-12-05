@@ -28,7 +28,7 @@ class ABJ_404_Solution_SetupWizardOptionStore {
      * @return void
      */
     public static function markCompleteToday(): void {
-        update_option(self::OPTION_NAME, gmdate('Y-m-d', abj_clock()->now()));
+        update_option(self::OPTION_NAME, gmdate('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now()));
     }
 
     /**
@@ -37,7 +37,7 @@ class ABJ_404_Solution_SetupWizardOptionStore {
      * @return array<string,mixed>
      */
     public static function loadPluginOptions(): array {
-        $optionsRepository = abj_service('options_repository');
+        $optionsRepository = ABJ_404_Solution_ServiceLocator::get('options_repository');
         $options = $optionsRepository->getOptions();
         return is_array($options) ? $options : array();
     }

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -22,8 +24,10 @@ class ABJ_404_Solution_RunMaintenanceHandler implements ABJ_404_Solution_AdminAc
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $message = abj_service('redirects_retention_service')->deleteOldRedirectsCron();
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. This handler does not read it. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $message = ABJ_404_Solution_ServiceLocator::get('redirects_retention_service')->deleteOldRedirectsCron(null, true);
         return is_string($message) ? $message : '';
     }
 }

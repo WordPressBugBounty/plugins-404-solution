@@ -27,7 +27,7 @@
     }
 
     function pendingTooltips() {
-        return $('[data-abj404-pending-sort]');
+        return $('[data-abj-pending-sort]');
     }
 
     function responseData(result) {
@@ -53,7 +53,7 @@
         if (!sortData || typeof sortData !== 'object') {
             return;
         }
-        pendingTooltips().filter('[data-abj404-pending-sort="' + sortKey + '"]').each(function () {
+        pendingTooltips().filter('[data-abj-pending-sort="' + sortKey + '"]').each(function () {
             var $tooltip = $(this);
             var $body = $tooltip.find('.lefty-tooltiptext').first();
             if (!$body.length || sortData.ready === true) {
@@ -68,7 +68,7 @@
     function allVisiblePendingSortsReady(sorts) {
         var allReady = true;
         pendingTooltips().each(function () {
-            var sortKey = String($(this).attr('data-abj404-pending-sort') || '');
+            var sortKey = String($(this).attr('data-abj-pending-sort') || '');
             if (!sorts || !sorts[sortKey] || sorts[sortKey].ready !== true) {
                 allReady = false;
             }

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -43,9 +45,9 @@ interface ABJ_404_Solution_AdminActionHandlerInterface {
 
     /**
      * Whether this handler uses check_admin_referer() (true) or the lower-level
-     * wp_verify_nonce($_POST['<arg>'], ...) (false). Mirrors the pre-refactor
+     * wp_verify_nonce(<POST field arg>, ...) (false). Mirrors the pre-refactor
      * dispatch code exactly: only 'updateOptions' historically used
-     * wp_verify_nonce() directly against $_POST['nonce']; everything else used
+     * wp_verify_nonce() directly against the POST field 'nonce'; everything else used
      * check_admin_referer().
      *
      * @return bool
@@ -60,7 +62,10 @@ interface ABJ_404_Solution_AdminActionHandlerInterface {
      * @param string $sub    The current admin subpage (by reference; handler
      *                       may rewrite it, e.g. updateOptions sets it to
      *                       'abj404_options').
+     * @param RequestSource $post The POST source of the request whose nonce the dispatcher verified. A handler
+     *                       reads its form fields from this value and never calls RequestInput::post() itself,
+     *                       so a field is readable only after the nonce verified.
      * @return string Human-readable message to display, or '' for none.
      */
-    public function handle(string $action, string &$sub): string;
+    public function handle(string $action, string &$sub, RequestSource $post): string;
 }

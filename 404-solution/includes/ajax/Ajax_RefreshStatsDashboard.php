@@ -1,6 +1,5 @@
 <?php
 
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -15,37 +14,33 @@ class ABJ_404_Solution_Ajax_RefreshStatsDashboard {
 
     /** @return void */
     public function handle() {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-refresh-stats-dashboard')) {
-            return;
-        }
-
-        $requestReader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
         $statsRepository = ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
-        $abj404logic = abj_service('plugin_logic');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
 
-        $page = $requestReader->getPostOrGetSanitize('page', '');
-        $subpage = $requestReader->getPostOrGetSanitize('subpage', '');
-        $currentHash = $requestReader->getPostOrGetSanitize('currentHash', '');
-
+        // Nothing in the request body is read until the nonce and capability pass.
         $isPluginAdmin = false;
-        $context = array(
-            'action' => 'ajaxRefreshStatsDashboard',
-            'page' => $page,
-            'subpage' => $subpage,
-            'request_uri' => array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-        );
+        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('ajaxRefreshStatsDashboard', __CLASS__);
         $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_RefreshStatsDashboard::handle');
 
         try {
-            if (!ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 'abj404_refreshStatsDashboard',
                 $context,
                 'ajaxRefreshStatsDashboard'
-            )) {
+            );
+            if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
+            if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-refresh-stats-dashboard', $post)) {
+                return;
+            }
+
+            $currentHash = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'currentHash');
+            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array(
+                'page' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'page'),
+                'subpage' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage'),
+            ));
 
             if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('refresh_stats_dashboard', 30, 60)) {
                 ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX rate limit in ajaxRefreshStatsDashboard.', $context);
@@ -63,7 +58,7 @@ class ABJ_404_Solution_Ajax_RefreshStatsDashboard {
             $hasUpdate = (!$pending && $newHash !== '' && ($currentHash === '' || $newHash !== $currentHash));
 
             if ($state === 'pending') {
-                abj_service('stats_rollup')->armAuthenticatedAjaxContinuation();
+                ABJ_404_Solution_ServiceLocator::get('stats_rollup')->armAuthenticatedAjaxContinuation();
             }
 
             $response = array(

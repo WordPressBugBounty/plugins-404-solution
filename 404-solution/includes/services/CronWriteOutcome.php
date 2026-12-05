@@ -50,6 +50,9 @@ class ABJ_404_Solution_CronWriteOutcome {
     /** @var string */
     private $lastFailureDetail = '';
 
+    /** @var string|null Database error captured before verification reads. */
+    private $lastScheduleDatabaseError = null;
+
     /**
      * @param ABJ_404_Solution_Logging|null $logger
      * @param ABJ_404_Solution_ScheduledEventInspector $inspector
@@ -62,6 +65,10 @@ class ABJ_404_Solution_CronWriteOutcome {
     /** @return string */
     public function lastFailureDetail(): string {
         return $this->lastFailureDetail;
+    }
+
+    public function lastScheduleDatabaseError(): ?string {
+        return $this->lastScheduleDatabaseError;
     }
 
     /**
@@ -107,6 +114,7 @@ class ABJ_404_Solution_CronWriteOutcome {
                     . 'equivalent event for the hook',
             ));
         }
+        $dbError = $this->scheduleWriteDatabaseError();
         $inspectionFailure = '';
         try {
             $this->inspector->refreshCronStoreReads();
@@ -130,13 +138,13 @@ class ABJ_404_Solution_CronWriteOutcome {
             ));
         }
         $this->reportScheduleFailure(array(
-            'type' => 'single',
             'hook' => $hook,
             'recurrence' => null,
             'timestamp' => $timestamp,
             'args' => $args,
             'errorCode' => $this->wpErrorCode($writeResult) ?: 'cron_write_returned_false',
             'detail' => $this->writeFailureDetail($writeResult, 'wp_schedule_single_event') . $inspectionFailure,
+            'dbError' => $dbError,
             'now' => $now,
         ));
         return false;
@@ -156,6 +164,7 @@ class ABJ_404_Solution_CronWriteOutcome {
         $timestamp = $request['timestamp'];
         $now = $request['now'];
 
+        $dbError = $this->scheduleWriteDatabaseError();
         $inspectionFailure = '';
         try {
             $this->inspector->refreshCronStoreReads();
@@ -179,13 +188,13 @@ class ABJ_404_Solution_CronWriteOutcome {
             ));
         }
         $this->reportScheduleFailure(array(
-            'type' => 'recurring',
             'hook' => $hook,
             'recurrence' => $recurrence,
             'timestamp' => $timestamp,
             'args' => $args,
             'errorCode' => $this->wpErrorCode($writeResult) ?: 'cron_write_returned_false',
             'detail' => $this->writeFailureDetail($writeResult, 'wp_schedule_event') . $inspectionFailure,
+            'dbError' => $dbError,
             'now' => $now,
         ));
         return false;
@@ -319,19 +328,26 @@ class ABJ_404_Solution_CronWriteOutcome {
             . $error->getCode() . '): ' . $error->getMessage();
     }
 
+    /** wpdb clears this field when the verification query starts. */
+    private function scheduleWriteDatabaseError(): ?string {
+        global $wpdb;
+        $dbError = $wpdb->last_error ?? null;
+        return is_string($dbError) && $dbError !== '' ? $dbError : null;
+    }
+
     /**
      * Report a scheduling request that was genuinely not met, with everything
      * needed to tell a hosting problem from a plugin one: what was asked for,
      * when, against which clock, whether WP-Cron is even enabled on this site,
      * and whether the database said anything.
      *
-     * @param array{type: string, hook: string, recurrence: string|null, timestamp: int, args: array<int, mixed>, errorCode: string, detail: string, now: int} $failure
+     * @param array{hook: string, recurrence: string|null, timestamp: int, args: array<int, mixed>, errorCode: string, detail: string, dbError?: string|null, now: int} $failure
      * @return void
      */
     public function reportScheduleFailure(array $failure): void {
-        $type = $failure['type'];
         $hook = $failure['hook'];
         $recurrence = $failure['recurrence'];
+        $type = $recurrence === null ? 'single' : 'recurring';
         $timestamp = $failure['timestamp'];
         $args = $failure['args'];
         $errorCode = $failure['errorCode'];
@@ -341,10 +357,7 @@ class ABJ_404_Solution_CronWriteOutcome {
             $detail = 'cron primitive returned false without a WP_Error message';
         }
         $this->lastFailureDetail = $detail;
-        global $wpdb;
-        $dbError = isset($wpdb) && isset($wpdb->last_error) && is_string($wpdb->last_error) && $wpdb->last_error !== ''
-            ? $wpdb->last_error
-            : 'none';
+        $this->lastScheduleDatabaseError = $failure['dbError'] ?? null;
         $argsJson = json_encode($args);
         $argsText = is_string($argsJson) ? $argsJson : 'unencodable';
         $this->error(sprintf(
@@ -358,7 +371,7 @@ class ABJ_404_Solution_CronWriteOutcome {
             $now,
             $argsText,
             (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) ? 'yes' : 'no',
-            $dbError,
+            $this->lastScheduleDatabaseError ?? 'none',
             $errorCode,
             $detail
         ));
@@ -374,6 +387,7 @@ class ABJ_404_Solution_CronWriteOutcome {
      */
     private function reportAlreadySatisfied(array $outcome): bool {
         $this->lastFailureDetail = '';
+        $this->lastScheduleDatabaseError = null;
         $this->debug(sprintf(
             'WordPress reported the %s cron write for %s at timestamp %d as failed, but %s. '
                 . 'Treating as scheduled.',

@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -17,7 +20,7 @@ if (!defined('ABSPATH')) {
  * this file only defines the callbacks. The lazy Loader.php requires use
  * ABJ404_FILE so they resolve to the plugin root.
  */
-// allow-no-test-found: boot-time admin_init global callbacks wired via add_action in 404-solution.php; no same-named unit file. abj404_loadSomethingWhenWordPressIsReady is exercised in integration boot coverage.
+// allow-no-test-found: global callbacks registered by 404-solution.php, so they have no same-named unit file; exercised by LoaderLazyLoadTest (the registered admin_init callback, the integrity-cache refresh and the export dispatch) and PluginLanguageOverrideTest (the lazy textdomain loader)
 
 if (!function_exists('abj404_load_textdomain_if_needed')) {
 	/**
@@ -93,45 +96,36 @@ function abj404_loadSomethingWhenWordPressIsReady() {
 		return;
 	}
 
+	$ttl = defined('HOUR_IN_SECONDS') ? (12 * HOUR_IN_SECONDS) : 43200;
+	// When shared runtime loading fails, keep the missing-files notice cache current.
+	if (ABJ_404_Solution_SharedRuntime::get() === null) {
+		abj404_maybe_refresh_runtime_integrity_cache($ttl);
+		return;
+	}
+
 	$isAdminRequest = is_admin();
 	if ($isAdminRequest) {
 		abj404_load_textdomain_if_needed();
 	}
 
-	// make debugging easier on localhost etc
-	if ($isAdminRequest) {
-		$serverNameRaw = array_key_exists('SERVER_NAME', $_SERVER) ? $_SERVER['SERVER_NAME'] : (array_key_exists('HTTP_HOST', $_SERVER) ? $_SERVER['HTTP_HOST'] : '(not found)');
-		$serverName = is_scalar($serverNameRaw) ? (string)$serverNameRaw : '(not found)';
-		$whitelist = isset($GLOBALS['abj404_whitelist']) && is_array($GLOBALS['abj404_whitelist']) ? $GLOBALS['abj404_whitelist'] : array();
-		$serverNameIsInTheWhiteList = in_array($serverName, $whitelist);
-
-		// Keep localhost debug helper on admin screens only; frontend requests stay lean.
-		if ($serverNameIsInTheWhiteList && function_exists('wp_get_current_user')) {
-	    require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-		if (abj_service('admin_access_policy')->isPluginAdmin()) {
-			$GLOBALS['abj404_display_errors'] = true;
-		}
-	}
-	}
-
+	// The action only selects which later step runs (the export step verifies its own nonce): the query string
+	// wins, and a form post is read as an observation of the request.
+	$query = RequestInput::query();
 	$action = null;
 	if ($isAdminRequest) {
-		$actionGet = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'action'));
-		$actionPost = ABJ_404_Solution_RequestInputNormalizer::readText($_POST, array('name' => 'action'));
-		if ($actionGet !== '') {
-			$action = $actionGet;
-		} else if ($actionPost !== '') {
-			$action = $actionPost;
-		} else {
+		$action = $query->line('action');
+		if ($action === null || $action === '') {
+			$action = RequestInput::observe('action');
+		}
+		if ($action === '') {
 			$action = null;
 		}
 	}
-	if ($isAdminRequest && abj404_is_local_debug_host() && abj404_current_user_is_plugin_admin() && isset($_GET['abj404_set_sim_db_ms'])) {
-		$nonce = isset($_GET['_wpnonce']) && is_string($_GET['_wpnonce']) ? $_GET['_wpnonce'] : '';
+	if ($isAdminRequest && abj404_is_local_debug_host() && abj404_current_user_is_plugin_admin() && $query->has('abj404_set_sim_db_ms')) {
+		$nonce = $query->line('_wpnonce') ?? '';
 		$nonceOk = $nonce !== '' ? wp_verify_nonce($nonce, 'abj404_set_sim_db_ms') : false;
 		if ($nonceOk) {
-			$simMsRaw = $_GET['abj404_set_sim_db_ms'];
-			$newMs = max(0, min(5000, absint(is_scalar($simMsRaw) ? $simMsRaw : 0)));
+			$newMs = max(0, min(5000, $query->int('abj404_set_sim_db_ms') ?? 0));
 			update_option('abj404_simulated_db_latency_ms', $newMs, false);
 		}
 	}
@@ -142,12 +136,11 @@ function abj404_loadSomethingWhenWordPressIsReady() {
 	// The literal must stay in step with SettingsModeDeepLink::QUERY_ARG; it is
 	// spelled out here so the guard costs nothing on requests that do not
 	// carry it (the class is not loaded until it is).
-	if ($isAdminRequest && isset($_GET['abj404_show_advanced'])) {
+	if ($isAdminRequest && $query->has('abj404_show_advanced')) {
 		require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
 		ABJ_404_Solution_SettingsModeDeepLink::applyIfRequested();
 	}
 
-	$ttl = defined('HOUR_IN_SECONDS') ? (12 * HOUR_IN_SECONDS) : 43200;
 	abj404_maybe_refresh_runtime_integrity_cache($ttl);
 
 	if ($isAdminRequest && $action === 'exportRedirects' && abj404_current_user_is_plugin_admin()) {

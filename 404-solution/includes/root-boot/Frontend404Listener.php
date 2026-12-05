@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -50,7 +53,7 @@ function abj404_404listener() {
 
 		$updateSuggestEnabled = !empty($runtimeFlags['update_suggest_url']);
 		$cookieName404 = ABJ404_PP . '_STATUS_404';
-		$has404StatusCookie = (isset($_COOKIE[$cookieName404]) && $_COOKIE[$cookieName404] == 'true');
+		$has404StatusCookie = (RequestInput::cookie()->line($cookieName404) === 'true');
 
 		// Fast path: if none of the non-404 features are active, bail immediately.
 		if (!$updateSuggestEnabled && !$has404StatusCookie) {
@@ -62,8 +65,11 @@ function abj404_404listener() {
     	$cookieName = ABJ404_PP . '_REQUEST_URI_UPDATE_URL';
     	$queryParamName = ABJ404_PP . '_ref';
 
-    	$hasUpdateCookie = !empty($_COOKIE[$cookieName]);
-    	$hasUpdateParam = !empty($_GET[$queryParamName]);
+		// PHP has decoded the query string and cookies. Keep the URL's own escapes.
+    	$updateCookieValue = RequestInput::cookie()->literal($cookieName);
+    	$updateParamValue = RequestInput::query()->literal($queryParamName);
+    	$hasUpdateCookie = !empty($updateCookieValue);
+    	$hasUpdateParam = !empty($updateParamValue);
 
     	// Fast path: nothing pending from prior plugin-driven redirects.
     	if (!$hasUpdateCookie && !$hasUpdateParam && !$has404StatusCookie) {
@@ -84,21 +90,20 @@ function abj404_404listener() {
     	// Check cookie first, then query param fallback (for 301 redirects where cookies don't survive)
     	$originalURL = null;
     	if ($hasUpdateCookie) {
-    		$originalURL = $_COOKIE[$cookieName];
+    		$originalURL = (string)$updateCookieValue;
     	} elseif ($hasUpdateParam) {
-    		$refParam = $_GET[$queryParamName];
-    		$originalURL = urldecode(is_string($refParam) ? $refParam : '');
+			$originalURL = (string)$updateParamValue;
     	}
 
     	if ($originalURL !== null) {
-			// clear the cookie - sanitize before writing to $_REQUEST
-            $sanitizedOriginal = sanitize_text_field(is_string($originalURL) ? $originalURL : '');
-			$_REQUEST[ABJ404_PP . '_REQUEST_URI'] = $sanitizedOriginal;
-            $_REQUEST[ABJ404_PP . '_REQUEST_URI_UPDATE_URL'] = $sanitizedOriginal;
+			// clear the cookie, and hand the sanitized URL to the head callback as an argument
+            $sanitizedOriginal = wp_strip_all_tags($originalURL, true);
 			setcookie($cookieName, '', abj404_now() - 5, "/");
 
 			require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-			add_action('wp_head', 'ABJ_404_Solution_ShortCode::updateURLbarIfNecessary');
+			add_action('wp_head', static function () use ($sanitizedOriginal) {
+				ABJ_404_Solution_ShortCode::updateURLbarIfNecessary($sanitizedOriginal);
+			});
     	}
 		return;
     }
@@ -106,10 +111,8 @@ function abj404_404listener() {
 	// ignore admin screens and login requests on 404 processing path.
 	// $_SERVER['SCRIPT_NAME'] is not guaranteed (CLI, some test runners, some proxies).
 	// Use a direct script-name check to avoid invoking wp_login_url() filters.
-	$scriptNameRaw = $_SERVER['SCRIPT_NAME'] ?? '';
-	$scriptName = is_string($scriptNameRaw) ? $scriptNameRaw : '';
-	$requestUriRaw = $_SERVER['REQUEST_URI'] ?? '';
-	$requestUri = is_string($requestUriRaw) ? $requestUriRaw : '';
+	$scriptName = RequestInput::server()->literal('SCRIPT_NAME') ?? '';
+	$requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
 	$isLoginScreen = (
 		($scriptName !== '' && stripos($scriptName, 'wp-login.php') !== false) ||
 		($requestUri !== '' && stripos($requestUri, 'wp-login.php') !== false)

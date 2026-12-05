@@ -1,14 +1,8 @@
 <?php
-/**
- * Uninstall handler for 404 Solution plugin
- *
- * This file is triggered when the plugin is deleted via WordPress admin.
- * It handles cleanup of database tables, options, and cron jobs based on
- * user preferences saved from the uninstall modal.
- *
- * @package 404Solution
- * @since 2.36.11
- */
+/** Erase the data authorized for removal when WordPress deletes 404 Solution. */
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\OtherCopies;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\Uninstall;
 
 // Security: Ensure this file is called by WordPress during uninstall
 // WordPress core enforces the 'delete_plugins' capability in wp-admin/plugins.php
@@ -19,23 +13,25 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 
-// Additional security: Verify user has permission to delete plugins
-// Allow WP-CLI and other automated contexts where current_user_can() returns false
+// WordPress authorizes the admin delete. WP-CLI may run without a current user.
 if (!defined('WP_CLI') && !current_user_can('activate_plugins')) {
     exit;
 }
 
-// Read version from main plugin file header (single source of truth)
-if (!defined('ABJ404_VERSION')) {
-    $plugin_data = get_file_data(__DIR__ . '/404-solution.php', array('Version' => 'Version'));
-    define('ABJ404_VERSION', $plugin_data['Version']);
+// Installed copies share this data and may already have loaded our namespace.
+require_once __DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Uninstall/OtherCopies.php';
+if (OtherCopies::besides(__DIR__, ['404-solution.php'], ['404-solution'], 'either')) {
+    return;
 }
 
-// Load the standalone teardown and its minimal, explicitly loaded collaborators.
-require_once __DIR__ . '/includes/uninstall/Uninstaller.php';
+// Read version from main plugin file header (single source of truth)
+if (!defined('ABJ404_VERSION')) {
+    $abj404_header = get_file_data(__DIR__ . '/404-solution.php', array('Version' => 'Version'));
+    define('ABJ404_VERSION', $abj404_header['Version']);
+}
 
-// Removes the plugin from every site it may have run on, each with the
-// choices saved from the uninstall modal (see uninstallPlugin()).
-ABJ_404_Solution_Uninstaller::uninstallPlugin();
-
-// All done! WordPress will now delete the plugin files.
+require_once __DIR__ . '/includes/vendor-prefixed/autoload.php';
+require_once __DIR__ . '/includes/root-boot/Autoloader.php';
+require_once __DIR__ . '/includes/core/PhpErrorLogFallback.php';
+spl_autoload_register('abj404_autoloader');
+Uninstall::run(require __DIR__ . '/includes/runtime-config.php');

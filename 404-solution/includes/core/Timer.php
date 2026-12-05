@@ -27,7 +27,7 @@ class ABJ_404_Solution_Timer {
      */
     public function __construct(?callable $currentTime = null) {
         $this->currentTime = $currentTime ?: static function (): float {
-            return abj_clock()->nowFloat();
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         };
         $this->start();
     }

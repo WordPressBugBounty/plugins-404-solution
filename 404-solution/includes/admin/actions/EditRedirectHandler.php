@@ -1,11 +1,18 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
 /**
- * Handles the Edit Redirect form: $_POST['action']=='editRedirect'.
+ * Handles the Edit Redirect form: a POST whose own field `action` is 'editRedirect'.
+ *
+ * The form is identified by that field alone. The page's routed action also reads 'editRedirect' for the list
+ * tables' bulk "Edit Redirects" and "Create Redirect" buttons (field `abj404action`, nonce abj404_bulkProcess),
+ * which ask to SHOW this form and are not submits of it.
  *
  * Triggered by the admin's edit form on the Redirects and Captured-404 tabs.
  * Verifies the abj404editRedirect link nonce, then writes through to
@@ -50,23 +57,29 @@ class ABJ_404_Solution_EditRedirectHandler {
      * when wp_safe_redirect() can no longer fire).
      *
      * @param string $sub admin subpage tab key (by ref)
-     * @param string $action admin action verb (by ref)
+     * @param string $action admin action verb (by ref), as the admin page routed it; cleared on success
      * @return string
      */
     public function handle(&$sub, &$action): string {
-        if (!array_key_exists('action', $_POST) || $_POST['action'] != "editRedirect") {
+        if (RequestInput::method() !== 'POST') {
             return '';
         }
-        if (!is_admin() || !$this->parent->verifyLinkNonce('abj404editRedirect')) {
+        if (!is_admin()) {
+            return '';
+        }
+        // The form's fields are read only through the source of the request whose nonce verified, and only a
+        // request that submits this form is checked against its nonce.
+        $post = ABJ_404_Solution_AdminActionNonce::verifiedFormPost('editRedirect', 'abj404editRedirect');
+        if ($post === null) {
             return '';
         }
 
-        $message = $this->updateRedirectData();
+        $message = $this->updateRedirectData($post);
         if ($message != "") {
             return $message . __('Error: Unable to update redirect data.', '404-solution');
         }
 
-        $redirect = $this->buildPostEditRedirect();
+        $redirect = $this->buildPostEditRedirect($post);
 
         if (!headers_sent()) {
             $destination = admin_url($this->getMenuParentScript() . $redirect['redirect_url']);
@@ -88,17 +101,16 @@ class ABJ_404_Solution_EditRedirectHandler {
      * Public so the legacy PluginLogicAdminActions::updateRedirectData()
      * shim and existing tests can call it directly.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string
      */
-    public function updateRedirectData(): string {
+    public function updateRedirectData(RequestSource $post): string {
         try {
-            if (array_key_exists('query_mode', $_POST)) {
-                ABJ_404_Solution_QueryStringHelper::queryMode(wp_unslash($_POST['query_mode']));
-            }
+            $queryModeFields = $this->queryModeFields($post);
         } catch (InvalidArgumentException $e) {
             return esc_html($e->getMessage());
         }
-        $target = $this->resolveUpdateTarget();
+        $target = $this->resolveUpdateTarget($post);
         $message = $target['message'];
         $logger = $this->parent->getLogger();
         if ($message !== '') {
@@ -106,7 +118,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         }
 
         $statusTypeForValidation = ABJ404_STATUS_MANUAL;
-        if (isset($_POST['is_regex_url']) && $_POST['is_regex_url'] != '0') {
+        if (($post->line('is_regex_url') ?? '0') !== '0') {
             $statusTypeForValidation = ABJ404_STATUS_REGEX;
         }
         $sourceResolution = array(
@@ -125,7 +137,7 @@ class ABJ_404_Solution_EditRedirectHandler {
             $target['fromURL'] = $sourceResolution['url'];
         }
 
-        $typeAndDest = $this->resolver->getRedirectTypeAndDest(array(
+        $typeAndDest = $this->resolver->getRedirectTypeAndDest($post, array(
             'isRegex' => $statusTypeForValidation === ABJ404_STATUS_REGEX,
             'sourcePattern' => $target['fromURL'],
         ));
@@ -134,7 +146,7 @@ class ABJ_404_Solution_EditRedirectHandler {
             return $typeAndDestMessage;
         }
 
-        $context = $this->buildUpdateContext($typeAndDest, $statusTypeForValidation);
+        $context = $this->buildUpdateContext($post, $typeAndDest, $statusTypeForValidation);
         if (!$this->contextHasDestination($context)) {
             $message .= __('Error: Data not formatted properly.', '404-solution') . "<BR/>";
             $logger->errorMessage("Update redirect data issue. Type: " . esc_html((string)$context['tdType']) .
@@ -144,8 +156,9 @@ class ABJ_404_Solution_EditRedirectHandler {
 
         if ($target['fromURL'] != "") {
             return $message . $this->updateSingleRedirect(
+                $post,
                 $target['fromURL'],
-                $context,
+                $context + array('queryModeFields' => $queryModeFields),
                 $sourceResolution,
                 $originalFromURL
             );
@@ -161,41 +174,53 @@ class ABJ_404_Solution_EditRedirectHandler {
     }
 
     /**
+     * The query_mode the form submitted, as the repository update's field, or no field when the form sent none.
+     * A query_mode that is present but not a plain string is refused like any other unknown value.
+     *
+     * @return array{query_mode?: string|null}
+     * @throws InvalidArgumentException When the submitted value is not a known query mode.
+     */
+    private function queryModeFields(RequestSource $post): array {
+        if (!$post->has('query_mode')) {
+            return array();
+        }
+        return array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode($post->line('query_mode') ?? array()));
+    }
+
+    /**
      * @return array{fromURL: string, ids_multiple: array<int, int>, message: string}
      */
-    private function resolveUpdateTarget(): array {
+    private function resolveUpdateTarget(RequestSource $post): array {
         $message = "";
         $fromURL = "";
         $idsMultiple = array();
+        // The source URL is compared and stored as typed: the reader unslashes it and strips control characters only.
+        $url = $post->literal('url') ?? '';
+        $rawIds = $post->line('ids_multiple') ?? '';
+        // A submitted field that is not a plain string (an array) is malformed, not absent.
+        $idsMalformed = $rawIds === '' && $post->has('ids_multiple') && $post->line('ids_multiple') === null;
 
-        if (
-            (!array_key_exists('url', $_POST) || $_POST['url'] == "") &&
-            (array_key_exists('ids_multiple', $_POST) && $_POST['ids_multiple'] != "")) {
-            $rawIds = $_POST['ids_multiple'];
-            if (is_string($rawIds)) {
-                $requestedCount = substr_count($rawIds, ',') + 1;
-                if ($requestedCount > ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS) {
-                    $message .= sprintf(
-                        /* translators: 1: number of redirects selected. 2: maximum allowed. */
-                        __('You selected %1$s redirects. At most %2$s can be edited at once, so nothing was changed. Please select fewer and try again.', '404-solution'),
-                        number_format_i18n($requestedCount),
-                        number_format_i18n(ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS)
-                    ) . "<BR/>";
-                } else {
-                    $idsMultiple = array_values(array_filter(array_map(
-                        static fn(string $value): int => ABJ_404_Solution_ExactInteger::readOr($value, 1, 0),
-                        explode(',', $rawIds)
-                    ), static fn(int $value): bool => $value > 0));
-                }
+        if ($url === '' && ($rawIds !== '' || $idsMalformed)) {
+            $requestedCount = substr_count($rawIds, ',') + 1;
+            if ($requestedCount > ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS) {
+                $message .= sprintf(
+                    /* translators: 1: number of redirects selected. 2: maximum allowed. */
+                    __('You selected %1$s redirects. At most %2$s can be edited at once, so nothing was changed. Please select fewer and try again.', '404-solution'),
+                    number_format_i18n($requestedCount),
+                    number_format_i18n(ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS)
+                ) . "<BR/>";
+            } else {
+                $idsMultiple = array_values(array_filter(array_map(
+                    static fn(string $value): int => ABJ_404_Solution_ExactInteger::readOr($value, 1, 0),
+                    explode(',', $rawIds)
+                ), static fn(int $value): bool => $value > 0));
             }
             if (empty($idsMultiple) && $message === '') {
                 $message .= __('Error: Data not formatted properly.', '404-solution') . "<BR/>";
             }
 
-        } else if (array_key_exists('url', $_POST) && $_POST['url'] != "" &&
-            (!array_key_exists('ids_multiple', $_POST) || $_POST['ids_multiple'] == "")) {
-
-            $fromURL = stripslashes((string)$_POST['url']);
+        } else if ($url !== '' && $rawIds === '') {
+            $fromURL = $url;
         } else {
             $message .= __('Error: URL is a required field.', '404-solution') . "<BR/>";
         }
@@ -207,14 +232,14 @@ class ABJ_404_Solution_EditRedirectHandler {
      * @param array<string, mixed> $typeAndDest
      * @return array{tdTypeRaw: string, tdType: int, tdDest: string, code: string, statusType: int, startTs: int|null, endTs: int|null}
      */
-    private function buildUpdateContext(array $typeAndDest, int $statusType): array {
+    private function buildUpdateContext(RequestSource $post, array $typeAndDest, int $statusType): array {
         $tdTypeRaw = is_scalar($typeAndDest['type']) ? (string)$typeAndDest['type'] : '';
         $tdType = ($tdTypeRaw !== '') ? (int)$tdTypeRaw : -1;
         $tdDest = is_scalar($typeAndDest['dest']) ? (string)$typeAndDest['dest'] : '';
-        $code = isset($_POST['code']) && is_string($_POST['code']) ? $_POST['code'] : '';
+        $code = $post->line('code') ?? '';
 
-        $startDateRaw = isset($_POST['redirect_start_date']) && is_string($_POST['redirect_start_date']) ? trim($_POST['redirect_start_date']) : '';
-        $endDateRaw = isset($_POST['redirect_end_date']) && is_string($_POST['redirect_end_date']) ? trim($_POST['redirect_end_date']) : '';
+        $startDateRaw = trim($post->line('redirect_start_date') ?? '');
+        $endDateRaw = trim($post->line('redirect_end_date') ?? '');
         $startTs = ABJ_404_Solution_RedirectScheduleTimezone::toEpoch($startDateRaw, '00:00:00');
         $endTs = ABJ_404_Solution_RedirectScheduleTimezone::toEpoch($endDateRaw, '23:59:59');
 
@@ -233,27 +258,27 @@ class ABJ_404_Solution_EditRedirectHandler {
      * @param array{tdTypeRaw: string, tdType: int, tdDest: string, code: string, statusType: int, startTs: int|null, endTs: int|null} $context
      */
     private function contextHasDestination(array $context): bool {
-        $isGoneCode = $context['code'] === '410' || $context['code'] === '451';
+        $isGoneCode = ABJ_404_Solution_RedirectCodePolicy::isTerminal($context['code']);
         return $context['tdTypeRaw'] !== '' && ($context['tdDest'] !== "" || $isGoneCode);
     }
 
     /**
-     * @param array{tdTypeRaw: string, tdType: int, tdDest: string, code: string, statusType: int, startTs: int|null, endTs: int|null} $context
+     * @param array{tdTypeRaw: string, tdType: int, tdDest: string, code: string, statusType: int, startTs: int|null, endTs: int|null, queryModeFields: array{query_mode?: string|null}} $context
      * @param array{statusType: int, url: string, autoPromoted: bool, urlRewritten: bool} $sourceResolution
      */
     private function updateSingleRedirect(
+        RequestSource $post,
         string $fromURL,
         array $context,
         array $sourceResolution,
         string $originalFromURL
     ): string {
         $redirectsRepo = $this->parent->getRedirectsRepo();
-        $id = ABJ_404_Solution_ExactInteger::readOr($_POST['id'] ?? null, 1, 0);
+        $id = ABJ_404_Solution_ExactInteger::readOr($post->line('id'), 1, 0);
         if ($id === 0) {
             return __('Error: Data not formatted properly.', '404-solution') . "<BR/>";
         }
-        $updateError = $redirectsRepo->updateRedirect(ABJ_404_Solution_RedirectUpdate::fromArray((array_key_exists('query_mode', $_POST)
-            ? array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode(wp_unslash($_POST['query_mode']))) : array()) + array(
+        $updateError = $redirectsRepo->updateRedirect(ABJ_404_Solution_RedirectUpdate::fromArray($context['queryModeFields'] + array(
             'id' => $id,
             'type' => $context['tdType'],
             'fromUrl' => (string)$fromURL,
@@ -277,9 +302,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         }
 
         if ($id > 0) {
-            $submitted = ABJ_404_Solution_SubmittedRedirectConditions::fromRawConditions(
-                (isset($_POST['conditions']) && is_array($_POST['conditions'])) ? $_POST['conditions'] : []
-            );
+            $submitted = ABJ_404_Solution_SubmittedRedirectConditions::fromRequest($post);
             $conditionsError = $redirectsRepo->saveRedirectConditions($id, $submitted->conditions());
             if ($conditionsError !== '') {
                 return $this->formatSaveConditionsError($conditionsError) . "<BR/>";
@@ -358,6 +381,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         }
 
         return sprintf(
+            /* translators: %s: the error code the redirects repository returned. */
             __('Error: Unable to update redirect data. Repository result: %s', '404-solution'),
             esc_html($errorCode)
         );
@@ -369,6 +393,7 @@ class ABJ_404_Solution_EditRedirectHandler {
      */
     private function formatSaveConditionsError(string $errorMessage): string {
         return sprintf(
+            /* translators: %s: the error message the redirects repository returned. */
             __('Error: Unable to save redirect conditions. Repository result: %s', '404-solution'),
             esc_html($errorMessage)
         );
@@ -380,36 +405,44 @@ class ABJ_404_Solution_EditRedirectHandler {
      *
      * @return array{source_page: string, redirect_url: string}
      */
-    private function buildPostEditRedirect(): array {
+    private function buildPostEditRedirect(RequestSource $post): array {
         // Through RedirectEditRequest's list, not a second copy of it: the read
         // side answers the same question for the back link and the hidden
         // inputs, and two lists of "which subpage is valid" drift apart.
-        $source_page = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('source_page');
+        $source_page = $this->postedOrQueried($post, 'source_page');
         if (!ABJ_404_Solution_RedirectEditRequest::isListSubpage($source_page)) {
             $source_page = ABJ_404_Solution_RedirectEditRequest::DEFAULT_SUBPAGE;
         }
 
         $redirect_url = "?page=" . ABJ404_PP . "&subpage=" . $source_page . "&updated=1";
 
-        $source_filter = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('source_filter', '');
+        $source_filter = $this->postedOrQueried($post, 'source_filter');
         if ($source_filter !== '' && $source_filter !== '0') {
             $redirect_url .= "&filter=" . urlencode($source_filter);
         }
 
-        $source_orderby = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('source_orderby', '');
-        $source_order = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('source_order', '');
+        $source_orderby = $this->postedOrQueried($post, 'source_orderby');
+        $source_order = $this->postedOrQueried($post, 'source_order');
         if ($source_orderby !== '' && $source_order !== ''
                 && !($source_orderby === "url" && $source_order === "ASC")) {
             $redirect_url .= "&orderby=" . urlencode($source_orderby);
             $redirect_url .= "&order=" . urlencode($source_order);
         }
 
-        $source_paged = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('source_paged', '');
+        $source_paged = $this->postedOrQueried($post, 'source_paged');
         if ($source_paged !== '' && (int)$source_paged > 1) {
             $redirect_url .= "&paged=" . urlencode($source_paged);
         }
 
         return array('source_page' => $source_page, 'redirect_url' => $redirect_url);
+    }
+
+    /**
+     * A field the edit form carries over from the list page it was opened from: the posted value, else the one
+     * on the query string, else ''.
+     */
+    private function postedOrQueried(RequestSource $post, string $name): string {
+        return $post->line($name) ?? RequestInput::query()->line($name) ?? '';
     }
 
     /**
@@ -419,7 +452,7 @@ class ABJ_404_Solution_EditRedirectHandler {
      * @return string
      */
     private function getMenuParentScript(): string {
-        $options = abj_service('options_repository')->getOptions(true);
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
         return ABJ_404_Solution_AdminPageUrlBuilder::pageFile(is_array($options) ? $options : array());
     }
 

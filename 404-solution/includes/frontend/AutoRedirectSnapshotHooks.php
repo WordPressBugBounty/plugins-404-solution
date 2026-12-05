@@ -20,7 +20,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotHooks {
 
     /** Register before/after hooks for terms and hierarchical posts. */
     public static function init(): void {
-        $me = new self(abj_service('auto_redirect_snapshot_service'));
+        $me = new self(ABJ_404_Solution_ServiceLocator::get('auto_redirect_snapshot_service'));
         add_action('edit_terms', array($me, 'onEditTerms'), 10, 2);
         add_action('edited_term', array($me, 'onEditedTerm'), 10, 3);
         add_action('pre_post_update', array($me, 'onPrePostUpdate'), 10, 3);
@@ -91,7 +91,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotHooks {
     }
 
     private function logFailure(string $callback, \Throwable $e): void {
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $message = __CLASS__ . '/' . $callback . ' failed: ' . get_class($e) . ': ' . $e->getMessage();
         if (function_exists('abj404_logCallbackFailure')) {
             abj404_logCallbackFailure($logger, $message, $e);

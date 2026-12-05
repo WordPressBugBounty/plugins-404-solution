@@ -56,7 +56,7 @@ final class ABJ_404_Solution_NextNetworkSite {
         // a site as drained that was never switched into.
         if ($siteId <= 0) {
             throw new InvalidArgumentException(
-                'A network site id must be positive; got ' . $siteId . '.'
+                'A network site id must be positive; got ' . \esc_html((string)$siteId) . '.'
             );
         }
         return new self(self::STATE_FOUND, $siteId, '');

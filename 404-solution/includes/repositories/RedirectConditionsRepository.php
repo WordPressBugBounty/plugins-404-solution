@@ -27,7 +27,7 @@ class ABJ_404_Solution_RedirectConditionsRepository {
      */
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logging = null) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->readiness = new ABJ_404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
@@ -172,8 +172,10 @@ class ABJ_404_Solution_RedirectConditionsRepository {
 
         global $wpdb;
         $statements = array();
+        // The table is the plugin's own name (lowercased prefix, resolved above): an identifier cannot be a bound
+        // placeholder, so it fronts each statement and only the row values go through prepare().
         // DAO-bypass-approved: $wpdb->prepare is read-only string formatting; the built statements execute together through dbCore->executeAsTransaction().
-        $statements[] = $wpdb->prepare("DELETE FROM `{$table}` WHERE redirect_id = %d", $redirectId);
+        $statements[] = 'DELETE FROM `' . $table . '` WHERE ' . $wpdb->prepare('redirect_id = %d', $redirectId);
 
         foreach ($conditions as $index => $cond) {
             $normalized = $this->normalizeConditionForInsert($cond, $index);
@@ -182,9 +184,8 @@ class ABJ_404_Solution_RedirectConditionsRepository {
             }
 
             // DAO-bypass-approved: $wpdb->prepare is read-only string formatting; the built statements execute together through dbCore->executeAsTransaction().
-            $statements[] = $wpdb->prepare(
-                "INSERT INTO `{$table}` (`redirect_id`, `logic`, `condition_type`, `operator`, `value`, `sort_order`)
-                 VALUES (%d, %s, %s, %s, %s, %d)",
+            $values = $wpdb->prepare(
+                '(%d, %s, %s, %s, %s, %d)',
                 $redirectId,
                 $normalized['logic'],
                 $normalized['type'],
@@ -192,6 +193,8 @@ class ABJ_404_Solution_RedirectConditionsRepository {
                 $normalized['value'],
                 $normalized['sort_order']
             );
+            $statements[] = 'INSERT INTO `' . $table . '` (`redirect_id`, `logic`, `condition_type`, `operator`, `value`, `sort_order`) VALUES '
+                . $values;
         }
 
         try {
@@ -207,10 +210,53 @@ class ABJ_404_Solution_RedirectConditionsRepository {
 
         // Conditions decide who this redirect answers, so the cached response
         // for its source is stale.
-        $lookup = new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, abj_service('functions'));
+        $lookup = new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, ABJ_404_Solution_ServiceLocator::get('functions'));
         ABJ_404_Solution_RedirectPageCachePurge::queueRead($lookup->readRedirectsByIDs(array($redirectId)));
 
         return '';
+    }
+
+    /**
+     * Delete every condition row whose redirect no longer exists.
+     *
+     * A condition belongs to exactly one redirect and means nothing without it, but the table has no foreign key,
+     * so every code path that deletes redirect rows calls this once afterwards. One sweep for all of them, rather than a delete keyed by id at each, is deliberate: the sites
+     * that delete by status or by URL never hold the list of ids they removed, and a sweep also clears rows orphaned
+     * by an earlier plugin version. Without it a database that hands out the same auto-increment id again after a
+     * restart (MySQL before 8.0 recounts from the highest id still in the table) gives the next redirect created a
+     * stranger's conditions.
+     *
+     * The sweep reads only the redirects that exist now, so it is safe to run after an uncertain delete: it removes
+     * what is orphaned at this moment and nothing else.
+     *
+     * It removes the orphans in LIMIT-bounded statements, because it runs inside admin requests and cron and a
+     * bulk delete (or an old plugin version) can orphan every row of a large table at once; one DELETE over all of
+     * them would hold its locks until it finished and could be killed half way by a host's statement limit. It
+     * repeats until a statement removes fewer rows than its limit, which proves the table is clean. The pace (batch
+     * size, shrinking after a slow statement, the time and statement budget) is ABJ_404_Solution_BoundedWriteSweep's;
+     * a sweep that ends on its budget is success, because what it left is removed by the next sweep, which every
+     * redirect deletion, the daily maintenance and the upgrade each run.
+     *
+     * A failure is logged and returned, never thrown, because the redirect deletion it follows has already committed
+     * and the next sweep removes whatever this one missed.
+     *
+     * @return string Error message on failure ('' on success, and when the conditions table does not exist yet).
+     */
+    public function deleteOrphanedConditions(): string {
+        if ($this->readiness->isKnownAbsent('{wp_abj404_redirect_conditions}')) {
+            return '';
+        }
+
+        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $drained = $sweep->drain(
+            'DELETE FROM {wp_abj404_redirect_conditions} WHERE NOT EXISTS (SELECT 1 FROM {wp_abj404_redirects} r WHERE r.id = {wp_abj404_redirect_conditions}.redirect_id) ORDER BY id LIMIT %d',
+            array(),
+            'orphaned redirect conditions cleanup'
+        );
+        if ($drained['error'] !== '') {
+            $this->logger->warn('deleteOrphanedConditions: ' . $drained['error']);
+        }
+        return $drained['error'];
     }
 
     /**

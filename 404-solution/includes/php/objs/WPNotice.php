@@ -26,7 +26,7 @@ class ABJ_404_Solution_WPNotice {
     public function __construct($type, $message) {
     	$this->type = self::INFO;
     	
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $typeStr = is_string($type) ? $type : (is_scalar($type) ? (string)$type : '');
         $VALID_TYPES = array(self::ERROR, self::WARNING, self::SUCCESS, self::INFO);
         if (!in_array($typeStr, $VALID_TYPES)) {
@@ -39,8 +39,9 @@ class ABJ_404_Solution_WPNotice {
             } else if ($f->strtolower($typeStr) == 'error') {
                 $typeStr = self::ERROR;
             } else {
-                throw new Exception("Invalid type passed to constructor (" . esc_html($typeStr) . "). Expected: " .
+                $failure = new Exception("Invalid type passed to constructor (" . esc_html($typeStr) . "). Expected: " .
                     (string)json_encode($VALID_TYPES));
+                throw $failure;
             }
         }
         

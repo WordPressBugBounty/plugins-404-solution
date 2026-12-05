@@ -1,13 +1,14 @@
 <?php
-// allow-no-test-found: covered by tests/UninstallDiagnosticsEntryPointTest.php public uninstall modal/email entry points
+// allow-no-test-found: covered by tests/UninstallDiagnosticsEntryPointTest.php the uninstall modal entry point
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
 /**
- * Reads uninstall feedback statistics for redirects, captured hits, logs,
- * and debug-file size.
+ * Read the active redirect count for the uninstall modal.
  */
 class ABJ_404_Solution_UninstallStatisticsReader {
 
@@ -15,111 +16,25 @@ class ABJ_404_Solution_UninstallStatisticsReader {
      * @return int Number of active non-trashed redirects, or 0 if unavailable.
      */
     public function getRedirectCount(): int {
-        global $wpdb;
-
-        $tableName = $this->redirectsTableName();
-
-        // DAO-bypass-approved: Diagnostic table-existence probe for redirect-count display
-        $tableExists = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $wpdb->prepare("SHOW TABLES LIKE %s", $tableName)) === $tableName;
-        if (!$tableExists) {
+        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        if ($runtime === null) {
             return 0;
         }
 
-        // DAO-bypass-approved: Diagnostic count for uninstall-modal preview
-        $count = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SELECT COUNT(*) FROM $tableName WHERE status != " . ABJ404_STATUS_TRASH);
-        return $count ? intval($count) : 0;
-    }
-
-    /**
-     * @return array{
-     *     redirects: array{all:int,manual:int,auto:int,regex:int,trash:int},
-     *     captured: array{all:int,captured:int,ignored:int,later:int,trash:int},
-     *     log_count: int|null,
-     *     log_table_size_mb: int|float|null,
-     *     debug_file_size_mb: int|float,
-     *     _errors?: list<string>
-     * }
-     */
-    public function getPluginStatistics(): array {
-        $stats = array(
-            'redirects' => array('all' => 0, 'manual' => 0, 'auto' => 0, 'regex' => 0, 'trash' => 0),
-            'captured' => array('all' => 0, 'captured' => 0, 'ignored' => 0, 'later' => 0, 'trash' => 0),
-            'log_count' => 0,
-            'log_table_size_mb' => 0,
-            'debug_file_size_mb' => 0,
-        );
-
-        if (!class_exists('ABJ_404_Solution_DataAccess')) {
-            return $stats;
-        }
-
-        global $wpdb;
-        if (!isset($wpdb) || !method_exists($wpdb, 'get_results')) {
-            return $stats;
-        }
-
+        $database = $runtime->database();
+        $tableName = $this->redirectsTableName();
         try {
-            $viewRead = abj_service('view_read_service');
-
-            $redirectCounts = $viewRead->getRedirectStatusCounts(true);
-            if (is_array($redirectCounts)) {
-                $stats['redirects'] = array(
-                    'all' => self::intValue($redirectCounts, 'all'),
-                    'manual' => self::intValue($redirectCounts, 'manual'),
-                    'auto' => self::intValue($redirectCounts, 'auto'),
-                    'regex' => self::intValue($redirectCounts, 'regex'),
-                    'trash' => self::intValue($redirectCounts, 'trash'),
-                );
+            $probe = "SHOW TABLES LIKE '" . esc_sql($tableName) . "'";
+            if ($database->value('uninstall.redirectsTable', $probe) !== $tableName) {
+                return 0;
             }
-
-            $capturedCounts = $viewRead->getCapturedStatusCounts(true);
-            if (is_array($capturedCounts)) {
-                $stats['captured'] = array(
-                    'all' => self::intValue($capturedCounts, 'all'),
-                    'captured' => self::intValue($capturedCounts, 'captured'),
-                    'ignored' => self::intValue($capturedCounts, 'ignored'),
-                    'later' => self::intValue($capturedCounts, 'later'),
-                    'trash' => self::intValue($capturedCounts, 'trash'),
-                );
-            }
-
-            // Both readers answer -1 when their query failed or timed out:
-            // that is an unknown value (null), never a count or a size.
-            $logCount = (int)$viewRead->getLogsCount(0);
-            $stats['log_count'] = $logCount >= 0 ? $logCount : null;
-            if ($logCount < 0) {
-                $stats['_errors'][] = 'getLogsCount: the log count could not be determined';
-            }
-
-            $logTableSizeBytes = (int)$viewRead->getLogDiskUsage();
-            if ($logTableSizeBytes > 0) {
-                $stats['log_table_size_mb'] = round($logTableSizeBytes / (1024 * 1024), 2);
-            } elseif ($logTableSizeBytes < 0) {
-                $stats['log_table_size_mb'] = null;
-                $stats['_errors'][] = 'getLogDiskUsage: the log table size could not be determined';
-            }
-
-            if (class_exists('ABJ_404_Solution_Logging')) {
-                $logger = abj_service('logging');
-                $debugFilePath = $logger->getDebugFilePath();
-                if (file_exists($debugFilePath)) {
-                    $debugFileSize = filesize($debugFilePath);
-                    $stats['debug_file_size_mb'] = round($debugFileSize / (1024 * 1024), 2);
-                }
-            }
-        } catch (\Throwable $e) {
-            $stats['_errors'][] = 'getDebugFileSize: ' . $e->getMessage();
+            $count = $database->value('uninstall.redirectCount',
+                "SELECT COUNT(*) FROM `$tableName` WHERE status != " . ABJ404_STATUS_TRASH);
+            return (int) $count;
+        } catch (DatabaseError $error) {
+            abj404_logPhpFallback('uninstall-redirect-count', $error->getMessage());
+            return 0;
         }
-
-        return $stats;
-    }
-
-    /**
-     * @param array<string, mixed> $values
-     * @return int
-     */
-    private static function intValue(array $values, string $key): int {
-        return ABJ_404_Solution_ExactInteger::readOr($values[$key] ?? null, 0, 0);
     }
 
     /**

@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -75,8 +77,7 @@ class ABJ_404_Solution_RedirectAddModalPresenter {
      *   also leaves the modal closed.
      */
     private function prefilledUrl(): string {
-        $raw = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_GET, array('name' => 'abj404_add_url'));
+        $raw = RequestInput::query()->text('abj404_add_url') ?? '';
         if ($raw === '') {
             return '';
         }

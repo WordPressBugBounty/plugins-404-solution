@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -69,8 +71,9 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $link = wp_nonce_url($url, "abj404addRedirect");
 
         $urlPlaceholder = parse_url(get_home_url(), PHP_URL_PATH) . "/example";
-        if (isset($_POST['url']) && $_POST['url'] != '') {
-            $postedURL = esc_url(ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($_POST['url']));
+        $postedUrlValue = RequestInput::observe('url');
+        if ($postedUrlValue !== null && $postedUrlValue !== '') {
+            $postedURL = esc_url($postedUrlValue);
         } else {
             $postedURL = $urlPlaceholder;
         }
@@ -91,16 +94,16 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
 
         // Constants and `{msgid}` translations run over the TEMPLATE; every value below (the posted
         // URL included) is bound last, in one pass, so a value is never scanned as a token.
-        echo $this->f->renderTemplate($html, array(
-            '{redirect_to_label}' => __('Redirect to', '404-solution'),
-            '{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => __('(Type a page name or an external URL)', '404-solution'),
-            '{TOOLTIP_POPUP_EXPLANATION_PAGE}' => __('(A page has been selected.)', '404-solution'),
-            '{TOOLTIP_POPUP_EXPLANATION_CUSTOM_STRING}' => __('(A custom string has been entered.)', '404-solution'),
-            '{TOOLTIP_POPUP_EXPLANATION_URL}' => __('(An external URL will be used.)', '404-solution'),
+        ABJ_404_Solution_AdminOutput::emit($this->f->renderTemplate($html, array(
+            '{redirect_to_label}' => esc_html__('Redirect to', '404-solution'),
+            '{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => esc_attr__('(Type a page name or an external URL)', '404-solution'),
+            '{TOOLTIP_POPUP_EXPLANATION_PAGE}' => esc_attr__('(A page has been selected.)', '404-solution'),
+            '{TOOLTIP_POPUP_EXPLANATION_CUSTOM_STRING}' => esc_attr__('(A custom string has been entered.)', '404-solution'),
+            '{TOOLTIP_POPUP_EXPLANATION_URL}' => esc_attr__('(An external URL will be used.)', '404-solution'),
             '{REDIRECT_TO_USER_FIELD_WARNING}' => '',
             '{redirectPageTitle}' => '',
             '{pageIDAndType}' => '',
-            '{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+            '{data-url}' => esc_attr("admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax')),
             '{required_attribute}' => 'required',
             '{addManualRedirectAction}' => $link,
             '{urlPlaceholder}' => esc_attr($urlPlaceholder),
@@ -112,7 +115,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
             '{410selected}' => $selected410,
             '{451selected}' => $selected451,
             '{0selected}' => $selected0,
-        ));
+        )));
     }
 
     /** This is used both to add and to edit a redirect.
@@ -133,14 +136,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $this->redirectTypeUI->echoRedirectTypeButtonGrid((string)$codeselected);
 
         // Advanced Options: Active From/Until + Conditions (collapsed by default)
-        $redirectId = 0;
-        $getRedirectId = $_GET['id'] ?? null;
-        $postRedirectId = $_POST['id'] ?? null;
-        if (is_scalar($getRedirectId) && $this->f->regexMatch('[0-9]+', (string)$getRedirectId)) {
-            $redirectId = absint($getRedirectId);
-        } elseif (is_scalar($postRedirectId) && $this->f->regexMatch('[0-9]+', (string)$postRedirectId)) {
-            $redirectId = absint($postRedirectId);
-        }
+        $redirectId = $this->shared->viewRequestedRedirectId();
         $hasExistingConditions = ($redirectId > 0) && !empty($this->redirectsRepository->getRedirectConditions($redirectId));
         $hasAdvancedValues = ($startDate !== '' || $endDate !== '' || $hasExistingConditions);
         $openAttr = $hasAdvancedValues ? ' open' : '';
@@ -149,7 +145,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $this->redirectConditions->echoRedirectConditionsSection();
         $conditionsSection = (string)ob_get_clean();
 
-        echo $this->fillTpl('viewRedirectsTableAdvancedOptions.html', array(
+        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewRedirectsTableAdvancedOptions.html', array(
             '{open_attr}' => $openAttr,
             '{advanced_options_label}' => esc_html__('Advanced Options', '404-solution'),
             '{active_from_label}' => esc_html__('Active From (optional)', '404-solution'),
@@ -159,7 +155,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
             '{end_date_value}' => esc_attr($endDate),
             '{active_until_help}' => esc_html__('Leave blank to never expire', '404-solution'),
             '{conditions_section}' => $conditionsSection,
-        ));
+        )));
 
         // Cancel button URL, through the one builder that owns this link's
         // shape. This was a second copy that encoded the same four values a
@@ -169,11 +165,11 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $cancelUrl = $this->editFormPresenter()->buildCancelUrl(
             (string)$source_page, (string)$filter, (string)$orderby, (string)$order);
 
-        echo $this->f->str_replace(
+        ABJ_404_Solution_AdminOutput::emit($this->f->str_replace(
             array('{cancel_url}', '{cancel_label}', '{submit_label}'),
             array(esc_url($cancelUrl), esc_html__('Cancel', '404-solution'), esc_html($label)),
             $this->tpl('viewRedirectsTableEditButtonGroup.html')
-        );
+        ));
     }
 
     /**

@@ -29,8 +29,6 @@ class ABJ_404_Solution_SettingsRetentionPolicy {
             __('Error: Collected URL deletion value must be a number greater than or equal to zero', '404-solution'));
         $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'manual_deletion',
             __('Error: Manual redirect deletion value must be a number greater than or equal to zero', '404-solution'));
-        $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'log_deletion',
-            __('Error: Log deletion value must be a number greater than or equal to zero', '404-solution'));
         $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'auto_deletion',
             __('Error: Auto redirect deletion value must be a number greater than or equal to zero', '404-solution'));
         $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'auto_302_expiration_days',

@@ -90,7 +90,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * @return array{today:array<string,int>,month:array<string,int>,year:array<string,int>,all:array<string,int>}
      */
     public function getPeriodicStatsSummariesCached($notFoundDest = '404') {
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         $thresholds = $this->computePeriodicThresholds($now);
 
         $emptyPayload = $this->emptyPeriodicPayload();
@@ -110,7 +110,7 @@ class ABJ_404_Solution_StatsReadRepository {
 
         if ($isCachedValid) {
             $refreshedAt = $this->toInt($cached['refreshed_at'] ?? 0, 0);
-            $ageSeconds = max(0, abj_clock()->now() - $refreshedAt);
+            $ageSeconds = max(0, ABJ_404_Solution_ServiceLocator::clock()->now() - $refreshedAt);
             $cachedMaxLogId = $this->toInt($cached['max_log_id'] ?? -1, -1);
             if ($currentMaxLogId >= 0 && $cachedMaxLogId === $currentMaxLogId) {
                 return $cachedPeriods;
@@ -133,7 +133,7 @@ class ABJ_404_Solution_StatsReadRepository {
                 set_transient(
                     $cacheKey,
                     array(
-                        'refreshed_at' => abj_clock()->now(),
+                        'refreshed_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
                         'max_log_id' => $currentMaxLogId,
                         'periods' => $result,
                     ),
@@ -221,14 +221,38 @@ class ABJ_404_Solution_StatsReadRepository {
     public function buildStatsDashboardSnapshotData() {
         $redirectsTable = $this->dbCore->doTableNameReplacements("{wp_abj404_redirects}");
         $aggregate = $this->readDashboardRedirectAggregate($redirectsTable);
-        $thresholds = $this->computePeriodicThresholds(abj_clock()->now());
+        $thresholds = $this->computePeriodicThresholds(ABJ_404_Solution_ServiceLocator::clock()->now());
         $aggregate['periods'] = $this->periodicStatsRepository->readSummariesWithRecovery($thresholds, '404');
         return $aggregate;
     }
 
     /** @return array{redirects:array<string,int>,captured:array<string,int>,confidence:array{high:int,medium:int,low:int,manual:int,avg:float|null,total:int}} */
-    public function readDashboardRedirectAggregate(string $redirectsTable, int $timeout = 4): array {
-        return $this->dashboardRedirectAggregateFromSums($this->dashboardRedirectSums($redirectsTable, array(), $timeout));
+    public function readDashboardRedirectAggregate(string $redirectsTable): array {
+        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock());
+        $after = 0;
+        $limit = ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE;
+        $sums = array();
+        while ($budget->canStart()) {
+            $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            try {
+                $window = $this->readDashboardRedirectWindow($redirectsTable, array(
+                    'after_id' => $after, 'rows' => $limit, 'timeout' => ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget),
+                ));
+            } catch (ABJ_404_Solution_DatabaseQueryTimeoutException $error) {
+                if ($limit <= 100) { throw $error; }
+                $limit = max(100, intdiv($limit, 2));
+                continue;
+            }
+            foreach ($window['sums'] as $key => $sum) { $sums[$key] = ($sums[$key] ?? 0) + $sum; }
+            if ($window['rows'] < $limit) { return $this->dashboardRedirectAggregateFromSums($sums); }
+            if ($window['last_id'] <= $after) { throw new UnexpectedValueException('Dashboard redirect scan did not advance.'); }
+            $after = $window['last_id'];
+            $limit = $budget->nextLogChunkSize($limit, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
+            $budget->completeUnit();
+        }
+        // The live dashboard already reads a published snapshot and lets the
+        // background producer finish the windows across requests.
+        throw new RuntimeException('Dashboard redirect summary still needs background work.', 503);
     }
 
     /**
@@ -237,7 +261,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * is read one window at a time, and the totals of the windows add up to the
      * totals of the table (KD-276). A window with fewer rows than asked for is the last.
      *
-     * @param array{after_id:int,rows:int,timeout:int} $window
+     * @param array{after_id:int,rows:int,timeout:ABJ_404_Solution_StatementTimeout} $window
      * @return array{sums:array<string,int>,rows:int,last_id:int} The totals, how many rows the window held, and its highest id.
      */
     public function readDashboardRedirectWindow(string $redirectsTable, array $window): array {
@@ -259,7 +283,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * @param array<int,int> $sourceParams Values for the placeholders in $source.
      * @return array<string,int>
      */
-    private function dashboardRedirectSums(string $source, array $sourceParams, int $timeout): array {
+    private function dashboardRedirectSums(string $source, array $sourceParams, ABJ_404_Solution_StatementTimeout $timeout): array {
         $high = ABJ_404_Solution_ScoreThresholds::HIGH;
         $medium = ABJ_404_Solution_ScoreThresholds::MEDIUM;
         $sql = "SELECT
@@ -296,11 +320,13 @@ class ABJ_404_Solution_StatsReadRepository {
      * @param array<int,int> $params
      * @return array<int,mixed>
      */
-    private function dashboardRedirectRows(string $sql, array $params, int $timeout): array {
+    private function dashboardRedirectRows(string $sql, array $params, ABJ_404_Solution_StatementTimeout $timeout): array {
         $result = $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout, 'query_params' => $params));
+        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Dashboard redirect window');
         if (!empty($result['timed_out']) || (isset($result['last_error']) && $result['last_error'] != '')) {
-            throw new RuntimeException('Dashboard redirect aggregate failed: '
+            $failure = new RuntimeException('Dashboard redirect aggregate failed: '
                 . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
+            throw $failure;
         }
         return is_array($result['rows'] ?? null) ? array_values($result['rows']) : array();
     }

@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
  * AJAX handler for the "Show what's in this report" expander on the
  * support-request modal.
  *
- * Returns the same payload FeedbackTransport::buildPayload('support_request',
+ * Returns the same payload FeedbackPayloadBuilder::build('support_request',
  * [...]) would build, redacted for in-browser display:
  *
  *   - reply_email is always blanked. Even though the field is admin-only,
@@ -18,8 +18,7 @@ if (!defined('ABSPATH')) {
  *   - debug_log_excerpt is truncated to the last PREVIEW_LOG_BYTES so the
  *     modal stays small and the response fits in a normal AJAX budget.
  *     The actual send carries the full excerpt.
- *   - The handler does NOT call FeedbackTransport::sendNow() and does NOT
- *     touch the cooldown transient. It is read-only by design so users
+ *   - The handler is read-only so users
  *     can preview the payload as many times as they want without
  *     consuming their per-5-minute send budget.
  *
@@ -82,15 +81,13 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
      * @return void
      */
     public function handleRequest(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request-preview')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
+        if ($post === null
+            || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request-preview', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
-
-        $triggeredFromRaw = isset($_POST['triggered_from']) && is_scalar($_POST['triggered_from'])
-            ? (string)$_POST['triggered_from'] : '';
-        $triggeredFrom = sanitize_key($triggeredFromRaw);
+        $triggeredFrom = $post->key('triggered_from') ?? '';
         if (!in_array($triggeredFrom, self::ALLOWED_TRIGGER_SOURCES, true)) {
             wp_send_json_error(array(
                 'message' => __('Invalid support request source.', '404-solution'),
@@ -100,16 +97,15 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
 
         // The user_message is echoed back into the preview as-is so the
         // user can review what they've typed. Read it exactly the way
-        // Ajax_SupportRequest does -- same normalizer, same length cap --
+        // Ajax_SupportRequest does -- same reader, same length cap --
         // so the text the admin approves here cannot diverge from the text
         // that is actually sent.
-        $userMessage = ABJ_404_Solution_RequestInputNormalizer::readTextarea(
-            $_POST, array('name' => 'user_message'));
+        $userMessage = $post->textarea('user_message') ?? '';
         if (strlen($userMessage) > self::MAX_USER_MESSAGE_LENGTH) {
             $userMessage = substr($userMessage, 0, self::MAX_USER_MESSAGE_LENGTH);
         }
 
-        $reportedAttemptId = ABJ_404_Solution_AjaxRequestLedger::normalizeId($_POST['reportedAttemptId'] ?? '', '');
+        $reportedAttemptId = ABJ_404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', '');
         $debugLogExcerpt = self::resolveDebugLogExcerpt($reportedAttemptId);
 
         $extras = array(
@@ -125,7 +121,7 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
         $GLOBALS['abj404_feedback_preview_readonly'] = true;
         $buildError = null;
         try {
-            $payload = ABJ_404_Solution_FeedbackTransport::buildPayload('support_request', $extras);
+            $payload = ABJ_404_Solution_FeedbackPayloadBuilder::build('support_request', $extras);
         } catch (\Throwable $e) {
             // allow-silent-catch: not swallowed, deferred. $e is captured into $buildError
             // rather than embedded/logged inline because wp_send_json_error() below exits

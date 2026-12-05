@@ -133,7 +133,7 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('ajax_failure_logger', function($c) {
-            return self::buildAjaxFailureLogger(abj_service('logging'));
+            return self::buildAjaxFailureLogger(ABJ_404_Solution_ServiceLocator::get('logging'));
         });
 
         $container->set('view', function($c) {

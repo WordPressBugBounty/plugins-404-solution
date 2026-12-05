@@ -86,7 +86,7 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             'querySession' => $this->querySession,
         ));
         $this->duplicateRepository = new ABJ_404_Solution_RedirectDuplicatesRepository(
-            $this->querySession
+            $this->querySession, $redirectsRepo
         );
     }
 
@@ -97,6 +97,10 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
 
     public function lastCleanupTimedOut(): bool {
         return $this->querySession->timedOut();
+    }
+
+    public function lastCleanupSlowestSeconds(): float {
+        return $this->querySession->slowestSeconds();
     }
 
     /** @param array<string,mixed> $limits */
@@ -132,7 +136,7 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
     public function deleteOldRedirectsByType($options, $now, $optionKey, $statusList, $debugMessageType,
             array $limits = array()) {
         $limits = $this->querySession->begin($limits);
-        $logsRepo = abj_service('logs_repository');
+        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
 
         $deletionDays = $this->retentionPolicy->daysFromOptions(is_array($options) ? $options : array(), $optionKey);
         $then = $this->retentionPolicy->cutoffForDays($deletionDays, $now);
@@ -197,15 +201,22 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
     }
 
     /**
-     * @param array<string, mixed> $options
-     * @return int
-     */
-    /**
+     * Trash captured URLs that match the junk patterns, and captured URLs older than 14 days that no log
+     * row mentions. The two UPDATEs are independent: the "Automatically trash bot and spam URLs" setting
+     * is the only switch for both, and the pattern list feeds only the first, so an empty list skips the
+     * pattern UPDATE and the stale one still runs.
+     *
+     * Each UPDATE changes at most one batch of rows (the limits' batch_size, 1,000 when none are given): a single
+     * UPDATE over every matching captured row of a large table would hold its locks until it finished and be
+     * killed half way by a host's statement limit (KD-510). The one-hour cooldown starts only once both
+     * predicates changed fewer rows than the batch, so a backlog larger than one batch is continued by the next
+     * call, whoever makes it.
+     *
      * @param array<string,mixed> $options
-     * @param array<string,mixed> $limits
+     * @param array<string,mixed> $limits Batch limits of a staged maintenance pass; empty for the default batch.
+     * @return int Number of captured URLs trashed.
      */
     public function autoTrashJunkCapturedUrls(array $options, array $limits = array()): int {
-        $limitsProvided = $limits !== array();
         $limits = $this->querySession->begin($limits);
         $enabled = $options['auto_trash_junk_urls'] ?? '0';
         if ($enabled !== '1') {
@@ -213,56 +224,55 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
         }
 
         $transientKey = 'abj404_last_auto_trash';
-        // Both modes honor the one-hour cooldown. A bounded (staged) run sets it only once the
-        // backlog is drained (below), so the continuation batches of a draining backlog still run.
+        // The one-hour cooldown is set only once the backlog is drained (below), so the continuation
+        // batches of a draining backlog still run.
         if (get_transient($transientKey) !== false) { return 0; }
-        if (!$limitsProvided) {
-            // allow-cache-empty: timestamp marker rate-limits automatic trash cleanup; not a cached query payload.
-            set_transient($transientKey, abj_clock()->now(), HOUR_IN_SECONDS);
-        }
 
         $patternsRaw = $options['auto_trash_junk_patterns'] ?? '';
         $patternsStr = is_string($patternsRaw) ? $patternsRaw : '';
-        $lines = array_filter(array_map('trim', explode("\n", $patternsStr)));
-
-        if (empty($lines)) {
-            return 0;
-        }
+        // Drop only the empty lines: a bare array_filter() would also drop a line that is just "0".
+        $lines = array_filter(array_map('trim', explode("\n", $patternsStr)), static fn(string $line): bool => $line !== '');
 
         global $wpdb;
         $totalTrashed = 0;
 
-        // The admin-entered patterns are bound LAST, as positional query parameters: the executor
-        // expands table names on the template and only then prepares the statement, so a pattern
-        // holding a `{wp_...}` token is matched literally instead of being rewritten.
-        $likeClauses = array();
-        $likeParams = array();
-        foreach ($lines as $pattern) {
-            $likeClauses[] = "url LIKE %s";
-            $likeParams[] = '%' . $wpdb->esc_like($pattern) . '%';
+        // Only the pattern UPDATE needs a pattern: with none there is nothing to match (an empty OR
+        // list is not a valid WHERE clause and must never become a match-everything one), and the
+        // stale-capture UPDATE below does not read the list.
+        $patternsDrained = true;
+        if ($lines !== array()) {
+            // The admin-entered patterns are bound LAST, as positional query parameters: the executor
+            // expands table names on the template and only then prepares the statement, so a pattern
+            // holding a `{wp_...}` token is matched literally instead of being rewritten.
+            $likeClauses = array();
+            $likeParams = array();
+            foreach ($lines as $pattern) {
+                $likeClauses[] = "url LIKE %s";
+                $likeParams[] = '%' . $wpdb->esc_like($pattern) . '%';
+            }
+
+            $wherePatterns = implode(' OR ', $likeClauses);
+            $query = "UPDATE {wp_abj404_redirects}
+                SET disabled = 1
+                WHERE status = " . ABJ404_STATUS_CAPTURED . "
+                AND disabled = 0
+                AND (" . $wherePatterns . ")
+                LIMIT " . $limits['batch_size'];
+            $query = $this->dbCore->doTableNameReplacements($query);
+
+            $result = $this->querySession->query($query, array('query_params' => $likeParams));
+            $patternFailed = $this->querySession->failure() !== '';
+            $patternAffected = $this->querySession->affectedRows($result);
+            $totalTrashed += $patternAffected;
+            $patternsDrained = !$patternFailed && $patternAffected < $limits['batch_size'];
+
+            if ($patternFailed) {
+                ABJ_404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
+                return $totalTrashed;
+            }
         }
 
-        $wherePatterns = implode(' OR ', $likeClauses);
-        $query = "UPDATE {wp_abj404_redirects}
-            SET disabled = 1
-            WHERE status = " . ABJ404_STATUS_CAPTURED . "
-            AND disabled = 0
-            AND (" . $wherePatterns . ")";
-        $query = $this->dbCore->doTableNameReplacements($query);
-
-        $result = $this->querySession->query($query . ($limitsProvided ? ' LIMIT ' . $limits['batch_size'] : ''),
-            array('query_params' => $likeParams));
-        $patternFailed = $this->querySession->failure() !== '';
-        $patternAffected = $this->querySession->affectedRows($result);
-        $totalTrashed += $patternAffected;
-        $patternsDrained = !$patternFailed && $patternAffected < $limits['batch_size'];
-
-        if ($patternFailed) {
-            ABJ_404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
-            return $totalTrashed;
-        }
-
-        $cutoff = abj_clock()->now() - (14 * DAY_IN_SECONDS);
+        $cutoff = ABJ_404_Solution_ServiceLocator::clock()->now() - (14 * DAY_IN_SECONDS);
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
         $comparableRedirectUrl = $this->dbCore->collationHelper()->coerceExpressionToColumnCollation(
             'r.url',
@@ -277,20 +287,20 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
                 SELECT 1 FROM {wp_abj404_logsv2} l
                 WHERE l.requested_url = {logs_url_rhs}
                 LIMIT 1
-            )";
+            )
+            LIMIT " . $limits['batch_size'];
         $query = $this->f->str_replace('{logs_url_rhs}', $comparableRedirectUrl, $query);
         $query = $this->dbCore->doTableNameReplacements($query);
 
-        $result = $this->querySession->query($query . ($limitsProvided ? ' LIMIT ' . $limits['batch_size'] : ''),
-            array('query_params' => array($cutoff)));
+        $result = $this->querySession->query($query, array('query_params' => array($cutoff)));
         $staleFailed = $this->querySession->failure() !== '';
         $staleAffected = $this->querySession->affectedRows($result);
         $totalTrashed += $staleAffected;
         $staleDrained = !$staleFailed && $staleAffected < $limits['batch_size'];
 
-        if ($limitsProvided && $patternsDrained && $staleDrained) {
+        if ($patternsDrained && $staleDrained) {
             // allow-cache-empty: cooldown starts only after both bounded predicates are drained.
-            set_transient($transientKey, abj_clock()->now(), HOUR_IN_SECONDS);
+            set_transient($transientKey, ABJ_404_Solution_ServiceLocator::clock()->now(), HOUR_IN_SECONDS);
         }
 
         if ($totalTrashed > 0) {
@@ -331,13 +341,10 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
         // batch that times out or errors, the closure returns array() so the
         // loop stops cleanly (preserving the original bail-on-error semantics
         // for the first batch).
-        $runBatch = function (int $batchSize, ?int $timeout) use ($sql, $cutoff): array {
+        $runBatch = function (int $batchSize) use ($sql, $cutoff): array {
             $queryOptions = array(
                 'query_params' => array(ABJ404_STATUS_AUTO, $cutoff, (int)$batchSize),
             );
-            if ($timeout !== null) {
-                $queryOptions['timeout'] = $timeout;
-            }
             $result = $this->querySession->query($sql . " LIMIT %d", $queryOptions);
             if ($this->querySession->failure() !== '') {
                 return array();

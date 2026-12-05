@@ -155,7 +155,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
      * @return void
      */
     public function renderSuggestionBlock(array $suggestion): void {
-        echo $this->buildSuggestionBlockHtml($suggestion);
+        ABJ_404_Solution_AdminOutput::emit($this->buildSuggestionBlockHtml($suggestion));
     }
 
     /** @return void */
@@ -215,7 +215,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
         // Compose the page using the shell template.
         $cancelUrl = $this->editFormPresenter()->buildCancelUrl($context['sourcePage'], $context['filter'], $context['orderby'], $context['order']);
 
-        echo $this->editFormPresenter()->buildShellHtml(array(
+        ABJ_404_Solution_AdminOutput::emit($this->editFormPresenter()->buildShellHtml(array(
             '{title}' => esc_html($context['title']),
             '{back_url}' => esc_url($context['backUrl']),
             '{back_label}' => esc_html($context['backLabel']),
@@ -227,7 +227,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
             '{submit_label}' => esc_html__('Update Redirect', '404-solution'),
             '{cancel_url}' => esc_url($cancelUrl),
             '{cancel_label}' => esc_html__('Cancel', '404-solution'),
-        ));
+        )));
     }
 
     /**
@@ -261,7 +261,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
     private function editRedirectPageContext(): array {
         $sourcePage = $this->editRequest()->getSourcePage();
 
-        $isSimpleMode = abj_service('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
         $isFromCaptured = ($sourcePage === 'abj404_captured');
         $filter = $this->shared->viewGetPostOrGetSanitize('filter');
         $orderby = $this->shared->viewGetPostOrGetSanitize('orderby');
@@ -299,6 +299,9 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
         }
         if ($request->wasRefusedAsTooMany()) {
             return $this->deadEnds()->tooManySelected($context, $request->requestedCount());
+        }
+        if ($request->wasRefusedAsExpiredLink()) {
+            return $this->deadEnds()->expiredLink($context);
         }
         // Recorded here rather than inside RedirectEditRequest so that reader
         // stays a pure getter (scripts/lint/lint-hidden-write-getters).
@@ -381,11 +384,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
      * @return string
      */
     private function buildAdvancedOptionsHtml(string $startDate, string $endDate, ?string $queryMode = null, bool $showQueryMode = true): string {
-        $redirectId = 0;
-        $rawId = $_GET['id'] ?? ($_POST['id'] ?? null);
-        if (is_scalar($rawId) && $this->f->regexMatch('[0-9]+', (string)$rawId)) {
-            $redirectId = absint((string)$rawId);
-        }
+        $redirectId = $this->shared->viewRequestedRedirectId();
         $hasExistingConditions = ($redirectId > 0) && !empty($this->redirectsRepository->getRedirectConditions($redirectId));
         $hasAdvancedValues = ($startDate !== '' || $endDate !== '' || $hasExistingConditions || $queryMode !== null);
         $openAttr = $hasAdvancedValues ? ' open' : '';
@@ -414,7 +413,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
             (string)$dest,
             $rows,
             function(string $debugInfo): void {
-                abj_service('request_context')->debug_info = $debugInfo;
+                ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = $debugInfo;
             }
         );
     }

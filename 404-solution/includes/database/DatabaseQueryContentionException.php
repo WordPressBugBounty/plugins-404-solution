@@ -52,7 +52,7 @@ final class ABJ_404_Solution_DatabaseQueryContentionException extends RuntimeExc
      */
     public static function throwIfContended(string $error, ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy $taxonomy): void {
         if ($taxonomy->isDeadlockOrLockTimeoutError($error)) {
-            throw new self($error);
+            throw new self(\esc_html($error));
         }
     }
 }

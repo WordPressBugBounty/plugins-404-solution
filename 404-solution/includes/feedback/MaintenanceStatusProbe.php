@@ -7,7 +7,7 @@ final class ABJ_404_Solution_MaintenanceStatusProbe {
     /** @return array<string,mixed> Versioned, scalar-only support/heartbeat evidence. */
     public function collect(): array {
         $pass = (new ABJ_404_Solution_MaintenancePassRepository())->read();
-        $cron = abj_cron_scheduler();
+        $cron = ABJ_404_Solution_ServiceLocator::cronScheduler();
         $inspector = new ABJ_404_Solution_ScheduledEventInspector();
         $cron->refreshStoredEventReads();
         $event = $inspector->nextEventWithArgs(ABJ_404_Solution_CronScheduler::HOOK_CLEANUP);

@@ -36,7 +36,6 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
         'capture_404' => self::TYPE_BOOL,
         'capture_deletion' => self::TYPE_INT,
         'manual_deletion' => self::TYPE_INT,
-        'log_deletion' => self::TYPE_INT,
         'send_error_logs' => self::TYPE_BOOL,
         'debug_mode' => self::TYPE_BOOL,
         'log_raw_ips' => self::TYPE_BOOL,
@@ -81,8 +80,8 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
      * @return array<string, bool|int|string>
      */
     public function collect(): array {
-        $repository = function_exists('abj_service_optional')
-            ? abj_service_optional('options_repository')
+        $repository = class_exists('ABJ_404_Solution_ServiceLocator')
+            ? ABJ_404_Solution_ServiceLocator::optional('options_repository')
             : null;
         if (!is_object($repository) || !method_exists($repository, 'getOptions')) {
             return array();

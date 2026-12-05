@@ -29,23 +29,22 @@ class ABJ_404_Solution_FeedbackSiteTokenStore {
         if (!function_exists('get_option')) {
             return '';
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar(self::TOKEN_OPTION, '');
+        return self::validateStoredToken(ABJ_404_Solution_OptionShapeRead::scalar(self::TOKEN_OPTION, ''));
+    }
+
+    /** @param mixed $raw A credential from either the DSR or uncached report read. */
+    public static function validateStoredToken($raw): string {
         if ($raw === '' || $raw === false || $raw === null) {
             return '';
         }
         if (!is_string($raw) || !self::isValidToken($raw)) {
             ABJ_404_Solution_FeedbackTransportLog::log(
                 'warn',
-                'abj404_transport: stored site token is malformed; ignoring it for this send'
+                'abj404_transport: stored site token is malformed (stored_site_token_invalid)'
             );
             return '';
         }
         return $raw;
-    }
-
-    public static function freshStoredToken(): string {
-        ABJ_404_Solution_OptionCacheInvalidator::site(self::TOKEN_OPTION);
-        return self::storedToken();
     }
 
     public static function persistToken(string $token): bool {
@@ -59,7 +58,27 @@ class ABJ_404_Solution_FeedbackSiteTokenStore {
             );
             return false;
         }
-        return (bool) update_option(self::TOKEN_OPTION, $token, false);
+        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        if ($runtime === null) {
+            return false;
+        }
+        try {
+            $written = $runtime->database()->call('feedback.persistSiteToken',
+                static fn (): bool => update_option(self::TOKEN_OPTION, $token, false));
+            if ($written) {
+                return true;
+            }
+        } catch (Throwable $cause) {
+            ABJ_404_Solution_FeedbackTransportLog::log(
+                'warn', 'abj404_transport: site token write threw (site_token_write_failed, '
+                    . get_class($cause) . ' code ' . $cause->getCode() . ')'
+            );
+            return false;
+        }
+        ABJ_404_Solution_FeedbackTransportLog::log(
+            'warn', 'abj404_transport: site token write was not confirmed (site_token_write_unconfirmed)'
+        );
+        return false;
     }
 
     public static function recordIdentityRecoveryNotice(): void {

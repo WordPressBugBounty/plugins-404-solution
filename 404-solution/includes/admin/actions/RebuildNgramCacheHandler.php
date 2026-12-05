@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -26,7 +28,9 @@ class ABJ_404_Solution_RebuildNgramCacheHandler implements ABJ_404_Solution_Admi
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. This handler does not read it. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
         $userId = get_current_user_id();
         $transientKey = 'abj404_ngram_rebuild_request_' . $userId;
         $recentRequest = get_transient($transientKey);
@@ -36,9 +40,9 @@ class ABJ_404_Solution_RebuildNgramCacheHandler implements ABJ_404_Solution_Admi
         }
 
         // allow-cache-empty: timestamp marker throttles duplicate rebuild clicks; not a cached query payload.
-        set_transient($transientKey, abj_clock()->now(), 10);
+        set_transient($transientKey, ABJ_404_Solution_ServiceLocator::clock()->now(), 10);
 
-        $dbUpgrades = abj_service('database_upgrades');
+        $dbUpgrades = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
         $nGramUpgrade = $dbUpgrades->components()->nGramUpgrade();
         $scheduled = $nGramUpgrade->scheduleNGramCacheRebuild();
 

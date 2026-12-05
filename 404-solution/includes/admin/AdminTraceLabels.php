@@ -10,28 +10,44 @@ if (!defined('ABSPATH')) {
 class ABJ_404_Solution_AdminTraceLabels {
 
     /**
+     * Translations of the fixed trace labels, built on first use. Held by the
+     * instance, not by a static, so a translator built after a locale switch
+     * translates in the new locale.
+     *
+     * @var array<string, string>|null
+     */
+    private $map = null;
+
+    /**
      * Translate a known pipeline-trace string for admin display.
      *
      * @param string $text English text stored in the trace.
      * @return string Translated text, or the original text for dynamic values.
      */
     public function translate(string $text): string {
+        // Traces written before 4.3.0 spell the separator with an em dash; the
+        // lookup and msgids use the ASCII hyphen the pipeline writes today.
+        $key = str_replace(" \u{2014} ", ' - ', $text);
         $map = $this->translationMap();
 
-        if (isset($map[$text])) {
-            return $map[$text];
+        if (isset($map[$key])) {
+            return $map[$key];
         }
-        if (strpos($text, 'Engine: ') === 0) {
-            return sprintf(__('Engine: %s', '404-solution'), substr($text, 8));
+        if (strpos($key, 'Engine: ') === 0) {
+            /* translators: %s: name of the suggestion engine. */
+            return sprintf(__('Engine: %s', '404-solution'), substr($key, 8));
         }
-        if (preg_match('/^Redirected \((\d+)\)$/', $text, $m)) {
+        if (preg_match('/^Redirected \((\d+)\)$/', $key, $m)) {
+            /* translators: %s: HTTP redirect status code, such as 301. */
             return sprintf(__('Redirected (%s)', '404-solution'), $m[1]);
         }
-        if (preg_match('/^Responded with (.+)$/', $text, $m)) {
+        if (preg_match('/^Responded with (.+)$/', $key, $m)) {
+            /* translators: %s: HTTP status code and its name, such as 410 Gone. */
             return sprintf(__('Responded with %s', '404-solution'), $m[1]);
         }
-        if (preg_match('/^Showed 404 page — (.+)$/', $text, $m)) {
-            return sprintf(__('Showed 404 page — %s', '404-solution'), $m[1]);
+        if (preg_match('/^Showed 404 page - (.+)$/', $key, $m)) {
+            /* translators: %s: why the 404 page was shown. */
+            return sprintf(__('Showed 404 page - %s', '404-solution'), $m[1]);
         }
 
         return $text;
@@ -39,9 +55,8 @@ class ABJ_404_Solution_AdminTraceLabels {
 
     /** @return array<string, string> */
     private function translationMap(): array {
-        static $map = null;
-        if ($map === null) {
-            $map = [
+        if ($this->map === null) {
+            $this->map = [
                 'Ignore list'                       => __('Ignore list', '404-solution'),
                 'Redirect lookup'                   => __('Redirect lookup', '404-solution'),
                 'Redirect lookup (without comments)' => __('Redirect lookup (without comments)', '404-solution'),
@@ -53,12 +68,12 @@ class ABJ_404_Solution_AdminTraceLabels {
                 'Suggestion engines'                => __('Suggestion engines', '404-solution'),
                 'Result'                            => __('Result', '404-solution'),
                 'Not ignored'                       => __('Not ignored', '404-solution'),
-                'Matched — request ignored'         => __('Matched — request ignored', '404-solution'),
+                'Matched - request ignored'         => __('Matched - request ignored', '404-solution'),
                 'Found existing redirect'           => __('Found existing redirect', '404-solution'),
                 'No matching redirect'              => __('No matching redirect', '404-solution'),
                 'All conditions met'                => __('All conditions met', '404-solution'),
                 'Blocked by conditions'             => __('Blocked by conditions', '404-solution'),
-                'Destination unreachable — skipped' => __('Destination unreachable — skipped', '404-solution'),
+                'Destination unreachable - skipped' => __('Destination unreachable - skipped', '404-solution'),
                 'Matched'                           => __('Matched', '404-solution'),
                 'No match'                          => __('No match', '404-solution'),
                 'Skipped'                           => __('Skipped', '404-solution'),
@@ -67,10 +82,24 @@ class ABJ_404_Solution_AdminTraceLabels {
                 'No match found'                    => __('No match found', '404-solution'),
                 'Showed 404 page'                   => __('Showed 404 page', '404-solution'),
                 'Redirected to external URL'        => __('Redirected to external URL', '404-solution'),
-                'No redirect — showed 404 page'     => __('No redirect — showed 404 page', '404-solution'),
+                'No redirect - showed 404 page'     => __('No redirect - showed 404 page', '404-solution'),
+                'Time budget'                       => __('Time budget', '404-solution'),
+                'Exhausted'                         => __('Exhausted', '404-solution'),
+                'WordPress URL guess'               => __('WordPress URL guess', '404-solution'),
+                'Skipped: auto_redirects off'       => __('Skipped: auto_redirects off', '404-solution'),
+                'Skipped: engine profile/filter'    => __('Skipped: engine profile/filter', '404-solution'),
+                'Ignored self-redirect guess'       => __('Ignored self-redirect guess', '404-solution'),
+                'Matched candidate'                 => __('Matched candidate', '404-solution'),
+                'Excluded destination: skipped'     => __('Excluded destination: skipped', '404-solution'),
+                'Matched: redirecting'              => __('Matched: redirecting', '404-solution'),
+                'Redirect blocked: continued'       => __('Redirect blocked: continued', '404-solution'),
+                'WordPress canonical'               => __('WordPress canonical', '404-solution'),
+                'Showed 404 page - redirect destination invalid' => __('Showed 404 page - redirect destination invalid', '404-solution'),
+                'WordPress'                         => __('WordPress', '404-solution'),
+                'Not a 404 - the page WordPress found is served' => __('Not a 404 - the page WordPress found is served', '404-solution'),
             ];
         }
-        return $map;
+        return $this->map;
     }
 
     /**

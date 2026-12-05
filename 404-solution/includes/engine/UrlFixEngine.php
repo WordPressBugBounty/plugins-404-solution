@@ -125,12 +125,17 @@ class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
         }
 
         // 2. Strip trailing punctuation (one character at a time, up to 3 chars)
-        $stripped = $slug;
+        // Walk a kept length down the slug instead of re-slicing it, so the loop stops at length 0 and the one
+        // slice below always starts at 0. The multibyte facade types its slices as string; native substr() is
+        // string|false on PHP 7.4, the plugin floor.
+        $keptLength = $this->f->strlen($slug);
         $puncCount = 0;
-        while ($stripped !== '' && $puncCount < 3 && strpos(self::$trailingPunctuation, substr($stripped, -1)) !== false) {
-            $stripped = substr($stripped, 0, -1);
+        while ($keptLength > 0 && $puncCount < 3
+                && strpos(self::$trailingPunctuation, $this->f->substr($slug, $keptLength - 1, 1)) !== false) {
+            $keptLength--;
             $puncCount++;
         }
+        $stripped = $this->f->substr($slug, 0, $keptLength);
         if ($stripped !== '' && $stripped !== $slug) {
             $candidates['strip trailing punctuation'] = $stripped;
         }

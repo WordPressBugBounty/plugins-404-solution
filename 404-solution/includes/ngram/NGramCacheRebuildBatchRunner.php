@@ -98,7 +98,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         if (!is_object($rebuilder) || !method_exists($rebuilder, 'rebuildCache')) {
             throw new InvalidArgumentException(
                 'NGramCacheRebuildBatchRunner requires a rebuilder exposing rebuildCache(); got ' .
-                (is_object($rebuilder) ? get_class($rebuilder) : gettype($rebuilder)) . '.'
+                esc_html(is_object($rebuilder) ? get_class($rebuilder) : gettype($rebuilder)) . '.'
             );
         }
         // Unpacked into fields rather than held as a runtime and dereferenced

@@ -27,13 +27,13 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 // legacy tests may still construct a redirects mock without LogsRepo plumbing.
                 return (method_exists($redirectsRepository, 'logRedirectHit'))
                     ? $redirectsRepository
-                    : abj_service('logs_repository');
+                    : ABJ_404_Solution_ServiceLocator::get('logs_repository');
             }
         }
         if (is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit')) {
             return $redirectsRepository;
         }
-        return abj_service('logs_repository');
+        return ABJ_404_Solution_ServiceLocator::get('logs_repository');
     }
 
     /**
@@ -41,7 +41,7 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
      * @return ABJ_404_Solution_NotFoundResponseService
      */
     function resolveNotFoundResponse($notFoundResponse) {
-        $resolved = $notFoundResponse !== null ? $notFoundResponse : abj_service('not_found_response');
+        $resolved = $notFoundResponse !== null ? $notFoundResponse : ABJ_404_Solution_ServiceLocator::get('not_found_response');
         if ($resolved instanceof ABJ_404_Solution_NotFoundResponseService) {
             return $resolved;
         }
@@ -49,10 +49,19 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
             $forceRedirect = array($resolved, 'forceRedirect');
             $sendTo404Page = array($resolved, 'sendTo404Page');
             $thereIsAUserSpecified404Page = array($resolved, 'thereIsAUserSpecified404Page');
+            // The canonical 301 is the container's service unless the double writes it itself: the adapter
+            // below has none of the service's collaborators, so it cannot write the redirect on its own.
+            $sendCanonicalRedirect = is_callable(array($resolved, 'sendCanonicalRedirect'))
+                ? array($resolved, 'sendCanonicalRedirect')
+                : static function (string $canonicalUrl): bool {
+                    return ABJ_404_Solution_ServiceLocator::get('not_found_response')->sendCanonicalRedirect($canonicalUrl);
+                };
             if (is_callable($forceRedirect)
                     && is_callable($sendTo404Page)
                     && is_callable($thereIsAUserSpecified404Page)) {
-                return $this->adaptNotFoundResponse($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page);
+                return $this->adaptNotFoundResponse(
+                    $forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect
+                );
             }
         }
         throw new InvalidArgumentException('FrontendRequestPipeline requires NotFoundResponseService.');
@@ -100,21 +109,29 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
      * @param callable $forceRedirect
      * @param callable $sendTo404Page
      * @param callable $thereIsAUserSpecified404Page
+     * @param callable $sendCanonicalRedirect
      * @return ABJ_404_Solution_NotFoundResponseService
      */
-    private function adaptNotFoundResponse($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page) {
-        return new class($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page) extends ABJ_404_Solution_NotFoundResponseService {
+    private function adaptNotFoundResponse($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect) {
+        return new class($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect) extends ABJ_404_Solution_NotFoundResponseService {
             /** @var \Closure(string, int, mixed, string, bool, ?string): bool */
             private \Closure $forceRedirectCallback;
             /** @var \Closure(string, string, bool, mixed): void */
             private \Closure $sendTo404PageCallback;
             /** @var \Closure(mixed): bool */
             private \Closure $thereIsAUserSpecified404PageCallback;
+            /** @var \Closure(string): bool */
+            private \Closure $sendCanonicalRedirectCallback;
 
-            function __construct(callable $forceRedirect, callable $sendTo404Page, callable $thereIsAUserSpecified404Page) {
+            function __construct(callable $forceRedirect, callable $sendTo404Page, callable $thereIsAUserSpecified404Page, callable $sendCanonicalRedirect) {
                 $this->forceRedirectCallback = \Closure::fromCallable($forceRedirect);
                 $this->sendTo404PageCallback = \Closure::fromCallable($sendTo404Page);
                 $this->thereIsAUserSpecified404PageCallback = \Closure::fromCallable($thereIsAUserSpecified404Page);
+                $this->sendCanonicalRedirectCallback = \Closure::fromCallable($sendCanonicalRedirect);
+            }
+
+            function sendCanonicalRedirect(string $canonicalUrl): bool {
+                return (bool)call_user_func($this->sendCanonicalRedirectCallback, $canonicalUrl);
             }
 
             function forceRedirect(string $location, int $status = 302, $type = -1, string $requestedURL = '', bool $isCustom404 = false, ?string $queryMode = null): bool {
@@ -140,7 +157,7 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
         return new class($initializeIgnoreValues, $tryNormalPostQuery) extends ABJ_404_Solution_RequestIgnoreNormalizer {
             /** @var \Closure(string, string): void */
             private \Closure $initializeIgnoreValuesCallback;
-            /** @var \Closure(array<string, mixed>): void */
+            /** @var \Closure(array<string, mixed>, ABJ_404_Solution_FrontendPipelineTrace|null): void */
             private \Closure $tryNormalPostQueryCallback;
 
             function __construct(callable $initializeIgnoreValues, callable $tryNormalPostQuery) {
@@ -152,8 +169,8 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 call_user_func($this->initializeIgnoreValuesCallback, $urlRequest, $urlSlugOnly);
             }
 
-            function tryNormalPostQuery(array $options): void {
-                call_user_func($this->tryNormalPostQueryCallback, $options);
+            function tryNormalPostQuery(array $options, ?ABJ_404_Solution_FrontendPipelineTrace $trace = null): void {
+                call_user_func($this->tryNormalPostQueryCallback, $options, $trace);
             }
         };
     }

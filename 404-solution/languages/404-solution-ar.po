@@ -29,9 +29,6 @@ msgstr "إلغاء"
 msgid "Deactivate Plugin"
 msgstr "إلغاء تفعيل الإضافة"
 
-msgid "Deactivating"
-msgstr "جارٍ إلغاء التفعيل"
-
 msgid "Saving..."
 msgstr "جارٍ الحفظ..."
 
@@ -288,9 +285,6 @@ msgstr "تم إرسال الملاحظات بنجاح."
 msgid "Note: Feedback email could not be sent."
 msgstr "ملاحظة: تعذر إرسال بريد الملاحظات."
 
-msgid "Thanks for the feedback!"
-msgstr "شكرًا لك على الملاحظات!"
-
 msgid "All"
 msgstr "الكل"
 
@@ -305,9 +299,6 @@ msgstr "السماح باقتراحات التصنيفات"
 
 msgid "Allow tag suggestions"
 msgstr "السماح باقتراحات الوسوم"
-
-msgid "An unknown error has occurred."
-msgstr "حدث خطأ غير معروف."
 
 msgid "Apply"
 msgstr "تطبيق"
@@ -540,8 +531,8 @@ msgstr "خطأ: لم يتم العثور على معرف(ات) لطلب التع
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "خطأ: لم يتم تحديد معرف(ات) للإجراء الجماعي. (%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "خطأ: تم تحديد عدد كبير جدًا من المعرّفات للإجراء الجماعي (الحد الأقصى %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "خطأ: تم تحديد عدد كبير جدًا من المعرّفات للإجراء الجماعي (الحد الأقصى %1$d). (%2$s)"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "خطأ: لم يتم استيراد أي سجلات. نتيجة SQL: %s"
@@ -636,8 +627,8 @@ msgstr "خارجي"
 msgid "External Page"
 msgstr "صفحة خارجية"
 
-msgid "External User Agents - Do Not Log"
-msgstr "وكلاء المستخدم الخارجيين - لا تسجل"
+msgid "External User Agents - Do Not Capture"
+msgstr "وكلاء المستخدم الخارجيين - لا تلتقط"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "سلاسل تجاهل الملفات والمجلدات - لا تعالج"
@@ -825,8 +816,8 @@ msgstr "ثقة المطابقة"
 msgid "High (≥80%)"
 msgstr "مرتفع (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "متوسط (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "متوسط (50 إلى 79%)"
 
 msgid "Low (<50%)"
 msgstr "منخفض (<50%)"
@@ -836,9 +827,6 @@ msgstr "يدوي (بدون نتيجة)"
 
 msgid "Avg confidence: %s%%"
 msgstr "متوسط الثقة: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "إعادة توجيه يدوية — لا توجد درجة ثقة"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1710,19 +1698,15 @@ msgstr "ستعيد الإضافة توجيه أنواع المنشورات ال�
 msgid "When the number of captured 404s would cause an admin notification, an email will be sent to the addresses specified here. Multiple email addresses can be separated by commas (,). The \"from\" email address is always the default WordPress admin email:"
 msgstr "عندما يتسبب عدد أخطاء 404 الملتقطة في إشعار المدير، سيتم إرسال بريد إلكتروني إلى العناوين المحددة هنا. يمكن فصل عناوين البريد المتعددة بفواصل (,). عنوان البريد \"من\" هو دائماً بريد مدير ووردبريس الافتراضي:"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "إلغاء التفعيل بدون ملاحظات"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "جارٍ المعالجة..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "قبل إلغاء التفعيل، اختر ما يحدث لبياناتك:"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "لا يوجد إعادة توجيه للاحتفاظ بها"
@@ -1732,119 +1716,103 @@ msgstr[3] "الاحتفاظ بعمليات إعادة التوجيه الخاص�
 msgstr[4] "الاحتفاظ بعمليات إعادة التوجيه الخاصة بي (%d)"
 msgstr[5] "الاحتفاظ بعمليات إعادة التوجيه الخاصة بي (%d)"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— يحفظها لاحقاً إذا أعدت التثبيت"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— يتم الاحتفاظ بالبيانات التاريخية"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "يتم حذف جداول الذاكرة المؤقتة دائماً (يمكن إعادة بنائها)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "ما الذي لا يعمل تحديداً؟"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "إعادة التوجيه لا تعمل"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "الإعدادات لا تُحفظ"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "صفحات الإدارة تظهر أخطاء"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "الاقتراحات لا تظهر"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "تعارضات مع إضافات أخرى"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "مشكلة أخرى (يرجى التحديد أدناه)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "ما نوع مشكلة الأداء؟"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "لوحة تحكم بطيئة"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "تحميل بطيء للصفحات الأمامية"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "استخدام عالٍ لقاعدة البيانات"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "مشاكل في الذاكرة"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "أخرى (يرجى التحديد أدناه)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "ما الذي كان مربكاً؟"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "الإعدادات مربكة"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "خيارات كثيرة جداً"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "توثيق غير واضح"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "إلى أي إضافة تنتقل؟"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "اسم الإضافة (اختياري)"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "يرجى إخبارنا المزيد (اختياري):"
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "ما سبب إلغاء التفعيل؟"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "تفاصيل إضافية (اختياري):"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "أي معلومات أخرى حول المشكلة..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "للمتابعة إذا لزم الأمر"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "تضمين التفاصيل التقنية (معلومات النظام + مقتطف سجل معقم) للمساعدة في تشخيص المشكلة"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "تعذر إرسال الملاحظات."
 
@@ -2390,7 +2358,7 @@ msgstr "data-pagination-auto-refresh"
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-started-text"
-msgstr "يتم تحديث البيانات في الخلفية…"
+msgstr "يتم تحديث البيانات في الخلفية..."
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-finished-text"
@@ -2425,8 +2393,8 @@ msgid "OFF"
 msgstr "إيقاف"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "يتم تحديث البيانات في الخلفية…"
+msgid "Refreshing data in background..."
+msgstr "يتم تحديث البيانات في الخلفية..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2495,9 +2463,6 @@ msgstr "تم اكتشاف عدم تطابق في ترتيب قاعدة البي�
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "بعض ملفات الإضافة المطلوبة مفقودة. يرجى إعادة تثبيت حزمة الإضافة."
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "اتصل بمزود الاستضافة الخاص بك. يحدث هذا عادةً بسبب حصة قاعدة البيانات أو حد مساحة الجداول أو امتلاء قسم /tmp — وليس بالضرورة امتلاء القرص بالكامل."
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "قاعدة بياناتك حاليًا في وضع القراءة فقط. اتصل بمزود الاستضافة الخاص بك."
@@ -2621,8 +2586,8 @@ msgstr "خطأ في فتح الملف."
 
 #: includes/ajax/ImportRedirects.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "اكتمل التشغيل التجريبي. عمليات إعادة التوجيه الصالحة: %d. الصفوف غير الصالحة: %d. إجمالي الصفوف المعالجة: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "اكتمل التشغيل التجريبي. عمليات إعادة التوجيه الصالحة: %1$d. الصفوف غير الصالحة: %2$d. إجمالي الصفوف المعالجة: %3$d."
 
 #: includes/ajax/ImportRedirects.php
 msgid "Preview issues:"
@@ -2673,30 +2638,15 @@ msgstr "جدول MySQL المؤقت تالف، وعادةً ما يكون ذلك
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "جدول سجلات 404 Solution ممتلئ. قامت الإضافة تلقائيًا بحذف أقدم 1,000 إدخال لتوفير المساحة، لكن قد يظل التسجيل محدودًا. يرجى التواصل مع مزود الاستضافة بشأن مساحة القرص."
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "جدول قاعدة البيانات المؤقت تالف — يحدث هذا عادةً بسبب قرص ممتلئ أو معطوب. يرجى التواصل مع مضيفك. (خطأ MySQL 1034)"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "جدول سجلات 404 Solution ممتلئ ولا يمكنه قبول إدخالات جديدة. يحدث هذا عادةً بسبب قرص ممتلئ. يرجى التواصل مع مزود الاستضافة أو حذف جدول السجلات يدويًا."
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "يبدو أن ذاكرة التخزين المؤقت للروابط الدائمة فارغة بعد إعادة البناء — قد تكون الاقتراحات متأثرة. جرب إعادة البناء مرة أخرى أو تحقق من مساحة القرص المتاحة."
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "يبدو أن ذاكرة التخزين المؤقت للروابط الدائمة فارغة. جرب إعادة بنائها من علامة التبويب أدوات، أو تحقق من أن موقعك يحتوي على مساحة قرص كافية."
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "عادت الوجهة بخطأ 404 مؤخراً — تم تعليق إعادة التوجيه حتى يتم استعادة الوجهة."
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "حدث انتهاء مهلة انتظار قفل قاعدة البيانات. إذا استمرت هذه المشكلة، تواصل مع مزود الاستضافة — قد تكون هناك عملية أخرى تحتفظ بقفل طويل الأمد."
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "يبدو أن مساحة جداول InnoDB قد نفدت. حذف بيانات الإضافة لن يحرر هذه المساحة. تواصل مع مزود الاستضافة لتوسيع مساحة جداول InnoDB (ibdata1)."
@@ -2721,9 +2671,6 @@ msgstr "مؤقت 307 (الحفاظ على الطريقة)"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "دائم 308 (الحفاظ على الطريقة)"
-
-msgid "Loading chart data…"
-msgstr "جارٍ تحميل بيانات الرسم البياني…"
 
 msgid "Could not load chart data."
 msgstr "تعذر تحميل بيانات الرسم البياني."
@@ -2857,8 +2804,8 @@ msgstr "ترويسة HTTP"
 msgid "Condition type"
 msgstr "نوع الشرط"
 
-msgid "— Select type —"
-msgstr "— اختر النوع —"
+msgid "Select type"
+msgstr "اختر النوع"
 
 msgid "equals"
 msgstr "يساوي"
@@ -2898,6 +2845,9 @@ msgstr "خطأ: تم اختيار تكرار إشعارات بريد إلكتر�
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "خطأ: يجب أن يكون حد الملخص رقماً أكبر من أو يساوي 1"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "أدخل موقع Search Console على هيئة عنوان URL يبدأ بـ HTTP أو HTTPS، أو على هيئة نطاق مثل sc-domain:example.com."
 
 msgid "Google Search Console credentials saved."
 msgstr "تم حفظ بيانات اعتماد Google Search Console."
@@ -2983,8 +2933,8 @@ msgstr "قطع الاتصال"
 msgid "Connected to Google Search Console"
 msgstr "تم الاتصال بـ Google Search Console بنجاح"
 
-msgid "Credentials saved — authorization required"
-msgstr "تم حفظ بيانات الاعتماد — التفويض مطلوب"
+msgid "Credentials saved, authorization required"
+msgstr "تم حفظ بيانات الاعتماد، التفويض مطلوب"
 
 msgid "Authorization failed"
 msgstr "فشل التفويض"
@@ -3108,8 +3058,8 @@ msgstr "مُرسل"
 msgid "Plugin"
 msgstr "إضافة"
 
-msgid "404 Solution Digest — %s"
-msgstr "الملخص الدوري من إضافة 404 Solution — %s"
+msgid "404 Solution Digest: %s"
+msgstr "الملخص الدوري من إضافة 404 Solution: %s"
 
 msgid "Advanced Options"
 msgstr "خيارات متقدمة"
@@ -3186,8 +3136,8 @@ msgstr "غير متاح لأسباب قانونية"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "إنشاء إعادة توجيه عند نقل صفحة إلى المهملات أو حذفها"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "عند نقل صفحة منشورة إلى المهملات أو حذفها نهائياً، أنشئ إعادة توجيه من عنوانها القديم إلى الصفحة الرئيسية."
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "عند نقل صفحة منشورة إلى المهملات أو حذفها نهائياً، أنشئ إعادة توجيه من عنوانها القديم إلى أقرب عنصر أصل: التصنيف الأصل أو الصفحة الأصل أو أرشيف نوع المحتوى، أو إلى الصفحة الرئيسية إذا لم يوجد أي منها."
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3196,9 +3146,6 @@ msgstr "0 ميتا ريفريش"
 msgid "Meta Refresh"
 msgstr "ميتا ريفريش"
 
-msgid "Redirecting…"
-msgstr "جارٍ التوجيه…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "أنت تُعاد توجيهك. انقر على الرابط إذا لم تتم إعادة التوجيه تلقائيًا."
 
@@ -3206,14 +3153,14 @@ msgstr "أنت تُعاد توجيهك. انقر على الرابط إذا لم
 msgid "Engine Profiles"
 msgstr "ملفات تعريف المحرك"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "بشكل افتراضي، عندما يصل زائر إلى عنوان URL يُحدث خطأ 404، تعمل جميع طرق الاقتراح: مطابقة الـ slug، وتصحيح الإملاء، ومطابقة العنوان، والبحث في المحتوى، ومطابقة الفئة/الوسم، وإصلاح URL، والرجوع إلى الأرشيف. تتيح لك ملفات تعريف المحرك تجاوز هذا السلوك لأقسام محددة من موقعك — اختر بالضبط الطرق التي تعمل عندما يقع عنوان URL يُحدث خطأ 404 ضمن نمط URL تحدده."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "بشكل افتراضي، عندما يصل زائر إلى عنوان URL يُحدث خطأ 404، تعمل جميع طرق الاقتراح: مطابقة الـ slug، وتصحيح الإملاء، ومطابقة العنوان، والبحث في المحتوى، ومطابقة الفئة/الوسم، وإصلاح URL، والرجوع إلى الأرشيف. تتيح لك ملفات تعريف المحرك تجاوز هذا السلوك لأقسام محددة من موقعك: اختر بالضبط الطرق التي تعمل عندما يقع عنوان URL يُحدث خطأ 404 ضمن نمط URL تحدده."
 
 msgid "Example 1:"
 msgstr "مثال 1:"
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "متجرك موجود على /products/. يعمل تصحيح الإملاء بشكل جيد لمقالات المدونة، لكن في قسم المنتجات تريد فقط مطابقة الـ slug الدقيقة وإصلاح URL — قد تشير اقتراحات الإملاء الغامضة إلى منتج خاطئ. أنشئ ملف تعريف بنمط URL /products/* وحدد فقط \"مطابقة Slug\" و\"إصلاح URL\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "متجرك موجود على /products/. يعمل تصحيح الإملاء بشكل جيد لمقالات المدونة، لكن في قسم المنتجات تريد فقط مطابقة الـ slug الدقيقة وإصلاح URL: قد تشير اقتراحات الإملاء الغامضة إلى منتج خاطئ. أنشئ ملف تعريف بنمط URL /products/* وحدد فقط \"مطابقة Slug\" و\"إصلاح URL\"."
 
 msgid "Example 2:"
 msgstr "مثال 2:"
@@ -3227,8 +3174,8 @@ msgstr "كيفية تطبيق الملفات الشخصية:"
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "يمتلك كل ملف تعريف نمط URL (مثل /products/*) يُختبر مقابل عنوان URL الوارد الذي أحدث خطأ 404."
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "تُفحص الملفات الشخصية بترتيب الأولوية — الرقم الأصغر يُفحص أولًا."
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "تُفحص الملفات الشخصية بترتيب الأولوية: الرقم الأصغر يُفحص أولًا."
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "يفوز أول ملف تعريف يتطابق نمط URL الخاص به مع عنوان URL الذي أحدث خطأ 404. لن تعمل إلا المحركات التي اخترتها في ذلك الملف الشخصي."
@@ -3404,8 +3351,8 @@ msgstr "تأكيد الاستيراد"
 msgid "Back"
 msgstr "رجوع"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "تم العثور على %d إعادة توجيه من %s — المتابعة في الاستيراد؟"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "تم العثور على %1$d إعادة توجيه من %2$s. المتابعة في الاستيراد؟"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "لم يتم العثور على إعادة توجيه في %s. لا شيء لاستيراده."
@@ -3457,8 +3404,8 @@ msgstr "النتيجة"
 msgid "Not ignored"
 msgstr "غير متجاهل"
 
-msgid "Matched — request ignored"
-msgstr "مطابقة — تم تجاهل الطلب"
+msgid "Matched - request ignored"
+msgstr "مطابقة - تم تجاهل الطلب"
 
 msgid "Found existing redirect"
 msgstr "تم العثور على إعادة توجيه موجودة"
@@ -3472,8 +3419,8 @@ msgstr "جميع الشروط مستوفاة"
 msgid "Blocked by conditions"
 msgstr "محظور بسبب الشروط"
 
-msgid "Destination unreachable — skipped"
-msgstr "الوجهة غير قابلة للوصول — تم التخطي"
+msgid "Destination unreachable - skipped"
+msgstr "الوجهة غير قابلة للوصول - تم التخطي"
 
 msgid "Matched"
 msgstr "مطابقة"
@@ -3496,8 +3443,8 @@ msgstr "تم عرض صفحة 404"
 msgid "Redirected to external URL"
 msgstr "تمت إعادة التوجيه إلى رابط خارجي"
 
-msgid "No redirect — showed 404 page"
-msgstr "لا توجد إعادة توجيه — تم عرض صفحة 404"
+msgid "No redirect - showed 404 page"
+msgstr "لا توجد إعادة توجيه - تم عرض صفحة 404"
 
 msgid "Engine: %s"
 msgstr "المحرك: %s"
@@ -3508,8 +3455,50 @@ msgstr "تمت إعادة التوجيه (%s)"
 msgid "Responded with %s"
 msgstr "تم الرد بـ %s"
 
-msgid "Showed 404 page — %s"
-msgstr "تم عرض صفحة 404 — %s"
+msgid "Showed 404 page - %s"
+msgstr "تم عرض صفحة 404 - %s"
+
+msgid "Time budget"
+msgstr "ميزانية الوقت"
+
+msgid "Exhausted"
+msgstr "مستنفد"
+
+msgid "WordPress URL guess"
+msgstr "تخمين عنوان URL من ووردبريس"
+
+msgid "Skipped: auto_redirects off"
+msgstr "تم التخطي: إعادة التوجيه التلقائي متوقفة"
+
+msgid "Skipped: engine profile/filter"
+msgstr "تم التخطي: ملف تعريف المحرك/عامل التصفية"
+
+msgid "Ignored self-redirect guess"
+msgstr "تم تجاهل تخمين إعادة توجيه إلى نفس العنوان"
+
+msgid "Matched candidate"
+msgstr "تمت مطابقة مرشح"
+
+msgid "Excluded destination: skipped"
+msgstr "وجهة مستبعدة: تم التخطي"
+
+msgid "Matched: redirecting"
+msgstr "مطابقة: جارٍ إعادة التوجيه"
+
+msgid "Redirect blocked: continued"
+msgstr "تم حظر إعادة التوجيه: تمت المتابعة"
+
+msgid "WordPress canonical"
+msgstr "رابط ووردبريس الأساسي"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "تم عرض صفحة 404 - وجهة إعادة التوجيه غير صالحة"
+
+msgid "WordPress"
+msgstr "ووردبريس"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "ليست صفحة 404 - تُعرض الصفحة التي عثر عليها ووردبريس"
 
 msgid "Attach PDF report to digest email"
 msgstr "إرفاق تقرير PDF بالبريد الإلكتروني للملخص"
@@ -3680,12 +3669,6 @@ msgstr "تمت المعالجة"
 msgid "Dismiss"
 msgstr "تجاهل"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "كل شيء على ما يرام: %d عملية إعادة توجيه نشطة، ولا توجد روابط تحتاج إلى انتباه"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d عملية إعادة توجيه نشطة: %2$d رابطًا ملتقطًا لديها زوار متكررون"
-
 msgid "View"
 msgstr "View"
 
@@ -3726,28 +3709,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "جاري تحميل الحالة…"
+msgid "Loading redirects..."
+msgstr "جاري تحميل عمليات إعادة التوجيه..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "جاري تحميل عمليات إعادة التوجيه…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "جاري تحميل عناوين URL الملتقطة…"
+msgid "Loading captured URLs..."
+msgstr "جاري تحميل عناوين URL الملتقطة..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "جاري تحميل السجلات…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "جاري التحميل…"
+msgid "Loading logs..."
+msgstr "جاري تحميل السجلات..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "جاري تحميل قسم Google Search Console…"
+msgid "Loading Google Search Console section..."
+msgstr "جاري تحميل قسم Google Search Console..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3825,8 +3800,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "HTTP %d من نقطة نهاية المطور"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "لم يصل الطلب إلى نقطة نهاية المطور"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "تعذّر على ووردبريس إكمال الطلب إلى نقطة نهاية المطوّر"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3841,8 +3816,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "فشل نقل HTTP لسبب غير معروف"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "فشل أيضًا الإرسال الاحتياطي عبر البريد الإلكتروني باستخدام wp_mail(). يُرجى التحقق من أن هذا الموقع يمكنه إرسال البريد."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "لم تؤكد دالة wp_mail() إرسال رسالة البريد الإلكتروني الاحتياطية. تحقق من أن هذا الموقع يمكنه إرسال البريد."
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3852,11 +3827,11 @@ msgstr "لم تُجرَ أي محاولة احتياطية عبر البريد �
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "تعذّر إرسال طلب الدعم: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "تفاصيل الخصوصية (مدة الاحتفاظ، مسار المحو، منطقة المعالجة): %s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "أرفق التفاصيل التقنية (عنوان الموقع، معلومات النظام، عدد الإضافات، ومقتطف سجل منقّى) للمساعدة في تشخيص المشكلة"
 
@@ -4001,10 +3976,6 @@ msgstr "خطأ: يجب أن تكون قيمة حذف الروابط المجمّ
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "خطأ: يجب أن تكون قيمة حذف عمليات إعادة التوجيه اليدوية رقمًا أكبر من أو يساوي صفرًا"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "خطأ: يجب أن تكون قيمة حذف السجلات رقمًا أكبر من أو يساوي صفرًا"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4753,3 +4724,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] لم يتم العثور على جدو�
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "لم تؤكد قاعدة البيانات نجاح قراءة المصدر. تحقق من بيانات الإضافة المصدر واتصال قاعدة البيانات قبل إعادة المحاولة."
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "النشاط حسب الفترة"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "لكل فترة مقياسها الخاص. تبدأ جميع الأشرطة من الصفر."
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "عناوين URL الفريدة"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "الزوار الفريدون"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "مصادر الإحالة الفريدة"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "القيم الدقيقة"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "متوسط (من 50% إلى أقل من 80%)"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "له درجة"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "النسبة من أصل %s سجل له درجة"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "النسبة من جميع السجلات النشطة وعددها %s"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "عدم وجود درجة يعني أن السجل لا يحتوي على درجة ثقة محفوظة، كما في عمليات إعادة التوجيه اليدوية أو أخطاء 404 التي لم تتطابق. تُحتسب درجة 0% ضمن الفئة المنخفضة."
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "التواريخ حسب التوقيت العالمي المنسق. تستخدم سلسلة العناوين الملتقطة حديثًا العدد اليومي نفسه المستخدم لأخطاء 404."
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "جارٍ تحميل بيانات الرسم البياني..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "لماذا تقوم بإلغاء التفعيل؟"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "يُحفظ لوقت لاحق إذا أعدت التثبيت"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "الجدول المؤقت %1$s في قاعدة البيانات تالف. (خطأ MySQL %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "اطلب من مزوّد الاستضافة فحص قرص خادم قاعدة البيانات بحثًا عن امتلاء أو عطل في الجهاز."
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "جدول قاعدة البيانات %1$s تالف. لن تقوم 404 Solution بتعديله. (خطأ MySQL %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "اطلب من مزوّد الاستضافة تنفيذ CHECK TABLE وREPAIR TABLE على %s، أو استعادته من نسخة احتياطية."
+
+msgid "Exclusion options are available after the post is published."
+msgstr "تتوفر خيارات الاستثناء بعد نشر المنشور."
+
+msgid "Rebuilding..."
+msgstr "جارٍ إعادة بناء ذاكرة التخزين المؤقت..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "رمز إعادة التوجيه \"%1$s\" غير مدعوم. استخدم أحد الرموز التالية: %2$s."
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "خطأ: تعذر مسح ذاكرة التدقيق الإملائي (%s)."
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "تم حذف %s من الروابط. ما تبقّى لا يزال في سلة المهملات لأن عددها أكبر من أن يُحذف في طلب واحد. انقر على «إفراغ سلة المهملات» مرة أخرى للمتابعة."
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "توقف التطهير لأن قاعدة البيانات أبلغت عن الخطأ التالي: %s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "بقية عمليات إعادة التوجيه المحددة لا تزال في مكانها لأن عددها أكبر من أن يُنقل في طلب واحد. شغّل التطهير مرة أخرى للمتابعة."
+
+msgid "The link you followed has expired. Please try again."
+msgstr "انتهت صلاحية الرابط الذي اتبعته. يُرجى المحاولة مرة أخرى."
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "يمكن لمسؤول ووردبريس فقط تغيير هذه القائمة."

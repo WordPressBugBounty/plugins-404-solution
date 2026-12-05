@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -22,78 +24,27 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
 
     /** @return void */
     public function handle() {
-        ABJ_404_Solution_AjaxRequestContractValidator::enforceCurrentRequest('ajax-update-pagination');
-
-        $requestReader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
-        // Read+normalize the request ID before any service resolution so the
-        // checkpoint pairs below (matrix coverage req. 2) can be correlated
-        // to this request from their very first boundary.
-        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-            $requestReader->getPostOrGetSanitize('requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
-        $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId(array(
-            'action' => 'ajaxUpdatePaginationLinks',
-            'request_id' => $requestId,
-        ));
+        // Nothing in the request body is read until the nonce and capability pass, so the context that
+        // logs a refused request carries only what the transport itself states.
+        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext(
+            'ajaxUpdatePaginationLinks', __CLASS__);
+        $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
 
         /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
         $viewReadService = ABJ_404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'service_resolve_view_read_service',
-            static fn() => abj_service('view_read_service')
+            static fn() => ABJ_404_Solution_ServiceLocator::get('view_read_service')
         );
         $abj404logic = ABJ_404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'service_resolve_plugin_logic',
-            static fn() => abj_service('plugin_logic')
+            static fn() => ABJ_404_Solution_ServiceLocator::get('plugin_logic')
         );
         global $abj404view;
 
-        $rowsPerPage = absint($requestReader->getPostOrGetSanitize('rowsPerPage'));
-        $subpage = $requestReader->getPostOrGetSanitize('subpage');
-        $nonce = $requestReader->getPostOrGetSanitize('nonce');
-        $page = $requestReader->getPostOrGetSanitize('page', '');
-        $filterText = $requestReader->getPostOrGetSanitize('filterText', '');
-        $filter = $requestReader->getPostOrGetSanitize('filter', '');
-        $orderby = $requestReader->getPostOrGetSanitize('orderby', '');
-        $detectOnly = ((string)$requestReader->getPostOrGetSanitize('detectOnly', '0') === '1');
-        $part = self::normalizePart((string)$requestReader->getPostOrGetSanitize('part', 'all'));
-        $cacheMode = self::normalizeCacheMode((string)$requestReader->getPostOrGetSanitize('cacheMode', 'normal'));
-        $currentSignature = self::normalizeCurrentSignature((string)$requestReader->getPostOrGetSanitize('currentSignature', ''));
-        $retryCount = min(2, absint($requestReader->getPostOrGetSanitize('retryCount', '0')));
-        $detachAbPayloadKey = ABJ_404_Solution_DetachAbExperiment::payloadKey(array(
-            'subpage' => (string)$subpage, 'page' => (string)$page,
-            'rows_per_page' => $rowsPerPage, 'filter_text' => (string)$filterText,
-            'filter' => (string)$filter, 'orderby' => (string)$orderby,
-            'detect_only' => $detectOnly ? 1 : 0, 'cache_mode' => $cacheMode,
-            'current_signature' => $currentSignature,
-        ));
-        // Ledger identity fields join this workload fingerprint to the browser session.
-        $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($requestReader);
-
         $isPluginAdmin = false;
-        $context = array_merge(array(
-            'action' => 'ajaxUpdatePaginationLinks',
-            'page' => $page,
-            'subpage' => $subpage,
-            'rowsPerPage' => $rowsPerPage,
-            'filterText_length' => strlen((string)$filterText),
-            'filter' => $filter,
-            'orderby' => $orderby,
-            'part' => $part,
-            'detach_ab_payload_key' => $detachAbPayloadKey,
-            'request_id' => $requestId,
-            'retry_count' => $retryCount,
-            'detectOnly' => $detectOnly ? 1 : 0,
-            'cacheMode' => $cacheMode,
-            'currentSignature_length' => strlen($currentSignature),
-            'request_uri' => array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-            'handler_class' => __CLASS__,
-        ), $ledger);
         $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_GetPaginationLinks::handle');
-
-        ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny(
-            $checkpointRequestId, (string)$ledger['header_request_id']);
 
         // Entering the handler proper: authorization, queries and rendering.
         // A census row stranded here is a request that never finished its own
@@ -103,15 +54,61 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             ABJ_404_Solution_SameSiteRequestCensus::PHASE_HANDLER);
 
         try {
-            if (!ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 'abj404_updatePaginationLink',
                 $context,
-                'ajaxUpdatePaginationLinks',
-                array('nonce_value' => $nonce)
-            )) {
+                'ajaxUpdatePaginationLinks'
+            );
+            if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
+            ABJ_404_Solution_AjaxRequestContractValidator::enforceCurrentRequest('ajax-update-pagination', $post);
+
+            $field = static fn(string $name, string $default = ''): string =>
+                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, $name, $default);
+            // Normalize the request ID as soon as the request is trusted, so every later checkpoint pair
+            // (matrix coverage req. 2) correlates to this request.
+            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+                $field('requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
+            $rowsPerPage = absint($field('rowsPerPage'));
+            $subpage = $field('subpage');
+            $page = $field('page');
+            $filterText = $field('filterText');
+            $filter = $field('filter');
+            $orderby = $field('orderby');
+            $detectOnly = $field('detectOnly', '0') === '1';
+            $part = self::normalizePart($field('part', 'all'));
+            $cacheMode = self::normalizeCacheMode($field('cacheMode', 'normal'));
+            $currentSignature = self::normalizeCurrentSignature($field('currentSignature'));
+            $retryCount = min(2, absint($field('retryCount', '0')));
+            $detachAbPayloadKey = ABJ_404_Solution_DetachAbExperiment::payloadKey(array(
+                'subpage' => $subpage, 'page' => $page,
+                'rows_per_page' => $rowsPerPage, 'filter_text' => $filterText,
+                'filter' => $filter, 'orderby' => $orderby,
+                'detect_only' => $detectOnly ? 1 : 0, 'cache_mode' => $cacheMode,
+                'current_signature' => $currentSignature,
+            ));
+            // Ledger identity fields join this workload fingerprint to the browser session.
+            $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($post);
+            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array_merge(array(
+                'page' => $page,
+                'subpage' => $subpage,
+                'rowsPerPage' => $rowsPerPage,
+                'filterText_length' => strlen($filterText),
+                'filter' => $filter,
+                'orderby' => $orderby,
+                'part' => $part,
+                'detach_ab_payload_key' => $detachAbPayloadKey,
+                'request_id' => $requestId,
+                'retry_count' => $retryCount,
+                'detectOnly' => $detectOnly ? 1 : 0,
+                'cacheMode' => $cacheMode,
+                'currentSignature_length' => strlen($currentSignature),
+            ), $ledger));
+            $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+            ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny(
+                $checkpointRequestId, (string)$ledger['header_request_id']);
             ABJ_404_Solution_RequestPhaseTimeline::stamp('auth');
             ABJ_404_Solution_SameSiteRequestCensus::markAuthorized();
 
@@ -135,7 +132,7 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             }
             ABJ_404_Solution_AjaxStageDiagnostics::beginRequest($context);
             ABJ_404_Solution_AdminTableResponseParts::beginRead();
-            if (ABJ_404_Solution_AjaxClientReportBeaconResponder::respondIfReportOnly($requestId)) {
+            if (ABJ_404_Solution_AjaxClientReportBeaconResponder::respondIfReportOnly($requestId, $post)) {
                 return;
             }
 
@@ -156,7 +153,7 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             /** @var ABJ_404_Solution_View $view */
             $view = ABJ_404_Solution_AjaxAdminEndpointSupport::resolveViewInstance($abj404view);
 
-            $token = (string)$requestReader->getPostOrGetSanitize('flightToken', '');
+            $token = $field('flightToken');
             if ($token !== '' && preg_match('/^[0-9a-f]{64}$/D', $token) !== 1) {
                 throw new ABJ_404_Solution_ViewQueryFailureException('Invalid flightToken.', array(
                     'code' => 'TABLE_FLIGHT_TOKEN', 'hint' => 'Start a new table request.'));
@@ -196,6 +193,10 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($data, 200);
             return;
 
+        } catch (ABJ_404_Solution_AjaxContractViolationException $e) {
+            // A request the public contract rejects was never a handler run: the caller gets the
+            // violation as before the gate moved ahead of validation, not a handler-failure report.
+            throw $e;
         } catch (Throwable $e) {
             ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('error');
             self::handlePaginationLinksException(
@@ -207,14 +208,11 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
 
     /** @return float A valid request-start anchor for the table flight. */
     private static function requestStartForFlight(): float {
-        $requestStart = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
-        if (!is_int($requestStart) && !is_float($requestStart)) {
-            return abj_clock()->nowFloat();
+        $requestStart = RequestInput::server()->float('REQUEST_TIME_FLOAT');
+        if ($requestStart === null || $requestStart <= 0) {
+            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (!is_finite($requestStart) || $requestStart <= 0) {
-            return abj_clock()->nowFloat();
-        }
-        return (float)$requestStart;
+        return $requestStart;
     }
 
     private static function normalizeCacheMode(string $cacheModeRaw): string {

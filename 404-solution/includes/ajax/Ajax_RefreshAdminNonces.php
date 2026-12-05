@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -20,11 +21,11 @@ class ABJ_404_Solution_Ajax_RefreshAdminNonces {
     public function handle() {
         $ctx = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(array(
             'action' => 'ajaxRefreshAdminNonces',
-            'request_uri' => $_SERVER['REQUEST_URI'] ?? '',
+            'request_uri' => RequestInput::server()->text('REQUEST_URI') ?? '',
             'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
         ), 'Ajax_RefreshAdminNonces::handle');
         try {
-            $userIsPluginAdmin = (bool)abj_service('admin_access_policy')->isPluginAdmin();
+            $userIsPluginAdmin = (bool)ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
             if (!$userIsPluginAdmin) {
                 ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX unauthorized in ajaxRefreshAdminNonces.', $ctx);
                 ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();

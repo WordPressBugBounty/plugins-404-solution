@@ -27,7 +27,7 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
     }
 
     public function echoRedirectTypeButtonGrid(string $selectedCode): void {
-        $mode = abj_service('settings_mode_preference')->getMode();
+        $mode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
         $isSimple = $mode === 'simple';
 
         if ($isSimple) {
@@ -67,13 +67,12 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
             $help = esc_html__('Use 301 for permanent page moves. Use 302 for A/B tests or seasonal pages.', '404-solution');
         }
 
-        echo $this->replaceTemplate($this->readTemplate('redirectTypeButtonGrid.html'), array(
+        ABJ_404_Solution_AdminOutput::emit($this->replaceTemplate($this->readTemplate('redirectTypeButtonGrid.html'), array(
             '{label}'         => esc_html__('Redirect Type', '404-solution'),
             '{selected_code}' => esc_attr($selectedCode),
             '{buttons}'       => $buttons,
             '{help}'          => $help,
-            '{script}'        => $this->readTemplate('redirectTypeScript.html'),
-        ));
+        )));
     }
 
     /**

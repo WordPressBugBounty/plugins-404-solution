@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
  * Authoritative service-name contract for container registration.
  *
  * Production bootstrap and test bootstrap both implement this contract so
- * required `abj_service()` lookups stay visible as one list instead of
+ * required `ABJ_404_Solution_ServiceLocator::get()` lookups stay visible as one list instead of
  * drifting between runtime factories and PHPUnit defaults.
  */
 interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
@@ -26,7 +26,6 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'cron_scheduler',
         'cron_recurrence_migration',
         'rebuild_health',
-        'error_handler',
     );
 
     public const DATA_SERVICE_NAMES = array(
@@ -46,6 +45,7 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'ngram_similarity',
         'ngram_coverage_policy',
         'ngram_cache_repository',
+        'ngram_cache_emptier',
         'ngram_usage_telemetry',
         'ngram_rebuilder',
         'ngram_filter',
@@ -56,6 +56,7 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'request_ignore_normalizer',
         'version_upgrade',
         'spell_checker',
+        'redirect_forecast',
         'options_repository',
         'logging_state_store',
         'admin_access_policy',
@@ -108,7 +109,6 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'cron_scheduler',
         'cron_recurrence_migration',
         'rebuild_health',
-        'error_handler',
         'db_core',
         'content_repository',
         'redirects_repository',
@@ -126,6 +126,7 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'ngram_similarity',
         'ngram_coverage_policy',
         'ngram_cache_repository',
+        'ngram_cache_emptier',
         'ngram_usage_telemetry',
         'ngram_rebuilder',
         'ngram_filter',
@@ -133,6 +134,7 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'request_ignore_normalizer',
         'version_upgrade',
         'spell_checker',
+        'redirect_forecast',
         'options_repository',
         'logging_state_store',
         'admin_access_policy',

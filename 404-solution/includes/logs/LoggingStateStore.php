@@ -74,11 +74,11 @@ class ABJ_404_Solution_LoggingStateStore {
      * @return ABJ_404_Solution_LoggingStateStore
      */
     public static function resolve(): ABJ_404_Solution_LoggingStateStore {
-        $store = abj_service_optional('logging_state_store');
+        $store = ABJ_404_Solution_ServiceLocator::optional('logging_state_store');
         if ($store instanceof self) {
             return $store;
         }
-        $optionsRepo = abj_service_optional('options_repository');
+        $optionsRepo = ABJ_404_Solution_ServiceLocator::optional('options_repository');
         return new self(is_object($optionsRepo) ? $optionsRepo : null);
     }
 

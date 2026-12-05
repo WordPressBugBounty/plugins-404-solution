@@ -157,7 +157,7 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
     }
 
     private function nowFloat(): ?float {
-        return function_exists('abj_clock') ? abj_clock()->nowFloat() : null;
+        return class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
     }
 
     private function elapsedMs(?float $startedAt): ?int {

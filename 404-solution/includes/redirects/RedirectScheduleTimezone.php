@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
  * schedule form ("Active From" / "Active Until") and the UTC epoch stored
  * in `start_ts`/`end_ts`.
  *
- * The runtime activation check (getPermalinkFromURLExactMatch.sql) compares
+ * The runtime activation check (getPermalinkFromURLSamePage.sql) compares
  * `start_ts`/`end_ts` against MySQL's `UNIX_TIMESTAMP()` -- a true,
  * timezone-independent UTC epoch. Both the write path (parsing the admin's
  * "2026-07-15" input) and the read path (redisplaying that epoch in the

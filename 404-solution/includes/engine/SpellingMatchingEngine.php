@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_MatchingEngine {
 
+    private const FOREGROUND_BUDGET_SECONDS = 0.25;
+
     /** @var ABJ_404_Solution_SpellChecker */
     private $spellChecker;
 
@@ -50,7 +52,8 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
             return false;
         }
 
-        $segments = array_values(array_filter(explode('/', $urlSlugOnly)));
+        // Drop only empty segments: a bare array_filter() would also drop a segment that is just "0".
+        $segments = array_values(array_filter(explode('/', $urlSlugOnly), static fn(string $segment): bool => $segment !== ''));
         if (count($segments) === 0) {
             return false;
         }
@@ -75,12 +78,32 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
 
     /** @param ABJ_404_Solution_MatchRequest $request */
     public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
-        $permalink = $this->spellChecker->getPermalinkUsingSpelling(
-            $request->getUrlSlugOnly(),
-            $request->getRequestedURL(),
-            $request->getOptions()
-        );
+        $parentBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+        $spellingBudget = $parentBudget !== null && is_callable(array($parentBudget, 'limitedFromNow'))
+            ? $parentBudget->limitedFromNow(self::FOREGROUND_BUDGET_SECONDS) : null;
+        if ($spellingBudget !== null) {
+            ABJ_404_Solution_MatchingTimeBudget::setCurrent($spellingBudget);
+        }
+        try {
+            $permalink = $this->spellChecker->getPermalinkUsingSpelling(
+                $request->getUrlSlugOnly(),
+                $request->getRequestedURL(),
+                $request->getOptions()
+            );
+        } finally {
+            if ($parentBudget !== null) {
+                ABJ_404_Solution_MatchingTimeBudget::setCurrent($parentBudget);
+            }
+        }
 
+        // A scan the budget stopped early produced a partial answer: drop it, and say so. A scan that finished is
+        // kept however late it finished: the clock is not asked here, only the budget's record of being refused.
+        if ($spellingBudget !== null && $spellingBudget->isExhausted()) {
+            ABJ_404_Solution_ServiceLocator::get('logging')->debugMessage(
+                'Spelling engine: the time budget cut the scan short (' . $spellingBudget->describe() . '), discarding its result'
+            );
+            return null;
+        }
         if (empty($permalink)) {
             return null;
         }

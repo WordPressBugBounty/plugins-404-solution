@@ -72,17 +72,14 @@ final class ABJ_404_Solution_SuggestionComputeJob {
         // Registered before the expensive computation so a fatal inside it
         // (memory exhaustion, max_execution_time) marks the job 'error' and
         // the page's next poll can stop waiting.
-        register_shutdown_function(
-            array(__CLASS__, 'handleComputationCrash'),
-            array(
-                'transientKey' => $job['transientKey'],
-                'token' => $job['token'],
-                'requestedURL' => $job['requestedURL'],
-                'workerStartedAt' => $workerStartedAt,
-            )
-        );
+        self::observeFatalsOf(array(
+            'transientKey' => $job['transientKey'],
+            'token' => $job['token'],
+            'requestedURL' => $job['requestedURL'],
+            'workerStartedAt' => $workerStartedAt,
+        ));
 
-        $logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
         $logger->debugMessage('SuggestionComputeJob: starting computation for ' . esc_html($job['requestedURL']));
 
         $suggestionsPacket = $this->computeSuggestions($job['requestedURL']);
@@ -111,10 +108,10 @@ final class ABJ_404_Solution_SuggestionComputeJob {
      * @return array<int, mixed> Two-tuple suggestion packet.
      */
     private function computeSuggestions(string $requestedURL): array {
-        $abj404logic = abj_service('plugin_logic');
-        $spellChecker = abj_service('spell_checker');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
         $urlSlugOnly = $abj404logic->urlNormalization()->removeHomeDirectory($requestedURL);
-        $options = abj_service('options_repository')->getOptions();
+        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
 
         // Gate 4 is the early return that fires when the N-gram prefilter
         // finds zero candidates at Dice >= 0.3. That is useful in the
@@ -157,29 +154,33 @@ final class ABJ_404_Solution_SuggestionComputeJob {
     }
 
     /**
-     * Shutdown handler to detect fatal errors during computation.
-     * Updates the job to 'error' so the page's next poll stops waiting.
-     *
-     * - Only acts on fatal error types; a normal shutdown is a no-op.
-     * - A later successful claim overwrites the marker with 'complete'.
-     * - register_shutdown_function() is additive, so ErrorHandler's own
-     *   fatal handler still runs.
+     * Register the claimed computation as an observer of this request's fatal.
+     * Dropped silently when the shared capture job is not running (see
+     * ABJ_404_Solution_SharedCapture::onFatal()).
      *
      * @param array{transientKey: string, token: string, requestedURL: string, workerStartedAt: int|null} $request
-     * @param array{type: int, message: string, file: string, line: int}|null $error Provided by tests; PHP's last error otherwise.
      * @return void
      */
-    public static function handleComputationCrash(array $request, $error = null): void {
-        if ($error === null) {
-            $error = error_get_last();
-        }
+    public static function observeFatalsOf(array $request): void {
+        ABJ_404_Solution_SharedCapture::onFatal(static function (array $fatal) use ($request): void {
+            self::handleComputationCrash($request, $fatal);
+        });
+    }
 
-        // E_USER_ERROR and E_RECOVERABLE_ERROR are fatal in many environments.
-        $fatalTypes = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
-        if (!$error || !($error['type'] & $fatalTypes)) {
-            return;
-        }
-
+    /**
+     * Fatal observer of a claimed computation: the shared capture job hands it
+     * the request's fatal row (a normal shutdown never calls it), and it
+     * updates the job to 'error' so the page's next poll stops waiting.
+     *
+     * - A later successful claim overwrites the marker with 'complete'.
+     * - The capture job runs every observer, so the plugin's own fatal
+     *   processing still runs.
+     *
+     * @param array{transientKey: string, token: string, requestedURL: string, workerStartedAt: int|null} $request
+     * @param array{type: int, message: string, file: string, line: int} $error The fatal row the capture job caught.
+     * @return void
+     */
+    public static function handleComputationCrash(array $request, array $error): void {
         $outcome = self::crashStateStore()->publishCrashMarker(array(
             'transientKey' => $request['transientKey'],
             'normalizedURL' => ABJ_404_Solution_SuggestionTransient::normalizedUrl($request['requestedURL']),
@@ -207,9 +208,9 @@ final class ABJ_404_Solution_SuggestionComputeJob {
             $error['line']
         );
 
-        if (class_exists('ABJ_404_Solution_Logging')) {
+        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
             try {
-                abj_service('logging')->errorMessage($logMessage);
+                ABJ_404_Solution_ServiceLocator::get('logging')->errorMessage($logMessage);
             } catch (Exception $e) {
                 abj404_logPhpFallback('fatal-handler-fallback', $logMessage . ' (logger failed: ' . $e->getMessage() . ')');
             }
@@ -219,7 +220,7 @@ final class ABJ_404_Solution_SuggestionComputeJob {
     }
 
     private function stateStore(): ABJ_404_Solution_SuggestionWorkerStateStore {
-        return new ABJ_404_Solution_SuggestionWorkerStateStore(abj_service('sync_utils'), $this->clock);
+        return new ABJ_404_Solution_SuggestionWorkerStateStore(ABJ_404_Solution_ServiceLocator::get('sync_utils'), $this->clock);
     }
 
     /** The crash handler runs at shutdown without an instance. */
@@ -227,7 +228,7 @@ final class ABJ_404_Solution_SuggestionComputeJob {
         $clock = class_exists('ABJ_404_Solution_ServiceContainer')
             ? ABJ_404_Solution_ServiceContainer::safeGet('clock') : null;
         return new ABJ_404_Solution_SuggestionWorkerStateStore(
-            abj_service('sync_utils'),
+            ABJ_404_Solution_ServiceLocator::get('sync_utils'),
             $clock instanceof ABJ_404_Solution_Clock ? $clock : new ABJ_404_Solution_SystemClock()
         );
     }

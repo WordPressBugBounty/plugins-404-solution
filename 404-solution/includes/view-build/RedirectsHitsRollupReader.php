@@ -43,7 +43,7 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
      */
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $f = null) {
         $this->dbCore = $dbCore;
-        $this->f = $f !== null ? $f : abj_service('functions');
+        $this->f = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
     }
 
     /**
@@ -110,7 +110,9 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
         $result = $this->dbCore->queryAndGetResults(
             "/* abj404:src=RedirectsHitsRollupReader#logs_hits_table_exists */ "
                 . "SHOW TABLES LIKE %s",
-            array('log_errors' => false, 'skip_repair' => true, 'timeout' => 10, 'query_params' => array($logsTable))
+            array('log_errors' => false, 'skip_repair' => true, 'query_params' => array($logsTable),
+                'timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(10,
+                    'Redirect rows are displayed using their stored hit columns'))
         );
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         $firstRow = is_array($rows[0] ?? null) ? $rows[0] : array();

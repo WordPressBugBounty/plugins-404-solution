@@ -25,18 +25,8 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
 
     /** @return void */
     public function handle(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-run-lazy-backfill')) {
-            return;
-        }
-
-        $requestReader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
-        $subpage = $requestReader->getPostOrGetSanitize('subpage', '');
-        $context = array(
-            'action' => 'abj404_run_lazy_backfill',
-            'subpage' => $subpage,
-            'request_uri' => array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-        );
+        // Nothing in the request body is read until the nonce and capability pass.
+        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('abj404_run_lazy_backfill', __CLASS__);
         $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(
             $context,
             'Ajax_RunLazyBackfill::handle'
@@ -44,14 +34,21 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         $isPluginAdmin = false;
 
         try {
-            if (!ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 self::NONCE_ACTION,
                 $context,
                 'abj404_run_lazy_backfill'
-            )) {
+            );
+            if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
+            if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-run-lazy-backfill', $post)) {
+                return;
+            }
+            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array(
+                'subpage' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage'),
+            ));
 
             if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('run_lazy_backfill', 120, 60)) {
                 ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
@@ -133,7 +130,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
      * @param array<string, mixed> $context
      */
     private function runBackfillPass(array $context): bool {
-        $upgrades = function_exists('abj_service_optional') ? abj_service_optional('database_upgrades') : null;
+        $upgrades = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('database_upgrades') : null;
         if (!is_object($upgrades) || !method_exists($upgrades, 'components')) {
             ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
                 'Lazy backfill skipped because database_upgrades service is unavailable.',
@@ -143,18 +140,18 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         }
 
         $components = $upgrades->components();
-        $deadline = abj_clock()->nowFloat() + self::BROWSER_REQUEST_BUDGET_SEC;
+        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + self::BROWSER_REQUEST_BUDGET_SEC;
         if (is_object($components) && method_exists($components, 'canonicalUrlBackfillUpgrade')) {
             $canonical = $components->canonicalUrlBackfillUpgrade();
             if (is_object($canonical) && method_exists($canonical, 'backfillLogsv2CanonicalUrl')) {
-                $canonicalBudget = min(self::BROWSER_PASS_BUDGET_SEC, max(0.0, $deadline - abj_clock()->nowFloat()));
+                $canonicalBudget = min(self::BROWSER_PASS_BUDGET_SEC, max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat()));
                 $canonical->backfillLogsv2CanonicalUrl($canonicalBudget);
             }
         }
         if (is_object($components) && method_exists($components, 'redirectsDenormBackfillUpgrade')) {
             $denorm = $components->redirectsDenormBackfillUpgrade();
             if (is_object($denorm) && method_exists($denorm, 'runDeferredDenormBackfillPass')) {
-                $remainingBudget = max(0.0, $deadline - abj_clock()->nowFloat());
+                $remainingBudget = max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
                 $denorm->runDeferredDenormBackfillPass($remainingBudget);
             }
         }
@@ -167,7 +164,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         if (!$sorts['url']['ready'] || !$sorts['dest']['ready']) {
             return false;
         }
-        $dbCore = function_exists('abj_service_optional') ? abj_service_optional('db_core') : null;
+        $dbCore = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('db_core') : null;
         if (!$dbCore instanceof ABJ_404_Solution_DatabaseCore) {
             return false;
         }
@@ -182,7 +179,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
      * @return array{ready: bool, percent: int, status: string, message: string}
      */
     private function sortStatus(string $orderby): array {
-        $viewRead = function_exists('abj_service_optional') ? abj_service_optional('view_read_service') : null;
+        $viewRead = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('view_read_service') : null;
         if (!is_object($viewRead)
             || !method_exists($viewRead, 'sortReadinessStatusForOrderby')
             || !method_exists($viewRead, 'sortBackfillPercentForOrderby')) {
@@ -198,6 +195,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         $ready = $status === ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
         $percent = $ready ? 100 : max(0, min(99, (int)$viewRead->sortBackfillPercentForOrderby($orderby)));
         $message = $ready ? '' : sprintf(
+            /* translators: %d: percent of the sort preparation that is complete */
             __('Sorting by this column is being prepared for your number of URLs (%d%% complete). The list shows newest first until it is ready.', '404-solution'),
             $percent
         );

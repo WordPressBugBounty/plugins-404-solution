@@ -7,9 +7,9 @@ if (!defined('ABSPATH')) {
 /**
  * Persists pre-operation checkpoint intent without touching WordPress paths.
  *
- * The sink is install-scoped and lives directly in the existing system temp
- * directory. Appends use O_APPEND and never wait for a lock; the best-effort
- * lock is used only to keep the bounded current/rotated pair orderly.
+ * Healthy boot captures the guarded uploads directory for the crash beacon.
+ * The intent sink reuses that path. Appends use O_APPEND and never wait for a
+ * lock, which is used only to keep the bounded current/rotated pair orderly.
  */
 final class ABJ_404_Solution_CheckpointIntentStore {
 
@@ -18,7 +18,7 @@ final class ABJ_404_Solution_CheckpointIntentStore {
      *
      * This sink is deliberately independent of the ordinary writer, so the
      * value stays literal instead of loading that class before the first
-     * fixed-temp append. CheckpointIntentStoreTest pins the two retention
+     * intent append. CheckpointIntentStoreTest pins the two retention
      * windows together. A smaller window lets sibling AJAX traffic rotate an
      * unmatched pre-directory intent away while the same session remains in
      * the ordinary journal and before a support request can rank it.
@@ -38,8 +38,9 @@ final class ABJ_404_Solution_CheckpointIntentStore {
         try {
             $paths = self::pathMap();
             if ($paths === null) {
-                self::reportFailure('[warning] AJAX checkpoint intent system temp directory is unavailable.');
-                return self::result('failed', 'temp_directory_unavailable',
+                $count = $GLOBALS['abj404_checkpoint_intent_skipped'] ?? 0;
+                $GLOBALS['abj404_checkpoint_intent_skipped'] = (is_int($count) ? $count : 0) + 1;
+                return self::result('skipped', 'uploads_directory_unavailable',
                     $requestId, $event, $startedNs);
             }
             $json = ABJ_404_Solution_Utf8SafeRecord::encode($record, 'AJAX checkpoint intent record', JSON_UNESCAPED_SLASHES);
@@ -198,26 +199,13 @@ final class ABJ_404_Solution_CheckpointIntentStore {
 
     /** @return array{current: string, rotated: string, lock: string}|null */
     private static function pathMap(): ?array {
-        // An update may replace this caller after the old adapter was loaded.
-        $temporary = is_callable(array(ABJ_404_Solution_PhpRuntimeCapabilityAdapter::class, 'temporaryDirectory'))
-            ? ABJ_404_Solution_PhpRuntimeCapabilityAdapter::temporaryDirectory() : null;
-        $directory = rtrim($temporary ?? '', '/\\');
-        // A captured denial means the system temp directory is unavailable;
-        // this method returns null without allowing the warning to escape.
-        if ($directory === '') {
-            return null;
-        }
-        $directoryCheck = ABJ_404_Solution_HostFilesystemCall::isDir($directory);
-        if ($directoryCheck['warning'] !== null && $directoryCheck['warning'] !== '') {
-            self::reportFailure('AJAX checkpoint intent temp directory check failed: '
-                . $directory . ' (' . $directoryCheck['warning'] . ')');
-        }
-        if ($directoryCheck['warning'] !== null || !$directoryCheck['result']) {
+        $beaconPath = $GLOBALS['abj404_crash_beacon_path'] ?? null;
+        if (!is_string($beaconPath) || $beaconPath === '') {
             return null;
         }
         $scope = defined('ABSPATH') ? (string)ABSPATH : __DIR__;
         $digest = strtr(hash('sha256', $scope), '0123456789', 'abcdefghij');
-        $stem = $directory . DIRECTORY_SEPARATOR . 'abj-checkpoint-intent-' . $digest;
+        $stem = dirname($beaconPath) . DIRECTORY_SEPARATOR . 'abj-checkpoint-intent-' . $digest;
         return array(
             'current' => $stem . '.jsonl',
             'rotated' => $stem . '.old.jsonl',

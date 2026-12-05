@@ -95,6 +95,10 @@ final class ABJ_404_Solution_CronDispatchStallEvidence {
         if (!function_exists('wp_doing_cron') || !wp_doing_cron() || !function_exists('delete_option')) {
             return;
         }
-        delete_option(self::OPTION);
+        try {
+            delete_option(self::OPTION);
+        } catch (Throwable $error) {
+            abj404_logRuntimeWarning('Could not retire the WP-Cron stall marker', $error);
+        }
     }
 }

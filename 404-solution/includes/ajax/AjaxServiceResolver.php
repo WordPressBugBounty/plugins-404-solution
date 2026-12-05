@@ -27,6 +27,6 @@ class ABJ_404_Solution_Ajax_ServiceResolver {
      */
     public static function required($serviceName) {
         $service = self::optional($serviceName);
-        return ($service !== null) ? $service : abj_service($serviceName);
+        return ($service !== null) ? $service : ABJ_404_Solution_ServiceLocator::get($serviceName);
     }
 }

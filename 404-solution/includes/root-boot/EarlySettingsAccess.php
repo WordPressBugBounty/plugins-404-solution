@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 /**
  * Early settings and path helpers used during plugin boot.
  *
- * abj404_getUploadsDir() resolves the plugin's temp upload directory and is
+ * abj404_getUploadsDir() resolves the plugin's private uploads directory and is
  * needed before any Loader.php initialization that might touch
  * Logging/SynchronizationUtils. abj404_get_settings_options() is the
  * centralized, container-aware read of the abj404_settings option and is the
@@ -22,10 +22,8 @@ if (!defined('ABSPATH')) {
 if (!function_exists('abj404_getUploadsDir')) {
 	/** @return string */
 	function abj404_getUploadsDir() {
-		$uploadsDirArray = wp_upload_dir(null, false);
-		$uploadsDir = $uploadsDirArray['basedir'];
-		$uploadsDir .= DIRECTORY_SEPARATOR . 'temp_' . ABJ404_PP . DIRECTORY_SEPARATOR;
-		return $uploadsDir;
+		require_once __DIR__ . '/../core/UploadsDirectory.php';
+		return ABJ_404_Solution_UploadsDirectory::path();
 	}
 }
 
@@ -60,8 +58,8 @@ if (!function_exists('abj404_get_settings_options')) {
 	 * @return array<string, mixed>
 	 */
 	function abj404_get_settings_options() {
-		if (function_exists('abj_service_optional')) {
-			$optionsRepository = abj_service_optional('options_repository');
+		if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+			$optionsRepository = ABJ_404_Solution_ServiceLocator::optional('options_repository');
 			if (is_object($optionsRepository) && method_exists($optionsRepository, 'getOptions')) {
 				try {
 					$options = $optionsRepository->getOptions(true);

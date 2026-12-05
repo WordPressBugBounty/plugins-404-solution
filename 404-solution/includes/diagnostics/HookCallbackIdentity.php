@@ -32,7 +32,10 @@ final class ABJ_404_Solution_HookCallbackIdentity {
                 $reflection = new ReflectionMethod($callback[0], (string)$callback[1]);
             } elseif (is_string($callback) && strpos($callback, '::') !== false) {
                 $descriptor = $callback;
-                $reflection = new ReflectionMethod($callback);
+                // Two arguments, not the "Class::method" string: the one-argument form is deprecated from PHP 8.4
+                // and createFromMethodName() is missing before 8.3.
+                list($class, $method) = explode('::', $callback, 2);
+                $reflection = new ReflectionMethod($class, $method);
             } elseif (is_string($callback)) {
                 $descriptor = $callback;
                 $reflection = new ReflectionFunction($callback);

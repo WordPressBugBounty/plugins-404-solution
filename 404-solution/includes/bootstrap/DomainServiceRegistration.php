@@ -21,14 +21,14 @@ class ABJ_404_Solution_DomainServiceRegistration {
                     return $peeked;
                 }
             }
-            // Use abj_service() for data_access and logging so a caller that
+            // Use ABJ_404_Solution_ServiceLocator::get() for data_access and logging so a caller that
             // installed a singleton override via reflection wins over the
             // container's freshly-built default. The other deps remain
             // container-resolved.
             return new ABJ_404_Solution_PluginLogic(
                 $c->get('functions'),
-                abj_service('data_access'),
-                abj_service('logging'),
+                ABJ_404_Solution_ServiceLocator::get('data_access'),
+                ABJ_404_Solution_ServiceLocator::get('logging'),
                 $c->get('stats_repository')
             );
         });
@@ -54,10 +54,15 @@ class ABJ_404_Solution_DomainServiceRegistration {
             );
         });
 
+        // Stateless: it resolves what it asks at call time, so a service swapped in later is the one it asks.
+        $container->set('redirect_forecast', function() {
+            return new ABJ_404_Solution_RedirectForecast();
+        });
+
         $container->set('spell_checker', function($c) {
             // Honor a test-installed singleton override (via reflection /
             // setInstance) the same way the plugin_logic factory above does.
-            // Without this peek, abj_service('spell_checker') always builds a
+            // Without this peek, ABJ_404_Solution_ServiceLocator::get('spell_checker') always builds a
             // fresh real SpellChecker and silently ignores a swapped-in double,
             // so handlers that resolve through the container never hit the test's
             // findMatchingPosts seam.

@@ -131,6 +131,11 @@ function submitOptions(e) {
             inputEl.name = 'display-this-message';
             inputEl.value = payload['message'];
             formEl.appendChild(inputEl);
+            var nonceEl = document.createElement('input');
+            nonceEl.type = 'hidden';
+            nonceEl.name = 'display-this-message-nonce';
+            nonceEl.value = payload['messageNonce'];
+            formEl.appendChild(nonceEl);
             document.body.appendChild(formEl);
             formEl.submit();
         },

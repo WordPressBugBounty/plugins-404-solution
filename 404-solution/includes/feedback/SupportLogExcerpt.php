@@ -99,10 +99,10 @@ final class ABJ_404_Solution_SupportLogExcerpt {
      * @return string Never empty.
      */
     public static function resolve(string $context, int $maxBytes = 0): string {
-        if (!function_exists('abj_service_optional')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
             return self::REASON_PREFIX . 'the plugin service container is not loaded in this request.';
         }
-        $logger = abj_service_optional('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
         if (!is_object($logger) || !method_exists($logger, 'getSanitizedLogExcerptForSupport')) {
             return self::REASON_PREFIX . 'the logging service is not available on this install.';
         }

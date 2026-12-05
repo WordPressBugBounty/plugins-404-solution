@@ -4,8 +4,6 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once dirname(__DIR__) . '/root-boot/EarlySettingsAccess.php';
-
 /**
  * Formats and persists fatal-error diagnostics without leaking sensitive SQL values.
  */
@@ -51,15 +49,30 @@ class ABJ_404_Solution_ErrorDiagnosticsReporter {
      * @return bool
      */
     public function writeLine(string $line): bool {
-        $logger = abj_service('logging');
-        if (is_object($logger) && method_exists($logger, 'writeLineToDebugFile')) {
-            $logger->writeLineToDebugFile($line);
-            return true;
+        $cause = 'Error diagnostics logger unavailable';
+        $loggingFailure = null;
+        try {
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            if (is_object($logger) && method_exists($logger, 'writeLineToDebugFile')) {
+                if ($logger->writeLineToDebugFile($line) !== false) {
+                    return true;
+                }
+                $cause = 'Error diagnostics logger returned false';
+            }
+            if (is_object($logger) && method_exists($logger, 'sanitizeLogLine')) {
+                $line = $logger->sanitizeLogLine($line);
+            }
+        } catch (Throwable $error) {
+            $loggingFailure = $error;
         }
-        if (is_object($logger) && method_exists($logger, 'sanitizeLogLine')) {
-            $line = $logger->sanitizeLogLine($line);
+        if ($loggingFailure !== null) {
+            $cause = 'Error diagnostics logger threw ' . get_class($loggingFailure) . ' code ' . $loggingFailure->getCode();
         }
-        @file_put_contents(ABJ_404_Solution_FallbackStateDirectory::path() . 'abj404_debug_fallback.txt', $line . "\n", FILE_APPEND);
+        if (is_callable(array(ABJ_404_Solution_Logging::class, 'recordEmergencyLine'))) {
+            ABJ_404_Solution_Logging::recordEmergencyLine($line, $cause);
+        } elseif (function_exists('abj404_logPhpFallback')) {
+            abj404_logPhpFallback('logger-internal', $cause . ' (logger loaded before update): ' . $line);
+        }
         return false;
     }
 }

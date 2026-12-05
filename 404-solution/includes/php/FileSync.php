@@ -49,7 +49,10 @@ class ABJ_404_Solution_FileSync {
 	 * @return string
 	 */
 	function getSyncFilePath(string $key): string {
-		$filePath = abj404_getUploadsDir() . 'SYNC_FILE_' . $key . '.txt';
+		if (strpbrk($key, "/\\\0") !== false) {
+			throw new RuntimeException('Lock key cannot contain a path separator or NUL byte.');
+		}
+		$filePath = ABJ_404_Solution_UploadsDirectory::path() . 'SYNC_FILE_' . $key . '.txt';
 		return $filePath;
 	}
     
@@ -114,20 +117,78 @@ class ABJ_404_Solution_FileSync {
 		$uniqueID = $claim['owner'];
 		$filePath = $this->getSyncFilePath($key);
 		return $this->withOwnerMutationGuard($filePath, function () use ($filePath, $uniqueID): bool {
-			if ($this->createOwnerFileExclusively(array(
+			$claim = array(
 				'filePath' => $filePath,
 				'owner' => $uniqueID,
-			))) {
-				return true;
-			}
-			if (!$this->reclaimAbandonedEmptyOwnerFile($filePath)) {
+			);
+			if (!$this->createOwnerFileExclusively($claim)
+					&& (!$this->reclaimAbandonedEmptyOwnerFile($filePath)
+						|| !$this->createOwnerFileExclusively($claim))) {
 				return false;
 			}
-			return $this->createOwnerFileExclusively(array(
-				'filePath' => $filePath,
-				'owner' => $uniqueID,
-			));
+			$keepClaim = false;
+			try {
+				$keepClaim = !$this->hasFreshLegacyOwner($filePath);
+				return $keepClaim;
+			} finally {
+				// The mutation guard still protects the exact owner we just created.
+				if (!$keepClaim && !ABJ_404_Solution_FileSystemService::safeUnlink($filePath)) {
+					$failure = new RuntimeException('Could not release an unconfirmed file claim: ' . $filePath);
+					throw $failure;
+				}
+			}
 		});
+	}
+
+	/**
+	 * Check the current site's exact legacy owner before selecting a claim backend.
+	 * @throws RuntimeException If the legacy owner cannot be safely inspected.
+	 */
+	public function hasFreshLegacyOwnerForKey(string $key): bool {
+		return $this->hasFreshLegacyOwner($this->getSyncFilePath($key));
+	}
+
+	/** Defer to an old release's file owner during the upgrade window. */
+	private function hasFreshLegacyOwner(string $filePath): bool {
+		$directory = dirname($filePath, 2) . DIRECTORY_SEPARATOR . 'temp_abj404_solution';
+		$path = $directory . DIRECTORY_SEPARATOR . basename($filePath);
+		clearstatcache(true, $directory);
+		clearstatcache(true, $path);
+		$owner = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+			static function () use ($directory, $path) {
+				if (is_link($directory)) {
+					$failure = new RuntimeException('Symlinked legacy lock directory: ' . $directory);
+					throw $failure;
+				}
+				if (!file_exists($directory)) {
+					return null;
+				}
+				// Looking up "." checks that the directory can actually be searched.
+				if (!is_dir($directory . DIRECTORY_SEPARATOR . '.')) {
+					$failure = new RuntimeException('Could not access the legacy lock directory: ' . $directory);
+					throw $failure;
+				}
+				if (is_link($path)) {
+					$failure = new RuntimeException('Symlinked legacy lock owner: ' . $path);
+					throw $failure;
+				}
+				if (!file_exists($path)) {
+					return null;
+				}
+				if (!is_file($path) || !is_readable($path)) {
+					$failure = new RuntimeException('Unreadable legacy lock owner: ' . $path);
+					throw $failure;
+				}
+				return filemtime($path);
+			}
+		);
+		if ($owner['warning'] !== null || $owner['result'] === false) {
+			$failure = new RuntimeException('Could not inspect legacy lock owner: ' . $path . ' ('
+				. ($owner['warning'] ?? 'modification time unavailable') . ')');
+			throw $failure;
+		}
+		return $owner['result'] !== null && ABJ_404_Solution_ServiceLocator::clock()->now() - $owner['result']
+			<= ABJ_404_Solution_LeakedLockReclaimer::LOCK_STALE_CEILING_SECONDS;
 	}
 
 	/**
@@ -136,6 +197,7 @@ class ABJ_404_Solution_FileSync {
 	 *
 	 * @param array{filePath: string, owner: string} $claim
 	 * @return bool
+	 * @phpstan-impure
 	 */
 	private function createOwnerFileExclusively(array $claim): bool {
 		$filePath = $claim['filePath'];
@@ -173,7 +235,7 @@ class ABJ_404_Solution_FileSync {
 		}
 
 		$modifiedAt = @filemtime($filePath);
-		if ($modifiedAt === false || (abj_clock()->now() - $modifiedAt) < self::EMPTY_OWNER_FILE_GRACE_SECONDS) {
+		if ($modifiedAt === false || (ABJ_404_Solution_ServiceLocator::clock()->now() - $modifiedAt) < self::EMPTY_OWNER_FILE_GRACE_SECONDS) {
 			return false;
 		}
 
@@ -218,10 +280,14 @@ class ABJ_404_Solution_FileSync {
 	 */
 	private function withOwnerMutationGuard(string $filePath, callable $operation) {
 		$guardPath = $filePath . '.guard';
-		ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages(dirname($guardPath));
+		if (!ABJ_404_Solution_UploadsDirectory::prepare(dirname($filePath))) {
+			$failure = new RuntimeException('Could not prepare protected lock-owner directory: ' . dirname($filePath));
+			throw $failure;
+		}
 		$guard = @fopen($guardPath, 'c');
 		if ($guard === false) {
-			throw new RuntimeException('Could not open lock-owner mutation guard: ' . $guardPath);
+			$failure = new RuntimeException('Could not open lock-owner mutation guard: ' . $guardPath);
+			throw $failure;
 		}
 		try {
 			$attemptsRemaining = max(1, intdiv(self::OWNER_MUTATION_GUARD_WAIT_MICROSECONDS, 10000));

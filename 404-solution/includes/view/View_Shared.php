@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -13,19 +15,68 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	protected $tableDataSignatures = array();
 
 	/**
-	 * Sanitize a GET or POST parameter.
+	 * One display parameter of an admin screen (the tab, a list filter, the sort column, the page number): the query
+	 * string first, then the same field of a form post. It only selects what the screen shows; a handler that acts on
+	 * a request reads its input through a verified source instead. The shared reader returns one single-line string
+	 * (unslashed and sanitized) or nothing, so an array value reads as absent.
 	 *
-	 * View-layer callers go through this method rather than
-	 * ABJ_404_Solution_RequestInputNormalizer directly so the View classes
-	 * stay decoupled from where request-parameter reading lives.
+	 * View-layer callers go through this method so the View classes stay decoupled from where request-parameter
+	 * reading lives. `action` falls back to the `abj404action` alias, and `abj404action` to the list table's bottom
+	 * bulk-action select (`abj404action2`) when the top one is empty.
 	 *
 	 * @param string $name The parameter name.
 	 * @param string|null $defaultValue Default value when not found.
 	 * @return string
 	 */
 	public function viewGetPostOrGetSanitize($name, $defaultValue = null) {
-		$result = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize($name, $defaultValue);
-		return is_string($result) ? $result : (is_scalar($result) ? (string)$result : '');
+		$value = $this->displayParameter($name);
+		if ($value === null && $name === 'action') {
+			$value = $this->displayParameter('abj404action');
+		}
+		if ($name === 'abj404action' && ($value === null || $value === '' || $value === '-1')) {
+			$bottom = $this->displayParameter('abj404action2');
+			if ($bottom !== null && $bottom !== '' && $bottom !== '-1') {
+				$value = $bottom;
+			}
+		}
+		return $value ?? (is_string($defaultValue) ? $defaultValue : '');
+	}
+
+	/**
+	 * The id of the redirect an edit screen shows, from the query string or else the form post; 0 when there is none.
+	 * It only decides whose conditions the screen pre-populates.
+	 *
+	 * @return int
+	 */
+	public function viewRequestedRedirectId(): int {
+		$id = RequestInput::query()->int('id');
+		if ($id === null) {
+			$posted = RequestInput::observe('id');
+			$id = ($posted !== null && ctype_digit($posted)) ? (int)$posted : 0;
+		}
+		return max(0, $id);
+	}
+
+	/**
+	 * Whether the request names a redirect to edit by `id` or `idnum`, in the query string or a form post.
+	 *
+	 * @return bool
+	 */
+	public function viewRequestNamesRedirect(): bool {
+		foreach (array('id', 'idnum') as $name) {
+			if (RequestInput::query()->has($name) || RequestInput::observe($name) !== null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * @param string $name
+	 * @return string|null The single-line value from the query string, else from the form post, else null.
+	 */
+	private function displayParameter(string $name): ?string {
+		return RequestInput::query()->line($name) ?? RequestInput::observe($name);
 	}
 
 	/**
@@ -214,7 +265,7 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	 * @return string
 	 */
 	public function pendingSortTooltipText(string $orderby, $viewReadService): string {
-		$reader = abj_service_optional('admin_table_reader');
+		$reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
 		if ($orderby !== '' && $reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
 			return __('Showing a limited set of matching records while sorting and search are being prepared. The full list returns automatically.', '404-solution');
 		}

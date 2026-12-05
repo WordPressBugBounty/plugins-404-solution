@@ -54,6 +54,6 @@ class ABJ_404_Solution_LegacyInstanceResolver {
             return call_user_func($callback);
         }
 
-        throw new Exception("Cannot get instance of class: $className"); // allow-raw-error: pre-existing programmer assertion
+        throw new Exception('Cannot get instance of class: ' . \esc_html($className)); // allow-raw-error: pre-existing programmer assertion
     }
 }

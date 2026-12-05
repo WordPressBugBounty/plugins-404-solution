@@ -35,9 +35,10 @@ class ABJ_404_Solution_RedirectRegexCacheStore {
      * sequentially) would resolve blog A's regex redirects once, cache them
      * process-wide, then silently keep serving blog A's rows to blog B (and
      * every blog after it) for the rest of the process. Every real caller of
-     * getRedirectsWithRegEx() (WPCLIRedirectCommandService, RestApiReadService,
-     * ViewReadService) inherits this guard automatically since they never
-     * touch the cache fields directly.
+     * getRedirectsWithRegEx() (RegexRuleCandidates, SpellChecker, ViewReadService)
+     * inherits this guard automatically since they never touch the cache fields
+     * directly. The test route and `wp abj404 test` reach it through the same
+     * RegexRuleCandidates a visit uses (ABJ_404_Solution_RedirectForecast).
      *
      * @var int|null
      */

@@ -1,5 +1,9 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -51,7 +55,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
             // Either the resolve-from-container sentinel or, defensively, any
             // other raw string (never a valid policy): resolve from the
             // container in both cases.
-            return abj_service_optional('admin_access_policy');
+            return ABJ_404_Solution_ServiceLocator::optional('admin_access_policy');
         }
         return $policy;
     }
@@ -68,7 +72,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
             // Either the resolve-from-container sentinel or, defensively, any
             // other raw string (never a valid logger): resolve from the
             // container in both cases.
-            return abj_service_optional('logging');
+            return ABJ_404_Solution_ServiceLocator::optional('logging');
         }
         return $logger;
     }
@@ -76,20 +80,23 @@ class ABJ_404_Solution_AjaxSecurityGate {
     /**
      * Verify nonce and admin permissions. Sends JSON error and terminates on failure.
      *
+     * Returns the POST source of the verified request: a handler takes its fields from that value and never
+     * calls RequestInput::post() itself, so a POST field is only readable after a nonce has verified.
+     *
      * @param string $action The nonce action string.
      * @param string $nonceParam The POST/GET parameter name holding the nonce.
-     * @param array<string, mixed> $options Optional nonce_value override.
-     * @return void
+     * @param array<string, mixed> $options Optional nonce_from reader (see authorizeAdminWithNonce()).
+     * @return RequestSource|null The verified POST source, or null when the request was refused and the error response has been sent.
      */
-    public function requireAdminWithNonce(string $action, string $nonceParam = 'nonce', array $options = array()): void {
+    public function requireAdminWithNonce(string $action, string $nonceParam = 'nonce', array $options = array()): ?RequestSource {
         $options['nonce_param'] = $nonceParam;
         $result = $this->authorizeAdminWithNonce($action, $options);
         if ($result['ok']) {
-            return;
+            return $result['post'];
         }
 
         wp_send_json_error(array('message' => $result['message']), $result['status']);
-        return; // @phpstan-ignore deadCode.unreachable
+        return null; // @phpstan-ignore deadCode.unreachable (reached only when the JSON responder is replaced; the live one ends the request)
     }
 
     /**
@@ -98,24 +105,24 @@ class ABJ_404_Solution_AjaxSecurityGate {
      * @param string $action The nonce action string.
      * @param string $capability Required WordPress capability.
      * @param string $nonceParam The POST/GET parameter name holding the nonce.
-     * @param array<string, mixed> $options Optional nonce_value override.
-     * @return void
+     * @param array<string, mixed> $options Optional nonce_from reader (see authorizeAdminWithNonce()).
+     * @return RequestSource|null The verified POST source, or null when the request was refused and the error response has been sent.
      */
     public function requireCapabilityWithNonce(
         string $action,
         string $capability,
         string $nonceParam = 'nonce',
         array $options = array()
-    ): void {
+    ): ?RequestSource {
         $options['capability'] = $capability;
         $options['nonce_param'] = $nonceParam;
         $result = $this->authorizeAdminWithNonce($action, $options);
         if ($result['ok']) {
-            return;
+            return $result['post'];
         }
 
         wp_send_json_error(array('message' => $result['message']), $result['status']);
-        return; // @phpstan-ignore deadCode.unreachable
+        return null; // @phpstan-ignore deadCode.unreachable (reached only when the JSON responder is replaced; the live one ends the request)
     }
 
     /**
@@ -124,13 +131,15 @@ class ABJ_404_Solution_AjaxSecurityGate {
      * result arrays) use this to keep the same nonce/capability contract.
      *
      * @param string $action The nonce action string.
-     * @param array<string, mixed> $options Supports nonce_param, nonce_value, capability.
-     * @return array{ok: bool, code: string, message: string, status: int, is_plugin_admin: bool}
+     * @param array<string, mixed> $options Supports nonce_param, capability and nonce_from: a callable taking the
+     *        request's POST source and returning the nonce string, for a request that carries its nonce inside an
+     *        encoded payload (it receives the source before the nonce is verified, so it may only read the nonce).
+     * @return array{ok: bool, code: string, message: string, status: int, is_plugin_admin: bool, post: RequestSource|null}
+     *         `post` is the POST source of the request whose nonce verified, set only when `ok`.
      */
     public function authorizeAdminWithNonce(string $action, array $options = array()): array {
-        $nonce = $this->resolveNonce($options);
-
-        if (!$this->nonceIsValid($nonce, $action, $options)) {
+        $post = $this->verifyNonce($action, $options);
+        if ($post === null) {
             return $this->failure('invalid_nonce', __('Invalid security token', '404-solution'), 403);
         }
 
@@ -154,61 +163,60 @@ class ABJ_404_Solution_AjaxSecurityGate {
             'message' => '',
             'status' => 200,
             'is_plugin_admin' => $capability === '',
+            'post' => $post,
         );
     }
 
     /**
-     * @param array<string, mixed> $options
-     * @return bool
+     * The POST source of the current request when its nonce verifies for the action, null otherwise.
+     * Checks the nonce only: no capability, no response. Handlers that must read a few request fields
+     * before they authorize (diagnostics for a refused request) read through this and fall back to the
+     * query string, which is read-only by contract.
      */
-    private function nonceIsValid(string $nonce, string $action, array $options): bool {
-        if (function_exists('wp_verify_nonce')) {
-            return (bool)wp_verify_nonce($nonce, $action);
-        }
-        if (function_exists('check_ajax_referer')) {
-            $nonceParam = isset($options['nonce_param']) && is_string($options['nonce_param'])
-                ? $options['nonce_param'] : 'nonce';
-            return check_ajax_referer($action, $nonceParam, false) !== false;
-        }
-        return false;
+    public function verifiedPost(string $action, string $nonceParam = 'nonce'): ?RequestSource {
+        return $this->verifyNonce($action, array('nonce_param' => $nonceParam));
     }
 
     /**
-     * @param array<string, mixed> $options
+     * Prove a user-initiated act with the AJAX nonce of the current request.
+     * The caller must first pass authorizeAdminWithNonce() for this action.
      */
-    private function resolveNonce(array $options): string {
-        if (array_key_exists('nonce_value', $options)) {
-            return $this->sanitizeNonceValue($options['nonce_value']);
-        }
+    public function proveReportAct(string $action, string $capability): UserInitiated {
+        $nonce = RequestInput::post()->line('nonce') ?? RequestInput::query()->line('nonce') ?? '';
+        return UserInitiated::fromNonce($nonce, $action, $capability);
+    }
 
+    /**
+     * Read the request's nonce and verify it for the action, in one place: the POST source is taken here, next
+     * to the check that makes it safe to read, and goes to the caller only when the nonce verified.
+     *
+     * @param array<string, mixed> $options Supports nonce_param and nonce_from.
+     * @return RequestSource|null The POST source of a request whose nonce verified; null when it did not.
+     */
+    private function verifyNonce(string $action, array $options): ?RequestSource {
+        $post = RequestInput::post();
         $nonceParam = isset($options['nonce_param']) && is_string($options['nonce_param'])
             ? $options['nonce_param'] : 'nonce';
-        if (isset($_POST[$nonceParam])) {
-            return $this->sanitizeNonceValue($_POST[$nonceParam]);
-        }
-        if (isset($_GET[$nonceParam])) {
-            return $this->sanitizeNonceValue($_GET[$nonceParam]);
+        if (isset($options['nonce_from']) && is_callable($options['nonce_from'])) {
+            // The caller reads the nonce out of its own payload, through the source it is handed.
+            $fromPayload = call_user_func($options['nonce_from'], $post);
+            $nonce = is_string($fromPayload) ? sanitize_text_field($fromPayload) : '';
+        } else {
+            // POST wins over GET, as it does for every other field.
+            $nonce = $post->line($nonceParam) ?? RequestInput::query()->line($nonceParam) ?? '';
         }
 
-        return '';
+        if (function_exists('wp_verify_nonce')) {
+            return wp_verify_nonce($nonce, $action) ? $post : null;
+        }
+        if (function_exists('check_ajax_referer')) {
+            return check_ajax_referer($action, $nonceParam, false) !== false ? $post : null;
+        }
+        return null;
     }
 
     /**
-     * @param mixed $raw
-     */
-    private function sanitizeNonceValue($raw): string {
-        if (!is_scalar($raw)) {
-            return '';
-        }
-        // Unslash before sanitizing (the one centralized place every nonce
-        // read passes through), so the gate compares the value WordPress
-        // issued rather than a magic-quoted variant of it.
-        return sanitize_text_field(
-            ABJ_404_Solution_RequestInputNormalizer::normalizeScalar($raw));
-    }
-
-    /**
-     * @return array{ok: false, code: string, message: string, status: int, is_plugin_admin: false}
+     * @return array{ok: false, code: string, message: string, status: int, is_plugin_admin: false, post: null}
      */
     private function failure(string $code, string $message, int $status): array {
         return array(
@@ -217,6 +225,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
             'message' => $message,
             'status' => $status,
             'is_plugin_admin' => false,
+            'post' => null,
         );
     }
 

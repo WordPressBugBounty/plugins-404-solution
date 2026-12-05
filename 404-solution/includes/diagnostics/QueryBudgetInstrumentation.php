@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -122,7 +125,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
 
     /** @return string|null */
     private static function resolveLogDir(): ?string {
-        $envVal = getenv('ABJ404_QUERY_BUDGET_LOG');
+        $envVal = PhpRuntime::environmentValue('ABJ404_QUERY_BUDGET_LOG');
         if (is_string($envVal) && $envVal !== '' && $envVal !== '0' && strtolower($envVal) !== 'false') {
             return $envVal;
         }
@@ -197,7 +200,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
             'sql' => $sqlInfo,
             'elapsed_ms' => max(0.0, $elapsedMs),
             'timeout_s' => max(0, $timeoutSeconds),
-            'ts' => abj_clock()->nowFloat(),
+            'ts' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(),
         );
         self::$state = $state;
     }
@@ -207,7 +210,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
         self::$state = array(
             'queries' => array(),
             'request_budget_ms' => self::requestBudgetMs(),
-            'started_at' => abj_clock()->nowFloat(),
+            'started_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(),
         );
     }
 
@@ -307,7 +310,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
         }
 
         return array(
-            'ts' => gmdate('Y-m-d\TH:i:s\Z', abj_clock()->now()),
+            'ts' => gmdate('Y-m-d\TH:i:s\Z', ABJ_404_Solution_ServiceLocator::clock()->now()),
             'uri' => self::currentRequestUri(),
             'request_total_ms' => round($totalMs, 2),
             'request_budget_ms' => $budgetMs,
@@ -326,12 +329,14 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
 
     /** @return string */
     private static function currentRequestUri(): string {
-        $uri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
-        if ($uri === '' && isset($_SERVER['SCRIPT_NAME']) && is_string($_SERVER['SCRIPT_NAME'])) {
-            $uri = $_SERVER['SCRIPT_NAME'];
+        $server = RequestInput::server();
+        $uri = $server->literal('REQUEST_URI') ?? '';
+        if ($uri === '') {
+            $uri = $server->literal('SCRIPT_NAME') ?? '';
         }
         if ($uri === '' && PHP_SAPI === 'cli') {
-            $uri = 'cli://' . (isset($_SERVER['argv'][0]) ? basename((string)$_SERVER['argv'][0]) : 'php');
+            $script = $server->entry('argv', '0');
+            $uri = 'cli://' . ($script !== null ? basename($script) : 'php');
         }
         return $uri === '' ? '(unknown)' : substr($uri, 0, 500);
     }

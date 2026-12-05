@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -43,10 +45,10 @@ class ABJ_404_Solution_ResponseDetach {
      *                or self::FUNCTION_NONE.
      */
     public static function availableFunction(): string {
-        if (function_exists('fastcgi_finish_request')) {
+        if (PhpRuntime::isFunctionAvailable('fastcgi_finish_request')) {
             return 'fastcgi_finish_request';
         }
-        if (function_exists('litespeed_finish_request')) {
+        if (PhpRuntime::isFunctionAvailable('litespeed_finish_request')) {
             return 'litespeed_finish_request';
         }
         return self::FUNCTION_NONE;
@@ -65,11 +67,11 @@ class ABJ_404_Solution_ResponseDetach {
     public static function detach(): string {
         $selected = self::availableFunction();
         if ($selected === 'fastcgi_finish_request') {
-            fastcgi_finish_request();
+            PhpRuntime::finishFastcgiRequest();
             return $selected;
         }
         if ($selected === 'litespeed_finish_request') {
-            litespeed_finish_request();
+            PhpRuntime::finishLitespeedRequest();
             return $selected;
         }
         return self::FUNCTION_NONE;

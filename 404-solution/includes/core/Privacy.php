@@ -84,7 +84,7 @@ class ABJ_404_Solution_Privacy {
                 return $svc;
             }
         }
-        return abj_service('logs_repository');
+        return ABJ_404_Solution_ServiceLocator::get('logs_repository');
     }
 
     /**

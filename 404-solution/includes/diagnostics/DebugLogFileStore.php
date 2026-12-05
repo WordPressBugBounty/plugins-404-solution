@@ -5,27 +5,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once dirname(__DIR__) . '/root-boot/EarlySettingsAccess.php';
-
 // allow-no-test-found: covered by tests/LoggingTest.php public Logging entry-point tests for debug writes and log rotation.
 
 /**
  * File-store for the plugin debug log.
  *
- * Owns debug-log path derivation, sanitized line writes, rotation/deletion,
- * size accounting, and the dedupe-pointer reset that must happen whenever
- * line numbers become invalid. It intentionally does not decide when to log
- * or send feedback reports; ABJ_404_Solution_Logging remains that facade.
- * Concurrent requests may overshoot the bound by their appends between size checks.
- * Simultaneous rotations may lose the older _old.txt archive.
+ * Owns debug-log path derivation, compatibility archive lookup, deletion, and
+ * the dedupe-pointer reset that must happen whenever line numbers become
+ * invalid. The shared runtime owns normal writes and rotation.
+ *
+ * @phpstan-import-type Snapshot from ABJ_404_Solution_LogFallbackStore
  */
 class ABJ_404_Solution_DebugLogFileStore {
 
     /** Hard bound for the active file; cron rotation remains as a repair path. */
     const MAX_DEBUG_FILE_BYTES = 10 * 1024 * 1000;
 
-    /** @var callable */
-    private $sanitizeLogLine;
+    private const KEYLESS_LOG = 'abj404_debug.txt';
 
     /** @var ABJ_404_Solution_LoggingStateStore The single recursion-safe chokepoint for logging-owned scalars. */
     private $stateStore;
@@ -52,110 +48,101 @@ class ABJ_404_Solution_DebugLogFileStore {
     /** @var int|null Blog id $cachedDebugFilename was resolved for. */
     private $cachedDebugFilenameBlogId = null;
 
-    /** @var string|null Path whose size is memoized for this request. */
-    private $knownFilePath = null;
+    /** @var callable|null The previous release's line sanitizer, held only for its writeLine() callers. */
+    private $releasedSanitizeLogLine = null;
 
-    /** @var int|null Size of $knownFilePath including this request's appends. */
-    private $knownFileBytes = null;
 
     /**
-     * @param callable $sanitizeLogLine Receives a raw line and returns the sanitized line to write.
-     * @param ABJ_404_Solution_LoggingStateStore $stateStore Recursion-safe accessor for the
-     *        debug-file suffix and last-sent-line scalars (raw read/write only).
+     * Through 4.4.2 this took the logger's line sanitizer first and the state store second, and the logger wrote
+     * its lines through writeLine(). A request that runs while the plugin updates can still hold that release's
+     * Logging, which builds the store that way the first time it writes a line, so a sanitizer in the first slot is
+     * accepted (and the state store read from the second) instead of failing every later log call of that request.
+     *
+     * @param ABJ_404_Solution_LoggingStateStore|callable|null $stateStore Recursion-safe accessor for the
+     *        debug-file suffix and last-sent-line scalars (raw read/write only); the previous release's sanitizer
+     *        when the second argument is given.
+     * @param ABJ_404_Solution_LoggingStateStore|null $releasedStateStore The state store in the previous release's order.
      */
-    public function __construct(callable $sanitizeLogLine, ABJ_404_Solution_LoggingStateStore $stateStore) {
-        $this->sanitizeLogLine = $sanitizeLogLine;
-        $this->stateStore = $stateStore;
+    public function __construct($stateStore = null, ?ABJ_404_Solution_LoggingStateStore $releasedStateStore = null) {
+        if (!$stateStore instanceof ABJ_404_Solution_LoggingStateStore && is_callable($stateStore)) {
+            $this->releasedSanitizeLogLine = $stateStore;
+            $stateStore = $releasedStateStore;
+        }
+        $this->stateStore = $stateStore instanceof ABJ_404_Solution_LoggingStateStore
+            ? $stateStore : ABJ_404_Solution_LoggingStateStore::resolve();
     }
 
     /**
-     * Write one sanitized line to the active debug file.
+     * The write the previous release's Logging asks of its store: one raw line for the active debug file. The
+     * current writer is the shared runtime, which the previous release's Logging cannot reach, so the sanitized
+     * line is kept the way a line the logger cannot write is kept (the database fallback the Debug Log screen
+     * reads, else PHP's own error log) rather than dropped.
      *
      * @param string $line
-     * @param string $debugFilePath
-     * @return bool True on success, false on disk/permission failure.
+     * @param string $debugFilePath Unused: the line is kept where the current release reads it, not in that file.
+     * @return bool True when the line was retained.
      */
     public function writeLine(string $line, string $debugFilePath): bool {
-        $sanitizedLine = (string)call_user_func($this->sanitizeLogLine, $line);
-        $serializedLine = $sanitizedLine . "\n";
-        $serializedBytes = strlen($serializedLine);
-        if ($serializedBytes > self::MAX_DEBUG_FILE_BYTES) {
-            $serializedLine = substr($serializedLine, 0, self::MAX_DEBUG_FILE_BYTES);
-            $serializedBytes = strlen($serializedLine);
+        $sanitize = $this->releasedSanitizeLogLine;
+        $sanitized = $sanitize !== null ? (string)call_user_func($sanitize, $line) : $line;
+        return self::recordFallbackLine($sanitized, 'line written by the previous release during an update');
+    }
+
+    /**
+     * Accept an already-sanitized line when the normal logger cannot be used.
+     * Returns true when the database took it, otherwise reports both causes
+     * and the line through PHP's own error log.
+     */
+    public static function recordFallbackLine(string $line, string $cause): bool {
+        $failure = ABJ_404_Solution_LogFallbackStore::append([$line]);
+        if ($failure === null) {
+            return true;
         }
-        if ($this->knownFilePath !== $debugFilePath || $this->knownFileBytes === null) {
-            $this->knownFilePath = $debugFilePath;
-            $this->knownFileBytes = $this->readFileSize($debugFilePath);
-        }
-        $flags = FILE_APPEND;
-        $sentFilePath = null;
-        if ($this->knownFileBytes + $serializedBytes > self::MAX_DEBUG_FILE_BYTES) {
-            // Another request may already have rotated the file since our first write.
-            $this->knownFileBytes = $this->readFileSize($debugFilePath);
-            if ($this->knownFileBytes + $serializedBytes > self::MAX_DEBUG_FILE_BYTES) {
-                $sentFilePath = $this->getDebugFilePathSentFile();
-                $rotated = $this->rotateFiles(
-                    $sentFilePath,
-                    $debugFilePath . '_old.txt',
-                    $debugFilePath
-                );
-                if (!$rotated) {
-                    clearstatcache(true, $debugFilePath);
-                    if (file_exists($debugFilePath)) {
-                        // Keep the newest line when the archive cannot be replaced.
-                        $flags = 0;
-                    }
+        abj404_logPhpFallback('logger-internal', $cause . '; database fallback failed (' . $failure . '): ' . $line);
+        return false;
+    }
+
+    /** Transfer legacy diagnostic lines, confirming the active file before source cleanup.
+     * @param list<string> $lines
+     */
+    public static function importFallbackLines(array $lines): bool {
+        $lines = array_values(array_filter($lines, static fn($line): bool => $line !== ''));
+        $lines = array_slice($lines, -ABJ_404_Solution_LogFallbackStore::MAX_LINES);
+        foreach ($lines as $line) {
+            try {
+                $runtime = ABJ_404_Solution_SharedRuntime::get();
+                if ($runtime === null) {
+                    return false;
                 }
-                $this->knownFileBytes = 0;
+                $entry = \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry::fromLine($line);
+                if ($runtime->log()->write($entry->level ?? 'info', $line, array('legacy_import' => true))->sink
+                    !== \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\LogWriteResult::FILE) {
+                    return false;
+                }
+            } catch (Throwable $error) {
+                abj404_logPhpFallback('logger-internal', 'Legacy diagnostic transfer failed ('
+                    . get_class($error) . ' code ' . $error->getCode() . ').');
+                return false;
             }
         }
-        $write = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($debugFilePath, $serializedLine, $flags) {
-                return file_put_contents($debugFilePath, $serializedLine, $flags);
-            }
-        );
-        if ($flags === 0 && $sentFilePath !== null && is_int($write['result'])) {
-            $this->resetSentLineCursors($sentFilePath);
-        }
-        if (!is_int($write['result']) || $write['result'] !== $serializedBytes) {
-            $this->knownFileBytes = null;
-            $this->reportWriteFailure($debugFilePath, $write['warning']);
-            return false;
-        }
-        $this->knownFileBytes += $write['result'];
         return true;
     }
 
-    /** Read once per path, then only when a write would exceed the bound. */
-    private function readFileSize(string $debugFilePath): int {
-        clearstatcache(true, $debugFilePath);
-        $exists = ABJ_404_Solution_HostFilesystemCall::fileExists($debugFilePath);
-        if ($exists['warning'] !== null) {
-            abj404_logPhpFallback('logger-internal', 'Unable to inspect debug log: '
-                . $debugFilePath . ' (' . $exists['warning'] . ')');
-        }
-        if ($exists['result'] !== true) {
-            return 0;
-        }
-        $size = ABJ_404_Solution_HostFilesystemCall::filesize($debugFilePath);
-        if ($size['warning'] !== null) {
-            abj404_logPhpFallback('logger-internal', 'Unable to read debug log size: '
-                . $debugFilePath . ' (' . $size['warning'] . ')');
-        }
-        return is_int($size['result']) ? max(0, $size['result']) : 0;
-    }
-
-    private function reportWriteFailure(string $debugFilePath, ?string $warning): void {
-        abj404_logPhpFallback(
-            'logger-internal',
-            'Unable to write to debug log (possibly disk full): ' . $debugFilePath
-            . ($warning !== null ? ' (' . $warning . ')' : '')
-        );
-    }
-
-    /** @return string */
+    /** Resolve the active log path without creating or migrating files. */
     public function getDebugFilePath(): string {
-        return $this->getFilePathAndMoveOldFile(abj404_getUploadsDir(), $this->getDebugFilename());
+        return function_exists('wp_upload_dir')
+            ? ABJ_404_Solution_UploadsDirectory::path() . $this->getDebugFilename()
+            : '';
+    }
+
+    /**
+     * The file the previous release kept beside the active log to remember the last emailed error line. The current
+     * release keeps that pointer in the logging state store and never writes this file, but the previous release's
+     * Logging asks for the path before it rotates the log and before its dispatcher reads the pointer, so a request
+     * that holds that Logging while an update replaces the files still needs the answer. Delete with 4.4.2 update support.
+     */
+    public function getDebugFilePathSentFile(): string {
+        return ABJ_404_Solution_UploadsDirectory::path() . 'abj404_debug_sent_line.txt';
     }
 
     /** @return string */
@@ -164,14 +151,6 @@ class ABJ_404_Solution_DebugLogFileStore {
         if ($this->cachedDebugFilename !== null && $this->cachedDebugFilenameBlogId === $currentBlogId) {
             return $this->cachedDebugFilename;
         }
-        // A blog switch mid-request (multisite background batch) re-derives the
-        // filename for the newly-active blog without wiping files: the glob
-        // delete below is orphan cleanup for a genuinely fresh boot, not a
-        // routine step of every blog switch. On a shared-uploads-dir multisite
-        // config (the UPLOADS constant), the glob is not blog-scoped the way
-        // abj404_getUploadsDir() usually is, so running it on every keyless
-        // blog visited mid-request could delete another blog's in-use file.
-        $isFirstResolutionThisRequest = ($this->cachedDebugFilename === null);
         try {
             // Logging MUST read its metadata via the raw, side-effect-free
             // state store, never getOptions(). getOptions() runs the normalize
@@ -180,101 +159,92 @@ class ABJ_404_Solution_DebugLogFileStore {
             // until memory is exhausted (the 4.3.0 "broken sites after the
             // latest update" OOM at PluginLogicOptionsResolver line ~250). The
             // store reaches storage with the raw accessor only.
-            $debugFileKey = $this->stateStore->getDebugFileKey();
+            $filename = self::filenameForKey($this->stateStore->getDebugFileKey());
 
-            if ($debugFileKey === null || trim($debugFileKey) === '') {
-                if ($isFirstResolutionThisRequest) {
-                    $this->deleteDebugFile();
-                }
-
-                $syncUtils = abj_service('sync_utils');
+            if ($filename === null) {
+                $syncUtils = ABJ_404_Solution_ServiceLocator::get('sync_utils');
                 if (!is_object($syncUtils) || !method_exists($syncUtils, 'uniqidReal')) {
-                    return 'abj404_debug.txt';
+                    return self::KEYLESS_LOG;
                 }
                 $debugFileKey = $syncUtils->uniqidReal();
                 $this->stateStore->setDebugFileKey($debugFileKey);
+                $filename = self::filenameForKey($debugFileKey) ?? self::KEYLESS_LOG;
             }
 
-            $this->cachedDebugFilename = 'abj404_debug_' . $debugFileKey . '.txt';
+            $this->cachedDebugFilename = $filename;
             $this->cachedDebugFilenameBlogId = $currentBlogId;
             return $this->cachedDebugFilename;
         } catch (\Throwable $e) { // allow-silent-catch: debug filename derivation; fallback name keeps logging available during degraded boot
-            return 'abj404_debug.txt';
+            return self::KEYLESS_LOG;
         }
     }
 
-    /** @return string */
-    public function getDebugFilePathOld(): string {
-        return $this->getDebugFilePath() . "_old.txt";
+    /** Resolve the current site's log basename during uninstall without generating a key. */
+    public static function storedFilename(): string {
+        $settings = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_StorageOptionContracts::OPTION_SETTINGS);
+        $key = is_array($settings) ? ($settings[ABJ_404_Solution_LoggingStateStore::DEBUG_FILE_KEY] ?? null) : null;
+        return self::filenameForKey(is_string($key) ? $key : null) ?? self::KEYLESS_LOG;
     }
 
-    /** @return string */
-    public function getDebugFilePathSentFile(): string {
-        return $this->getFilePathAndMoveOldFile(abj404_getUploadsDir(), 'abj404_debug_sent_line.txt');
-    }
-
-    /** @return string */
-    public function getZipFilePath(): string {
-        return $this->getFilePathAndMoveOldFile(abj404_getUploadsDir(), 'abj404_debug.zip');
+    private static function filenameForKey(?string $key): ?string {
+        return $key !== null && preg_match('/\A[A-Za-z0-9._-]+\z/', $key) === 1
+            ? 'abj404_debug_' . $key . '.txt' : null;
     }
 
     /**
-     * Create the storage directory and migrate a legacy root-level file if present.
+     * Read-only compatibility for the log that legacy installs wrote with no key.
+     * The rotation writer always uses its original keyed archive destination.
      *
-     * @param string $directory
-     * @param string $filename
-     * @return string
+     * @param array{active: string, archive: string} $paths
      */
-    public function getFilePathAndMoveOldFile($directory, $filename): string {
-        if (!ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory)) {
-            return ABJ_404_Solution_FallbackStateDirectory::path() . $filename;
+    public function findReadableArchive(array $paths): string {
+        $archive = $paths['archive'];
+        if ($paths['active'] === '' || !function_exists('wp_upload_dir')) {
+            return $archive;
         }
-
-        $legacyPath = ABJ_404_Solution_FallbackStateDirectory::path() . $filename;
-        $destinationPath = $directory . $filename;
-        $legacyExists = ABJ_404_Solution_HostFilesystemCall::fileExists($legacyPath);
-        if (!$legacyExists['result']) {
-            if ($legacyExists['warning'] !== null) {
-                abj404_logPhpFallback(
-                    'logger-internal',
-                    'Unable to inspect legacy debug log: ' . $legacyPath . ' (' . $legacyExists['warning'] . ')'
-                );
+        $directory = ABJ_404_Solution_UploadsDirectory::path();
+        if (dirname($paths['active']) !== rtrim($directory, '/\\')) {
+            return $archive;
+        }
+        $current = ABJ_404_Solution_HostFilesystemCall::fileExists($archive);
+        if ($current['result'] || $current['warning'] !== null) {
+            return $archive;
+        }
+        foreach ([self::KEYLESS_LOG, self::KEYLESS_LOG . '_old.txt', 'abj404_debug_old.txt'] as $name) {
+            $candidate = $directory . $name;
+            if ($candidate === $paths['active']) {
+                continue;
             }
-            return $destinationPath;
-        }
-
-        $moved = ABJ_404_Solution_HostFilesystemCall::rename($legacyPath, $destinationPath);
-        if (!$moved['result']) {
-            abj404_logPhpFallback(
-                'logger-internal',
-                'Unable to move legacy debug log: ' . $legacyPath
-                . ($moved['warning'] !== null ? ' (' . $moved['warning'] . ')' : ' (unknown rename failure)')
+            $found = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                static fn() => is_file($candidate) && !is_link($candidate)
             );
-            $remaining = ABJ_404_Solution_HostFilesystemCall::fileExists($legacyPath);
-            if ($remaining['warning'] !== null) {
-                abj404_logPhpFallback(
-                    'logger-internal',
-                    'Unable to verify legacy debug log after move failure: ' . $legacyPath
-                    . ' (' . $remaining['warning'] . ')'
-                );
+            if ($found['result'] && $found['warning'] === null) {
+                return $candidate;
             }
-            // A denied re-probe cannot prove that the source disappeared. Keep
-            // returning the legacy path so callers do not switch to an
-            // unusable destination after a failed migration.
-            return $remaining['result'] || $remaining['warning'] !== null
-                ? $legacyPath
-                : $destinationPath;
         }
-
-        return $destinationPath;
+        return $archive;
     }
 
-    /** @return void */
-    public function limitDebugFileSize(string $sentFilePath, string $oldDebugFilePath, string $debugFilePath): void {
-        $this->rotateFiles($sentFilePath, $oldDebugFilePath, $debugFilePath);
+    /**
+     * Archive the active log and reset its sent-line pointer.
+     *
+     * Through 4.4.2 this took the sentinel file path first, then the archive and the active file. The Logging of that
+     * release calls it that way when the cleanup cron rotates a log over its size limit, and a request that runs while
+     * the plugin updates can still hold that Logging, so a third argument means the previous release's order (the
+     * sentinel is ignored: the pointer lives in the state store). Delete with 4.4.2 update support.
+     *
+     * @param string $oldDebugFilePath The archive path; the sentinel path in the previous release's order.
+     * @param string $debugFilePath The active file; the archive path in the previous release's order.
+     * @param string|null $releasedDebugFilePath The active file in the previous release's order, else null.
+     */
+    public function limitDebugFileSize(string $oldDebugFilePath, string $debugFilePath, ?string $releasedDebugFilePath = null): void {
+        if ($releasedDebugFilePath !== null) {
+            list($oldDebugFilePath, $debugFilePath) = array($debugFilePath, $releasedDebugFilePath);
+        }
+        $this->rotateFiles($oldDebugFilePath, $debugFilePath);
     }
 
-    private function rotateFiles(string $sentFilePath, string $oldDebugFilePath, string $debugFilePath): bool {
+    private function rotateFiles(string $oldDebugFilePath, string $debugFilePath): bool {
         $moved = ABJ_404_Solution_HostFilesystemCall::rename($debugFilePath, $oldDebugFilePath);
         if (!$moved['result']) {
             abj404_logPhpFallback(
@@ -285,21 +255,8 @@ class ABJ_404_Solution_DebugLogFileStore {
             return false;
         }
 
-        $this->resetSentLineCursors($sentFilePath);
-        return true;
-    }
-
-    private function resetSentLineCursors(string $sentFilePath): void {
-        $sentExists = ABJ_404_Solution_HostFilesystemCall::fileExists($sentFilePath);
-        if ($sentExists['result']) {
-            ABJ_404_Solution_FileSystemService::safeUnlink($sentFilePath);
-        } elseif ($sentExists['warning'] !== null) {
-            abj404_logPhpFallback(
-                'logger-internal',
-                'Unable to inspect sent debug-log cursor: ' . $sentFilePath . ' (' . $sentExists['warning'] . ')'
-            );
-        }
         $this->removeLastSentErrorLineFromDatabase();
+        return true;
     }
 
     /** @return void */
@@ -312,12 +269,11 @@ class ABJ_404_Solution_DebugLogFileStore {
 
     /** @return bool true if every matching debug file was deleted. */
     public function deleteDebugFile(): bool {
-        $allIsWell = true;
+        $allIsWell = ABJ_404_Solution_LogFallbackStore::discard();
 
-        $sentFilePath = $this->getDebugFilePathSentFile();
-        $this->resetSentLineCursors($sentFilePath);
+        $this->removeLastSentErrorLineFromDatabase();
 
-        $uploadDir = abj404_getUploadsDir();
+        $uploadDir = ABJ_404_Solution_UploadsDirectory::path();
         $uploadDirectory = ABJ_404_Solution_HostFilesystemCall::isDir($uploadDir);
         if ($uploadDirectory['warning'] !== null) {
             abj404_logPhpFallback(
@@ -339,6 +295,7 @@ class ABJ_404_Solution_DebugLogFileStore {
             if (!is_array($files)) {
                 $files = array();
             }
+            $files[] = $uploadDir . self::KEYLESS_LOG;
             foreach ($files as $file) {
                 $isFile = ABJ_404_Solution_HostFilesystemCall::isFile($file);
                 if ($isFile['warning'] !== null) {

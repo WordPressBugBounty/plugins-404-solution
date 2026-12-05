@@ -33,7 +33,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
 class ABJ_404_Solution_MysqlServerStateProbe {
 
     private const RUNBOOK_VARIABLES = array('innodb_buffer_pool_size', 'tmp_table_size',
-        'max_heap_table_size', 'max_statement_time', 'version_comment');
+        'max_heap_table_size', ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE, 'version_comment');
 
     /** @var array<string, array<string, string>> Invalid runbook rows, keyed by SHOW scope. */
     private $variableErrors = array();
@@ -47,7 +47,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
      */
     public function runbookAbsence(array $observations): array {
         $absent = array();
-        foreach (array('global' => self::RUNBOOK_VARIABLES, 'session' => array('max_statement_time')) as $scope => $names) {
+        foreach (array('global' => self::RUNBOOK_VARIABLES, 'session' => array(ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE)) as $scope => $names) {
             $observation = $observations[$scope];
             $statement = 'SHOW ' . strtoupper($scope) . ' VARIABLES';
             foreach ($names as $name) {
@@ -78,7 +78,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
             'innodb_lock_wait_timeout',
             'tmp_table_size',
             'max_heap_table_size',
-            'max_statement_time',
+            ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE,
             'version_comment',
             'key_buffer_size',
             'max_allowed_packet',
@@ -122,7 +122,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
             'innodb_lock_wait_timeout',
             'tmp_table_size',
             'max_heap_table_size',
-            'max_statement_time',
+            ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE,
             'slow_query_log',
             'long_query_time',
             'innodb_buffer_pool_size',
@@ -278,20 +278,18 @@ class ABJ_404_Solution_MysqlServerStateProbe {
     private function fetchVariableRows(string $statement, array $names): array {
         global $wpdb;
         if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_results') || !method_exists($wpdb, 'prepare')) {
-            throw new \RuntimeException('wpdb unavailable for ' . $statement . ' probe');
+            throw new \RuntimeException(\esc_html('wpdb unavailable for ' . $statement . ' probe'));
         }
-        $placeholders = implode(',', array_fill(0, count($names), '%s'));
         $prevSuppress = method_exists($wpdb, 'suppress_errors') ? $wpdb->suppress_errors(true) : false;
         try {
-            // DAO-bypass-approved: server variable/status name list placeholder bind; no plugin-table writes possible.
-            $prepared = $wpdb->prepare($statement . " WHERE Variable_name IN ($placeholders)", $names);
-            if (!is_string($prepared) || $prepared === '') {
-                throw new \RuntimeException('invalid shape: ' . $statement . ' preparation failed');
+            $prepared = $this->prepareShowStatement($wpdb, $statement, $names);
+            if ($prepared === '') {
+                throw new \RuntimeException(\esc_html('invalid shape: ' . $statement . ' preparation failed'));
             }
             // DAO-bypass-approved: read-only probe of server variables/status; no plugin tables involved.
             $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
             if (!empty($wpdb->last_error)) {
-                throw new \RuntimeException($statement . ' SQL read failed: ' . (string)$wpdb->last_error);
+                throw new \RuntimeException(\esc_html($statement . ' SQL read failed: ' . (string)$wpdb->last_error));
             }
         } finally {
             if (method_exists($wpdb, 'suppress_errors')) {
@@ -300,9 +298,50 @@ class ABJ_404_Solution_MysqlServerStateProbe {
         }
 
         if (!is_array($rows)) {
-            throw new \RuntimeException($statement . ' returned non-array');
+            throw new \RuntimeException(\esc_html($statement . ' returned non-array'));
         }
         return $this->allowlistedVariableValues(array_values($rows), $names, $statement);
+    }
+
+    /**
+     * Bind the allowlisted variable names into one of the three SHOW statements
+     * this class issues. Each statement is its own literal (a SHOW scope cannot
+     * be a placeholder), so the SQL text never carries a variable; an unknown
+     * scope yields '' and the caller reports it as an invalid shape.
+     *
+     * @param object $wpdb
+     * @param string $statement One of the three bare SHOW statements this class issues.
+     * @param array<int, string> $names Allowlisted variable names to bind.
+     * @return string The prepared SQL, or '' when the scope is unknown, the connection has no prepare(), or wpdb refused to prepare it.
+     */
+    private function prepareShowStatement($wpdb, string $statement, array $names): string {
+        if (!method_exists($wpdb, 'prepare')) {
+            return '';
+        }
+        // The statements bound here run on fetchVariableRows()'s one execution path, which
+        // queryAndGetResults() cannot serve: on MariaDB it wraps a non-SELECT as
+        // SET STATEMENT <statement-time variable>=N FOR ..., so SHOW SESSION VARIABLES would report
+        // the DAO's own N instead of the session's value this probe exists to read.
+        switch ($statement) {
+            case 'SHOW GLOBAL VARIABLES':
+                // DAO-bypass-approved: server variable name list placeholder bind for the raw SHOW probe; no plugin-table writes possible.
+                $prepared = $wpdb->prepare('SHOW GLOBAL VARIABLES WHERE Variable_name IN ('
+                    . implode(', ', array_fill(0, count($names), '%s')) . ')', $names);
+                break;
+            case 'SHOW SESSION VARIABLES':
+                // DAO-bypass-approved: session variable name list placeholder bind; the DAO timeout wrapper would change the value read.
+                $prepared = $wpdb->prepare('SHOW SESSION VARIABLES WHERE Variable_name IN ('
+                    . implode(', ', array_fill(0, count($names), '%s')) . ')', $names);
+                break;
+            case 'SHOW GLOBAL STATUS':
+                // DAO-bypass-approved: status counter name list placeholder bind for the raw SHOW probe; no plugin-table writes possible.
+                $prepared = $wpdb->prepare('SHOW GLOBAL STATUS WHERE Variable_name IN ('
+                    . implode(', ', array_fill(0, count($names), '%s')) . ')', $names);
+                break;
+            default:
+                return '';
+        }
+        return is_string($prepared) ? $prepared : '';
     }
 
     /**

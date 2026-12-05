@@ -69,10 +69,22 @@ class ABJ_404_Solution_FeedbackDsrClient {
             return self::failure('json_encode_failed', 500);
         }
 
-        $response = wp_remote_post(self::resolveEndpoint($path), array(
+        try {
+            $policy = ABJ_404_Solution_FeedbackEndpointPolicy::class;
+            $endpoint = $policy::relatedUrl($policy::reportUrl(), $path);
+        } catch (Throwable $failure) {
+            ABJ_404_Solution_FeedbackTransportLog::log(
+                'warn', 'abj404_dsr: could not resolve the diagnostic data endpoint (dsr_endpoint_unavailable)'
+            );
+            return self::failure('dsr_endpoint_unavailable', 500);
+        }
+
+        $response = wp_remote_post($endpoint, array(
             'timeout' => self::HTTP_TIMEOUT,
             'redirection' => 0,
             'blocking' => true,
+            // Keep the bearer token as the site identifier. The WordPress default includes the site URL.
+            'user-agent' => '404 Solution',
             'headers' => array(
                 'Content-Type' => 'application/json',
                 'Authorization' => 'Bearer ' . $token,
@@ -177,10 +189,12 @@ class ABJ_404_Solution_FeedbackDsrClient {
             return __('Rate limited (429). Try again later.', '404-solution');
         }
         if ($reason === 'timed_out') {
+            /* translators: %d is the request timeout in seconds. */
             return sprintf(__('Timed out after %ds', '404-solution'), self::HTTP_TIMEOUT);
         }
         if (strpos($reason, 'wp_error:') === 0) {
             return sprintf(
+                /* translators: %s is the WordPress transport error code. */
                 __('Network request failed (%s)', '404-solution'),
                 substr($reason, strlen('wp_error:'))
             );
@@ -192,8 +206,10 @@ class ABJ_404_Solution_FeedbackDsrClient {
             return __('The reports server returned an unexpected response.', '404-solution');
         }
         if ($status >= 500) {
+            /* translators: %d is the HTTP status code. */
             return sprintf(__('Reports server error (%d)', '404-solution'), $status);
         }
+        /* translators: %d is the HTTP status code. */
         return sprintf(__('Reports server returned HTTP %d', '404-solution'), $status);
     }
 
@@ -213,40 +229,4 @@ class ABJ_404_Solution_FeedbackDsrClient {
         return 'wp_error:' . ($safeCode !== '' ? $safeCode : 'unknown');
     }
 
-    private static function resolveEndpoint(string $path): string {
-        $reportEndpoint = self::resolveReportEndpoint();
-        if (substr($reportEndpoint, -15) === '/api/v1/reports') {
-            return substr($reportEndpoint, 0, -15) . $path;
-        }
-        return 'https://404solution.ajexperience.com' . $path;
-    }
-
-    private static function resolveReportEndpoint(): string {
-        $default = defined('ABJ404_REPORT_ENDPOINT')
-            ? ABJ404_REPORT_ENDPOINT
-            : 'https://404solution.ajexperience.com/api/v1/reports';
-        if (function_exists('apply_filters')) {
-            $filtered = apply_filters('abj404_report_endpoint', $default);
-            if (is_string($filtered) && $filtered !== '' && self::isHttpUrl($filtered)) {
-                return $filtered;
-            }
-            if ($filtered !== $default) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', sprintf(
-                    'abj404_dsr: abj404_report_endpoint filter returned an invalid value; using default. got=%s',
-                    is_scalar($filtered) ? (string)$filtered : gettype($filtered)
-                ));
-            }
-        }
-        return $default;
-    }
-
-    private static function isHttpUrl(string $url): bool {
-        $scheme = function_exists('wp_parse_url')
-            ? wp_parse_url($url, PHP_URL_SCHEME)
-            : parse_url($url, PHP_URL_SCHEME);
-        $host = function_exists('wp_parse_url')
-            ? wp_parse_url($url, PHP_URL_HOST)
-            : parse_url($url, PHP_URL_HOST);
-        return ($scheme === 'http' || $scheme === 'https') && is_string($host) && $host !== '';
-    }
 }

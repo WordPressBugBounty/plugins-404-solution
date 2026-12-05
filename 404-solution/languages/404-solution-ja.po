@@ -30,9 +30,6 @@ msgstr "キャンセル"
 msgid "Deactivate Plugin"
 msgstr "プラグインを無効化"
 
-msgid "Deactivating"
-msgstr "無効化中"
-
 msgid "Saving..."
 msgstr "保存中..."
 
@@ -284,9 +281,6 @@ msgstr "フィードバックが正常に送信されました。"
 msgid "Note: Feedback email could not be sent."
 msgstr "注意：フィードバックメールを送信できませんでした。"
 
-msgid "Thanks for the feedback!"
-msgstr "フィードバックをありがとうございます！"
-
 msgid "All"
 msgstr "すべて"
 
@@ -301,9 +295,6 @@ msgstr "カテゴリーの提案を許可"
 
 msgid "Allow tag suggestions"
 msgstr "タグの提案を許可"
-
-msgid "An unknown error has occurred."
-msgstr "不明なエラーが発生しました。"
 
 msgid "Apply"
 msgstr "適用"
@@ -537,8 +528,8 @@ msgstr "エラー：編集リクエストのIDが見つかりません。"
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "エラー：一括アクションのIDが指定されていません。（%s）"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "エラー：一括操作に指定されたIDが多すぎます（最大%d件）。（%s）"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "エラー：一括操作に指定されたIDが多すぎます（最大%1$d件）。（%2$s）"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "エラー：レコードがインポートされませんでした。SQL結果：%s"
@@ -633,8 +624,8 @@ msgstr "外部"
 msgid "External Page"
 msgstr "外部ページ"
 
-msgid "External User Agents - Do Not Log"
-msgstr "外部ユーザーエージェント - ログに記録しない"
+msgid "External User Agents - Do Not Capture"
+msgstr "外部ユーザーエージェント - キャプチャしない"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "ファイルとフォルダーの無視文字列 - 処理しない"
@@ -823,8 +814,8 @@ msgstr "一致の信頼度"
 msgid "High (≥80%)"
 msgstr "高 (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "中 (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "中 (50から79%)"
 
 msgid "Low (<50%)"
 msgstr "低 (<50%)"
@@ -834,9 +825,6 @@ msgstr "手動 (スコアなし)"
 
 msgid "Avg confidence: %s%%"
 msgstr "平均信頼度: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "手動リダイレクト — 信頼スコアなし"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1704,136 +1692,116 @@ msgstr "N-gramキャッシュの再構築がスケジュールされ、バック
 msgid "Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration."
 msgstr "N-gramキャッシュの再構築をスケジュールできませんでした。もう一度試すか、WordPressのcron設定を確認してください。"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "フィードバックなしで無効化"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "処理中..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "無効化する前に、データをどうするか選択してください："
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "リダイレクトを保持する（%d）"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— 再インストール時のために保存します"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— 履歴データは保持されます"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "キャッシュテーブルは常に削除されます（再構築可能）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "具体的に何が機能していませんか？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "リダイレクトがトリガーされない/機能しない"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "設定が保存されない"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "管理ページにエラーが表示される"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "提案が表示されない"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "他のプラグインとの競合"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "その他の問題（以下に指定してください）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "どのような種類のパフォーマンス問題ですか？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "管理ダッシュボードが遅い"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "フロントエンドページの読み込みが遅い"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "データベース使用率が高い"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "メモリの問題"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "その他（以下に指定してください）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "何が分かりにくかったですか？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "設定が分かりにくい"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "オプションが多すぎる"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "ドキュメントが不明瞭"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "どのプラグインに切り替えますか？"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "プラグイン名（任意）"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "詳しく教えてください（任意）："
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "無効化する理由は何ですか？"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "追加の詳細（任意）："
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "問題に関するその他の情報..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "必要に応じてフォローアップ用"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "問題の診断に役立つ技術的な詳細を含める（システム情報 + サニタイズされたログの抜粋）"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "フィードバックを送信できませんでした。"
 
@@ -1964,7 +1932,7 @@ msgid "Later"
 msgstr "後で"
 
 msgid "Type to filter URLs... (press Enter)"
-msgstr "URLをフィルタ…（Enterで検索）"
+msgstr "URLをフィルタ...（Enterで検索）"
 
 msgid "Are you sure you want to permanently delete all items in trash?"
 msgstr "ゴミ箱内のすべてのアイテムを完全に削除してもよろしいですか？"
@@ -2027,7 +1995,7 @@ msgid "Automatic"
 msgstr "自動"
 
 msgid "Type to filter redirects... (press Enter)"
-msgstr "リダイレクトをフィルタ…（Enterで検索）"
+msgstr "リダイレクトをフィルタ...（Enterで検索）"
 
 msgid "redirects selected"
 msgstr "件のリダイレクトを選択中"
@@ -2378,7 +2346,7 @@ msgstr "data-pagination-auto-refresh"
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-started-text"
-msgstr "バックグラウンドでデータを更新しています…"
+msgstr "バックグラウンドでデータを更新しています..."
 
 #: includes/html/paginationLinks.html
 msgid "data-pagination-refresh-finished-text"
@@ -2413,8 +2381,8 @@ msgid "OFF"
 msgstr "オフ"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "バックグラウンドでデータを更新しています…"
+msgid "Refreshing data in background..."
+msgstr "バックグラウンドでデータを更新しています..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2468,9 +2436,6 @@ msgstr "データベースの照合順序の不一致が検出されました。
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "一部の必要なプラグインファイルが見つかりません。プラグインパッケージを再インストールしてください。"
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "ホスティングプロバイダーにお問い合わせください。これは通常、データベースクォータ、テーブルスペースの制限、または/tmpパーティションの満杯が原因です — 必ずしもディスク全体が満杯ではありません。"
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "データベースは現在読み取り専用モードです。ホスティングプロバイダーにお問い合わせください。"
@@ -2594,8 +2559,8 @@ msgstr "ファイルを開く際にエラーが発生しました。"
 
 #: includes/ajax/ImportRedirects.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "テスト実行が完了しました。有効なリダイレクト：%d件。無効な行：%d件。処理された合計行数：%d件。"
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "テスト実行が完了しました。有効なリダイレクト：%1$d件。無効な行：%2$d件。処理された合計行数：%3$d件。"
 
 #: includes/ajax/ImportRedirects.php
 msgid "Preview issues:"
@@ -2646,30 +2611,15 @@ msgstr "MySQLの一時テーブルが破損しました。通常はディスク�
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "404 Solutionのログテーブルが満杯です。プラグインは自動的に最古の1,000件のエントリを削除してスペースを確保しましたが、ログの記録が引き続き制限される可能性があります。ディスク容量についてホスティングプロバイダーにお問い合わせください。"
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "データベースの一時テーブルが破損しています。通常はディスクの空き不足や障害が原因です。ホストにお問い合わせください。（MySQLエラー1034）"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "404 Solutionのログテーブルが満杯になり、新しいエントリを受け付けられません。通常はディスクの空き不足が原因です。ホスティングプロバイダーにお問い合わせいただくか、ログテーブルを手動でクリアしてください。"
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "再構築後にパーマリンクキャッシュが空のようです — 提案が低下する可能性があります。再度再構築を試みるか、利用可能なディスク容量を確認してください。"
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "パーマリンクキャッシュが空のようです。ツールタブから再構築を試みるか、サイトに十分なディスク容量があることを確認してください。"
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "リダイレクト先が最近404を返しました — 宛先が復元されるまでリダイレクトは停止されています。"
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "データベースのロック待ちタイムアウトが発生しました。この問題が続く場合は、ホスティング会社にお問い合わせください。別のプロセスが長時間ロックを保持している可能性があります。"
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "InnoDBテーブルスペースが不足しています。プラグインのデータを削除してもこの容量は解放されません。ホスティング会社に連絡してInnoDBテーブルスペース（ibdata1）の拡張を依頼してください。"
@@ -2694,9 +2644,6 @@ msgstr "一時リダイレクト 307（メソッド維持）"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "恒久リダイレクト 308（メソッド維持）"
-
-msgid "Loading chart data…"
-msgstr "グラフデータを読み込み中…"
 
 msgid "Could not load chart data."
 msgstr "グラフデータを読み込めませんでした。"
@@ -2832,8 +2779,8 @@ msgstr "HTTPヘッダー"
 msgid "Condition type"
 msgstr "条件タイプ"
 
-msgid "— Select type —"
-msgstr "— タイプを選択 —"
+msgid "Select type"
+msgstr "タイプを選択"
 
 msgid "equals"
 msgstr "等しい"
@@ -2873,6 +2820,9 @@ msgstr "エラー：無効なメール通知頻度が選択されました"
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "エラー：ダイジェスト件数の上限は1以上の数値である必要があります"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "Search Console のプロパティを HTTP または HTTPS の URL、もしくは sc-domain:example.com の形式で入力してください。"
 
 msgid "Google Search Console credentials saved."
 msgstr "Google Search Console の認証情報が正常に保存されました。"
@@ -2964,8 +2914,8 @@ msgstr "接続を解除"
 msgid "Connected to Google Search Console"
 msgstr "Google Search Consoleとの接続が確立されました"
 
-msgid "Credentials saved — authorization required"
-msgstr "認証情報を保存しました — 認可が必要です"
+msgid "Credentials saved, authorization required"
+msgstr "認証情報を保存しました。認可が必要です"
 
 msgid "Authorization failed"
 msgstr "認可に失敗しました"
@@ -3090,8 +3040,8 @@ msgid "Plugin"
 msgstr "プラグイン"
 
 # translation-verified: Product name "404 Solution" intentionally in English
-msgid "404 Solution Digest — %s"
-msgstr "404 Solution ダイジェスト — %s"
+msgid "404 Solution Digest: %s"
+msgstr "404 Solution ダイジェスト：%s"
 
 msgid "Advanced Options"
 msgstr "詳細オプション"
@@ -3170,8 +3120,8 @@ msgstr "法的理由により利用不可"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "ページをゴミ箱に移動または削除したときにリダイレクトを作成"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "公開されたページがゴミ箱に移動または完全に削除された場合、古いURLからホームページへのリダイレクトを作成します。"
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "公開されたページがゴミ箱に移動または完全に削除された場合、古いURLから最も近い親（親カテゴリー、親ページ、または投稿タイプのアーカイブ）へのリダイレクトを作成します。いずれも存在しない場合は、ホームページへのリダイレクトになります。"
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3180,9 +3130,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "リダイレクト中…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "リダイレクト中です。自動的にリダイレクトされない場合はリンクをクリックしてください。"
 
@@ -3190,13 +3137,13 @@ msgstr "リダイレクト中です。自動的にリダイレクトされない
 msgid "Engine Profiles"
 msgstr "エンジンプロファイル"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
 msgstr "デフォルトでは、訪問者が404 URLにアクセスすると、すべての提案方法が実行されます：スラッグ一致、スペル修正、タイトル一致、コンテンツ検索、カテゴリー/タグ一致、URL修正、アーカイブフォールバック。エンジンプロファイルを使用すると、サイトの特定のセクションに対してこれを上書きできます。404 URLが定義したURLパターンに一致する際に、どのメソッドを実行するかを正確に選択できます。"
 
 msgid "Example 1:"
 msgstr "例1："
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
 msgstr "あなたのストアは/products/にあります。ブログ投稿ではスペル修正が効果的ですが、商品セクションではスラッグの完全一致とURL修正のみを使用したい場合があります。あいまいなスペル提案は間違った商品を指し示す可能性があります。URLパターンを/products/*に設定したプロファイルを作成し、「スラッグ一致」と「URL修正」のみをチェックしてください。"
 
 msgid "Example 2:"
@@ -3211,7 +3158,7 @@ msgstr "プロファイルの適用方法："
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "各プロファイルには、受信した404 URLに対してテストされるURLパターン（例：/products/*）があります。"
 
-msgid "Profiles are checked in priority order — lower number means checked first."
+msgid "Profiles are checked in priority order: lower number means checked first."
 msgstr "プロファイルは優先順位の順に確認されます。数字が小さいほど先に確認されます。"
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
@@ -3388,8 +3335,8 @@ msgstr "インポートを確認"
 msgid "Back"
 msgstr "戻る"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "%d件のリダイレクトが%sから見つかりました。インポートを続けますか？"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "%1$d件のリダイレクトが%2$sから見つかりました。インポートを続けますか？"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "%sにリダイレクトが見つかりませんでした。インポートするものはありません。"
@@ -3441,8 +3388,8 @@ msgstr "結果"
 msgid "Not ignored"
 msgstr "除外対象外"
 
-msgid "Matched — request ignored"
-msgstr "一致 — リクエスト除外"
+msgid "Matched - request ignored"
+msgstr "一致 - リクエスト除外"
 
 msgid "Found existing redirect"
 msgstr "既存のリダイレクトを発見"
@@ -3456,8 +3403,8 @@ msgstr "すべての条件を満たしました"
 msgid "Blocked by conditions"
 msgstr "条件によりブロック"
 
-msgid "Destination unreachable — skipped"
-msgstr "転送先に到達不能 — スキップ"
+msgid "Destination unreachable - skipped"
+msgstr "転送先に到達不能 - スキップ"
 
 msgid "Matched"
 msgstr "一致"
@@ -3480,8 +3427,8 @@ msgstr "404ページを表示"
 msgid "Redirected to external URL"
 msgstr "外部URLへリダイレクト"
 
-msgid "No redirect — showed 404 page"
-msgstr "リダイレクトなし — 404ページを表示"
+msgid "No redirect - showed 404 page"
+msgstr "リダイレクトなし - 404ページを表示"
 
 msgid "Engine: %s"
 msgstr "エンジン: %s"
@@ -3492,8 +3439,51 @@ msgstr "リダイレクト済み（%s）"
 msgid "Responded with %s"
 msgstr "%sで応答"
 
-msgid "Showed 404 page — %s"
-msgstr "404ページを表示 — %s"
+msgid "Showed 404 page - %s"
+msgstr "404ページを表示 - %s"
+
+msgid "Time budget"
+msgstr "時間予算"
+
+msgid "Exhausted"
+msgstr "使い切り"
+
+msgid "WordPress URL guess"
+msgstr "WordPressのURL推測"
+
+msgid "Skipped: auto_redirects off"
+msgstr "スキップ: 自動リダイレクトはオフ"
+
+msgid "Skipped: engine profile/filter"
+msgstr "スキップ: エンジンプロファイル/フィルター"
+
+msgid "Ignored self-redirect guess"
+msgstr "自己リダイレクトの推測を無視"
+
+msgid "Matched candidate"
+msgstr "候補が一致"
+
+msgid "Excluded destination: skipped"
+msgstr "除外された転送先: スキップ"
+
+msgid "Matched: redirecting"
+msgstr "一致: リダイレクト中"
+
+msgid "Redirect blocked: continued"
+msgstr "リダイレクトがブロックされ処理を続行"
+
+msgid "WordPress canonical"
+msgstr "WordPressの正規URL"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "404ページを表示 - リダイレクト先が無効"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "404ではありません - WordPressが見つけたページが表示されます"
 
 msgid "Attach PDF report to digest email"
 msgstr "ダイジェストメールにPDFレポートを添付"
@@ -3664,12 +3654,6 @@ msgstr "対応済み"
 msgid "Dismiss"
 msgstr "破棄"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "すべて良好：%d件のリダイレクトが有効で、対応が必要なURLはありません"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d件のリダイレクトが有効：%2$d件のキャプチャされたURLに再訪問者がいます"
-
 msgid "View"
 msgstr "View"
 
@@ -3710,28 +3694,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "ステータスを読み込み中…"
+msgid "Loading redirects..."
+msgstr "リダイレクトを読み込み中..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "リダイレクトを読み込み中…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "キャプチャされたURLを読み込み中…"
+msgid "Loading captured URLs..."
+msgstr "キャプチャされたURLを読み込み中..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "ログを読み込み中…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "読み込み中…"
+msgid "Loading logs..."
+msgstr "ログを読み込み中..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "Google Search Consoleセクションを読み込み中…"
+msgid "Loading Google Search Console section..."
+msgstr "Google Search Consoleセクションを読み込み中..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3809,8 +3785,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "開発者エンドポイントから HTTP %d"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "リクエストは開発者エンドポイントに到達しませんでした"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress は開発者のエンドポイントへのリクエストを完了できませんでした"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3825,8 +3801,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "HTTP 転送が不明な理由で失敗しました"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "wp_mail() による電子メールフォールバックも失敗しました。このサイトがメールを送信できるか確認してください。"
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "wp_mail() による代替メールの送信を確認できませんでした。このサイトからメールを送信できるか確認してください。"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3836,11 +3812,11 @@ msgstr "電子メールフォールバックは試行されませんでした。
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "サポートリクエストを送信できませんでした: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "プライバシーに関する詳細（保持期間、削除手順、処理地域）：%s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "問題の診断に役立てるため、技術的な詳細（サイトのアドレス、システム情報、プラグイン数、サニタイズ済みのログ抜粋）を含めます"
 
@@ -3980,10 +3956,6 @@ msgstr "エラー：収集したURLの削除値は0以上の数値である必�
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "エラー：手動リダイレクトの削除値は0以上の数値である必要があります"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "エラー：ログの削除値は0以上の数値である必要があります"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4722,3 +4694,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] Legacy Redirectioner の元テーブル
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "データベースでソースの読み取り成功を確認できませんでした。再試行する前に、ソースプラグインのデータとデータベース接続を確認してください。"
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "期間別のアクティビティ"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "期間ごとに異なる目盛りを使用し、すべての棒はゼロから始まります。"
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "一意のURL"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "一意の訪問者"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "一意の参照元"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "正確な値"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "中（50% 以上 80% 未満）"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "スコアあり"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "スコアのある %s 件に占める割合"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "有効な全 %s 件に占める割合"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "「スコアなし」は、手動リダイレクトや一致する転送先がない 404 など、信頼度のスコアが保存されていないことを示します。スコアが 0% の場合は「低」に分類されます。"
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "日付は UTC です。新規記録の系列は、404 アクセスと同じ日ごとの件数を使用します。"
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "グラフデータを読み込み中..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "なぜ無効化しますか？"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "再インストール時のために保存されます"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "データベースの一時テーブル %1$s が破損しています。(MySQL エラー %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "ホスティング会社に、データベースサーバーのディスクの空き容量不足や故障がないか確認を依頼してください。"
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "データベーステーブル %1$s が破損しています。404 Solution はこのテーブルを変更しません。(MySQL エラー %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "ホスティング会社に、%s に対する CHECK TABLE と REPAIR TABLE の実行、またはバックアップからの復元を依頼してください。"
+
+msgid "Exclusion options are available after the post is published."
+msgstr "除外オプションは、投稿を公開した後に利用できます。"
+
+msgid "Rebuilding..."
+msgstr "キャッシュを再構築しています..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "リダイレクトコード「%1$s」はサポートされていません。次のいずれかを使用してください：%2$s。"
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "エラー：スペルキャッシュをクリアできませんでした（%s）。"
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "%s件のURLが削除されました。残りは一度のリクエストで削除するには数が多すぎるため、まだゴミ箱に残っています。続行するには、もう一度「ゴミ箱を空にする」をクリックしてください。"
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "データベースが次のエラーを報告したため、パージを中止しました：%s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "選択したリダイレクトの残りは、一度のリクエストで移動するには数が多すぎるため、そのまま残っています。続行するには、もう一度パージを実行してください。"
+
+msgid "The link you followed has expired. Please try again."
+msgstr "アクセスしたリンクの有効期限が切れています。もう一度お試しください。"
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "このリストを変更できるのは WordPress の管理者のみです。"

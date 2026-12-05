@@ -122,7 +122,7 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
             return false;
         }
         try {
-            $lastError = error_get_last();
+            $fatal = ABJ_404_Solution_SharedCapture::fatal();
             $now = $this->clock->nowFloat();
             $responseEmittedAt = $lifecycle['response_emitted_at'] ?? null;
             $record = array_merge(array(
@@ -141,10 +141,10 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
                 // evidence for a session write at shutdown (cause class G).
                 'connection_status' => function_exists('connection_status') ? connection_status() : null,
                 'session_status' => function_exists('session_status') ? session_status() : null,
-                'php_error_type' => is_array($lastError) ? (int)$lastError['type'] : 0,
-                'php_error_message' => is_array($lastError) ? substr((string)$lastError['message'], 0, 500) : '',
-                'php_error_file' => is_array($lastError) ? (string)$lastError['file'] : '',
-                'php_error_line' => is_array($lastError) ? (int)$lastError['line'] : 0,
+                'php_error_type' => $fatal['type'] ?? 0,
+                'php_error_message' => substr($fatal['message'] ?? '', 0, 500),
+                'php_error_file' => $fatal['file'] ?? '',
+                'php_error_line' => $fatal['line'] ?? 0,
             ), $this->bracket->attribution(
                 $mechanism, $armedAt, $mechanism === self::MECHANISM_SHUTDOWN_FUNCTION, $now));
             $this->journal->append(array_merge($lifecycle['envelope'], $record));

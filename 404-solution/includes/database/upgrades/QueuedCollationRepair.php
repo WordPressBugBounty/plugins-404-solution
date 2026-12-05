@@ -10,9 +10,8 @@ require_once __DIR__ . '/../../services/QueuedCronEventAdminContinuation.php';
  * The consumers of the queued plugin-table collation repair
  * (abj404_repair_collations).
  *
- * The DAO schedules that event when a query fails on a collation mix, because
- * the repair ALTERs every drifted plugin table and must not run inside the
- * request that noticed it. Two consumers run the same step,
+ * The DAO and foreground upgrade schedule that event because the repair ALTERs
+ * every drifted plugin table. Two consumers run the same step,
  * DatabaseUpgradeCollationDrift::correctCollations(), under the same lock:
  *
  *   - the WP-Cron listener, every drifted table in one tick;
@@ -44,10 +43,10 @@ final class ABJ_404_Solution_QueuedCollationRepair {
      * event rather than racing the holder's ALTER on the same table.
      */
     public function runScheduled(): void {
-        $sync = abj_service('sync_utils');
+        $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
         $lock = $sync->synchronizerAcquireLockTry(self::LOCK_KEY);
         if ($lock === '') {
-            $this->requeue();
+            self::enqueueCollationRepair();
             return;
         }
         try {
@@ -68,14 +67,17 @@ final class ABJ_404_Solution_QueuedCollationRepair {
             'hook' => ABJ_404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS,
             'lockKey' => self::LOCK_KEY,
             'label' => 'collation repair',
-            'sync' => abj_service('sync_utils'),
-            'clock' => abj_clock(),
-            'cron' => abj_cron_scheduler(),
-            'logger' => abj_service('logging'),
+            'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'),
+            'clock' => ABJ_404_Solution_ServiceLocator::clock(),
+            'cron' => ABJ_404_Solution_ServiceLocator::cronScheduler(),
+            'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
             // The queued event is this repair's only persisted request; the
             // slice's own discovery decides whether any table still drifts.
             'pending' => static function (): bool { return true; },
             'slice' => function (float $deadline): array {
+                if (ABJ_404_Solution_ResponseDetach::availableFunction() === ABJ_404_Solution_ResponseDetach::FUNCTION_NONE) {
+                    return array('complete' => false, 'progressed' => false);
+                }
                 $this->lastOutcome = $this->drift->correctCollations($deadline);
                 return array('complete' => $this->lastOutcome['complete'],
                     'progressed' => $this->lastOutcome['progressed']);
@@ -87,11 +89,20 @@ final class ABJ_404_Solution_QueuedCollationRepair {
         )))->arm();
     }
 
-    private function requeue(): void {
-        $scheduler = abj_cron_scheduler();
-        if (!$scheduler->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS, 1)) {
-            abj_service('logging')->warn('Collation repair continuation could not be re-queued: '
-                . $scheduler->lastFailureDetail());
+    /** Schedule the current site's existing collation repair event. */
+    public static function enqueueCollationRepair(): void {
+        $context = 'Could not queue collation repair: ';
+        try {
+            $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
+            if ($scheduler->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS, 1)) {
+                return;
+            }
+            $detail = $scheduler->lastFailureDetail();
+        } catch (Throwable $error) {
+            ABJ_404_Solution_ServiceLocator::get('logging')->warn($context . get_class($error) . ' code='
+                . (string)$error->getCode() . ' message=' . $error->getMessage());
+            return;
         }
+        ABJ_404_Solution_ServiceLocator::get('logging')->warn($context . $detail);
     }
 }

@@ -1,6 +1,5 @@
 <?php
 
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -19,46 +18,43 @@ class ABJ_404_Solution_Ajax_RefreshHealthBar {
 
     /** @return void */
     public function handle() {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-refresh-health-bar')) {
-            return;
-        }
-
-        $requestReader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
         /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-        $viewReadService = abj_service('view_read_service');
+        $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
         /** @var ABJ_404_Solution_LogsRepositoryInterface $logsRepository */
-        $logsRepository = abj_service('logs_repository');
-        $abj404logic = abj_service('plugin_logic');
+        $logsRepository = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
 
-        $page = $requestReader->getPostOrGetSanitize('page', '');
-        $subpage = $requestReader->getPostOrGetSanitize('subpage', '');
-        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-            $requestReader->getPostOrGetSanitize(
-                'requestId',
-                ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID
-            )
-        );
-
+        // Nothing in the request body is read until the nonce and capability pass.
         $isPluginAdmin = false;
-        $context = array(
-            'action' => 'ajaxRefreshHealthBar',
-            'request_id' => $requestId,
-            'page' => $page,
-            'subpage' => $subpage,
-            'request_uri' => array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-        );
+        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('ajaxRefreshHealthBar', __CLASS__);
         $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_RefreshHealthBar::handle');
 
         try {
-            if (!ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 'abj404_refreshHealthBar',
                 $context,
                 'ajaxRefreshHealthBar'
-            )) {
+            );
+            if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
+            if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-refresh-health-bar', $post)) {
+                return;
+            }
+
+            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+                ABJ_404_Solution_AjaxAdminEndpointSupport::field(
+                    $post,
+                    'requestId',
+                    ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID
+                )
+            );
+            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array(
+                'request_id' => $requestId,
+                'page' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'page'),
+                'subpage' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage'),
+            ));
 
             // Match the pagination AJAX rate limit ceiling. Admin workflows can
             // re-trigger this on filter typing and tab switches.

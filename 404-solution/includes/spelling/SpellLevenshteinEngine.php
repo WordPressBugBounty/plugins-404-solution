@@ -109,6 +109,16 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		];
 	}
 
+	/**
+	 * How many candidate pages a likely-match search collects before it can stop: five per suggestion the site
+	 * shows (the suggest_max setting, 5 when unset), never more than 100.
+	 */
+	private function likelyMatchPageLimit(): int {
+		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$suggestMax = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ? $options['suggest_max'] : 5;
+		return min(5 * absint($suggestMax), 100);
+	}
+
     /**
 	 * @param string $requestedURLCleaned
 	 * @param string $fullURLspaces
@@ -118,9 +128,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 	 */
 	function getLikelyMatchIDs(string $requestedURLCleaned, string $fullURLspaces, string $rowType, ?array $rows = null) {
 
-		$options = abj_service('options_repository')->getOptions();
-		$suggestMaxLikely = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ? $options['suggest_max'] : 5;
-		$onlyNeedThisManyPages = min(5 * absint($suggestMaxLikely), 100);
+		$onlyNeedThisManyPages = $this->likelyMatchPageLimit();
 
 		$ngramPrefilterResult = $this->ngramPrefilter->tryApply(
 			$rowType,
@@ -143,80 +151,66 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		$observedPermalinksById = array();
 		$wasntReadyCount = 0;
 
-		if ($this->publishedPostsProvider === null) {
+		$postsProvider = $this->preparePublishedPostsProvider($rows, $ngramPrefilterApplied);
+		if ($postsProvider === null) {
 			return array();
-		}
-		$postsProvider = $this->publishedPostsProvider;
-		if (!$ngramPrefilterApplied) {
-			$postsProvider->resetBatch();
-		}
-		if ($rows != null) {
-			$postsProvider->useThisData($rows);
 		}
 		$currentBatch = $postsProvider->getNextBatch($requestedURLCleanedLength);
 
 		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
 		$scored = 0;
-		$row = array_pop($currentBatch);
-		while ($row != null) {
-			if ($scored % 100 === 0 && $this->scanBudgetTripped($scored, $budget)) {
-				return array();
-			}
-			$scored++;
-			$row = (array)$row;
-
-			if ($this->enablePerformanceCounters) {
-				$this->totalPagesConsidered++;
-			}
-
-			$id = $this->extractRowCandidateId($row, $rowType);
-			if ($id === null) {
-				$row = array_pop($currentBatch);
-				continue;
-			}
-			$idInt = is_scalar($id) ? (int)$id : 0;
-
-			$the_permalink = null;
-			$urlPath = null;
-			$this->resolveCandidatePermalinkParts(
-				$row, $idInt, $rowType, $wasntReadyCount, $the_permalink, $urlPath
-			);
-
-			abj_service('request_context')->debug_info = 'Likely match IDs processing permalink: ' .
-				$the_permalink . ', $wasntReadyCount: ' . $wasntReadyCount;
-
-			if ($urlPath === null) {
-				// Skip this candidate (no parseable path) AND advance to the next
-				// row, exactly like the $id === null skip above. A bare `continue`
-				// here would re-evaluate the SAME row forever -- a per-request
-				// infinite loop that hangs the 404 response until PHP's
-				// max_execution_time kills it (the worst "not fast" outcome on a
-				// large/diverse site where some candidate has an unparseable URL).
-				$row = array_pop($currentBatch);
-				continue;
-			}
-			if (is_string($the_permalink)) {
-				$observedPermalinksById[$idInt] = $the_permalink;
-			}
-
-			$ranker->score(
-				$id, $urlPath, $requestedURLCleanedLength,
-				$fullURLspaces, $fullURLspacesLength, $userRequestedURLWords
-			);
-
-			$row = array_pop($currentBatch);
-			if ($row == null) {
-				if ($this->scanBudgetTripped($scored, $budget)) {
+		while ($currentBatch !== array()) {
+			while (($row = array_pop($currentBatch)) !== null) {
+				if ($scored % 100 === 0 && $this->scanBudgetTripped($scored, $budget)) {
 					return array();
 				}
-				$maxAcceptableDistance = $ranker->getMaxAcceptableDistance($onlyNeedThisManyPages);
+				$scored++;
+				$row = (array)$row;
 
-            	$currentBatch = $postsProvider->getNextBatch(
-            		$requestedURLCleanedLength, 1000, $maxAcceptableDistance);
-				$row = array_pop($currentBatch);
+				if ($this->enablePerformanceCounters) {
+					$this->totalPagesConsidered++;
+				}
+
+				$id = $this->extractRowCandidateId($row, $rowType);
+				if ($id === null) {
+					continue;
+				}
+				$idInt = is_scalar($id) ? (int)$id : 0;
+
+				$the_permalink = null;
+				$urlPath = null;
+				$this->resolveCandidatePermalinkParts(
+					$row, $idInt, $rowType, $wasntReadyCount, $the_permalink, $urlPath
+				);
+
+				ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Likely match IDs processing permalink: ' .
+					$the_permalink . ', $wasntReadyCount: ' . $wasntReadyCount;
+
+				if ($urlPath === null) {
+					continue;
+				}
+				if (is_string($the_permalink)) {
+					$observedPermalinksById[$idInt] = $the_permalink;
+				}
+
+				$ranker->score(
+					$id, $urlPath, $requestedURLCleanedLength,
+					$fullURLspaces, $fullURLspacesLength, $userRequestedURLWords
+				);
+			}
+			$maxAcceptableDistance = $ranker->getMaxAcceptableDistance($onlyNeedThisManyPages);
+			$currentBatch = $postsProvider->getNextBatch(
+				$requestedURLCleanedLength, 1000, $maxAcceptableDistance);
+			// Only a batch still waiting to be scored can be cut short: when none is left, every row was scored and
+			// the scan is complete however late the clock says it is.
+			if ($currentBatch !== array() && $this->scanBudgetTripped($scored, $budget)) {
+				return array();
 			}
 		}
-		abj_service('request_context')->debug_info = '';
+		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = '';
+		if ($budget !== null && $budget->isExhausted()) {
+			return array();
+		}
 
 		if ($wasntReadyCount > 0) {
 			$this->logger->infoMessage("The permalink cache wasn't ready for " . $wasntReadyCount . " IDs.");
@@ -229,6 +223,28 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		return $this->permalinkLookup->lookup(
 			array_values(array_unique($candidateIds)), $rowType, $observedPermalinksById
 		);
+	}
+
+	/**
+	 * Set up this scan's source, including an explicitly empty local result.
+	 *
+	 * @param array<int, array<string, mixed>>|null $rows
+	 */
+	private function preparePublishedPostsProvider(
+		?array $rows,
+		bool $ngramPrefilterApplied
+	): ?ABJ_404_Solution_PublishedPostsProvider {
+		$postsProvider = $this->publishedPostsProvider;
+		if ($postsProvider === null) {
+			return null;
+		}
+		if (!$ngramPrefilterApplied) {
+			$postsProvider->resetBatch();
+		}
+		if ($rows !== null) {
+			$postsProvider->useThisData($rows);
+		}
+		return $postsProvider;
 	}
 
 	/**
@@ -245,7 +261,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		if ($budget === null || (!$budget->isExhausted() && $budget->hasTimeFor(0.05))) {
 			return false;
 		}
-		abj_service('request_context')->debug_info = '';
+		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = '';
 		$budget->markExhausted();
 		$this->logger->debugMessage("Levenshtein scan: time budget exhausted after {$scored} rows, returning no candidates");
 		return true;
@@ -302,7 +318,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		$urlParts = null;
 		if (array_key_exists('url', $row)) {
 		    $the_permalink = isset($row['url']) && is_string($row['url']) ? $row['url'] : '';
-		    $the_permalink = abj_service('sanitizer')->normalizeUrlString($the_permalink);
+		    $the_permalink = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($the_permalink);
 		    $urlParts = parse_url($the_permalink);
 
 		    if (is_bool($urlParts)) {
@@ -312,7 +328,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		if (!array_key_exists('url', $row) || (isset($urlParts) && is_bool($urlParts))) {
 		    $wasntReadyCount++;
 		    $the_permalink = $this->urlMatcher->getPermalink($idInt, $rowType);
-		    $the_permalink = abj_service('sanitizer')->normalizeUrlString($the_permalink);
+		    $the_permalink = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($the_permalink);
 		    $urlParts = parse_url($the_permalink);
 		}
 
@@ -331,15 +347,19 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		if ($this->enablePerformanceCounters) {
 			$this->levenshteinCallCount++;
 		}
-	    abj_service('request_context')->debug_info = 'customLevenshtein. str1: ' . esc_html($str1) . ', str2: ' . esc_html($str2);
+	    ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'customLevenshtein. str1: ' . esc_html($str1) . ', str2: ' . esc_html($str2);
 
 	    $RowLen = $this->f->strlen($str1);
 	    $ColLen = $this->f->strlen($str2);
 		$cost = 0;
 
 		if (max($RowLen, $ColLen) > ABJ404_MAX_URL_LENGTH) {
-            throw new \Exception("Maximum string length in customLevenshtein is " . // allow-raw-error: assertion, should never reach user
-            	ABJ404_MAX_URL_LENGTH . ". Yours is " . max($RowLen, $ColLen) . ".");
+            $message = sprintf(
+                'Maximum string length in customLevenshtein is %d. Yours is %d.',
+                ABJ404_MAX_URL_LENGTH,
+                max($RowLen, $ColLen)
+            );
+            throw new \Exception(esc_html($message)); // allow-raw-error: assertion, should never reach user
 		}
 
 		if (strlen($str1) <= 255 && strlen($str2) <= 255) {
@@ -375,7 +395,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 			$v1 = $vTmp;
 		}
 
-		abj_service('request_context')->debug_info = 'Cleared after customLevenshtein.';
+		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after customLevenshtein.';
 		return $v0[$RowLen];
 	}
 

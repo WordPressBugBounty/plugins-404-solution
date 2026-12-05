@@ -108,6 +108,85 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
             || preg_match("/Index for table '[^']*' is corrupt/i", $errorText) === 1;
     }
 
+    /**
+     * A user-visible corruption target. The table string is never used for SQL
+     * unless its caller confirms the strict identifier and plugin ownership.
+     *
+     * @param string $errorMessage
+     * @param ABJ_404_Solution_Functions $functions
+     * @return array{table:string, temporary:bool}|null
+     */
+    public static function corruptionTableFromError(string $errorMessage, $functions): ?array {
+        $rawName = self::rawTableNameFromRepairableError($errorMessage, $functions);
+        if ($rawName === '') {
+            return null;
+        }
+        $rawName = trim($rawName, '`');
+        $withoutExtension = preg_replace('/\\.MYI$/i', '', $rawName);
+        if (!is_string($withoutExtension) || $withoutExtension === '') {
+            return null;
+        }
+        $lastSlash = strrpos($withoutExtension, '/');
+        $tableName = $lastSlash === false ? $withoutExtension : substr($withoutExtension, $lastSlash + 1);
+        if ($tableName === '' || preg_match('/^[^\p{C}]+$/u', $tableName) !== 1) {
+            return null;
+        }
+        return array(
+            'table' => $tableName,
+            'temporary' => strncmp($tableName, '#sql', 4) === 0 || self::isPathOutsideDatabaseDirectory($withoutExtension, $tableName),
+        );
+    }
+
+    /** @param string $path @param string $tableName @return bool */
+    private static function isPathOutsideDatabaseDirectory(string $path, string $tableName): bool {
+        if (strncmp($path, './', 2) === 0) {
+            $relativePath = substr($path, 2);
+            if (strpos($relativePath, '/') === false) {
+                return false;
+            }
+            $databaseName = defined('DB_NAME') ? (string)DB_NAME : '';
+            return $databaseName === '' || $relativePath !== $databaseName . '/' . $tableName;
+        }
+        if (strncmp($path, '/', 1) !== 0) {
+            return strpos($path, '/') !== false;
+        }
+        $databaseName = defined('DB_NAME') ? (string)DB_NAME : '';
+        if ($databaseName === '') {
+            return true;
+        }
+        return substr($path, -strlen('/' . $databaseName . '/' . $tableName)) !==
+            '/' . $databaseName . '/' . $tableName;
+    }
+
+    /**
+     * The table name a MyISAM corruption error names, or '' when the text is none of
+     * the recognized shapes.
+     *
+     * Each shape is a pattern plus the index of its table-name capture group:
+     * "Table '...' is marked as crashed and should be repaired",
+     * "Incorrect key file for table '...MYI'; try to repair it" (MySQL), and
+     * "Index for table '...MYI' is corrupt; try to repair it" (MariaDB).
+     *
+     * @param string $errorMessage The wpdb->last_error string.
+     * @param ABJ_404_Solution_Functions $functions
+     * @return string
+     */
+    private static function rawTableNameFromRepairableError(string $errorMessage, $functions): string {
+        $shapes = array(
+            array("Table '(.+)' is marked as crashed and ", 1),
+            array("Incorrect key file for table '([^']+)'", 1),
+            array("Index for table '([^']+)' is corrupt", 1),
+        );
+        foreach ($shapes as $shape) {
+            $matches = array();
+            $functions->regexMatch($shape[0], $errorMessage, $matches);
+            if (isset($matches[$shape[1]]) && $functions->strlen($matches[$shape[1]]) > 0) {
+                return $matches[$shape[1]];
+            }
+        }
+        return '';
+    }
+
     /** @param string $errorText @return bool */
     public function isMissingPluginTableError(string $errorText): bool {
         if ($errorText === '') {

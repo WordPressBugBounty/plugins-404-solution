@@ -44,7 +44,7 @@ class ABJ_404_Solution_ViewSortResolver {
      * missing, or the legacy-row drain not yet converged -- see
      * RedirectsDenormSchemaReadiness::sortKeyReadyForColumn) would force a filesort over
      * the wide source column (varchar(2048), prefix-only). On a large table that
-     * scan can exceed a shared host's max_statement_time, the server kills the
+     * scan can exceed a shared host's statement time limit, the server kills the
      * query, and the tab is stuck on its loading placeholder every load. Until the
      * sort key is ready we therefore serve the always-indexed safe default
      * (timestamp DESC, "newest first") instead. This is display-only: the user's
@@ -112,7 +112,8 @@ class ABJ_404_Solution_ViewSortResolver {
      * always meaningful and self-heals as rows are resolved:
      *   - logshits is NOT NULL and defaults to 0, so an un-backfilled row simply
      *     sorts as 0 hits and rises into place once the rollup is written;
-     *   - last_used is NULL for no-hit rows, which sort last;
+     *   - last_used is NULL until resolved and 0 for a resolved no-hit row;
+     *     both sort below every real timestamp;
      *   - the dest_for_view ordering groups NULL/empty destinations last via its
      *     CASE expression (see ViewQueryPolicy::resolveOrderByColumn).
      *
@@ -161,5 +162,30 @@ class ABJ_404_Solution_ViewSortResolver {
             return 'url_sort_key';
         }
         return $this->policy->resolveOrderByColumn($tableOptions);
+    }
+
+    /**
+     * The ORDER BY terms after the sorted column: the primary-key id in the sort
+     * direction, preceded by `timestamp` for the Status sort.
+     *
+     * Why Status differs: `status IN (...) ORDER BY status <dir>, id <dir> LIMIT n`
+     * is served by `status` / `idx_status_disabled`, which carry `id` only as
+     * InnoDB's implicit primary-key suffix. MySQL 8.0.35 up to 8.4.10 and 9.x up
+     * to 9.7.1 (bugs 117598 and 119198, never fixed in 8.0) drop the sort for
+     * that shape, scan the multi-range reverse and so return the ids ascending
+     * inside a descending page. Adding `timestamp` makes the index that serves
+     * the sort `idx_status_disabled_timestamp_id`, which names every key part
+     * explicitly, so no engine can mis-order it; the user-visible rule is
+     * newest first inside a status group. RedirectsViewSortOrderEveryIndexTest
+     * forces every index of the table onto every sort to hold this.
+     *
+     * @param string $orderBy The effective sorted column.
+     * @param string $order 'ASC' or 'DESC'.
+     * @return string SQL terms, no leading comma.
+     */
+    public function tieBreak(string $orderBy, string $order): string {
+        return $orderBy === 'status'
+            ? 'timestamp ' . $order . ', id ' . $order
+            : 'id ' . $order;
     }
 }

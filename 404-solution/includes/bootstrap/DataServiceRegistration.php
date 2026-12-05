@@ -84,7 +84,7 @@ class ABJ_404_Solution_DataServiceRegistration {
         });
         $container->set('admin_table_reader', function() {
             return new ABJ_404_Solution_AdminTableReadRepository(
-                static fn(): ABJ_404_Solution_DatabaseCore => abj_service('db_core'));
+                static fn(): ABJ_404_Solution_DatabaseCore => ABJ_404_Solution_ServiceLocator::get('db_core'));
         });
         $container->set('data_access', function($c) {
             return new ABJ_404_Solution_DataAccess(new ABJ_404_Solution_DataAccessDependencies(array(
@@ -145,7 +145,6 @@ class ABJ_404_Solution_DataServiceRegistration {
             return new ABJ_404_Solution_NGramCacheRepository(
                 $c->get('db_core'),
                 $c->get('logging'),
-                $c->get('ngram_similarity'),
                 // Lazy resolver: the policy invalidation hook fires on write but the
                 // policy itself doesn't exist when the repo is constructed if both
                 // are wired in the same pass. Resolve on demand.
@@ -155,6 +154,14 @@ class ABJ_404_Solution_DataServiceRegistration {
 
         $container->set('ngram_usage_telemetry', function($c) {
             return new ABJ_404_Solution_NGramUsageTelemetry();
+        });
+
+        $container->set('ngram_cache_emptier', function($c) {
+            return new ABJ_404_Solution_NGramCacheEmptier(
+                $c->get('db_core'),
+                $c->get('ngram_coverage_policy'),
+                $c->get('logging')
+            );
         });
 
         $container->set('ngram_rebuilder', function($c) {

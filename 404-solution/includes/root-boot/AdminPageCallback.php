@@ -78,7 +78,18 @@ if (!function_exists('abj404_admin_page_callback')) {
 				$renderError = $e;
 				abj404_logRuntimeWarning('Admin page rendering failed', $e);
 			}
-			$output = ob_get_clean();
+			// ob_get_length() is false when something inside the render closed our buffer.
+			$producedBytes = ob_get_length();
+
+			if ($renderError === null && $producedBytes !== false && $producedBytes > 0) {
+				// The page was escaped where the View built it. Hand our buffer on to the
+				// one beneath it unchanged instead of copying it into a string and echoing it again.
+				ob_end_flush();
+				return;
+			}
+			if ($producedBytes !== false) {
+				ob_end_clean();
+			}
 
 			if ($renderError !== null) {
 				echo '<div class="wrap">';
@@ -89,7 +100,7 @@ if (!function_exists('abj404_admin_page_callback')) {
 				echo '</details>';
 				echo '</div>';
 				echo '</div>';
-			} elseif ($output === '' || $output === false) {
+			} else {
 				// The View class was loaded and didn't throw, but produced zero output.
 				// Show a diagnostic instead of a blank page.
 				echo '<div class="wrap">';
@@ -101,8 +112,6 @@ if (!function_exists('abj404_admin_page_callback')) {
 				echo 'Try deactivating and reactivating the plugin. If the problem persists, ';
 				echo 'delete the plugin and reinstall it from the WordPress plugin directory.';
 				echo '</p></div></div>';
-			} else {
-				echo $output;
 			}
 		} else {
 			abj404_degraded_admin_page();

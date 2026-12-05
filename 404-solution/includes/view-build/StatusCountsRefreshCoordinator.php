@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -195,7 +197,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
             return;
         }
 
-        $this->performRefresh($scope, $refresher['cron_timeout']);
+        $this->performRefresh($scope, null, self::requestSqlDeadline());
     }
 
     /**
@@ -217,15 +219,16 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
                 'args' => array($scope),
                 'lockKey' => 'status_counts_refresh_' . $scope,
                 'label' => 'status count refresh (' . $scope . ')',
-                'sync' => abj_service('sync_utils'),
-                'clock' => abj_clock(),
-                'cron' => abj_cron_scheduler(),
-                'logger' => abj_service('logging'),
+                'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'),
+                'clock' => ABJ_404_Solution_ServiceLocator::clock(),
+                'cron' => ABJ_404_Solution_ServiceLocator::cronScheduler(),
+                'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
                 'pending' => $refresher['needs_refresh'],
                 'slice' => function (float $deadline) use ($scope, $refresher): array {
-                    // One aggregate is one step, bounded by its own query budget.
-                    unset($deadline);
-                    $outcome = $this->performRefresh($scope, self::DEFERRED_REFRESH_QUERY_TIMEOUT_SECONDS);
+                    if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                        return array('complete' => false, 'progressed' => false);
+                    }
+                    $outcome = $this->performRefresh($scope, null, self::requestSqlDeadline());
                     $complete = !($refresher['needs_refresh'])();
                     // A held lock means another writer is computing this scope now.
                     return array('complete' => $complete, 'progressed' => $complete || $outcome === 'busy');
@@ -242,7 +245,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      *
      * @return string 'refreshed', 'failed', 'busy' (another writer holds the lock) or 'unknown-scope'.
      */
-    private function performRefresh(string $scope, int $timeoutSeconds): string {
+    private function performRefresh(string $scope, ?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline = null): string {
         $refresh = $this->refresherFor($scope);
         if ($refresh === null) {
             return 'unknown-scope';
@@ -251,7 +254,8 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
             return 'busy';
         }
         try {
-            $refreshed = ($refresh['recompute'])($timeoutSeconds);
+            $refreshed = $this->recomputeOnReleasedRepository($refresh['method'], $timeout)
+                ?? ($refresh['recompute'])($timeout, $deadline);
             if ($refreshed === true) {
                 return 'refreshed';
             }
@@ -272,36 +276,36 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
     /**
      * Everything that differs between the three cron-written scopes, in one
      * place: where the cache lives, how to recompute it, how to ask whether it
-     * still needs recomputing, and what the unattended query budget is.
+     * still needs recomputing.
      *
-     * @return array{cache_key: string, recompute: callable(int):bool, needs_refresh: callable():bool, cron_timeout: int}|null
+     * @return array{cache_key: string, method: string, recompute: callable(ABJ_404_Solution_StatementTimeout|null,float|null):bool, needs_refresh: callable():bool}|null
      */
     private function refresherFor(string $scope): ?array {
         $statusCounts = $this->statusCounts;
         $refreshers = array(
             self::SCOPE_REDIRECTS => array(
                 'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS,
-                'recompute' => static fn(int $timeout): bool
-                    => $statusCounts->recomputeRedirectStatusCounts($timeout),
+                'method' => 'recomputeRedirectStatusCounts',
+                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                    => $statusCounts->recomputeRedirectStatusCounts($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readRedirectStatusCountsCache()['needs_refresh'],
-                'cron_timeout' => ABJ_404_Solution_StatusCountsRepository::STATUS_QUERY_TIMEOUT_SECONDS,
             ),
             self::SCOPE_CAPTURED => array(
                 'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
-                'recompute' => static fn(int $timeout): bool
-                    => $statusCounts->recomputeCapturedStatusCounts($timeout),
+                'method' => 'recomputeCapturedStatusCounts',
+                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                    => $statusCounts->recomputeCapturedStatusCounts($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readCapturedStatusCountsCache()['needs_refresh'],
-                'cron_timeout' => ABJ_404_Solution_StatusCountsRepository::STATUS_QUERY_TIMEOUT_SECONDS,
             ),
             self::SCOPE_HIGH_IMPACT => array(
                 'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
-                'recompute' => static fn(int $timeout): bool
-                    => $statusCounts->recomputeHighImpactCapturedCount($timeout),
+                'method' => 'recomputeHighImpactCapturedCount',
+                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                    => $statusCounts->recomputeHighImpactCapturedCount($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readHighImpactCapturedCountCache()['needs_refresh'],
-                'cron_timeout' => ABJ_404_Solution_StatusCountsRepository::HIGH_IMPACT_QUERY_TIMEOUT_SECONDS,
             ),
         );
         return $refreshers[$scope] ?? null;
@@ -343,7 +347,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
         $scheduler = self::trace(
             'scheduler_resolution',
             array('scope' => $scope),
-            static fn() => abj_cron_scheduler()
+            static fn() => ABJ_404_Solution_ServiceLocator::cronScheduler()
         );
         self::trace(
             'schedule_if_missing',
@@ -393,13 +397,54 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
             if (!$this->claimDeferredRefreshWindow($scope)) {
                 return;
             }
-            $this->performRefresh($scope, self::DEFERRED_REFRESH_QUERY_TIMEOUT_SECONDS);
+            $this->performRefresh($scope, ABJ_404_Solution_StatementTimeout::interactiveRead(
+                self::DEFERRED_REFRESH_QUERY_TIMEOUT_SECONDS,
+                'The page uses last-known or uncomputed counts while the queued cron refresh remains available'));
         } catch (\Throwable $e) {
             call_user_func($this->warn,
                 'Deferred status-count refresh failed for scope ' . $scope . ': '
                 . get_class($e) . ': ' . $e->getMessage()
             );
         }
+    }
+
+    /**
+     * Use the original web request's clock even when this callback runs after detach. A request that booted on release
+     * 4.4.2 holds that release's budget class (its rollup service built one), which has no statementDeadline(): such a
+     * request hands the repository no deadline and the repository applies its own safety net. The class in memory is asked
+     * through reflection because the static analysis knows only the current declaration. Delete with 4.4.2 update support:
+     * the reflection check and the null return.
+     */
+    private static function requestSqlDeadline(): ?float {
+        if (!(new ReflectionClass(ABJ_404_Solution_LogsHitsRebuildBudget::class))->hasMethod('statementDeadline')) {
+            return null;
+        }
+        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock(), array(
+            'request_started_at' => PHP_SAPI === 'cli' ? null : RequestInput::server()->float('REQUEST_TIME_FLOAT'),
+        ));
+        return $budget->statementDeadline();
+    }
+
+    /**
+     * Recompute through the repository in memory when it is release 4.4.2's, whose recompute methods take the query
+     * budget as int seconds where the current ones take a StatementTimeout and a deadline. A request that booted on 4.4.2
+     * holds that repository, and this coordinator is autoloaded from the swapped plugin files. Without a timeout the
+     * released method's own default budget applies and the plain call is valid for both generations, so only the deferred
+     * refresh's timeout needs converting. Returns null when the repository in memory is the current one, so the caller
+     * makes the ordinary call. Delete with 4.4.2 update support.
+     *
+     * @return bool|null The recompute's result, or null when the repository in memory takes the current shape.
+     */
+    private function recomputeOnReleasedRepository(string $methodName, ?ABJ_404_Solution_StatementTimeout $timeout): ?bool {
+        if ($timeout === null) {
+            return null;
+        }
+        $method = new ReflectionMethod($this->statusCounts, $methodName);
+        $firstParameter = $method->getParameters()[0]->getType();
+        if (!($firstParameter instanceof ReflectionNamedType) || $firstParameter->getName() !== 'int') {
+            return null;
+        }
+        return $method->invoke($this->statusCounts, $timeout->seconds()) === true;
     }
 
     /**

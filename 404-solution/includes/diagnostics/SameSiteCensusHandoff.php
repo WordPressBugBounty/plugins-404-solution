@@ -150,16 +150,12 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
             'SHOW TABLE STATUS WHERE Name = %s', array($table));
         $rows = $status['rows'];
         if (count($rows) !== 1 || !is_array($rows[0])) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
-                'The census options table metadata could not be proved.');
+            throw self::setupFailure('The census options table metadata could not be proved.');
         }
         $row = array_change_key_case($rows[0], CASE_LOWER);
         $engine = isset($row['engine']) && is_scalar($row['engine']) ? (string)$row['engine'] : '';
         if (strcasecmp($engine, 'InnoDB') !== 0) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
-                'The census options table is not InnoDB.');
+            throw self::setupFailure('The census options table is not InnoDB.');
         }
     }
 
@@ -181,8 +177,8 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
         }
         $row = is_array($result['rows'][0])
             ? array_change_key_case($result['rows'][0], CASE_LOWER) : null;
-        if (!is_array($row) || !isset($row['option_name'], $row['option_value'])
-                || (string)$row['option_name'] !== $name || (string)$row['option_value'] !== $raw) {
+        // The SELECT matched the exact name and value, so the locked row must hand back those same strings.
+        if (!is_array($row) || ($row['option_name'] ?? null) !== $name || ($row['option_value'] ?? null) !== $raw) {
             throw self::mutationFailure('The census source row changed after it was read.');
         }
     }
@@ -210,7 +206,7 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
         if (!self::querySucceeded($result) || !array_key_exists('rows', $result)
                 || !is_array($result['rows'])) {
             throw self::mutationFailure($result['last_error'] !== ''
-                ? $result['last_error'] : 'The census handoff SQL was refused.');
+                ? \esc_html($result['last_error']) : 'The census handoff SQL was refused.');
         }
         return $result;
     }
@@ -218,6 +214,11 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
     private static function mutationFailure(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
         return new ABJ_404_Solution_DatabaseMutationFailedException(
             ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message);
+    }
+
+    private static function setupFailure(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
+        return new ABJ_404_Solution_DatabaseMutationFailedException(
+            ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $message);
     }
 
     /** Invalidate direct native writes only after their transaction commits. */

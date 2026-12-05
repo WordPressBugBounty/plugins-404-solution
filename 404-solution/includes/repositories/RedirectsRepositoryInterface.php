@@ -21,8 +21,11 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
     // =========================================================================
 
     /**
+     * Delete one redirect for good.
+     *
      * @param int|string $id
-     * @return void
+     * @return string Empty when the database confirmed the delete; otherwise the database's own error text, which the
+     *   caller shows so the administrator is not told a row is gone while it is still there.
      */
     public function deleteRedirect($id);
 
@@ -83,9 +86,14 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
     /**
      * Move redirects with the specified status/type values to trash.
      *
+     * status is purge_failed when the database refused a statement: rows_affected is then the rows that were moved
+     * before the refusal (a refused statement changes nothing) and error is the database's own text. status is
+     * purge_partial when the request spent its time budget with rows of the chosen statuses still live: rows_affected
+     * is the rows that were moved, error is empty, and another purge continues.
+     *
      * @param array<int, int|string> $types
      * @param string $purgeType
-     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>}
+     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>, error: string}
      */
     public function deleteSpecifiedRedirects(array $types, string $purgeType): array;
 
@@ -119,6 +127,14 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
      * @return string Error message on failure ('' on success).
      */
     public function saveRedirectConditions(int $redirectId, array $conditions): string;
+
+    /**
+     * Delete every condition row whose redirect no longer exists. Every code path that deletes redirect rows calls
+     * this once afterwards, so conditions never outlive their redirect.
+     *
+     * @return string Error message on failure ('' on success).
+     */
+    public function deleteOrphanedConditions(): string;
 
     // =========================================================================
     // Redirect updates (from DataAccessTrait_Stats)

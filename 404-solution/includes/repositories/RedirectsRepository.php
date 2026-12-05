@@ -70,8 +70,8 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
         ?ABJ_404_Solution_RedirectLookupService $lookupService = null
     ) {
         $this->dbCore = $dbCore;
-        $this->f = $functions !== null ? $functions : abj_service('functions');
-        $this->logger = $logging !== null ? $logging : abj_service('logging');
+        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $this->conditionsRepository = $conditionsRepository !== null
             ? $conditionsRepository
             : new ABJ_404_Solution_RedirectConditionsRepository($dbCore, $this->logger);
@@ -191,7 +191,7 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
 
     /** @inheritDoc */
     function deleteRedirect($id) {
-        $this->writeService->deleteRedirect($id);
+        return $this->writeService->deleteRedirect($id);
     }
 
     /** @inheritDoc */
@@ -256,18 +256,20 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
         }
         $result = $connection->execute($sql);
         if (!$result['query_succeeded'] || $result['last_error'] !== '') {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = new ABJ_404_Solution_DatabaseMutationFailedException(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 $result['last_error'] !== '' ? $result['last_error'] : 'The redirect storage engine could not be verified.',
                 $result['cause']);
+            throw $failure;
         }
         $row = isset($result['rows'][0]) && is_array($result['rows'][0])
             ? array_change_key_case($result['rows'][0], CASE_LOWER) : array();
         if (!isset($row['engine']) || !is_string($row['engine'])
                 || strcasecmp($row['engine'], 'InnoDB') !== 0) {
-            throw new ABJ_404_Solution_DatabaseMutationFailedException(
+            $failure = new ABJ_404_Solution_DatabaseMutationFailedException(
                 ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'Deferred redirect delivery requires InnoDB redirect storage; the intent remains pending until normal engine recovery succeeds.');
+            throw $failure;
         }
     }
 
@@ -322,6 +324,11 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
     /** @inheritDoc */
     public function saveRedirectConditions(int $redirectId, array $conditions): string {
         return $this->conditionsRepository->saveRedirectConditions($redirectId, $conditions);
+    }
+
+    /** @inheritDoc */
+    public function deleteOrphanedConditions(): string {
+        return $this->conditionsRepository->deleteOrphanedConditions();
     }
 
     // =========================================================================

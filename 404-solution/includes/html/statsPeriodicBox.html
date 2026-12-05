@@ -1,10 +1,11 @@
-<p>
-<strong>{Page Not Found Displayed}:</strong> {disp404}<BR/>
-<strong>{Unique Page Not Found URLs}:</strong> {distinct404}<BR/>
-<strong>{Unique Page Not Found Visitors}:</strong> {visitors404}<BR/>
-<strong>{Unique Page Not Found Referrers}:</strong> {refer404}<BR/>
-<strong>{Hits Redirected}:</strong> {redirected}<BR/>
-<strong>{Unique URLs Redirected}:</strong> {distinctredirected}<BR/>
-<strong>{Unique Redirected Visitors}:</strong> {distinctvisitors}<BR/>
-<strong>{Unique Redirected Referrers}:</strong> {distinctrefer}<BR/>
-</p>
+<div class="abj404-stats-measure">
+    <div class="abj404-stats-note">{measure}</div>
+    <div class="abj404-stats-bar-row abj404-stats-not-found" title="{not_found_hint}">
+        <span class="abj404-stats-track" aria-hidden="true"><span style="width:{not_found_width}%"></span></span>
+        <span class="abj404-stats-counter"><strong class="screen-reader-text">{not_found_label}:</strong> <span class="abj404-stats-count">{not_found}</span></span>
+    </div>
+    <div class="abj404-stats-bar-row abj404-stats-redirect" title="{redirected_hint}">
+        <span class="abj404-stats-track" aria-hidden="true"><span style="width:{redirected_width}%"></span></span>
+        <span class="abj404-stats-counter"><strong class="screen-reader-text">{redirected_label}:</strong> <span class="abj404-stats-count">{redirected}</span></span>
+    </div>
+</div>

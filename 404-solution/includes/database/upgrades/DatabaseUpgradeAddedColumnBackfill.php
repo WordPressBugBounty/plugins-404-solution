@@ -123,8 +123,8 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
     private function minLogIdContinuation(string $table): ABJ_404_Solution_MinLogIdBackfillContinuation {
         if (!isset($this->minLogIdContinuations[$table])) {
             $this->minLogIdContinuations[$table] = new ABJ_404_Solution_MinLogIdBackfillContinuation(array(
-                'table' => $table, 'sync' => $this->syncUtils, 'clock' => abj_clock(),
-                'cron' => $this->cronScheduler ?? abj_cron_scheduler(), 'logger' => $this->logger,
+                'table' => $table, 'sync' => $this->syncUtils, 'clock' => ABJ_404_Solution_ServiceLocator::clock(),
+                'cron' => $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler(), 'logger' => $this->logger,
                 'batch' => function () use ($table): array { return $this->runMinLogIdBatch($table); },
                 'state' => function () use ($table): ?array { return $this->stateStore()->read($table); },
                 'schedule' => function (): void { $this->scheduleMinLogIdContinuation(); },
@@ -224,11 +224,10 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
         foreach ($candidateIds as $candidateId) {
             $markerCases .= ' when ' . $candidateId . ' then ' . $markers[$candidateId];
         }
-        $query = str_replace(
-            array('{candidate_ids}', '{marker_cases}'),
-            array(implode(', ', $candidateIds), $markerCases),
-            $query
-        );
+        $query = strtr($query, array(
+            '{candidate_ids}' => implode(', ', $candidateIds),
+            '{marker_cases}' => $markerCases,
+        ));
         $query = $this->dbCore->doTableNameReplacements($query);
         $queryResponse = $this->dbCore->queryAndGetResults($query);
         if (!$this->querySucceeded($queryResponse, $tableName, 'update')) {
@@ -431,11 +430,11 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
     }
 
     private function scheduleMinLogIdContinuation(): void {
-        if (!function_exists('abj_cron_scheduler')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
             $this->logger->warn('Cannot schedule min_log_id backfill continuation: cron scheduler unavailable.');
             return;
         }
-        $scheduled = abj_cron_scheduler()->scheduleSingleIfMissing(
+        $scheduled = ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
             ABJ_404_Solution_CronScheduler::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL, 1
         );
         if (!$scheduled) {

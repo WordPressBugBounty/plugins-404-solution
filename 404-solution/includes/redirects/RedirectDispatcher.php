@@ -26,7 +26,7 @@ class ABJ_404_Solution_RedirectDispatcher {
     /** @var ABJ_404_Solution_PluginLogic */
     private $logic;
 
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
     /** @var ABJ_404_Solution_Logging */
@@ -34,9 +34,6 @@ class ABJ_404_Solution_RedirectDispatcher {
 
     /** @var ABJ_404_Solution_Functions */
     private $f;
-
-    /** @var ABJ_404_Solution_SpellChecker */
-    private $spellChecker;
 
     /** @var ABJ_404_Solution_NotFoundResponseService */
     private $notFoundResponse;
@@ -50,24 +47,33 @@ class ABJ_404_Solution_RedirectDispatcher {
     /** @var mixed */
     private $logsRepository;
 
+    /** @var ABJ_404_Solution_RegexRedirectLookup */
+    private $regexLookup;
+
     /**
      * @param ABJ_404_Solution_PluginLogic $logic
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepository
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
      * @param ABJ_404_Solution_Logging $logger
      * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_SpellChecker $spellChecker
+     * @param ABJ_404_Solution_RegexRedirectLookup|ABJ_404_Solution_SpellChecker $regexLookup Finds the regex rule that serves a
+     *     request to this visitor. This slot held the spell checker through 4.4.2, and a request that runs while the plugin
+     *     updates can still hold that release's frontend connector, which fills it that way. Anything that is not a
+     *     RegexRedirectLookup is that spell checker and is wrapped here, the way the released connector's own pipeline
+     *     used it (the lookup beside the repository it was given).
      * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
      * @param ABJ_404_Solution_PreviousRequestCookieTracker $previousRequestCookieTracker
      * @param ABJ_404_Solution_FrontendPipelineTelemetry $telemetry
      * @param mixed $logsRepository Object with logRedirectHit(); duck-typed.
      */
-    function __construct($logic, $redirectsRepository, $logger, $functions, $spellChecker,
+    function __construct($logic, $redirectsRepository, $logger, $functions, $regexLookup,
             $notFoundResponse, $previousRequestCookieTracker, $telemetry, $logsRepository) {
         $this->logic = $logic;
         $this->redirectsRepository = $redirectsRepository;
         $this->logger = $logger;
         $this->f = $functions;
-        $this->spellChecker = $spellChecker;
+        $this->regexLookup = $regexLookup instanceof ABJ_404_Solution_RegexRedirectLookup
+            ? $regexLookup
+            : new ABJ_404_Solution_RegexRedirectLookup($regexLookup, new ABJ_404_Solution_RedirectCandidateEvaluator($redirectsRepository));
         $this->notFoundResponse = $notFoundResponse;
         $this->previousRequestCookieTracker = $previousRequestCookieTracker;
         $this->telemetry = $telemetry;
@@ -91,6 +97,13 @@ class ABJ_404_Solution_RedirectDispatcher {
 
         $redirectUrl = isset($redirect['url']) && is_string($redirect['url']) ? $redirect['url'] : '';
         $redirectCode = isset($redirect['code']) && is_scalar($redirect['code']) ? (int)$redirect['code'] : 0;
+        ABJ_404_Solution_ForecastTrace::noteAppliedRule(
+            $trace,
+            'stored',
+            ABJ_404_Solution_ExactInteger::readOr($redirect['id'] ?? null, 1, 0),
+            '',
+            ABJ_404_Solution_ExactInteger::readOr($redirect['status'] ?? null, 1, 0)
+        );
 
         $terminal = $this->dispatchTerminalStatus($redirectCode, $redirectUrl, $matchReason, $trace);
         if ($terminal !== null) {
@@ -109,7 +122,11 @@ class ABJ_404_Solution_RedirectDispatcher {
 
         if ($isRedirectToCustom404Page) {
             $this->previousRequestCookieTracker->setCookieWithPreviousRequest();
-            setcookie(ABJ404_PP . '_STATUS_404', 'true', abj_clock()->now() + 20, '/');
+            // The previous release's tracker, still loaded by a request that runs while the plugin updates, has no such
+            // method (it set the cookie inline through 4.4.2): that visitor's custom 404 page renders without the status cookie.
+            if (method_exists($this->previousRequestCookieTracker, 'markSentToCustom404Page')) {
+                $this->previousRequestCookieTracker->markSentToCustom404Page();
+            }
             // Suggestions are not computed here: the destination page opens a
             // job when it renders, and the page's own polling script runs it.
             // Computing in this request would charge every client that hits
@@ -125,7 +142,7 @@ class ABJ_404_Solution_RedirectDispatcher {
 
     /** @return bool|null */
     private function dispatchTerminalStatus(int $code, string $url, string $reason, ABJ_404_Solution_FrontendPipelineTrace $trace) {
-        if ($code !== 410 && $code !== 451) {
+        if (!ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return null;
         }
         $label = $code === 410 ? 'Gone' : 'Unavailable For Legal Reasons';
@@ -253,31 +270,24 @@ class ABJ_404_Solution_RedirectDispatcher {
      * @return bool
      */
     function tryRegexRedirect(array $options, string $requestedURL, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
-        $lookupStart = abj_clock()->nowFloat();
-        $regexPermalink = $this->spellChecker->getPermalinkUsingRegEx($requestedURL, $options);
+        $lookupStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $regexPermalink = $this->regexLookup->find($requestedURL, $options, $trace);
         $this->telemetry->recordRedirectLookupTiming($lookupStart);
-        if (!empty($regexPermalink) && empty($regexPermalink['last_error'])) {
+        if ($regexPermalink !== null) {
             $regexMatchingUrl = isset($regexPermalink['matching_regex']) && is_string($regexPermalink['matching_regex']) ? $regexPermalink['matching_regex'] : '';
             $regexLink = isset($regexPermalink['link']) && is_string($regexPermalink['link']) ? $regexPermalink['link'] : '';
-            $regexAction = isset($regexPermalink['link']) && is_string($regexPermalink['link']) ? $regexPermalink['link'] : '';
             $regexType = isset($regexPermalink['type']) && (is_int($regexPermalink['type']) || is_string($regexPermalink['type'])) ? $regexPermalink['type'] : -1;
-            $regexDefaultRedirect = isset($options['default_redirect']) && is_scalar($options['default_redirect']) ? (int)$options['default_redirect'] : 0;
-            $regexCode = ABJ_404_Solution_ExactInteger::readOr(
-                $regexPermalink['code'] ?? null,
-                1,
-                $regexDefaultRedirect
-            );
             $trace->add('Regex rules', 'Matched', $regexMatchingUrl . ' -> ' . $regexLink);
-            $this->writeHit($regexMatchingUrl, $regexAction, 'regex match', $requestedURL, $trace->getSteps());
-            $sentTo404Page = $this->notFoundResponse->forceRedirect(
+            ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'regex', ABJ_404_Solution_ExactInteger::readOr($regexPermalink['rule_id'] ?? null, 1, 0), $regexMatchingUrl, ABJ404_STATUS_REGEX);
+            $this->writeHit($regexMatchingUrl, $regexLink, 'regex match', $requestedURL, $trace->getSteps());
+            return $this->notFoundResponse->forceRedirect(
                 $regexLink,
-                $regexCode,
+                ABJ_404_Solution_ExactInteger::readOr($regexPermalink['code'] ?? null, 1, 0),
                 $regexType,
                 $requestedURL,
                 false,
                 ABJ_404_Solution_QueryStringHelper::storedQueryMode($regexPermalink)
             );
-            return $sentTo404Page;
         }
         $trace->add('Regex rules', 'No match');
         return false;
@@ -327,7 +337,7 @@ class ABJ_404_Solution_RedirectDispatcher {
 
         /** @var array<string, string> $urlPartsStr */
         $urlPartsStr = array_map('strval', $urlParts);
-        $perma_link .= abj_service('query_string_helper')->sortQueryString($urlPartsStr);
+        $perma_link .= ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
 
         if (@$options['auto_redirects'] == '1') {
             if ($requestedURL != $perma_link) {

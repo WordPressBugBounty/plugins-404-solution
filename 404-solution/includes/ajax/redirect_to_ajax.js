@@ -1,8 +1,18 @@
 
+/**
+ * Whether a redirect code is one the page answers itself (410 Gone, 451 Unavailable For Legal Reasons), so a rule with
+ * it has no destination. The list is the policy's: the page that loads this script carries it in abj404RedirectCodes,
+ * and this script keeps none of its own. Without it no code is exempt, and the destination field stays in the form.
+ */
+function abj404_codeNeedsNoDestination(code) {
+    var codes = typeof abj404RedirectCodes !== 'undefined' && abj404RedirectCodes.noDestination;
+    return Array.isArray(codes) && codes.indexOf(String(code)) !== -1;
+}
+
 function validateAddManualRedirectForm(event) {
-    // 410 Gone and 451 Unavailable For Legal Reasons have no destination — skip destination validation.
+    // A code that needs no destination skips destination validation.
     var codeSelect = jQuery('#code');
-    if (codeSelect.length && (codeSelect.val() === '410' || codeSelect.val() === '451')) {
+    if (codeSelect.length && abj404_codeNeedsNoDestination(codeSelect.val())) {
         return true;
     }
 
@@ -228,12 +238,13 @@ jQuery(document).ready(function($) {
     });
 
     // Toggle destination field visibility when the redirect code changes.
-    // 410 Gone and 451 Unavailable For Legal Reasons have no destination URL — hide the field and clear its values.
+    // A code the page answers itself (410 Gone, 451 Unavailable For Legal Reasons) has no destination URL: hide the
+    // field and clear its values.
     function abj404_toggle410DestinationField() {
         var codeSelect = jQuery('#code');
         if (!codeSelect.length) { return; }
 
-        var is410 = codeSelect.val() === '410' || codeSelect.val() === '451';
+        var is410 = abj404_codeNeedsNoDestination(codeSelect.val());
         // The entire redirect-to section (label + field + hidden inputs) is wrapped in
         // .abj404-autocomplete-wrapper on both the edit page and the add modal.
         var destSection = jQuery('#redirect_to_user_field').closest('.abj404-autocomplete-wrapper');

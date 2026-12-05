@@ -29,16 +29,18 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
 
     /** A fresh indexed probe, never a retained claim about previously drained rows. */
     public function isReady(): bool {
-        return $this->schemaAvailable() && $this->missingIds(1) === array();
+        $timeout = ABJ_404_Solution_StatementTimeout::interactiveRead(1,
+            'Logs show timestamp-ordered rows and queue URL-sort repair');
+        return $this->schemaAvailable($timeout) && $this->missingIds(1, $timeout) === array();
     }
 
     /** Both column width and the complete ordered index definition must agree. */
-    private function schemaAvailable(): bool {
+    private function schemaAvailable(ABJ_404_Solution_StatementTimeout $timeout): bool {
         if ($this->schemaAvailable !== null) { return $this->schemaAvailable; }
         $this->schemaAvailable = false;
         if ($this->tableSql === '') { return false; }
         $result = $this->dbCore->queryAndGetResults('SHOW COLUMNS FROM ' . $this->tableSql,
-            array('timeout' => 1, 'log_errors' => false));
+            array('timeout' => $timeout, 'log_errors' => false));
         if (!$this->healthy($result) || !is_array($result['rows'] ?? null)) { return false; }
         $columnPresent = false;
         foreach ($result['rows'] as $row) {
@@ -52,7 +54,8 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
             }
         }
         if (!$columnPresent) { return false; }
-        $indexes = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($this->table);
+        $indexes = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($this->table,
+            array('timeout' => $timeout));
         $index = $indexes[self::INDEX_NAME] ?? null;
         if (!is_array($index) || !ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
                 || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)) {
@@ -66,25 +69,35 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
     }
 
     /**
-     * Populate only derived keys, committing each fixed-size chunk before the
-     * next one. A refused/unknown result stops the pass without claiming ready.
+     * Populate only derived keys, committing each batch before the next one.
+     * One row calibrates every fresh invocation, including after an oversized
+     * batch timed out and exhausted the previous slice.
      *
      * @return array{updated:int,complete:bool,failed:bool}
      */
     public function backfill(float $timeBudgetSeconds = 5.0): array {
         $progress = array('updated' => 0, 'complete' => false, 'failed' => false);
-        if (!is_finite($timeBudgetSeconds) || $timeBudgetSeconds <= 0.0 || !$this->schemaAvailable()) {
+        $timeout = ABJ_404_Solution_StatementTimeout::safetyNet();
+        if (!is_finite($timeBudgetSeconds) || $timeBudgetSeconds <= 0.0 || !$this->schemaAvailable($timeout)) {
             return $progress;
         }
-        $deadline = abj_clock()->nowFloat() + min(15.0, $timeBudgetSeconds);
-        while (abj_clock()->nowFloat() < $deadline) {
-            $ids = $this->missingIds(self::CHUNK_SIZE);
+        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + min(15.0, $timeBudgetSeconds);
+        $limit = 1;
+        $nextSeconds = 0.0;
+        while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + $nextSeconds < $deadline) {
+            $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            $ids = $this->missingIds($limit, $timeout);
             if ($ids === null) { $progress['failed'] = true; return $progress; }
             if ($ids === array()) { $progress['complete'] = true; return $progress; }
+            if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return $progress; }
             $result = $this->dbCore->queryAndGetResults(
                 'UPDATE ' . $this->tableSql . ' SET url_sort_key = LEFT(requested_url, 191)'
                 . ' WHERE url_sort_key IS NULL AND id IN (' . implode(',', array_fill(0, count($ids), '%d')) . ')',
-                array('query_params' => $ids, 'timeout' => 1));
+                array('query_params' => $ids, 'timeout' => $timeout));
+            if (!empty($result['timed_out']) && count($ids) > 1) {
+                $limit = max(1, intdiv(count($ids), 2));
+                continue;
+            }
             $updated = ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
             if (!$this->healthy($result) || $updated === null || $updated > count($ids)) {
                 $progress['failed'] = true;
@@ -94,23 +107,26 @@ final class ABJ_404_Solution_LogsUrlSortRepository {
             if ($updated === 0) {
                 // A concurrent writer may have completed these IDs; recheck once
                 // rather than spinning on a successful-but-ineffective update.
-                $progress['complete'] = $this->missingIds(1) === array();
+                $progress['complete'] = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline
+                    && $this->missingIds(1, $timeout) === array();
                 return $progress;
             }
+            $elapsed = max(0.001, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
+            $limit = max(1, min(self::CHUNK_SIZE, $limit * 2, (int)floor(count($ids) * 0.5 / $elapsed)));
+            $nextSeconds = $elapsed * $limit / count($ids);
         }
-        $progress['complete'] = $this->missingIds(1) === array();
         return $progress;
     }
 
     /** @return array<int,int>|null An unreadable chunk is never an empty backlog. */
-    private function missingIds(int $limit): ?array {
+    private function missingIds(int $limit, ABJ_404_Solution_StatementTimeout $timeout): ?array {
         // Every selected URL key is NULL. Including that constant in ORDER BY
         // makes MySQL sort the whole NULL segment before LIMIT; the index's
         // second key already supplies the required ascending ID order.
         $result = $this->dbCore->queryAndGetResults(
             'SELECT id FROM ' . $this->tableSql . ' FORCE INDEX (' . self::INDEX_NAME . ')'
             . ' WHERE url_sort_key IS NULL ORDER BY id ASC LIMIT ' . $limit,
-            array('timeout' => 1));
+            array('timeout' => $timeout));
         if (!$this->healthy($result) || !is_array($result['rows'] ?? null)) { return null; }
         $ids = array();
         $previous = 0;

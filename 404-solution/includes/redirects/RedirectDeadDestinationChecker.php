@@ -155,8 +155,9 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
         try {
             $sql = $this->dbCore->doTableNameReplacements($sql);
             $result = $this->dbCore->queryAndGetResults($sql, array(
-                'query_params' => array(abj_clock()->now() - 7 * 86400),
-                'timeout' => 5,
+                'query_params' => array(ABJ_404_Solution_ServiceLocator::clock()->now() - 7 * 86400),
+                'timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(5,
+                    'Matching continues and the table omits unavailable dead-destination hints'),
             ));
         } catch (Throwable $e) {
             $this->logger->warnCaught(__CLASS__ . '/' . __FUNCTION__
@@ -208,23 +209,32 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
         }
 
         if (!$ready) {
-            // Scheduling a rebuild is opportunistic and must also fail open: a
-            // throwable from service resolution or scheduling must never escape
-            // into frontend redirect matching.
-            try {
-                /** @var ABJ_404_Solution_LogsRepository|null $logsRepo */
-                $logsRepo = abj_service('logs_repository');
-                if ($logsRepo !== null) {
-                    $logsRepo->scheduleHitsTableRebuild();
-                }
-            } catch (Throwable $e) {
-                $this->logger->warnCaught(__CLASS__ . '/' . __FUNCTION__
-                    . ': rollup rebuild scheduling failed open.', $e);
-            }
+            $this->scheduleRollupRebuild();
         }
 
         $this->rollupReady = $ready;
         return $ready;
+    }
+
+    /**
+     * Asks for the missing rollup to be rebuilt. Opportunistic, so it also fails open: a throwable from
+     * service resolution or scheduling must never escape into frontend redirect matching. A method of its own
+     * so the checker of the forecast of a visit ({@see ABJ_404_Solution_ReadOnlyRedirectDeadDestinationChecker})
+     * answers the same question without scheduling anything.
+     *
+     * @return void
+     */
+    protected function scheduleRollupRebuild(): void {
+        try {
+            /** @var ABJ_404_Solution_LogsRepository|null $logsRepo */
+            $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+            if ($logsRepo !== null) {
+                $logsRepo->scheduleHitsTableRebuild();
+            }
+        } catch (Throwable $e) {
+            $this->logger->warnCaught(__CLASS__ . '/' . __FUNCTION__
+                . ': rollup rebuild scheduling failed open.', $e);
+        }
     }
 
     /**

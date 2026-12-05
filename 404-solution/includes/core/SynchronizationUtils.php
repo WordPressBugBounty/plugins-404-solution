@@ -109,7 +109,7 @@ class ABJ_404_Solution_SynchronizationUtils {
      * @return string
      */
     private function createUniqueID($keyFromUser) {
-        return abj_clock()->nowFloat() . "_" . $keyFromUser . '_' . $this->uniqidReal() . uniqid('', true);
+        return ABJ_404_Solution_ServiceLocator::clock()->nowFloat() . "_" . $keyFromUser . '_' . $this->uniqidReal() . uniqid('', true);
     }
 
     /** Returns an empty string if the lock is not acquired.
@@ -157,7 +157,7 @@ class ABJ_404_Solution_SynchronizationUtils {
     // here does, because a concurrent request is already doing it) or retry under a
     // deadline the caller owns and can report on. A bounded waiter may be added back if
     // something genuinely needs one, but it has to carry a wall-clock deadline read from
-    // abj_clock() -- time_nanosleep() is not a clock under load -- and a return contract
+    // ABJ_404_Solution_ServiceLocator::clock() -- time_nanosleep() is not a clock under load -- and a return contract
     // that can express "the deadline passed" with the reason the claims were failing.
     // LockAcquireApiSurfaceTest holds that line for every acquire method on this class.
 
@@ -196,7 +196,7 @@ class ABJ_404_Solution_SynchronizationUtils {
 			$this->forgetHeldLock($internalSynchronizedKey, $uniqueID);
 
 			// Fail silently instead of throwing fatal exception.
-			$logger = abj_service('logging');
+			$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 			$logger->debugMessage("Synchronization lock release mismatch. " .
 				"Synchronized key: $synchronizedKeyFromUser, current holder: $currentLockHolder, " .
 				"attempted release by: $uniqueID");

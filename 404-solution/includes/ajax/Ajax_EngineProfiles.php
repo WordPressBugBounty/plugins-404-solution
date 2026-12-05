@@ -36,11 +36,10 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleList(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
-
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
 
         $resolver = ABJ_404_Solution_EngineProfileResolver::getInstance();
         $profiles = $resolver->getAllProfilesForAdmin();
@@ -65,15 +64,14 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleSave(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
-
-        // Boundary normalizer: $_POST shape probing lives in the VO, not here.
+        // Boundary normalizer: request field reading lives in the VO, not here.
         // See ABJ_404_Solution_EngineProfileSaveRequest.
-        $req = ABJ_404_Solution_EngineProfileSaveRequest::fromPost($_POST);
+        $req = ABJ_404_Solution_EngineProfileSaveRequest::fromRequest($post);
 
         if (trim($req->getName()) === '') {
             wp_send_json_error(['message' => __('Profile name is required.', '404-solution')]);
@@ -110,7 +108,7 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
 
         if ($resultId === false) {
             $dbError = self::readLastWriteError($resolver);
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_EngineProfiles::handleSave: saveProfile() returned false. id=' . $req->getId() .
                     ', name=' . $req->getName() . ', is_regex=' . $req->getIsRegexInt() .
@@ -134,13 +132,12 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleDelete(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
-
-        $id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+        $id = abs($post->int('id') ?? 0);
 
         if ($id <= 0) {
             wp_send_json_error(['message' => __('Invalid profile ID.', '404-solution')]);
@@ -151,7 +148,7 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
         $ok = $resolver->deleteProfile($id);
         if (!$ok) {
             $dbError = self::readLastWriteError($resolver);
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_EngineProfiles::handleDelete: deleteProfile(' . (int)$id .
                     ') returned false (row missing or DB error). Returning HTTP 200 with success=false to AJAX caller.');

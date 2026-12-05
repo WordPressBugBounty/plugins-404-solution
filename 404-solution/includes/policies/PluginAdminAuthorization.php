@@ -22,7 +22,7 @@ final class ABJ_404_Solution_PluginAdminAuthorization {
      */
     public static function currentUserCanAccessPluginAdmin(): bool {
         try {
-            $policy = function_exists('abj_service_optional') ? abj_service_optional('admin_access_policy') : null;
+            $policy = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('admin_access_policy') : null;
             if (is_object($policy) && method_exists($policy, 'isPluginAdmin')) {
                 return (bool)$policy->isPluginAdmin();
             }

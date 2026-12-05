@@ -1,5 +1,6 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -214,27 +215,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      * @return bool
      */
     public function verifyLinkNonce($action, $queryArg = '_wpnonce') {
-        if (function_exists('check_admin_referer')) {
-            $ok = check_admin_referer($action, $queryArg);
-            if ($ok) {
-                return true;
-            }
-        }
-
-        if (!function_exists('wp_verify_nonce')) {
-            return false;
-        }
-
-        if (!isset($_REQUEST[$queryArg])) {
-            return false;
-        }
-
-        $nonce = sanitize_text_field(wp_unslash($_REQUEST[$queryArg]));
-        if ($nonce === '') {
-            return false;
-        }
-
-        return wp_verify_nonce($nonce, $action) !== false;
+        return ABJ_404_Solution_AdminActionNonce::verifiedLinkPost((string)$action, (string)$queryArg) !== null;
     }
 
     /** Do the passed in action and return the associated message.
@@ -250,46 +231,31 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      * @return string
      */
     function handlePluginAction($action, &$sub) {
-        // wp_unslash first, matching verifyHandlerNonce() above: this message is
-        // a plugin-authored status string round-tripped through a hidden field,
-        // and several translations contain an apostrophe. WordPress escapes it
-        // on the way back in, so without unslashing the admin sees "Couldn\'t".
-        $message = array_key_exists('display-this-message', $_POST) ?
-            sanitize_text_field(wp_unslash($_POST['display-this-message'])) : '';
+        $message = ABJ_404_Solution_AdminActionNonce::postedMessage();
 
         $handler = $this->adminActionRegistry()->resolve((string)$action);
         if ($handler === null) {
             return $message;
         }
 
-        if (!$this->verifyHandlerNonce($handler) || !is_admin()) {
+        $post = ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($handler);
+        if ($post === null || !is_admin()) {
             $this->logger->debugMessage("Unexpected result. How did we get here? is_admin: " .
                     is_admin() . ", Action: " . $action . ", Sub: " . $sub);
             return $message;
         }
 
-        return $handler->handle((string)$action, $sub);
+        return $handler->handle((string)$action, $sub, $post);
     }
 
     /**
-     * Run the handler's declared nonce check. Most handlers use
-     * check_admin_referer($action, $arg); the legacy 'updateOptions' branch
-     * uses wp_verify_nonce($_POST[$arg], $action) directly. Behavior is
-     * preserved verbatim per-handler so nonce semantics do not change.
+     * The settings save's debug-file deletion, run directly: the AJAX gate already verified the nonce and the
+     * capability of the request that asks for it.
      *
-     * @param ABJ_404_Solution_AdminActionHandlerInterface $handler
-     * @return bool
+     * @return string Human-readable result message.
      */
-    private function verifyHandlerNonce(ABJ_404_Solution_AdminActionHandlerInterface $handler): bool {
-        $action = $handler->nonceAction();
-        $arg = $handler->nonceArg();
-        if ($handler->useCheckAdminReferer()) {
-            return (bool)check_admin_referer($action, $arg);
-        }
-        if (!isset($_POST[$arg]) || !is_scalar($_POST[$arg])) {
-            return false;
-        }
-        return (bool)wp_verify_nonce((string)$_POST[$arg], $action);
+    public function deleteDebugFile(): string {
+        return (new ABJ_404_Solution_UpdateOptionsHandler($this))->deleteDebugFile();
     }
 
     /**
@@ -396,50 +362,53 @@ class ABJ_404_Solution_PluginLogicAdminActions {
 
     /**
      * @param string $sub
-     * @return void
+     * @return array{deleted: int, complete: bool, error: string} See ABJ_404_Solution_TrashEmptier::emptyTrash().
      */
-    function doEmptyTrash(string $sub): void {
+    function doEmptyTrash(string $sub): array {
         if ($this->trashEmptier === null) {
-            $this->trashEmptier = new ABJ_404_Solution_TrashEmptier($this->dbQuery, $this->viewRead, $this->logger);
+            $this->trashEmptier = new ABJ_404_Solution_TrashEmptier($this->dbQuery, $this->viewRead, $this->logger, $this->redirectsRepo);
         }
-        $this->trashEmptier->emptyTrash($sub);
+        return $this->trashEmptier->emptyTrash($sub);
     }
 
     /**
      * Facade: real implementation lives in ABJ_404_Solution_EditRedirectHandler.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string
      */
-    function updateRedirectData() {
+    function updateRedirectData(RequestSource $post) {
         if ($this->editRedirectHandler === null) {
             $this->editRedirectHandler = new ABJ_404_Solution_EditRedirectHandler(
                 $this, $this->redirectFormResolver()
             );
         }
-        return $this->editRedirectHandler->updateRedirectData();
+        return $this->editRedirectHandler->updateRedirectData($post);
     }
 
     /**
      * Facade: real implementation lives in ABJ_404_Solution_RedirectFormResolver.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return array<string, mixed>
      */
-    function getRedirectTypeAndDest(): array {
-        return $this->redirectFormResolver()->getRedirectTypeAndDest();
+    function getRedirectTypeAndDest(RequestSource $post): array {
+        return $this->redirectFormResolver()->getRedirectTypeAndDest($post);
     }
 
     /**
      * Facade: real implementation lives in ABJ_404_Solution_AddRedirectHandler.
      *
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string
      */
-    function addAdminRedirect() {
+    function addAdminRedirect(RequestSource $post) {
         if ($this->addRedirectHandler === null) {
             $this->addRedirectHandler = new ABJ_404_Solution_AddRedirectHandler(
                 $this, $this->redirectFormResolver()
             );
         }
-        return $this->addRedirectHandler->addAdminRedirect();
+        return $this->addRedirectHandler->addAdminRedirect($post);
     }
 
     /**
@@ -452,8 +421,8 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     /**
      * @return string Human-readable result message.
      */
-    public function handleActionImportFromPlugin(): string {
-        return $this->legacyImportActionHandler()->handleActionImportFromPlugin();
+    public function handleActionImportFromPlugin(RequestSource $post): string {
+        return $this->legacyImportActionHandler()->handleActionImportFromPlugin($post);
     }
 
     /** @return ABJ_404_Solution_StatusLinkActionHandler */

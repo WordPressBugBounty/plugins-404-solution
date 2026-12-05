@@ -65,7 +65,7 @@ class ABJ_404_Solution_StatsRollupRepository {
         // The ID predicate alone can still choose a whole-log scan. Match the
         // window-sizing probe's primary-key access so work follows the batch.
         // created_at is a Unix epoch (bigint), like every hot-path time column.
-        $now = abj_clock()->now();
+        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
         if ($step < 3) {
             $column = self::DIMENSIONS[$step];
             // Identity is SHA-256 of exact stored bytes; collation-equivalent variants deliberately remain separate.
@@ -188,7 +188,7 @@ class ABJ_404_Solution_StatsRollupRepository {
                 COUNT(CASE WHEN dest_url <> \'404\' THEN 1 END), COUNT(*), %d
             FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id > %d AND id <= %d AND timestamp >= 0 GROUP BY timestamp
             ON DUPLICATE KEY UPDATE hit_404 = VALUES(hit_404), hit_redirect = VALUES(hit_redirect), source_count = VALUES(source_count)',
-            $budget, array($state['data_generation'], $start, $end, abj_clock()->now(), $start, $end));
+            $budget, array($state['data_generation'], $start, $end, ABJ_404_Solution_ServiceLocator::clock()->now(), $start, $end));
     }
 
     /**
@@ -222,7 +222,10 @@ class ABJ_404_Solution_StatsRollupRepository {
     /** @param array<string,mixed> $row */
     private function integerField(array $row, string $key, int $minimum = 0): int {
         $value = ABJ_404_Solution_ExactInteger::read($row[$key] ?? null, $minimum);
-        if ($value === null) { throw new UnexpectedValueException('Statistics SQL returned an invalid integer: ' . $key, 502); }
+        if ($value === null) {
+            $failure = new UnexpectedValueException('Statistics SQL returned an invalid integer: ' . $key, 502);
+            throw $failure;
+        }
         return $value;
     }
 
@@ -240,9 +243,10 @@ class ABJ_404_Solution_StatsRollupRepository {
      */
     private function query(string $sql, ABJ_404_Solution_LogsHitsRebuildBudget $budget, array $params = array()): array {
         $result = $this->db->queryAndGetResults($sql, array('query_params' => $params,
-            'timeout' => $budget->timeoutSeconds(), 'log_too_slow' => false));
+            'timeout' => ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget), 'log_too_slow' => false));
         if (!empty($result['timed_out']) || !empty($result['last_error'])) {
-            throw new RuntimeException('Statistics rollup SQL failed: ' . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
+            $failure = new RuntimeException('Statistics rollup SQL failed: ' . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
+            throw $failure;
         }
         if (!array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true) {
             throw new RuntimeException('Statistics rollup SQL failed without an error message.', 503);

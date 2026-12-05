@@ -28,16 +28,6 @@ class ABJ_404_Solution_StatusCountsRepository {
     const STATUS_CACHE_TTL = ABJ_404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL;
     const STATUS_LAST_KNOWN_CACHE_TTL = ABJ_404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL;
 
-    /**
-     * Query budget for an unattended redirect/captured status recompute. The
-     * deferred foreground backstop passes a smaller one -- see
-     * ABJ_404_Solution_StatusCountsRefreshCoordinator.
-     */
-    const STATUS_QUERY_TIMEOUT_SECONDS = 20;
-
-    /** Query budget for an unattended high-impact recompute (joins the logs rollup). */
-    const HIGH_IMPACT_QUERY_TIMEOUT_SECONDS = 60;
-
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $operationTracer = null;
 
@@ -131,14 +121,14 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute redirect counts. Called from the cron listener and from the
      * coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param int|null $timeoutSeconds Null uses the unattended budget.
+     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeRedirectStatusCounts(?int $timeoutSeconds = null): bool {
+    public function recomputeRedirectStatusCounts(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         return $this->recomputeScope(
             ABJ_404_Solution_StatusCountBuckets::SCOPE_REDIRECTS,
             self::CACHE_KEY_REDIRECT_STATUS,
             self::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN,
-            $timeoutSeconds
+            array('timeout' => $timeout, 'deadline' => $deadline)
         );
     }
 
@@ -166,14 +156,14 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute captured counts. Called from the cron listener and from the
      * coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param int|null $timeoutSeconds Null uses the unattended budget.
+     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeCapturedStatusCounts(?int $timeoutSeconds = null): bool {
+    public function recomputeCapturedStatusCounts(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         return $this->recomputeScope(
             ABJ_404_Solution_StatusCountBuckets::SCOPE_CAPTURED,
             self::CACHE_KEY_CAPTURED_STATUS,
             self::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN,
-            $timeoutSeconds
+            array('timeout' => $timeout, 'deadline' => $deadline)
         );
     }
 
@@ -192,25 +182,26 @@ class ABJ_404_Solution_StatusCountsRepository {
      * @param string $scope One of the StatusCountBuckets SCOPE_* constants.
      * @param string $cacheKey
      * @param string $lastKnownKey
-     * @param int|null $timeoutSeconds Null uses the unattended budget.
+     * @param array{timeout:ABJ_404_Solution_StatementTimeout|null,deadline:float|null} $policy
      */
     private function recomputeScope(
         string $scope,
         string $cacheKey,
         string $lastKnownKey,
-        ?int $timeoutSeconds
+        array $policy
     ): bool {
         if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
             return $this->failRecompute('redirects table not present');
         }
 
-        $query = $this->dbCore->doTableNameReplacements(self::buildScopeAggregateQuery($scope));
-        $budget = self::resolveTimeout($timeoutSeconds, self::STATUS_QUERY_TIMEOUT_SECONDS);
-        $result = $this->dbCore->queryAndGetResults($query, array('timeout' => $budget));
+        $windowed = $policy['timeout'] === null || $policy['deadline'] !== null;
+        $query = $this->dbCore->doTableNameReplacements(self::buildScopeAggregateQuery($scope, $windowed));
+        $budget = $policy['timeout'] ?? ABJ_404_Solution_StatementTimeout::safetyNet();
+        $result = $this->readAggregate($query, $policy['timeout'], $policy['deadline']);
         $hadError = !array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true
             || !empty($result['last_error']) || !empty($result['timed_out']);
         if ($hadError) {
-            return $this->failRecompute($this->describeQueryFailure($result, $budget));
+            return $this->failRecompute($this->describeQueryFailure($result, $budget->seconds()));
         }
 
         $rows = is_array($result['rows']) ? $result['rows'] : array();
@@ -234,23 +225,32 @@ class ABJ_404_Solution_StatusCountsRepository {
      *
      * @param string $scope One of the StatusCountBuckets SCOPE_* constants.
      */
-    private static function buildScopeAggregateQuery(string $scope): string {
+    private static function buildScopeAggregateQuery(string $scope, bool $windowed): string {
         $statusBuckets = ABJ_404_Solution_StatusCountBuckets::bucketsByStatus($scope);
+        $statuses = implode(', ', array_map('intval', array_keys($statusBuckets)));
+        $statusInScope = 'status IN (' . $statuses . ')';
+        $withinScope = $windowed ? ' AND ' . $statusInScope : '';
         $selects = array(
-            "SUM(CASE WHEN disabled = 0 THEN 1 ELSE 0 END) as `"
+            "SUM(CASE WHEN disabled = 0" . $withinScope . " THEN 1 ELSE 0 END) as `"
                 . ABJ_404_Solution_StatusCountBuckets::BUCKET_ALL . "`",
         );
         foreach ($statusBuckets as $status => $bucket) {
             $selects[] = "SUM(CASE WHEN disabled = 0 AND status = " . intval($status)
                 . " THEN 1 ELSE 0 END) as `" . $bucket . "`";
         }
-        $selects[] = "SUM(CASE WHEN disabled = 1 THEN 1 ELSE 0 END) as `"
+        $selects[] = "SUM(CASE WHEN disabled = 1" . $withinScope . " THEN 1 ELSE 0 END) as `"
             . ABJ_404_Solution_StatusCountBuckets::BUCKET_TRASH . "`";
 
-        return "SELECT\n            " . implode(",\n            ", $selects)
-            . "\n            FROM {wp_abj404_redirects}"
-            . "\n            WHERE status IN ("
-            . implode(', ', array_map('intval', array_keys($statusBuckets))) . ")";
+        $source = '{wp_abj404_redirects} WHERE ' . $statusInScope;
+        if ($windowed) {
+            // The cursor must see every row in the window, including other scopes.
+            $selects[] = 'COUNT(*) AS window_rows';
+            $selects[] = 'MAX(id) AS window_last_id';
+            // allow-unbounded-select: the concatenated suffix binds the primary-key window LIMIT.
+            $source = '(SELECT id, status, disabled FROM {wp_abj404_redirects} FORCE INDEX (PRIMARY)'
+                . ' WHERE id > %d ORDER BY id LIMIT %d) abj404_status_window';
+        }
+        return "SELECT\n            " . implode(",\n            ", $selects) . "\n            FROM " . $source;
     }
 
     /**
@@ -324,9 +324,9 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute the high-impact count. Called from the cron listener and from
      * the coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param int|null $timeoutSeconds Null uses the unattended budget.
+     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeHighImpactCapturedCount(?int $timeoutSeconds = null): bool {
+    public function recomputeHighImpactCapturedCount(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
             return $this->failRecompute('redirects table not present');
         }
@@ -335,10 +335,10 @@ class ABJ_404_Solution_StatusCountsRepository {
             return $this->failRecompute('logs_hits table not present; rebuild scheduled');
         }
 
-        $query = $this->queryBuilder->buildHighImpactCapturedCountQuery();
+        $query = $this->queryBuilder->buildHighImpactCapturedCountQuery($timeout === null || $deadline !== null);
 
-        $budget = self::resolveTimeout($timeoutSeconds, self::HIGH_IMPACT_QUERY_TIMEOUT_SECONDS);
-        $result = $this->dbCore->queryAndGetResults($query, array('timeout' => $budget));
+        $budget = $timeout ?? ABJ_404_Solution_StatementTimeout::safetyNet();
+        $result = $this->readAggregate($query, $timeout, $deadline);
         $timedOut = !empty($result['timed_out']);
         $hadError = !array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true
             || !empty($result['last_error']) || $timedOut;
@@ -348,11 +348,11 @@ class ABJ_404_Solution_StatusCountsRepository {
 
         if ($timedOut) {
             $this->logsRepo->scheduleHitsTableRebuild();
-            return $this->failRecompute($this->describeQueryFailure($result, $budget) . '; rebuild scheduled');
+            return $this->failRecompute($this->describeQueryFailure($result, $budget->seconds()) . '; rebuild scheduled');
         }
 
         if ($hadError) {
-            return $this->failRecompute($this->describeQueryFailure($result, $budget));
+            return $this->failRecompute($this->describeQueryFailure($result, $budget->seconds()));
         }
 
         if ($count === 0 && $this->isHitsTableEmpty()) {
@@ -385,15 +385,13 @@ class ABJ_404_Solution_StatusCountsRepository {
         return empty($rows);
     }
 
-    /**
-     * A caller-supplied budget never exceeds the unattended one: the deferred
-     * foreground path may only ask for LESS time, never more.
-     */
-    private static function resolveTimeout(?int $requested, int $unattended): int {
-        if ($requested === null || $requested < 1) {
-            return $unattended;
+    /** @return array<string,mixed> */
+    private function readAggregate(string $sql, ?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): array {
+        if ($timeout !== null && $deadline === null) {
+            return $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout));
         }
-        return min($requested, $unattended);
+        $reader = new ABJ_404_Solution_StatusCountWindowReader($this->dbCore);
+        return $reader->read($sql, $deadline);
     }
 
     /**

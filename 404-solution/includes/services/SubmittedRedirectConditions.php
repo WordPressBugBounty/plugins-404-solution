@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -10,7 +12,7 @@ if (!defined('ABSPATH')) {
  *
  * Whitelists condition types and operators and coerces logic to AND/OR, so
  * anything the form could not have produced is dropped before it reaches the
- * database write. Pure request interpretation: it reads the array it is given
+ * database write. Pure request interpretation: it reads the request source it is given
  * and returns a value, with no database access, logging or user-facing copy.
  *
  * Reports how many were dropped for being over the maximum, separately from
@@ -55,16 +57,18 @@ final class ABJ_404_Solution_SubmittedRedirectConditions {
      * accepts. Whitelists condition types and operators; coerces logic to
      * AND/OR.
      *
-     * @param array<mixed, mixed> $rawConditions The raw conditions[] array from the request.
+     * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return self
      */
-    public static function fromRawConditions(array $rawConditions): self {
+    public static function fromRequest(RequestSource $post): self {
+        $rows = $post->members('conditions') ?? array();
         // Enforce the domain maximum before sanitizing/inserting, rather than
         // rejecting the entire edit over an oversized payload: the rest of the
-        // save is the admin's real work and is valid.
-        $droppedOverMaximum = max(0, count($rawConditions) - self::MAX_CONDITIONS);
+        // save is the admin's real work and is valid. Rows past the cap are
+        // counted but never read.
+        $droppedOverMaximum = max(0, count($rows) - self::MAX_CONDITIONS);
         if ($droppedOverMaximum > 0) {
-            $rawConditions = array_slice($rawConditions, 0, self::MAX_CONDITIONS);
+            $rows = array_slice($rows, 0, self::MAX_CONDITIONS);
         }
         $sanitizedConditions = [];
         $allowedConditionTypes = [
@@ -75,25 +79,18 @@ final class ABJ_404_Solution_SubmittedRedirectConditions {
             'equals', 'not_equals', 'contains',
             'not_contains', 'regex', 'cidr',
         ];
-        foreach ($rawConditions as $rawCond) {
-            if (!is_array($rawCond)) {
-                continue;
-            }
-            $condType = isset($rawCond['condition_type']) && is_string($rawCond['condition_type'])
-                ? sanitize_text_field($rawCond['condition_type']) : '';
+        foreach ($rows as $row) {
+            $condType = $post->cell('conditions', $row, 'condition_type') ?? '';
             if (!in_array($condType, $allowedConditionTypes, true)) {
                 continue;
             }
-            $condLogic = (isset($rawCond['logic']) && is_string($rawCond['logic']) && strtoupper($rawCond['logic']) === 'OR') ? 'OR' : 'AND';
-            $condOperator = isset($rawCond['operator']) && is_string($rawCond['operator'])
-                ? sanitize_text_field($rawCond['operator']) : 'equals';
+            $condLogic = strtoupper($post->cell('conditions', $row, 'logic') ?? '') === 'OR' ? 'OR' : 'AND';
+            $condOperator = $post->cell('conditions', $row, 'operator') ?? 'equals';
             if (!in_array($condOperator, $allowedOperators, true)) {
                 $condOperator = 'equals';
             }
-            $condValue = isset($rawCond['value']) && is_string($rawCond['value'])
-                ? sanitize_text_field(wp_unslash($rawCond['value'])) : '';
-            $condSortOrder = isset($rawCond['sort_order']) && is_scalar($rawCond['sort_order'])
-                ? absint($rawCond['sort_order']) : 0;
+            $condValue = $post->cell('conditions', $row, 'value') ?? '';
+            $condSortOrder = absint($post->cell('conditions', $row, 'sort_order') ?? '0');
 
             $sanitizedConditions[] = [
                 'logic'          => $condLogic,

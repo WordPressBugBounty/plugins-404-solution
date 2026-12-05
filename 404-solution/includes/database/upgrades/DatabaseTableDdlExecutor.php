@@ -5,6 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/../DatabaseCollationHelper.php';
+require_once __DIR__ . '/../PluginTableCollationPolicy.php';
 
 /**
  * Permanent-DDL discovery, execution, and materialization verification for
@@ -184,10 +185,13 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             $ddlContent = isset($ddlEntry['ddlContent']) && is_string($ddlEntry['ddlContent'])
                 ? $ddlEntry['ddlContent'] : '';
 
-            $query = $this->applyPluginTableCharsetCollate($ddlContent);
-            $this->dbCore->queryAndGetResults($query);
-
             $tableName = $this->dbCore->doTableNameReplacements($placeholder);
+            $query = $this->applyPluginTableCharsetCollate($ddlContent);
+            if ($query === null) {
+                $this->logCreateRefused($tableName);
+                continue;
+            }
+            $this->dbCore->queryAndGetResults($query);
 
             // Per-table post-CREATE verification: confirm the table actually
             // exists on disk. queryAndGetResults logs SQL errors generically,
@@ -296,7 +300,12 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
                 continue;
             }
 
-            $this->dbCore->queryAndGetResults($this->applyPluginTableCharsetCollate($ddlContent));
+            $query = $this->applyPluginTableCharsetCollate($ddlContent);
+            if ($query === null) {
+                $this->logCreateRefused($tableName);
+                continue;
+            }
+            $this->dbCore->queryAndGetResults($query);
 
             if ($this->verifyTableMaterialized(array('tableName' => $tableName, 'placeholder' => $placeholder))) {
                 $created[] = $tableName;
@@ -385,33 +394,106 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
         return false;
     }
 
+    /** Ties a refused CREATE to its table: the cause is logged where the missing pair is decided. */
+    private function logCreateRefused(string $tableName): void {
+        $this->logger->errorMessage("CREATE TABLE for '" . $tableName . "' was not sent: no charset and "
+            . "collation pair exists to create it in (cause logged just above).");
+    }
+
     /**
+     * Complete a CREATE TABLE statement with the plugin's charset and collation.
+     *
+     * Fills the {CHARSET} / {COLLATION} placeholders and, when the statement
+     * names no table charset or collation of its own, appends the table default.
+     * Both come from ONE pair, so a column and the table default never disagree.
+     *
+     * The pair is always whole, ignores letter case (a redirect source matches
+     * a request in any letter case, KD-476) and belongs to one charset: utf8mb4
+     * on an engine that has it, the connection's own charset on one that does
+     * not ({@see ABJ_404_Solution_PluginTableCollationPolicy}, KD-597). When no
+     * such pair exists there is nothing to send: this returns null (the cause
+     * is logged where the pair is decided) and the caller refuses the CREATE.
+     * Sending the template with its placeholders unresolved is no option, the
+     * engine rejects it as a syntax error (KD-643); nor is a table in a
+     * collation nobody chose, or an exception that would abort the loop that
+     * creates the remaining tables.
+     *
      * @param string $createTableSql
-     * @return string
+     * @return string|null The statement to send, or null when there is nothing safe to send.
      */
-    public function applyPluginTableCharsetCollate($createTableSql) {
+    public function applyPluginTableCharsetCollate($createTableSql): ?string {
         global $wpdb;
         if (!is_string($createTableSql) || $createTableSql === '') {
-            return $createTableSql;
+            return null;
         }
 
-        // Always prefer utf8mb4 for plugin tables, regardless of site defaults.
-        // The collation is normalized into the utf8mb4 family by the same
-        // derivation every other producer uses, so the charset written below and
-        // the collation written beside it can never name different families.
-        $rawCollate = isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : '';
-        $collate = ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($rawCollate);
+        if (ABJ_404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
+            $pair = $this->legacyEnginePluginTablePair();
+        } else {
+            // Prefer utf8mb4 on capable engines, regardless of site defaults,
+            // in the collation the drift repair also converts to.
+            $rawCollate = isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : '';
+            $pair = array(
+                'charset' => 'utf8mb4',
+                'collation' => ABJ_404_Solution_PluginTableCollationPolicy::utf8mb4Collation($rawCollate),
+            );
+        }
+        if ($pair === null) {
+            return null;
+        }
+        $charset = $pair['charset'];
+        $collate = $pair['collation'];
 
-        $createTableSql = str_replace(
-            array('{CHARSET}', '{COLLATION}'),
-            array('utf8mb4', $collate),
-            $createTableSql
-        );
+        $createTableSql = strtr($createTableSql, array('{CHARSET}' => $charset, '{COLLATION}' => $collate));
         // Already specified AS A TABLE OPTION? Then don't override.
         if (ABJ_404_Solution_CreateTableOptionsParser::declaresTableCharsetOrCollation($createTableSql)) {
             return $createTableSql;
         }
 
-        return rtrim($createTableSql) . " DEFAULT CHARACTER SET utf8mb4 COLLATE {$collate}";
+        return rtrim(rtrim($createTableSql) . " DEFAULT CHARACTER SET {$charset} COLLATE {$collate}");
+    }
+
+    /**
+     * The charset and collation for the plugin's tables on an engine without utf8mb4, as one pair.
+     *
+     * The create path and the collation-drift repair both ask here, so a table is never created in one
+     * pair and then converted to another. The server's own default collation for the connection's charset
+     * is read only when the site's DB_COLLATE cannot be used (empty, case-sensitive or of another
+     * charset), so a site that names a good collation costs no query.
+     *
+     * @return array{charset: string, collation: string}|null Null when no case-insensitive pair exists (logged).
+     */
+    public function legacyEnginePluginTablePair(): ?array {
+        global $wpdb;
+        $rawCharset = isset($wpdb->charset) && is_scalar($wpdb->charset) ? (string)$wpdb->charset : '';
+        $rawCollate = isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : '';
+        $dbCore = $this->dbCore;
+        $catalog = new ABJ_404_Solution_CharacterSetCatalog(
+            static function ($sql, $options = array()) use ($dbCore) {
+                return $dbCore->queryAndGetResults($sql, $options);
+            }
+        );
+        $serverDefault = null;
+        $pair = ABJ_404_Solution_PluginTableCollationPolicy::connectionCharsetPair(
+            $rawCharset,
+            $rawCollate,
+            static function (string $charset) use ($catalog, &$serverDefault): string {
+                $serverDefault = $catalog->defaultCollation($charset);
+                return $serverDefault;
+            }
+        );
+        if ($pair === null) {
+            $this->logger->errorMessage(
+                "No case-insensitive charset and collation pair exists for this database connection, so the "
+                . "plugin tables are neither created nor repaired. Connection charset: '"
+                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCharset)
+                . "', site collation (DB_COLLATE): '"
+                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCollate)
+                . "', the server's default collation for that charset: '"
+                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($serverDefault)
+                . "' (empty means the server catalog did not answer)."
+            );
+        }
+        return $pair;
     }
 }

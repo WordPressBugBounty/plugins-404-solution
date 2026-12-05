@@ -1,6 +1,5 @@
 <?php
 
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -77,39 +76,35 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
 
     /** @return void */
     public function handle() {
-        $requestReader = ABJ_404_Solution_AjaxAdminEndpointSupport::getRequestReader();
-        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-            $requestReader->getPostOrGetSanitize('requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
-        $step = ABJ_404_Solution_CanaryLadderStep::normalize(
-            $requestReader->getPostOrGetSanitize('canaryStep', '')
-        );
-        $subpage = (string)$requestReader->getPostOrGetSanitize('subpage', 'abj404_redirects');
-        $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($requestReader);
-
+        // Nothing in the request body is read until the nonce and capability pass.
         $isPluginAdmin = false;
-        $context = array_merge(array(
-            'action' => 'ajaxRunCanaryStep',
-            'subpage' => $subpage,
-            'part' => $step !== '' ? 'canary_' . $step : 'canary_invalid',
-            'request_id' => $requestId,
-            'retry_count' => 0,
-            'request_uri' => array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-            'handler_class' => __CLASS__,
-        ), $ledger);
+        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('ajaxRunCanaryStep', __CLASS__);
         $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_CanaryLadder::handle');
 
-        ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny($requestId, (string)$ledger['header_request_id']);
-
         try {
-            if (!ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 self::NONCE_ACTION,
                 $context,
                 'ajaxRunCanaryStep'
-            )) {
+            );
+            if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
+
+            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
+            $step = ABJ_404_Solution_CanaryLadderStep::normalize(
+                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'canaryStep'));
+            $subpage = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage', 'abj404_redirects');
+            $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($post);
+            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array_merge(array(
+                'subpage' => $subpage,
+                'part' => $step !== '' ? 'canary_' . $step : 'canary_invalid',
+                'request_id' => $requestId,
+                'retry_count' => 0,
+            ), $ledger));
+            ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny($requestId, (string)$ledger['header_request_id']);
 
             // The browser's receipt confirmation for every step that finished
             // before this one rides this request's params. Journaled HERE --
@@ -121,7 +116,7 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
             self::journalPriorStepReceipts(
                 $requestId,
                 (string)$ledger['session_id'],
-                $requestReader->getPostOrGetSanitize('canaryStepReceipts', ''));
+                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'canaryStepReceipts'));
 
             if ($step === '') {
                 ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX unknown canary step in ajaxRunCanaryStep.', $context);
@@ -141,7 +136,7 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
 
             $data = ABJ_404_Solution_AjaxCanaryStepRunner::dispatchStep(array(
                 'step' => $step,
-                'request_reader' => $requestReader,
+                'post' => $post,
                 'request_id' => $requestId,
                 'subpage' => $subpage,
             ), $context);

@@ -66,7 +66,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
         $this->optionsRepository = $optionsRepository;
         $this->logger = $logger;
         $this->descendants = new ABJ_404_Solution_ContentDescendantWalker(
-            $contentRepository !== null ? $contentRepository : abj_service('content_repository'),
+            $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository'),
             $logger,
             self::DESCENDANT_CAP
         );
@@ -176,7 +176,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
      */
     public function snapshotPostDescendants($postId, array $data = array(), array $postarr = array()): void {
         $id = is_scalar($postId) ? (int)$postId : 0;
-        if ($id <= 0 || !$this->shouldCreateRedirect($id)) {
+        if ($id <= 0 || !$this->autoSlugsEnabled()) {
             return;
         }
         $context = $this->postSnapshotContext($id, $data);
@@ -262,12 +262,12 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
         }
         $snapshots = $this->postSnapshots[$id];
         unset($this->postSnapshots[$id]);
+        if (!$this->autoSlugsEnabled()) {
+            return;
+        }
         foreach ($snapshots as $snapshot) {
             /** @var array{id:int,old_path:string} $snapshot */
             $descendantId = $snapshot['id'];
-            if (!$this->shouldCreateRedirect($descendantId, true)) {
-                continue;
-            }
             $permalink = get_permalink($descendantId);
             $newPath = is_string($permalink) ? $this->pathFromUrl($permalink) : null;
             if ($newPath === null || $newPath === $snapshot['old_path']) {
@@ -302,41 +302,6 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
             return ABJ404_TYPE_CAT;
         }
         return null;
-    }
-
-    /** @return bool */
-    private function shouldCreateRedirect(int $postId, bool $forDescendant = false): bool {
-        $options = $this->optionsRepository->getOptions();
-        if (!is_array($options)) {
-            $options = array();
-        }
-        if ($forDescendant) {
-            return $this->shouldCreateRedirectForDescendant($postId, $options);
-        }
-        if (class_exists('ABJ_404_Solution_PostEditorIntegration')) {
-            // The existing save_post listener owns one-shot override
-            // consumption. Snapshotting must inspect the same decision before
-            // WordPress mutates the post without deleting that override first.
-            return (bool)ABJ_404_Solution_PostEditorIntegration::shouldCreateRedirect($postId, $options, false);
-        }
-        return isset($options['auto_slugs']) && $options['auto_slugs'] == '1';
-    }
-
-    /**
-     * Resolve a descendant's persisted override without applying the editor
-     * request controls belonging to the ancestor currently being saved.
-     *
-     * @param int $postId
-     * @param array<string, mixed> $options
-     * @return bool
-     */
-    private function shouldCreateRedirectForDescendant(int $postId, array $options): bool {
-        $meta = get_post_meta($postId, '_abj404_create_redirect', true);
-        if ($meta !== '' && $meta !== null) {
-            return $meta === '1';
-        }
-
-        return isset($options['auto_slugs']) && $options['auto_slugs'] == '1';
     }
 
     /** @return bool */

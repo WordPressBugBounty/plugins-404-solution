@@ -7,12 +7,13 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/PayloadSchema.php';
 require_once __DIR__ . '/ReportPayloadJsonSchemaValidator.php';
 require_once __DIR__ . '/FeedbackTransportLog.php';
+require_once __DIR__ . '/FeedbackReportError.php';
 require_once dirname(__DIR__) . '/core/FileSystemService.php';
 require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
 
 /**
  * Schema gate for feedback report payloads. Owns every check that gives
- * the transport layer confidence the payload will not be rejected at the
+ * the delivery layer confidence the payload will not be rejected at the
  * developer endpoint, plus the PII redaction sweep that runs immediately
  * before any network/email send.
  *
@@ -84,13 +85,13 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
         $detail = isset($validation['detail']) && is_scalar($validation['detail'])
             ? (string)$validation['detail']
             : 'unknown validation failure';
-        throw new \UnexpectedValueException(sprintf(
-            'FeedbackTransport::%s produced payload that violates %s for type=%s: %s',
-            $context,
-            ABJ_404_Solution_ReportPayloadJsonSchemaValidator::SCHEMA_RELATIVE_PATH,
-            $type,
-            $detail
-        ));
+        $failure = new ABJ_404_Solution_FeedbackReportError(
+            ABJ_404_Solution_ReportPayloadJsonSchemaValidator::REASON_VALIDATION_FAILED,
+            sprintf('%s produced payload that violates %s for type=%s: %s', $context,
+                ABJ_404_Solution_ReportPayloadJsonSchemaValidator::SCHEMA_RELATIVE_PATH, $type, $detail),
+            'Check the report producer against the report schema.'
+        );
+        throw $failure;
     }
 
     /**
@@ -101,11 +102,11 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
      * @return array<string, mixed>
      */
     public static function redact(array $payload): array {
-        if (!function_exists('abj_service_optional')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
             return $payload;
         }
         /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = abj_service_optional('pii_redactor');
+        $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
         if (!$redactor instanceof ABJ_404_Solution_PiiRedactor) {
             return $payload;
         }

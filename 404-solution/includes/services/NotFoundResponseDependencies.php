@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  *
  * Replaces a 6-positional-parameter constructor (criterion 220 Interface
  * Size). Every field is nullable; the consumer keeps its per-field
- * `?? abj_service(...)` resolution. Fields are untyped to preserve the
+ * `?? ABJ_404_Solution_ServiceLocator::get(...)` resolution. Fields are untyped to preserve the
  * constructor's existing null-tolerant interface parameters.
  */
 // allow-no-test-found: pure dependency-bundle DTO (nullable public fields, constructor-only assignment, no behavior); fields consumed by ABJ_404_Solution_NotFoundResponseService, constructed and exercised in NotFoundResponseServiceTest.
@@ -22,7 +22,7 @@ class ABJ_404_Solution_NotFoundResponseDependencies {
     /** @var ABJ_404_Solution_RedirectsRepositoryInterface|null */
     public $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogsRepositoryInterface|null */
+    /** @var ABJ_404_Solution_LogWriteInterface|null */
     public $logsRepo;
 
     /** @var ABJ_404_Solution_Logging|null */
@@ -40,7 +40,7 @@ class ABJ_404_Solution_NotFoundResponseDependencies {
     /**
      * @param ABJ_404_Solution_Functions|null $functions
      * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo
-     * @param ABJ_404_Solution_LogsRepositoryInterface|null $logsRepo
+     * @param ABJ_404_Solution_LogWriteInterface|null $logsRepo
      * @param ABJ_404_Solution_Logging|null $logging
      * @param ABJ_404_Solution_PluginLogicOptionsResolver|null $optionsRepository
      * @param ABJ_404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker

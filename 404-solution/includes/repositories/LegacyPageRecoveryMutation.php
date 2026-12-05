@@ -57,7 +57,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
         ));
         $failure = $this->readQueryFailure($result, 'reading metadata for page ' . (int)$post->ID);
         if ($failure !== '') {
-            throw $this->refusal($failure);
+            throw $this->refusal(\esc_html($failure));
         }
         $rows = $result['rows'] ?? null;
         if (!is_array($rows)) {
@@ -198,7 +198,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
         $params[] = (int)$before->ID;
         foreach (self::SNAPSHOT_COLUMNS as $column) {
             if (!isset($before->$column) || !is_scalar($before->$column)) {
-                throw $this->refusal('incomplete post snapshot for page ' . (int)$before->ID . ', column ' . $column);
+                throw $this->refusal('incomplete post snapshot for page ' . (int)$before->ID . ', column ' . \esc_html($column));
             }
             $where[] = ABJ_404_Solution_StoredValueMatch::equals($prefix . '`' . $column . '`', '%s');
             $params[] = (string)$before->$column;
@@ -321,7 +321,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
     private function captureTable(string $token, string $purpose): string {
         $table = $this->dbCore->doTableNameReplacements($token);
         if ($table === '' || strpos($table, '{') !== false || strpos($table, '}') !== false) {
-            throw new ABJ_404_Solution_StatementPreparationException($purpose);
+            throw new ABJ_404_Solution_StatementPreparationException(\esc_html($purpose));
         }
         return $table;
     }

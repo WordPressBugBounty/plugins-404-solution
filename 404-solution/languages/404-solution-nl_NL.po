@@ -29,9 +29,6 @@ msgstr "Annuleren"
 msgid "Deactivate Plugin"
 msgstr "Plugin deactiveren"
 
-msgid "Deactivating"
-msgstr "Deactiveren"
-
 msgid "Saving..."
 msgstr "Opslaan..."
 
@@ -285,9 +282,6 @@ msgstr "Feedback succesvol verzonden."
 msgid "Note: Feedback email could not be sent."
 msgstr "Opmerking: Feedback e-mail kon niet worden verzonden."
 
-msgid "Thanks for the feedback!"
-msgstr "Bedankt voor de feedback!"
-
 msgid "All"
 msgstr "Alle"
 
@@ -302,9 +296,6 @@ msgstr "Categoriesuggesties toestaan"
 
 msgid "Allow tag suggestions"
 msgstr "Tagsuggesties toestaan"
-
-msgid "An unknown error has occurred."
-msgstr "Er is een onbekende fout opgetreden."
 
 msgid "Apply"
 msgstr "Toepassen"
@@ -538,8 +529,8 @@ msgstr "Fout: Geen ID('s) gevonden voor bewerkingsverzoek."
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "Fout: Geen ID('s) opgegeven voor bulkactie. (%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "Fout: te veel ID's opgegeven voor bulkactie (maximaal %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "Fout: te veel ID's opgegeven voor bulkactie (maximaal %1$d). (%2$s)"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "Fout: Geen records geïmporteerd. SQL-resultaat: %s"
@@ -635,8 +626,8 @@ msgstr "Extern"
 msgid "External Page"
 msgstr "Externe pagina"
 
-msgid "External User Agents - Do Not Log"
-msgstr "Externe user agents - niet loggen"
+msgid "External User Agents - Do Not Capture"
+msgstr "Externe user agents - niet vastleggen"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "Bestanden en mappen negeertekenreeksen - niet verwerken"
@@ -824,8 +815,8 @@ msgstr "Overeenkomst betrouwbaarheid"
 msgid "High (≥80%)"
 msgstr "Hoog (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "Gemiddeld (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "Gemiddeld (50 tot 79%)"
 
 msgid "Low (<50%)"
 msgstr "Laag (<50%)"
@@ -835,9 +826,6 @@ msgstr "Handmatig (geen score)"
 
 msgid "Avg confidence: %s%%"
 msgstr "Gem. betrouwbaarheid: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "Handmatige doorverwijzing — geen betrouwbaarheidsscore"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1702,137 +1690,117 @@ msgstr "N-gram cache herbouw is gepland en wordt op de achtergrond uitgevoerd. D
 msgid "Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration."
 msgstr "N-gram cache herbouw kon niet worden gepland. Probeer het opnieuw of controleer uw WordPress cron-configuratie."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Deactiveren zonder feedback"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "Verwerken..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "Kies voordat u deactiveert wat er met uw gegevens gebeurt:"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "Bewaar mijn omleiding (%d)"
 msgstr[1] "Bewaar mijn omleidingen (%d)"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— bewaart ze voor later als u opnieuw installeert"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— historische gegevens bewaard"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "Cache-tabellen worden altijd verwijderd (kunnen opnieuw worden opgebouwd)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "Wat werkt er specifiek niet?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "Omleidingen worden niet geactiveerd/werken niet"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "Instellingen worden niet opgeslagen"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "Beheerpagina's tonen fouten"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "Suggesties verschijnen niet"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "Conflicten met andere plugins"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "Ander probleem (specificeer hieronder)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "Wat voor soort prestatieprobleem?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "Traag beheerdashboard"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "Trage frontend-paginaladingen"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "Hoog databasegebruik"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "Geheugenproblemen"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "Ander (specificeer hieronder)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "Wat was verwarrend?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "Instellingen zijn verwarrend"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "Te veel opties"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "Onduidelijke documentatie"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "Naar welke plugin schakelt u over?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "Pluginnaam (optioneel)"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "Vertel ons meer (optioneel):"
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "Wat is uw reden voor deactivering?"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "Aanvullende details (optioneel):"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "Andere informatie over het probleem..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "Voor follow-up indien nodig"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "Technische details opnemen (systeeminformatie + opgeschoond logfragment) om het probleem te diagnosticeren"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "Feedback kon niet worden verzonden."
 
@@ -2413,8 +2381,8 @@ msgid "OFF"
 msgstr "UIT"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "Gegevens op de achtergrond vernieuwen…"
+msgid "Refreshing data in background..."
+msgstr "Gegevens op de achtergrond vernieuwen..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2471,9 +2439,6 @@ msgstr "Er is een collatie-afwijking in de database gedetecteerd. Er is waar mog
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "Sommige vereiste pluginbestanden ontbreken. Installeer het pluginpakket opnieuw."
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "Neem contact op met uw hostingprovider. Dit wordt meestal veroorzaakt door een databasequotum, tablespace-limiet of een volle /tmp-partitie — niet noodzakelijk een volle schijf."
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "Uw database staat momenteel in alleen-lezenmodus. Neem contact op met uw hostingprovider."
@@ -2598,8 +2563,8 @@ msgstr "Fout bij het openen van het bestand."
 
 #: includes/ImportExport.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "Proefdraai voltooid. Geldige omleidingen: %d. Ongeldige rijen: %d. Totaal verwerkte rijen: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "Proefdraai voltooid. Geldige omleidingen: %1$d. Ongeldige rijen: %2$d. Totaal verwerkte rijen: %3$d."
 
 #: includes/ImportExport.php
 msgid "Preview issues:"
@@ -2650,30 +2615,15 @@ msgstr "Een tijdelijke MySQL-tabel is beschadigd, meestal veroorzaakt door schij
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "De logtabel van 404 Solution is vol. De plugin heeft automatisch de 1.000 oudste vermeldingen verwijderd om ruimte vrij te maken, maar logboekregistratie kan nog steeds beperkt zijn. Neem contact op met uw hostingprovider over schijfruimte."
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "Een tijdelijke databasetabel is beschadigd — dit wordt gewoonlijk veroorzaakt door een volle of defecte schijf. Neem contact op met uw host. (MySQL-fout 1034)"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "De logtabel van 404 Solution is vol en kan geen nieuwe vermeldingen accepteren. Dit wordt gewoonlijk veroorzaakt door een volle schijf. Neem contact op met uw hostingprovider of wis de logtabel handmatig."
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "De permalink-cache lijkt leeg na herbouw — suggesties kunnen worden aangetast. Probeer opnieuw te herbouwen of controleer de beschikbare schijfruimte."
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "De permalink-cache lijkt leeg te zijn. Probeer hem te herbouwen via het tabblad Hulpmiddelen of controleer of uw site voldoende schijfruimte heeft."
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "De bestemming gaf recentelijk een 404 terug — de doorverwijzing is opgeschort totdat de bestemming is hersteld."
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "Er is een time-out opgetreden bij het wachten op een databasevergrendeling. Als dit aanhoudt, neem dan contact op met uw hostingprovider — een ander proces houdt mogelijk een langdurige vergrendeling vast."
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "De InnoDB-tabelruimte lijkt vol te zijn. Het verwijderen van plugingegevens maakt deze ruimte NIET vrij. Neem contact op met uw hostingprovider om de InnoDB-tabelruimte (ibdata1) uit te breiden."
@@ -2698,9 +2648,6 @@ msgstr "Tijdelijk 307 (methode behouden)"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "Permanent 308 (methode behouden)"
-
-msgid "Loading chart data…"
-msgstr "Grafiekgegevens laden…"
 
 msgid "Could not load chart data."
 msgstr "Grafiekgegevens konden niet worden geladen."
@@ -2835,8 +2782,8 @@ msgstr "HTTP-header"
 msgid "Condition type"
 msgstr "Voorwaardetype"
 
-msgid "— Select type —"
-msgstr "— Selecteer type —"
+msgid "Select type"
+msgstr "Selecteer type"
 
 msgid "equals"
 msgstr "is gelijk aan"
@@ -2877,6 +2824,9 @@ msgstr "Fout: ongeldige frequentie voor e-mailmeldingen geselecteerd"
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "Fout: de samenvattingslimiet moet een getal zijn dat groter is dan of gelijk is aan 1"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "Voer de Search Console-property in als HTTP- of HTTPS-URL of in de indeling sc-domain:example.com."
 
 msgid "Google Search Console credentials saved."
 msgstr "Google Search Console-referenties opgeslagen."
@@ -2962,8 +2912,8 @@ msgstr "Verbinding verbreken"
 msgid "Connected to Google Search Console"
 msgstr "Verbonden met Google Search Console"
 
-msgid "Credentials saved — authorization required"
-msgstr "Inloggegevens opgeslagen — autorisatie vereist"
+msgid "Credentials saved, authorization required"
+msgstr "Inloggegevens opgeslagen, autorisatie vereist"
 
 msgid "Authorization failed"
 msgstr "Autorisatie mislukt"
@@ -3088,8 +3038,8 @@ msgstr "Verzonden"
 msgid "Plugin"
 msgstr "Plugin"
 
-msgid "404 Solution Digest — %s"
-msgstr "404 Solution-samenvatting — %s"
+msgid "404 Solution Digest: %s"
+msgstr "404 Solution-samenvatting: %s"
 
 msgid "Advanced Options"
 msgstr "Geavanceerde opties"
@@ -3166,8 +3116,8 @@ msgstr "Niet beschikbaar om juridische redenen"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "Redirect aanmaken wanneer een pagina naar prullenbak wordt verplaatst of verwijderd"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "Wanneer een gepubliceerde pagina naar de prullenbak wordt verplaatst of permanent verwijderd, maak dan een redirect van de oude URL naar de startpagina."
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "Wanneer een gepubliceerde pagina naar de prullenbak wordt verplaatst of permanent verwijderd, maak dan een redirect van de oude URL naar het dichtstbijzijnde bovenliggende item: de bovenliggende categorie, de bovenliggende pagina of het archief van het inhoudstype, of naar de startpagina als geen daarvan bestaat."
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3176,9 +3126,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "Doorverwijzen…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "U wordt doorverwezen. Klik op de link als u niet automatisch wordt doorverwezen."
 
@@ -3186,14 +3133,14 @@ msgstr "U wordt doorverwezen. Klik op de link als u niet automatisch wordt doorv
 msgid "Engine Profiles"
 msgstr "Motorprofielen"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "Standaard worden bij een 404-URL alle suggestionmethoden uitgevoerd: slug-matching, spellingcorrectie, titelmatching, inhoudszoeken, categorie-/tagmatching, URL-correctie en archief-fallback. Met Engine-profielen kunt u dit overschrijven voor specifieke secties van uw site — kies precies welke methoden worden uitgevoerd wanneer een 404-URL binnen een URL-patroon valt dat u definieert."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "Standaard worden bij een 404-URL alle suggestionmethoden uitgevoerd: slug-matching, spellingcorrectie, titelmatching, inhoudszoeken, categorie-/tagmatching, URL-correctie en archief-fallback. Met Engine-profielen kunt u dit overschrijven voor specifieke secties van uw site: kies precies welke methoden worden uitgevoerd wanneer een 404-URL binnen een URL-patroon valt dat u definieert."
 
 msgid "Example 1:"
 msgstr "Voorbeeld 1:"
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "Uw winkel bevindt zich op /products/. Spellingcorrectie werkt goed voor blogberichten, maar in een productensectie wilt u alleen exacte slug-matching en URL-correctie — vage spellingsugesties kunnen naar het verkeerde product verwijzen. Maak een profiel aan met het URL-patroon /products/* en selecteer alleen \"Slug-matching\" en \"URL-correctie\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "Uw winkel bevindt zich op /products/. Spellingcorrectie werkt goed voor blogberichten, maar in een productensectie wilt u alleen exacte slug-matching en URL-correctie: vage spellingsugesties kunnen naar het verkeerde product verwijzen. Maak een profiel aan met het URL-patroon /products/* en selecteer alleen \"Slug-matching\" en \"URL-correctie\"."
 
 msgid "Example 2:"
 msgstr "Voorbeeld 2:"
@@ -3207,8 +3154,8 @@ msgstr "Hoe profielen worden toegepast:"
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "Elk profiel heeft een URL-patroon (bijv. /products/*) dat wordt getest op de inkomende 404-URL."
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "Profielen worden gecontroleerd in volgorde van prioriteit — lager nummer betekent eerder gecontroleerd."
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "Profielen worden gecontroleerd in volgorde van prioriteit: lager nummer betekent eerder gecontroleerd."
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "Het eerste profiel waarvan het URL-patroon overeenkomt met de 404-URL wint. Alleen de engines die u in dat profiel heeft geselecteerd, worden uitgevoerd."
@@ -3385,8 +3332,8 @@ msgstr "Importeren bevestigen"
 msgid "Back"
 msgstr "Terug"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "%d omleiding(en) gevonden van %s — doorgaan met importeren?"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "%1$d omleiding(en) gevonden van %2$s. Doorgaan met importeren?"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "Geen omleidingen gevonden in %s. Niets te importeren."
@@ -3438,8 +3385,8 @@ msgstr "Resultaat"
 msgid "Not ignored"
 msgstr "Niet genegeerd"
 
-msgid "Matched — request ignored"
-msgstr "Overeenkomst — verzoek genegeerd"
+msgid "Matched - request ignored"
+msgstr "Overeenkomst - verzoek genegeerd"
 
 msgid "Found existing redirect"
 msgstr "Bestaande doorverwijzing gevonden"
@@ -3453,8 +3400,8 @@ msgstr "Alle voorwaarden voldaan"
 msgid "Blocked by conditions"
 msgstr "Geblokkeerd door voorwaarden"
 
-msgid "Destination unreachable — skipped"
-msgstr "Bestemming onbereikbaar — overgeslagen"
+msgid "Destination unreachable - skipped"
+msgstr "Bestemming onbereikbaar - overgeslagen"
 
 msgid "Matched"
 msgstr "Overeenkomst"
@@ -3477,8 +3424,8 @@ msgstr "404-pagina getoond"
 msgid "Redirected to external URL"
 msgstr "Doorverwezen naar externe URL"
 
-msgid "No redirect — showed 404 page"
-msgstr "Geen doorverwijzing — 404-pagina getoond"
+msgid "No redirect - showed 404 page"
+msgstr "Geen doorverwijzing - 404-pagina getoond"
 
 msgid "Engine: %s"
 msgstr "Module: %s"
@@ -3489,8 +3436,51 @@ msgstr "Doorverwezen (%s)"
 msgid "Responded with %s"
 msgstr "Geantwoord met %s"
 
-msgid "Showed 404 page — %s"
-msgstr "404-pagina getoond — %s"
+msgid "Showed 404 page - %s"
+msgstr "404-pagina getoond - %s"
+
+msgid "Time budget"
+msgstr "Tijdbudget"
+
+msgid "Exhausted"
+msgstr "Opgebruikt"
+
+msgid "WordPress URL guess"
+msgstr "WordPress-URL-gok"
+
+msgid "Skipped: auto_redirects off"
+msgstr "Overgeslagen: automatische doorverwijzingen uit"
+
+msgid "Skipped: engine profile/filter"
+msgstr "Overgeslagen: moduleprofiel/filter"
+
+msgid "Ignored self-redirect guess"
+msgstr "Gok voor doorverwijzing naar zichzelf genegeerd"
+
+msgid "Matched candidate"
+msgstr "Kandidaat gevonden"
+
+msgid "Excluded destination: skipped"
+msgstr "Uitgesloten bestemming: overgeslagen"
+
+msgid "Matched: redirecting"
+msgstr "Overeenkomst: doorverwijzing wordt uitgevoerd"
+
+msgid "Redirect blocked: continued"
+msgstr "Doorverwijzing geblokkeerd: voortgezet"
+
+msgid "WordPress canonical"
+msgstr "WordPress-canonical"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "404-pagina getoond - doorverwijzingsbestemming ongeldig"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "Geen 404 - de door WordPress gevonden pagina wordt getoond"
 
 msgid "Attach PDF report to digest email"
 msgstr "PDF-rapport bijvoegen bij samenvattingsmail"
@@ -3661,12 +3651,6 @@ msgstr "Afgehandeld"
 msgid "Dismiss"
 msgstr "Negeren"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "Alles in orde: %d omleidingen actief, geen URL's hebben aandacht nodig"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d omleidingen actief: %2$d gevangen URL's hebben terugkerende bezoekers"
-
 msgid "View"
 msgstr "View"
 
@@ -3707,28 +3691,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "Status laden…"
+msgid "Loading redirects..."
+msgstr "Omleidingen laden..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "Omleidingen laden…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "Vastgelegde URLs laden…"
+msgid "Loading captured URLs..."
+msgstr "Vastgelegde URLs laden..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "Logboek laden…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "Laden…"
+msgid "Loading logs..."
+msgstr "Logboek laden..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "Google Search Console sectie laden…"
+msgid "Loading Google Search Console section..."
+msgstr "Google Search Console sectie laden..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3806,8 +3782,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "HTTP %d van het eindpunt van de ontwikkelaar"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "de aanvraag heeft het eindpunt van de ontwikkelaar nooit bereikt"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress kon het verzoek aan het eindpunt van de ontwikkelaar niet voltooien"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3822,8 +3798,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "het HTTP-transport is mislukt om een onbekende reden"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "Ook de e-mailterugval via wp_mail() is mislukt. Controleer of deze site e-mail kan versturen."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "De uitwijkoptie via wp_mail() heeft geen verzending bevestigd. Controleer of deze site e-mail kan verzenden."
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3833,11 +3809,11 @@ msgstr "Er is geen e-mailterugval geprobeerd."
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "Kon ondersteuningsverzoek niet verzenden: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "Privacygegevens (bewaartermijn, wisroute, verwerkingsregio): %s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "Technische gegevens meesturen (siteadres, systeeminformatie, aantal uitbreidingen en een opgeschoond loguittreksel) om het probleem makkelijker te kunnen onderzoeken"
 
@@ -3979,10 +3955,6 @@ msgstr "Fout: de verwijderwaarde voor verzamelde URL's moet een getal groter dan
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "Fout: de verwijderwaarde voor handmatige omleidingen moet een getal groter dan of gelijk aan nul zijn"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "Fout: de verwijderwaarde voor logs moet een getal groter dan of gelijk aan nul zijn"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4723,3 +4695,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] De brontabel van Legacy Redirectioner \
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "De database heeft het lezen van de brongegevens niet als geslaagd bevestigd. Controleer de gegevens van de bronplugin en de databaseverbinding voordat u het opnieuw probeert."
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "Activiteit per periode"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "Elke periode heeft een eigen schaal. Alle balken beginnen bij nul."
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "Unieke URL’s"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "Unieke bezoekers"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "Unieke verwijzers"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "Exacte waarden"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "Gemiddeld (50% tot minder dan 80%)"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "Met score"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "Aandeel van de %s vermeldingen met een score"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "Aandeel van alle %s actieve vermeldingen"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "Geen score betekent dat er geen betrouwbaarheidsscore is opgeslagen, zoals bij handmatige omleidingen of 404’s zonder overeenkomst. Een score van 0% telt als laag."
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "Datums zijn in UTC. De reeks voor nieuwe registraties gebruikt dezelfde dagelijkse aantallen als 404-hits."
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "Grafiekgegevens laden..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "Waarom deactiveert u de plugin?"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "Bewaard voor later als u opnieuw installeert"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "De tijdelijke databasetabel %1$s is beschadigd. (MySQL-fout %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "Vraag je hostingprovider om de schijf van de databaseserver te controleren op een volle of defecte schijf."
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "De databasetabel %1$s is beschadigd. 404 Solution wijzigt deze niet. (MySQL-fout %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "Vraag je hostingprovider om CHECK TABLE en REPAIR TABLE uit te voeren op %s, of de tabel te herstellen vanuit een back-up."
+
+msgid "Exclusion options are available after the post is published."
+msgstr "Uitsluitingsopties zijn beschikbaar nadat het bericht is gepubliceerd."
+
+msgid "Rebuilding..."
+msgstr "Cache wordt opnieuw opgebouwd..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "De omleidingscode \"%1$s\" wordt niet ondersteund. Gebruik een van de volgende: %2$s."
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "Fout: De spellingscache kon niet worden leeggemaakt (%s)."
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "%s URL('s) verwijderd. De rest staat nog in de prullenbak, omdat het er te veel waren om in één verzoek te verwijderen. Klik opnieuw op \"Prullenbak legen\" om door te gaan."
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "De opschoning is gestopt omdat de database het volgende meldde: %s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "De rest van de geselecteerde omleidingen staat nog op zijn plaats, omdat het er te veel waren om in één verzoek te verplaatsen. Voer de opschoning opnieuw uit om door te gaan."
+
+msgid "The link you followed has expired. Please try again."
+msgstr "De link die u hebt gevolgd is verlopen. Probeer het opnieuw."
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "Alleen een WordPress-beheerder kan deze lijst wijzigen."

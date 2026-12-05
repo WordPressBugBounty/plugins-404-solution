@@ -8,14 +8,11 @@ if (!defined('ABSPATH')) {
  * Owns the redirect-export pipeline.
  *
  * Reads exportable (manual + regex, non-trashed) redirects, resolves their
- * destinations, and shapes them into one of seven output formats:
+ * destinations, and delivers them in one of seven output formats:
  *   - native CSV (the round-trip-able shape this plugin's own importer reads)
  *   - Redirection-plugin CSV (delegated through a native-to-Redirection conversion)
- *   - Apache .htaccess RewriteRule lines
- *   - Nginx location-block rules
- *   - Cloudflare Workers JavaScript
- *   - Netlify _redirects file
- *   - Vercel redirects JSON
+ *   - Apache .htaccess, Nginx, Cloudflare Workers, Netlify _redirects and Vercel JSON rule files
+ *     (their text is rendered by ABJ_404_Solution_ServerRedirectRuleFormats)
  *
  * Does NOT own the import pipeline. See ABJ_404_Solution_ImportService.
  */
@@ -75,34 +72,29 @@ class ABJ_404_Solution_ExportService {
     }
 
     /**
-     * Registry of server-level / edge formats served directly (no temp file).
+     * The generated rules for a server-level or edge format, rendered from the current exportable redirects.
+     * The WP-CLI export and the browser download both read their rule file through here, and both report
+     * `left_out` to the person who asked, because a redirect the format cannot write is not in the file.
      *
-     * Each entry pairs the format key with (a) the generator method, (b) the
-     * filename presented to the browser, and (c) the Content-Type header.
-     * doExport() and doServerFormatExport() both consume this map; adding a
-     * new server-format is one row here, not two coupled edits in the
-     * whitelist + switch.
-     *
-     * @return array<string, array{method: string, filename: string, mime: string}>
+     * @param string $format The requested export format key.
+     * @return array{body: string, left_out: int}|null The rule file body and how many redirects were left out of
+     *     it, or null when $format is not a server-level format (a CSV format).
      */
-    private function serverFormatRegistry() {
-        return array(
-            'htaccess'   => array('method' => 'generateHtaccessRules',          'filename' => 'redirects.htaccess',    'mime' => 'text/plain; charset=utf-8'),
-            'nginx'      => array('method' => 'generateNginxRules',             'filename' => 'redirects-nginx.conf',  'mime' => 'text/plain; charset=utf-8'),
-            'cloudflare' => array('method' => 'generateCloudflareWorkerScript', 'filename' => 'redirects-worker.js',   'mime' => 'application/javascript; charset=utf-8'),
-            'netlify'    => array('method' => 'generateNetlifyRedirects',       'filename' => '_redirects',            'mime' => 'text/plain; charset=utf-8'),
-            'vercel'     => array('method' => 'generateVercelRedirects',        'filename' => 'vercel-redirects.json', 'mime' => 'application/json; charset=utf-8'),
-        );
+    public function serverFormatContent(string $format): ?array {
+        if (!ABJ_404_Solution_ServerRedirectRuleFormats::isServerFormat($format)) {
+            return null;
+        }
+        return ABJ_404_Solution_ServerRedirectRuleFormats::render($format, $this->getExportableRedirects());
     }
 
-    /** @return void */
-    function doExport() {
-        $format = ABJ_404_Solution_RequestInputNormalizer::readText($_REQUEST, array(
-            'name' => 'export_format',
-            'default' => 'native',
-        ));
-
-        if (array_key_exists($format, $this->serverFormatRegistry())) {
+    /**
+     * The caller is the nonce-verified export action, which reads the format from the request and passes it in.
+     *
+     * @param string $format The requested export format key, 'native' for the plugin's own CSV.
+     * @return void
+     */
+    function doExport(string $format) {
+        if (ABJ_404_Solution_ServerRedirectRuleFormats::isServerFormat($format)) {
             $this->doServerFormatExport($format);
             return;
         }
@@ -121,14 +113,15 @@ class ABJ_404_Solution_ExportService {
                 return;
             }
             if ($format === 'redirection') {
-                $error = $this->convertExportCsvToRedirectionFormat($nativeExportFile, $tempFile);
-                if ($error !== '') {
-                    $this->loggerWarn($error);
+                $converted = $this->convertExportCsvToRedirectionFormat($nativeExportFile, $tempFile);
+                if ($converted['error'] !== '') {
+                    $this->log('warn', $converted['error']);
                     return;
                 }
+                $this->reportLeftOutRedirects($format, $converted['left_out']);
             }
             if (!file_exists($tempFile)) {
-                $this->loggerInfo("I don't see any data to export.");
+                $this->log('infoMessage', "I don't see any data to export.");
                 return;
             }
             header('Content-Description: File Transfer');
@@ -145,38 +138,93 @@ class ABJ_404_Solution_ExportService {
         exit();
     }
 
-    private function csvExportFailure(WP_Error $failure): void {
-        $detail = 'Export failed (' . $failure->get_error_code() . '): ' . $failure->get_error_message();
-        $this->loggerWarn($detail);
-        abj_service('db_core')->noticeState()->setPluginDbNotice(
-            'redirect_export', $detail, '', $detail, ABJ_404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
-        );
+    /**
+     * Tell the person who downloaded an export that it is shorter than their list, on the plugin screen they
+     * download it from (the notice shows when that screen next loads, because the download ends the request).
+     * The file is still delivered. The message holds a count and no redirect data.
+     *
+     * @param string $format The export format key: a server format or 'redirection'.
+     * @param int $leftOut How many redirects the file left out; nothing is recorded when it is 0.
+     * @return void
+     */
+    private function reportLeftOutRedirects(string $format, int $leftOut): void {
+        if ($leftOut <= 0) {
+            return;
+        }
+        $this->recordNotice(ABJ_404_Solution_ServerRedirectRuleFormats::leftOutMessage($format, $leftOut),
+            ABJ_404_Solution_RedirectExportNotice::SEVERITY_WARNING);
     }
 
     /**
-     * Serve a server-level or edge/CDN format export directly (no temp file needed).
+     * Log an export that did not happen and tell the person who asked for it, as an error notice on the plugin
+     * screen they load next.
+     *
+     * @param WP_Error $failure Why no file was produced.
+     * @return void
+     */
+    private function csvExportFailure(WP_Error $failure): void {
+        $detail = 'Export failed (' . $failure->get_error_code() . '): ' . $failure->get_error_message();
+        $this->log('warn', $detail);
+        $this->recordNotice($detail, ABJ_404_Solution_RedirectExportNotice::SEVERITY_ERROR);
+    }
+
+    /**
+     * Keep a one-shot notice for the person exporting; a store the host refuses is logged, never silent.
+     *
+     * @param string $message What happened, with no redirect data.
+     * @param string $severity One of ABJ_404_Solution_RedirectExportNotice::SEVERITY_*.
+     * @return void
+     */
+    private function recordNotice(string $message, string $severity): void {
+        if (!ABJ_404_Solution_RedirectExportNotice::record($message, $severity)) {
+            $this->log('warn', 'The export notice could not be stored for the exporting user: ' . $message);
+        }
+    }
+
+    /**
+     * Serve a server-level or edge/CDN format export from the private export workspace.
      *
      * @param string $format One of: htaccess, nginx, cloudflare, netlify, vercel.
      * @return void
      */
     private function doServerFormatExport($format) {
-        $registry = $this->serverFormatRegistry();
-        if (!array_key_exists($format, $registry)) {
-            $this->loggerWarn('Unknown server export format: ' . $format);
+        $delivery = ABJ_404_Solution_ServerRedirectRuleFormats::delivery($format);
+        $content = $this->serverFormatContent($format);
+        if ($delivery === null || $content === null) {
+            $this->log('warn', 'Unknown server export format: ' . $format);
             return;
         }
 
-        $entry   = $registry[$format];
-        $content = $this->{$entry['method']}();
-
-        header('Content-Description: File Transfer');
-        header('Content-Disposition: attachment; filename=' . $entry['filename']);
-        header('Expires: 0');
-        header('Cache-Control: must-revalidate');
-        header('Pragma: public');
-        header('Content-Length: ' . strlen($content));
-        header('Content-Type: ' . $entry['mime']);
-        echo $content;
+        // Served from the guarded export workspace through readfile(), like the CSV formats: the body is a
+        // generated rule file, not markup, so there is nothing to HTML-escape and it never passes through an echo.
+        $body = $content['body'];
+        $workspace = ABJ_404_Solution_RedirectExportWorkspace::create();
+        if ($workspace instanceof WP_Error) {
+            $this->csvExportFailure($workspace);
+            return;
+        }
+        try {
+            $path = $workspace->downloadPath();
+            $written = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                static fn() => file_put_contents($path, $body, LOCK_EX)
+            );
+            if (!is_int($written['result'])) {
+                $this->csvExportFailure(new WP_Error('export_write_failed',
+                    'Could not write the ' . $format . ' export (' . ($written['warning'] ?? 'write failed') . ').'));
+                return;
+            }
+            $this->reportLeftOutRedirects($format, $content['left_out']);
+            header('Content-Description: File Transfer');
+            header('Content-Disposition: attachment; filename=' . $delivery['filename']);
+            header('Expires: 0');
+            header('Cache-Control: must-revalidate');
+            header('Pragma: public');
+            header('Content-Length: ' . $written['result']);
+            header('Content-Type: ' . $delivery['mime']);
+            readfile($path);
+        } finally {
+            $workspace->close();
+        }
         exit();
     }
 
@@ -194,11 +242,13 @@ class ABJ_404_Solution_ExportService {
     /**
      * Fetch all exportable (manual + regex, non-trashed) redirects and resolve
      * destination URLs. A redirect with no destination to export (see
-     * ABJ_404_Solution_RedirectExportDestination::forServerRule()) is left out.
+     * ABJ_404_Solution_RedirectExportDestination::forServerRule()) is passed on with an empty `dest`, and
+     * ABJ_404_Solution_ServerRedirectRuleFormats::render() leaves it out and counts it with the other redirects
+     * the format cannot write, so no redirect disappears here without being counted.
      *
      * Each returned element has:
      *   source   string  The from-URL stored in the DB (relative path or full URL).
-     *   dest     string  Resolved destination URL or path.
+     *   dest     string  Resolved destination URL or path; '' when the redirect has no destination to export.
      *   code     int     HTTP status code (301, 302, 410, ...).
      *   is_regex bool    Whether this is a regex redirect.
      *
@@ -206,19 +256,16 @@ class ABJ_404_Solution_ExportService {
      */
     function getExportableRedirects() {
         if (!$this->redirectsRepository instanceof ABJ_404_Solution_RedirectsRepositoryInterface) {
-            $this->loggerWarn('Exportable redirects repository is not available for server-format export.');
+            $this->log('warn', 'Exportable redirects repository is not available for server-format export.');
             return array();
         }
 
         $redirects = array();
         foreach ($this->redirectsRepository->getExportableRedirectRows() as $row) {
             $dest = ABJ_404_Solution_RedirectExportDestination::forServerRule($row);
-            if ($dest === null) {
-                continue;
-            }
             $redirects[] = array(
                 'source'   => $row['source'],
-                'dest'     => $dest,
+                'dest'     => $dest ?? '',
                 'code'     => $row['code'],
                 'is_regex' => $row['is_regex'],
             );
@@ -227,38 +274,16 @@ class ABJ_404_Solution_ExportService {
         return $redirects;
     }
 
-    /**
-     * @param string $message
-     * @return void
-     */
-    private function loggerWarn(string $message): void {
-        if (is_object($this->logger) && method_exists($this->logger, 'warn')) {
-            $this->logger->warn($message);
+    /** @param 'warn'|'infoMessage' $method */
+    private function log(string $method, string $message): void {
+        if (is_object($this->logger) && method_exists($this->logger, $method)) {
+            $this->logger->$method($message);
             return;
         }
 
-        $logger = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
-        if (is_object($logger) && method_exists($logger, 'warn')) {
-            $logger->warn($message);
-            return;
-        }
-
-        abj404_logPhpFallback('service-resolution-fallback', $message);
-    }
-
-    /**
-     * @param string $message
-     * @return void
-     */
-    private function loggerInfo(string $message): void {
-        if (is_object($this->logger) && method_exists($this->logger, 'infoMessage')) {
-            $this->logger->infoMessage($message);
-            return;
-        }
-
-        $logger = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
-        if (is_object($logger) && method_exists($logger, 'infoMessage')) {
-            $logger->infoMessage($message);
+        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        if (is_object($logger) && method_exists($logger, $method)) {
+            $logger->$method($message);
             return;
         }
 
@@ -266,214 +291,44 @@ class ABJ_404_Solution_ExportService {
     }
 
     /**
-     * Generate Apache .htaccess redirect rules.
-     *
-     * @return string
-     */
-    function generateHtaccessRules() {
-        $redirects = $this->getExportableRedirects();
-        $lines = array('# 404 Solution redirects', 'RewriteEngine On', '');
-
-        foreach ($redirects as $r) {
-            $source = $r['source'];
-            $dest   = $r['dest'];
-            $code   = $r['code'];
-
-            $pattern = ltrim($source, '/');
-
-            if (!$r['is_regex']) {
-                $pattern = preg_quote($pattern, '/');
-                $pattern = $pattern . '/?';
-            }
-
-            if ($code === 410 || $code === 451) {
-                // Apache [G] flag sends a 410 Gone response; it is the closest equivalent for 451.
-                $lines[] = 'RewriteRule ^' . $pattern . '$ - [G,L]';
-            } elseif ($code === 0) {
-                // Meta Refresh requires serving an HTML response, not representable as a RewriteRule.
-                $lines[] = '# Meta Refresh: ' . $source . ' to ' . $dest . ' (serve HTML; not representable as a RewriteRule)';
-            } else {
-                $flag    = ($code === 301) ? 'R=301' : 'R=' . $code;
-                $lines[] = 'RewriteRule ^' . $pattern . '$ ' . $dest . ' [' . $flag . ',L]';
-            }
-        }
-
-        if (count($redirects) === 0) {
-            $lines[] = '# No manual redirects found.';
-        }
-
-        return implode("\n", $lines) . "\n";
-    }
-
-    /**
-     * Generate Nginx location block redirect rules.
-     *
-     * @return string
-     */
-    function generateNginxRules() {
-        $redirects = $this->getExportableRedirects();
-        $lines = array('# 404 Solution redirects', '');
-
-        foreach ($redirects as $r) {
-            $source = $r['source'];
-            $dest   = $r['dest'];
-            $code   = $r['code'];
-
-            if ($r['is_regex']) {
-                $directive = 'location ~* ' . $source;
-            } else {
-                $directive = 'location = ' . $source;
-            }
-
-            if ($code === 410 || $code === 451) {
-                $lines[] = $directive . ' { return ' . $code . '; }';
-            } elseif ($code === 0) {
-                $lines[] = '# Meta Refresh: ' . $source . ' to ' . $dest . ' (serve HTML; not representable as a return directive)';
-            } else {
-                $lines[] = $directive . ' { return ' . $code . ' ' . $dest . '; }';
-            }
-        }
-
-        if (count($redirects) === 0) {
-            $lines[] = '# No manual redirects found.';
-        }
-
-        return implode("\n", $lines) . "\n";
-    }
-
-    /**
-     * Generate a Cloudflare Workers JavaScript snippet for handling redirects.
-     *
-     * @return string
-     */
-    function generateCloudflareWorkerScript() {
-        $redirects = $this->getExportableRedirects();
-
-        $entries = array();
-        foreach ($redirects as $r) {
-            $jsonFlags  = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
-            $sourceJson = json_encode($r['source'], $jsonFlags);
-            $destJson   = json_encode($r['dest'], $jsonFlags);
-            if ($sourceJson === false) {
-                $sourceJson = json_encode(mb_convert_encoding($r['source'], 'UTF-8', 'UTF-8'), $jsonFlags);
-            }
-            if ($destJson === false) {
-                $destJson = json_encode(mb_convert_encoding($r['dest'], 'UTF-8', 'UTF-8'), $jsonFlags);
-            }
-            if ($sourceJson === false || $destJson === false) {
-                continue;
-            }
-            $code = (int)$r['code'];
-            $entries[] = "  " . $sourceJson . ": { dest: " . $destJson . ", status: " . $code . " }";
-        }
-
-        $map = implode(",\n", $entries);
-
-        $script  = "const REDIRECTS = {\n";
-        $script .= ($map !== '' ? $map . "\n" : '');
-        $script .= "};\n";
-        $script .= "\n";
-        $script .= "addEventListener('fetch', event => {\n";
-        $script .= "  event.respondWith(handleRequest(event.request));\n";
-        $script .= "});\n";
-        $script .= "\n";
-        $script .= "async function handleRequest(request) {\n";
-        $script .= "  const url = new URL(request.url);\n";
-        $script .= "  const rule = REDIRECTS[url.pathname] || REDIRECTS[url.pathname.replace(/\\/$/, '')];\n";
-        $script .= "  if (rule) {\n";
-        $script .= "    if (rule.status === 410 || rule.status === 451) return new Response(null, { status: rule.status });\n";
-        $script .= "    if (rule.status === 0) return new Response('<meta http-equiv=\"refresh\" content=\"0;url=' + rule.dest + '\">', { status: 200, headers: { 'Content-Type': 'text/html' } });\n";
-        $script .= "    return Response.redirect(rule.dest.startsWith('http') ? rule.dest : url.origin + rule.dest, rule.status);\n";
-        $script .= "  }\n";
-        $script .= "  return fetch(request);\n";
-        $script .= "}\n";
-
-        return $script;
-    }
-
-    /**
-     * Generate a Netlify _redirects file.
-     *
-     * @return string
-     */
-    function generateNetlifyRedirects() {
-        $redirects = $this->getExportableRedirects();
-        $lines = array('# 404 Solution redirects');
-
-        foreach ($redirects as $r) {
-            $source = $r['source'];
-            $dest   = $r['dest'];
-            $code   = (int)$r['code'];
-            $lines[] = $source . '  ' . $dest . '  ' . $code;
-        }
-
-        if (count($redirects) === 0) {
-            $lines[] = '# No manual redirects found.';
-        }
-
-        return implode("\n", $lines) . "\n";
-    }
-
-    /**
-     * Generate a Vercel redirects JSON array (for use in vercel.json).
-     *
-     * Note: Vercel does not natively support 410 Gone responses; those redirects
-     * are omitted from this export.
-     *
-     * @return string JSON array string.
-     */
-    function generateVercelRedirects() {
-        $redirects = $this->getExportableRedirects();
-        $entries = array();
-
-        foreach ($redirects as $r) {
-            if ($r['code'] === 410 || $r['code'] === 451 || $r['code'] === 0) {
-                continue;
-            }
-            $entries[] = array(
-                'source'      => $r['source'],
-                'destination' => $r['dest'],
-                'permanent'   => ($r['code'] === 301),
-            );
-        }
-
-        $encoded = json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        return is_string($encoded) ? $encoded : '[]';
-    }
-
-    /**
-     * Convert native export format to a Redirection-compatible CSV shape.
+     * Convert native export format to a Redirection-compatible CSV shape. The Redirection format needs a source and
+     * a target on every row, so a row without either is left out of the file and counted in `left_out`, the same
+     * count a server format reports (see ABJ_404_Solution_ServerRedirectRuleFormats::leftOutMessage()).
      *
      * @param string $sourceFile Native export file path.
      * @param string $destinationFile Output file path.
-     * @return string Empty string on success, error message otherwise.
+     * @return array{error: string, left_out: int} `error` is '' on success and the message otherwise (then nothing
+     *     was counted); `left_out` is how many native rows the Redirection file does not hold.
      */
     function convertExportCsvToRedirectionFormat($sourceFile, $destinationFile) {
         if (!file_exists($sourceFile)) {
-            return __('Error: Native export file does not exist.', '404-solution');
+            return array('error' => __('Error: Native export file does not exist.', '404-solution'), 'left_out' => 0);
         }
 
         $in = fopen($sourceFile, 'r');
         if ($in === false) {
-            return __('Error: Could not read native export file.', '404-solution');
+            return array('error' => __('Error: Could not read native export file.', '404-solution'), 'left_out' => 0);
         }
 
         $out = fopen($destinationFile, 'w');
         if ($out === false) {
             fclose($in);
-            return __('Error: Could not create Redirection export file.', '404-solution');
+            return array('error' => __('Error: Could not create Redirection export file.', '404-solution'), 'left_out' => 0);
         }
 
+        $leftOut = 0;
         fputcsv($out, array('source', 'target', 'regex', 'code'), ',', '"', '\\');
         fgetcsv($in, 0, ',', '"', '\\');
         while (($row = fgetcsv($in, 0, ',', '"', '\\')) !== false) {
             if (!is_array($row) || count($row) < 4) {
+                $leftOut++;
                 continue;
             }
             $from = trim((string)$row[0]);
             $status = trim((string)$row[1]);
             $to = trim((string)$row[3]);
             if ($from === '' || $to === '') {
+                $leftOut++;
                 continue;
             }
 
@@ -487,6 +342,6 @@ class ABJ_404_Solution_ExportService {
 
         fclose($in);
         fclose($out);
-        return '';
+        return array('error' => '', 'left_out' => $leftOut);
     }
 }

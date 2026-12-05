@@ -144,16 +144,18 @@ class ABJ_404_Solution_CronExactEventConsumer {
                 if (preg_match('/^\s*(?:UPDATE|INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)\s+`?'
                     . preg_quote($candidate, '/') . '`?(?=\s|\()/i', $query) === 1) { $targetsOptions = true; }
             }
-            if (!$targetsOptions || preg_match('/(?:`?option_name`?\s*=\s*\x27cron\x27|\bVALUES\s*\(\s*\x27cron\x27)/i', $query) !== 1) { return $query; }
+            if (!$targetsOptions) { return $query; }
+            $statement = ABJ_404_Solution_SqlTraceComment::withoutTrailingPlainComment($query);
+            if (preg_match('/(?:`?option_name`?\s*=\s*\x27cron\x27|\bVALUES\s*\(\s*\x27cron\x27)/i', $statement) !== 1) { return $query; }
             $nativeUpdate = '/^\s*UPDATE\s+`?' . preg_quote($table, '/')
                 . '`?\s+SET\s+[\s\S]+\s+WHERE\s+`?option_name`?\s*=\s*\x27cron\x27\s*;?\s*$/i';
             if ($phase !== 'entered' || $wpdb !== $owner || $currentTable !== $table
-                || get_current_blog_id() !== $blog || preg_match($nativeUpdate, $query) !== 1) {
+                || get_current_blog_id() !== $blog || preg_match($nativeUpdate, $statement) !== 1) {
                 $phase = 'refused';
                 return 'SELECT 1 FROM DUAL WHERE 0';
             }
             $phase = 'guarded';
-            return rtrim(rtrim($query), ';') . ' AND ' . $predicate;
+            return rtrim(rtrim($statement), ';') . ' AND ' . $predicate;
         };
         $confirm = static function () use (&$phase): void {
             // This native action fires only after update_option's SQL changed

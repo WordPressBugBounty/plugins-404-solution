@@ -3,11 +3,11 @@
  *
  * Uses Chart.js (bundled with the plugin at includes/js/lib/ and enqueued
  * as a hard dependency by AdminAssetEnqueuer), then fetches abj404getTrendData
- * for the selected period (7 / 30 / 90 days) and renders three line
- * charts: 404 hits, redirects, new captures.
+ * for the selected period (7 / 30 / 90 days) and renders one chart with
+ * three series: 404 hits, redirects, new captures.
  *
  * Reads ajaxUrl, nonce, and translatable labels from a JSON blob on
- * the configuration carrier element's `data-abj404-trends` attribute
+ * the configuration carrier element's `data-abj-trends` attribute
  * (#abj404-trends-config). On 403 (expired nonce), refreshes via
  * window.abj404NonceRefresh and retries once.
  */
@@ -19,7 +19,7 @@
         if (!el) {
             return null;
         }
-        var raw = el.getAttribute('data-abj404-trends');
+        var raw = el.getAttribute('data-abj-trends');
         if (!raw) {
             return null;
         }
@@ -32,7 +32,7 @@
             // for diagnosis and surface the same recoverable error panel
             // fetchAndRender()/loadChartJs() use for other failure modes.
             if (window.console && window.console.error) {
-                window.console.error('404 Solution: abj404-trends-config data-abj404-trends attribute is not valid JSON', raw, e);
+                window.console.error('404 Solution: abj404-trends-config data-abj-trends attribute is not valid JSON', raw, e);
             }
             var loadEl = document.querySelector('.abj404-trends-loading');
             if (loadEl) { loadEl.style.display = 'none'; }
@@ -44,7 +44,8 @@
 
     var cfg = null;
     var nonce = '';
-    var chartInstances = {};
+    var chartInstance = null;
+    var requestedRender = 0;
     var loadState = 'idle';
 
     // Trend data is a lighter read (three small aggregate series) than the
@@ -62,7 +63,7 @@
         // Chart.js is bundled with the plugin and enqueued as a hard dependency
         // (see AdminAssetEnqueuer::addScripts), so window.Chart is already
         // defined by the time this runs. We dispatch abj404ChartJsLoaded so
-        // statsConfidenceChart.js renders too, regardless of script order.
+        // statsCompositionCharts.js renders too, regardless of script order.
         if (window.Chart) {
             document.dispatchEvent(new Event('abj404ChartJsLoaded'));
             cb();
@@ -77,28 +78,96 @@
         if (onUnavailable) { onUnavailable(); }
     }
 
-    function buildChart(canvasId, label, color, labels, values) {
-        var ctx = document.getElementById(canvasId);
-        if (!ctx) { return null; }
-        return new window.Chart(ctx, {
+    function chartSeries() {
+        return [
+            { key: 'hits_redirect', label: cfg.labelRedirect, color: 'redirect', dash: [] },
+            // Chart.js draws datasets back to front. Put the dashed series
+            // over the 404 line, since the endpoint returns the same counts.
+            { key: 'new_captures', label: cfg.labelCapture, color: 'capture', dash: [4, 4] },
+            { key: 'hits_404', label: cfg.label404, color: 'not-found', dash: [] }
+        ];
+    }
+
+    // A guide makes it easy to see the selected day even when it has few hits.
+    function dayGuide(color) {
+        return {
+            id: 'abj404TrendDayGuide',
+            afterDatasetsDraw: function (chart) {
+                var point = chart.tooltip.getActiveElements()[0];
+                if (!point) { return; }
+                var x = point.element.x;
+                var area = chart.chartArea;
+                var ctx = chart.ctx;
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(x, area.top);
+                ctx.lineTo(x, area.bottom);
+                ctx.stroke();
+                ctx.restore();
+            }
+        };
+    }
+
+    function buildChart(rows, series) {
+        var canvas = document.getElementById('abj404-chart-trend');
+        if (!canvas) { return null; }
+        var style = window.getComputedStyle(canvas);
+        var muted = style.getPropertyValue('--abj404-text-muted').trim();
+        var datasets = series.map(function (item) {
+            var color = style.getPropertyValue('--abj404-stats-' + item.color).trim();
+            return {
+                label: item.label,
+                data: rows.map(function (row) { return row[item.key]; }),
+                borderColor: color, backgroundColor: color, borderDash: item.dash,
+                borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25
+            };
+        });
+        return new window.Chart(canvas, {
             type: 'line',
             data: {
-                labels: labels,
-                datasets: [{
-                    label: label,
-                    data: values,
-                    borderColor: color,
-                    backgroundColor: color.replace('rgb(', 'rgba(').replace(')', ', 0.15)'),
-                    tension: 0.3,
-                    fill: true,
-                    pointRadius: 3
-                }]
+                labels: rows.map(function (row) { return row.date; }),
+                datasets: datasets
             },
             options: {
                 responsive: true,
-                plugins: { legend: { display: true } },
-                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
-            }
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'index', axis: 'x', intersect: false },
+                plugins: {
+                    legend: {
+                        align: 'start',
+                        labels: { color: style.getPropertyValue('--abj404-text').trim(), boxWidth: 18 }
+                    },
+                    tooltip: { position: 'nearest' }
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: muted, maxRotation: 0, maxTicksLimit: 9 } },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: style.getPropertyValue('--abj404-border').trim() },
+                        ticks: { color: muted, precision: 0 }
+                    }
+                }
+            },
+            plugins: [dayGuide(muted)]
+        });
+    }
+
+    function renderExactValues(rows, series) {
+        var body = document.getElementById('abj404-trend-values-body');
+        if (!body) { return; }
+        body.textContent = '';
+        rows.forEach(function (day) {
+            var row = body.insertRow();
+            var date = document.createElement('th');
+            date.scope = 'row';
+            date.textContent = day.date;
+            row.appendChild(date);
+            series.forEach(function (item) {
+                row.insertCell().textContent = day[item.key];
+            });
         });
     }
 
@@ -110,15 +179,6 @@
             }
         }
         return 30;
-    }
-
-    function destroyCharts() {
-        ['abj404-chart-404s', 'abj404-chart-redirects', 'abj404-chart-captures'].forEach(function (id) {
-            if (chartInstances[id]) {
-                chartInstances[id].destroy();
-                delete chartInstances[id];
-            }
-        });
     }
 
     function fetchTrendData(days, allowRetry) {
@@ -174,6 +234,7 @@
     function fetchAndRender(onSettled) {
         loadState = 'loading';
         var settle = function () { if (onSettled) { onSettled(); } };
+        var render = ++requestedRender;
         var days = getSelectedDays();
         var loadEl   = document.querySelector('.abj404-trends-loading');
         var errEl    = document.getElementById('abj404-trends-error');
@@ -181,9 +242,13 @@
         if (loadEl)   { loadEl.style.display = ''; }
         if (errEl)    { errEl.style.display = 'none'; }
         if (chartsEl) { chartsEl.style.display = 'none'; }
-        destroyCharts();
+        if (chartInstance) {
+            chartInstance.destroy();
+            chartInstance = null;
+        }
         fetchTrendData(days, true)
             .then(function (resp) {
+                if (render !== requestedRender) { return; }
                 if (loadEl) { loadEl.style.display = 'none'; }
                 if (!resp || !resp.success || !Array.isArray(resp.data)) {
                     loadState = 'error';
@@ -194,22 +259,17 @@
                     if (errEl) { errEl.style.display = ''; }
                     return;
                 }
-                var rows = resp.data;
-                var labels    = rows.map(function (r) { return r.date; });
-                var vals404   = rows.map(function (r) { return r.hits_404; });
-                var valsRedir = rows.map(function (r) { return r.hits_redirect; });
-                var valsCapt  = rows.map(function (r) { return r.new_captures; });
+                var series = chartSeries();
+                renderExactValues(resp.data, series);
                 if (chartsEl) { chartsEl.style.display = ''; }
-                // allow-hardcoded-color: Chart.js dataset border colors must be JS string literals;
-                // Chart.js cannot read CSS custom properties (--abj404-*) from a canvas context.
-                chartInstances['abj404-chart-404s']      = buildChart('abj404-chart-404s',      cfg.label404,      'rgb(0,115,170)',  labels, vals404);
-                chartInstances['abj404-chart-redirects'] = buildChart('abj404-chart-redirects', cfg.labelRedirect, 'rgb(70,170,100)', labels, valsRedir);
-                chartInstances['abj404-chart-captures']  = buildChart('abj404-chart-captures',  cfg.labelCapture,  'rgb(220,100,50)', labels, valsCapt);
+                chartInstance = buildChart(resp.data, series);
                 loadState = 'ready';
             })
             .catch(function (reason) {
-                loadState = 'error';
                 recordTrendFailure({ error: reason });
+                if (render !== requestedRender) { return; }
+                loadState = 'error';
+                if (chartsEl) { chartsEl.style.display = 'none'; }
                 if (loadEl) { loadEl.style.display = 'none'; }
                 if (errEl)  { errEl.style.display  = ''; }
             })

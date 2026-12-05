@@ -81,11 +81,16 @@ class ABJ_404_Solution_ImportService {
      * - from_url,status,type,to_url,wp_type
      * - from_url,to_url
      *
+     * The caller is the nonce-verified import action, which reads the upload and the two checkboxes from the
+     * request and passes them in; this service never reads request input itself.
+     *
+     * @param array<string, mixed>|null $uploadFile The uploaded file as RequestInput::file() reports it, null when none arrived.
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options Only explicit dryRun=false saves rows,
+     *     and only overwriteExisting=true allows replacing an existing redirect for the source URL.
      * @return string
      */
-    function doImportFile(): string {
-        $uploadFile = $_FILES['import_file'] ?? null;
-        if (!is_array($uploadFile) ||
+    function doImportFile(?array $uploadFile, array $options): string {
+        if ($uploadFile === null ||
                 ABJ_404_Solution_ExactInteger::readOr(
                     $uploadFile['error'] ?? null,
                     0,
@@ -93,11 +98,6 @@ class ABJ_404_Solution_ImportService {
                 ) !== UPLOAD_ERR_OK) {
             return __('File upload error.', '404-solution');
         }
-
-        $dryRun = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'dry_run')) === '1';
-        $overwriteExisting = ABJ_404_Solution_RequestInputNormalizer::readText(
-            $_POST, array('name' => 'overwrite_existing')) === '1';
 
         $validationError = $this->uploadValidator->validate($uploadFile);
         if ($validationError !== '') {
@@ -110,6 +110,7 @@ class ABJ_404_Solution_ImportService {
             return __('Error opening the file.', '404-solution');
         }
 
+        $dryRun = ($options['dryRun'] ?? true) !== false;
         try {
             $hashResult = hash_file('sha256', $tmpName);
             $contentHash = ($dryRun || !is_string($hashResult)) ? '' : $hashResult;
@@ -120,8 +121,7 @@ class ABJ_404_Solution_ImportService {
             $this->processFileRows(
                 $file_handle,
                 $delimiter,
-                $dryRun,
-                $overwriteExisting,
+                $options,
                 $contentHash,
                 $runState
             );
@@ -138,7 +138,7 @@ class ABJ_404_Solution_ImportService {
             $this->progressStore->clearImportProgress();
         }
 
-        return $this->formatImportResult($runState, $dryRun, $overwriteExisting);
+        return $this->formatImportResult($runState, $options);
     }
 
     /**
@@ -163,24 +163,23 @@ class ABJ_404_Solution_ImportService {
     /**
      * @param resource $fileHandle
      * @param string $delimiter
-     * @param bool $dryRun
-     * @param bool $overwriteExisting
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @param string $contentHash
      * @param ABJ_404_Solution_ImportRunState $state
      * @return void
      */
-    private function processFileRows($fileHandle, string $delimiter, bool $dryRun,
-                                     bool $overwriteExisting, string $contentHash,
+    private function processFileRows($fileHandle, string $delimiter, array $options, string $contentHash,
                                      ABJ_404_Solution_ImportRunState $state): void {
         $rows = $this->parser->readRows($fileHandle, $delimiter, $state->resumeFrom());
-        $batchError = $this->runImportBatches($rows, function (array $batch) use ($dryRun, $overwriteExisting, $contentHash, $state): bool {
+        $dryRun = ($options['dryRun'] ?? true) !== false;
+        $batchError = $this->runImportBatches($rows, function (array $batch) use ($options, $dryRun, $contentHash, $state): bool {
             foreach ($batch as $entry) {
                 $dataArray = $entry['data'];
                 $dataRowsSeen = $entry['index'];
                 if (isset($dataArray['error'])) { $state->abort($dataArray['error']); return false; }
                 if ($this->isRepeatedHeaderDataRow($dataArray)) { continue; }
                 $this->processDataArray(
-                    $dataArray, $dataRowsSeen, $dryRun, $overwriteExisting, $contentHash, $state
+                    $dataArray, $dataRowsSeen, $options, $contentHash, $state
                 );
                 $dataRowsSeen++;
                 if (!$dryRun && ($dataRowsSeen % self::IMPORT_PROGRESS_CHECKPOINT_INTERVAL) === 0) {
@@ -238,43 +237,28 @@ class ABJ_404_Solution_ImportService {
     /**
      * @param array<string, string> $dataArray
      * @param int $dataRowsSeen
-     * @param bool $dryRun
-     * @param bool $overwriteExisting
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @param string $contentHash
      * @param ABJ_404_Solution_ImportRunState $state
      * @return void
      */
-    private function processDataArray(array $dataArray, int $dataRowsSeen, bool $dryRun,
-                                      bool $overwriteExisting, string $contentHash,
+    private function processDataArray(array $dataArray, int $dataRowsSeen, array $options, string $contentHash,
                                       ABJ_404_Solution_ImportRunState $state): void {
         try {
             $state->beginRow();
-            $wasOverwrite = $this->wouldOverwriteExisting($dataArray, $overwriteExisting);
             $dataArray['__line_number'] = (string)($dataRowsSeen + 1);
-            $issues = $this->rowProcessor->importRow($dataArray, $dryRun, $overwriteExisting);
-            $state->recordRowOutcome($issues, $wasOverwrite);
+            $outcome = $this->rowProcessor->importRowOutcome($dataArray, $options);
+            $state->recordRowOutcome($outcome['issues'], $outcome['replacesExisting']);
         } catch (\Throwable $e) {
+            $dryRun = ($options['dryRun'] ?? true) !== false;
             $this->recordPausedImport($contentHash, $dataRowsSeen, $state, $dryRun, $e);
             $state->abort(sprintf(
+                /* translators: 1: row number the import stopped at, 2: number of redirects imported so far. */
                 __('Import paused at row %1$d. %2$d redirect(s) imported so far. Re-upload the same file to resume from row %1$d.', '404-solution'),
                 $dataRowsSeen + 1,
                 $state->valid()
             ));
         }
-    }
-
-    /**
-     * @param array<string, string> $dataArray
-     * @param bool $overwriteExisting
-     * @return bool
-     */
-    private function wouldOverwriteExisting(array $dataArray, bool $overwriteExisting): bool {
-        if (!$overwriteExisting || !isset($dataArray['from_url']) || !is_string($dataArray['from_url'])) {
-            return false;
-        }
-        $existing = $this->redirectsRepository->getExistingRedirectForURL($dataArray['from_url']);
-        return is_array($existing)
-            && ABJ_404_Solution_ExactInteger::readOr($existing['id'] ?? null, 1, 0) !== 0;
     }
 
     /**
@@ -292,7 +276,7 @@ class ABJ_404_Solution_ImportService {
                 $state->progressSnapshot($dataRowsSeen, max(0, $state->processed() - 1)),
                 array(
                     'last_error' => $e->getMessage(),
-                    'paused_at'  => abj_clock()->now(),
+                    'paused_at'  => ABJ_404_Solution_ServiceLocator::clock()->now(),
                 )
             ));
         }
@@ -319,15 +303,16 @@ class ABJ_404_Solution_ImportService {
 
     /**
      * @param ABJ_404_Solution_ImportRunState $state
-     * @param bool $dryRun
-     * @param bool $overwriteExisting
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @return string
      */
-    private function formatImportResult(ABJ_404_Solution_ImportRunState $state, bool $dryRun, bool $overwriteExisting): string {
+    private function formatImportResult(ABJ_404_Solution_ImportRunState $state, array $options): string {
+        $dryRun = ($options['dryRun'] ?? true) !== false;
         $issues = $state->issueSummary()->messages($dryRun ? 20 : 100);
         if ($dryRun) {
             $msg = sprintf(
-                __('Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d.', '404-solution'),
+                /* translators: 1: number of valid redirects, 2: number of invalid rows, 3: total rows processed. */
+                __('Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d.', '404-solution'),
                 $state->valid(),
                 $state->invalid(),
                 $state->processed()
@@ -339,8 +324,9 @@ class ABJ_404_Solution_ImportService {
         if (count($issues) > 0) {
             return __('Error:', '404-solution') . ' ' . implode(", <BR/>\n", $issues);
         }
-        if ($overwriteExisting && $state->overwritten() > 0) {
+        if (($options['overwriteExisting'] ?? false) === true && $state->overwritten() > 0) {
             return sprintf(
+                /* translators: %d: number of existing redirects that were overwritten. */
                 __('The file seems to have loaded okay. %d existing redirect(s) were overwritten. Please check the redirects page.', '404-solution'),
                 $state->overwritten()
             );
@@ -350,12 +336,11 @@ class ABJ_404_Solution_ImportService {
 
     /**
      * @param array<string, mixed> $dataArray
-     * @param bool $dryRun
-     * @param bool $overwriteExisting
+     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @return array<int, string>
      */
-    function loadDataArrayFromFile($dataArray, $dryRun = false, $overwriteExisting = false): array {
-        return $this->rowProcessor->importRow($dataArray, $dryRun, $overwriteExisting);
+    function loadDataArrayFromFile($dataArray, array $options = array('dryRun' => false)): array {
+        return $this->rowProcessor->importRow($dataArray, $options);
     }
 
     /**

@@ -29,9 +29,6 @@ msgstr "Batal"
 msgid "Deactivate Plugin"
 msgstr "Nonaktifkan Plugin"
 
-msgid "Deactivating"
-msgstr "Menonaktifkan"
-
 msgid "Saving..."
 msgstr "Menyimpan..."
 
@@ -285,9 +282,6 @@ msgstr "Masukan berhasil dikirim."
 msgid "Note: Feedback email could not be sent."
 msgstr "Catatan: Email masukan tidak dapat dikirim."
 
-msgid "Thanks for the feedback!"
-msgstr "Terima kasih atas masukannya!"
-
 msgid "All"
 msgstr "Semua"
 
@@ -302,9 +296,6 @@ msgstr "Izinkan saran kategori"
 
 msgid "Allow tag suggestions"
 msgstr "Izinkan saran tag"
-
-msgid "An unknown error has occurred."
-msgstr "Terjadi kesalahan yang tidak diketahui."
 
 msgid "Apply"
 msgstr "Terapkan"
@@ -537,8 +528,8 @@ msgstr "Kesalahan: Tidak ada ID yang ditemukan untuk permintaan edit."
 msgid "Error: No ID(s) specified for bulk action. (%s)"
 msgstr "Kesalahan: Tidak ada ID yang ditentukan untuk tindakan massal. (%s)"
 
-msgid "Error: Too many ID(s) specified for bulk action (maximum %d). (%s)"
-msgstr "Kesalahan: terlalu banyak ID yang ditentukan untuk tindakan massal (maksimal %d). (%s)"
+msgid "Error: Too many ID(s) specified for bulk action (maximum %1$d). (%2$s)"
+msgstr "Kesalahan: terlalu banyak ID yang ditentukan untuk tindakan massal (maksimal %1$d). (%2$s)"
 
 msgid "Error: No records were imported. SQL result: %s"
 msgstr "Kesalahan: Tidak ada catatan yang diimpor. Hasil SQL: %s"
@@ -633,8 +624,8 @@ msgstr "Eksternal"
 msgid "External Page"
 msgstr "Halaman Eksternal"
 
-msgid "External User Agents - Do Not Log"
-msgstr "User Agent Eksternal - Jangan Dicatat"
+msgid "External User Agents - Do Not Capture"
+msgstr "User Agent Eksternal - Jangan Ditangkap"
 
 msgid "Files and Folders Ignore Strings - Do Not Process"
 msgstr "String Abaikan File dan Folder - Jangan Diproses"
@@ -822,8 +813,8 @@ msgstr "Kepercayaan Cocok"
 msgid "High (≥80%)"
 msgstr "Tinggi (≥80%)"
 
-msgid "Medium (50–79%)"
-msgstr "Sedang (50–79%)"
+msgid "Medium (50 to 79%)"
+msgstr "Sedang (50 sampai 79%)"
 
 msgid "Low (<50%)"
 msgstr "Rendah (<50%)"
@@ -833,9 +824,6 @@ msgstr "Manual (tanpa skor)"
 
 msgid "Avg confidence: %s%%"
 msgstr "Kepercayaan rata-rata: %s%%"
-
-msgid "Manual redirect — no confidence score"
-msgstr "Pengalihan manual — tidak ada skor kepercayaan"
 
 #: includes/ViewTrait_RedirectsTable.php
 msgid "No confidence score for this engine"
@@ -1700,137 +1688,117 @@ msgstr "Pembangunan ulang cache N-gram telah dijadwalkan dan akan berjalan di la
 msgid "Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration."
 msgstr "Gagal menjadwalkan pembangunan ulang cache N-gram. Silakan coba lagi atau periksa konfigurasi cron WordPress Anda."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Nonaktifkan tanpa masukan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
 msgstr "Memproses..."
 
-#: includes/UninstallModal.php
-msgid "Before deactivating, choose what happens to your data:"
-msgstr "Sebelum menonaktifkan, pilih apa yang akan terjadi pada data Anda:"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Keep my redirect (%d)"
 msgid_plural "Keep my redirects (%d)"
 msgstr[0] "Simpan pengalihan saya (%d)"
 msgstr[1] "Simpan pengalihan saya (%d)"
 
-#: includes/UninstallModal.php
-msgid "— saves them for later if you reinstall"
-msgstr "— menyimpannya untuk nanti jika Anda menginstal ulang"
-
-#: includes/UninstallModal.php
-msgid "— historical data preserved"
-msgstr "— data historis dipertahankan"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Cache tables are always deleted (can be rebuilt)"
 msgstr "Tabel cache selalu dihapus (dapat dibangun kembali)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What specifically isn't working?"
 msgstr "Apa yang secara khusus tidak berfungsi?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Redirects not triggering/working"
 msgstr "Pengalihan tidak terpicu/berfungsi"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings not saving"
 msgstr "Pengaturan tidak tersimpan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Admin pages showing errors"
 msgstr "Halaman admin menampilkan kesalahan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Suggestions not appearing"
 msgstr "Saran tidak muncul"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Conflicts with other plugins"
 msgstr "Konflik dengan plugin lain"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other issue (please specify below)"
 msgstr "Masalah lain (harap sebutkan di bawah)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What type of performance issue?"
 msgstr "Jenis masalah kinerja apa?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow admin dashboard"
 msgstr "Dashboard admin lambat"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Slow frontend page loads"
 msgstr "Pemuatan halaman frontend lambat"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "High database usage"
 msgstr "Penggunaan database tinggi"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Memory issues"
 msgstr "Masalah memori"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Other (please specify below)"
 msgstr "Lainnya (harap sebutkan di bawah)"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "What was confusing?"
 msgstr "Apa yang membingungkan?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Settings are confusing"
 msgstr "Pengaturan membingungkan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Too many options"
 msgstr "Terlalu banyak opsi"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Unclear documentation"
 msgstr "Dokumentasi tidak jelas"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Which plugin are you switching to?"
 msgstr "Ke plugin mana Anda beralih?"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Plugin name (optional)"
 msgstr "Nama plugin (opsional)"
 
-#: includes/UninstallModal.php
-msgid "Please tell us more (optional):"
-msgstr "Silakan beri tahu kami lebih lanjut (opsional):"
-
-#: includes/UninstallModal.php
-msgid "What's your reason for deactivating?"
-msgstr "Apa alasan Anda menonaktifkan?"
-
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Additional details (optional):"
 msgstr "Detail tambahan (opsional):"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Any other information about the issue..."
 msgstr "Informasi lain tentang masalah ini..."
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "For follow-up if needed"
 msgstr "Untuk tindak lanjut jika diperlukan"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (system info + sanitized log excerpt) to help diagnose the issue"
 msgstr "Sertakan detail teknis (info sistem + kutipan log yang dibersihkan) untuk membantu mendiagnosis masalah"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Feedback could not be sent."
 msgstr "Masukan tidak dapat dikirim."
 
@@ -2411,8 +2379,8 @@ msgid "OFF"
 msgstr "MATI"
 
 #: includes/View.php
-msgid "Refreshing data in background…"
-msgstr "Menyegarkan data di latar belakang…"
+msgid "Refreshing data in background..."
+msgstr "Menyegarkan data di latar belakang..."
 
 #: includes/View.php
 msgid "Data refreshed"
@@ -2469,9 +2437,6 @@ msgstr "Ketidakcocokan kolasi basis data terdeteksi. Mode kompatibilitas digunak
 
 msgid "Some required plugin files are missing. Please reinstall the plugin package."
 msgstr "Beberapa file plugin yang diperlukan tidak ditemukan. Silakan instal ulang paket plugin."
-
-msgid "Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition — not necessarily a full disk."
-msgstr "Hubungi penyedia hosting Anda. Ini biasanya disebabkan oleh kuota basis data, batas tablespace, atau partisi /tmp yang penuh — tidak selalu berarti disk penuh."
 
 msgid "Your database is currently in read-only mode. Contact your hosting provider."
 msgstr "Basis data Anda saat ini dalam mode baca-saja. Hubungi penyedia hosting Anda."
@@ -2596,8 +2561,8 @@ msgstr "Kesalahan saat membuka file."
 
 #: includes/ImportExport.php
 #, php-format
-msgid "Dry run complete. Valid redirects: %d. Invalid rows: %d. Total rows processed: %d."
-msgstr "Uji coba selesai. Pengalihan valid: %d. Baris tidak valid: %d. Total baris diproses: %d."
+msgid "Dry run complete. Valid redirects: %1$d. Invalid rows: %2$d. Total rows processed: %3$d."
+msgstr "Uji coba selesai. Pengalihan valid: %1$d. Baris tidak valid: %2$d. Total baris diproses: %3$d."
 
 #: includes/ImportExport.php
 msgid "Preview issues:"
@@ -2648,30 +2613,15 @@ msgstr "Tabel sementara MySQL rusak, biasanya disebabkan oleh masalah disk atau 
 msgid "The 404 Solution log table is full. The plugin automatically trimmed the oldest 1,000 log entries to free space, but logging may still be limited. Please contact your hosting provider about disk space."
 msgstr "Tabel log 404 Solution penuh. Plugin secara otomatis menghapus 1.000 entri terlama untuk membebaskan ruang, tetapi pencatatan mungkin masih terbatas. Hubungi penyedia hosting Anda tentang ruang disk."
 
-#: includes/DataAccessTrait_Maintenance.php:71
-msgid "A database temporary table is corrupted — this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)"
-msgstr "Tabel sementara database rusak — ini biasanya disebabkan oleh disk yang penuh atau gagal. Hubungi host Anda. (Kesalahan MySQL 1034)"
-
 #: includes/DataAccessTrait_Logs.php:1139
 msgid "The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table."
 msgstr "Tabel log 404 Solution penuh dan tidak dapat menerima entri baru. Ini biasanya disebabkan oleh disk yang penuh. Hubungi penyedia hosting Anda atau hapus tabel log secara manual."
-
-#: includes/PermalinkCache.php
-msgid "Permalink cache appears empty after rebuild — suggestions may be degraded. Try rebuilding again or check available disk space."
-msgstr "Cache permalink tampak kosong setelah pembangunan ulang — saran mungkin terdegradasi. Coba bangun ulang lagi atau periksa ruang disk yang tersedia."
 
 #: 404-solution.php
 msgid "The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space."
 msgstr "Cache permalink tampak kosong. Coba bangun ulang dari tab Alat, atau periksa apakah situs Anda memiliki ruang disk yang cukup."
 
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Destination returned 404 recently — redirect suspended until destination is restored."
-msgstr "Tujuan mengembalikan 404 baru-baru ini — pengalihan ditangguhkan sampai tujuan dipulihkan."
-
 # Strings added for new features (3.3.8)
-
-msgid "A database lock wait timeout occurred. If this persists, contact your host — another process may be holding a long-running lock."
-msgstr "Terjadi batas waktu tunggu kunci database. Jika ini terus terjadi, hubungi penyedia hosting Anda — proses lain mungkin sedang menahan kunci yang berjalan lama."
 
 msgid "The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1)."
 msgstr "Tablespace InnoDB tampaknya telah penuh. Menghapus data plugin TIDAK akan membebaskan ruang ini. Hubungi penyedia hosting Anda untuk memperluas tablespace InnoDB (ibdata1)."
@@ -2696,9 +2646,6 @@ msgstr "Sementara 307 (pertahankan metode)"
 
 msgid "Permanent 308 (preserve method)"
 msgstr "Permanen 308 (pertahankan metode)"
-
-msgid "Loading chart data…"
-msgstr "Memuat data grafik…"
 
 msgid "Could not load chart data."
 msgstr "Tidak dapat memuat data grafik."
@@ -2833,8 +2780,8 @@ msgstr "Header HTTP"
 msgid "Condition type"
 msgstr "Tipe kondisi"
 
-msgid "— Select type —"
-msgstr "— Pilih tipe —"
+msgid "Select type"
+msgstr "Pilih tipe"
 
 msgid "equals"
 msgstr "sama dengan"
@@ -2875,6 +2822,9 @@ msgstr "Error: Frekuensi notifikasi email yang dipilih tidak valid"
 
 msgid "Error: Digest limit must be a number greater than or equal to 1"
 msgstr "Error: Batas ringkasan harus berupa angka lebih besar atau sama dengan 1"
+
+msgid "Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com."
+msgstr "Masukkan properti Search Console sebagai URL HTTP atau HTTPS, atau dalam format sc-domain:example.com."
 
 msgid "Google Search Console credentials saved."
 msgstr "Kredensial Google Search Console tersimpan."
@@ -2960,8 +2910,8 @@ msgstr "Putuskan"
 msgid "Connected to Google Search Console"
 msgstr "Terhubung ke Google Search Console"
 
-msgid "Credentials saved — authorization required"
-msgstr "Kredensial disimpan — otorisasi diperlukan"
+msgid "Credentials saved, authorization required"
+msgstr "Kredensial disimpan, otorisasi diperlukan"
 
 msgid "Authorization failed"
 msgstr "Otorisasi gagal"
@@ -3086,8 +3036,8 @@ msgstr "Terkirim"
 msgid "Plugin"
 msgstr "Plugin"
 
-msgid "404 Solution Digest — %s"
-msgstr "Ringkasan 404 Solution — %s"
+msgid "404 Solution Digest: %s"
+msgstr "Ringkasan 404 Solution: %s"
 
 msgid "Advanced Options"
 msgstr "Opsi Lanjutan"
@@ -3164,8 +3114,8 @@ msgstr "Tidak Tersedia karena Alasan Hukum"
 msgid "Create redirect when a page is trashed or deleted"
 msgstr "Buat redirect saat halaman dihapus ke sampah atau dihapus permanen"
 
-msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to the homepage."
-msgstr "Ketika halaman yang diterbitkan dipindahkan ke sampah atau dihapus secara permanen, buat redirect dari URL lamanya ke halaman utama."
+msgid "When a published page is moved to trash or permanently deleted, create a redirect from its old URL to its closest parent: the parent category, the parent page or the post type archive, or to the homepage when none of these exists."
+msgstr "Ketika halaman yang diterbitkan dipindahkan ke sampah atau dihapus secara permanen, buat redirect dari URL lamanya ke induk terdekatnya: kategori induk, halaman induk, atau arsip jenis konten, atau ke halaman utama jika tidak ada satu pun."
 
 # Meta Refresh redirect strings
 msgid "0 Meta Refresh"
@@ -3174,9 +3124,6 @@ msgstr "0 Meta Refresh"
 msgid "Meta Refresh"
 msgstr "Meta Refresh"
 
-msgid "Redirecting…"
-msgstr "Mengalihkan…"
-
 msgid "You are being redirected. Click the link if not redirected automatically."
 msgstr "Anda sedang dialihkan. Klik tautan jika tidak dialihkan secara otomatis."
 
@@ -3184,14 +3131,14 @@ msgstr "Anda sedang dialihkan. Klik tautan jika tidak dialihkan secara otomatis.
 msgid "Engine Profiles"
 msgstr "Profil Mesin"
 
-msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site — choose exactly which methods run when a 404 URL falls within a URL pattern you define."
-msgstr "Secara default, ketika pengunjung mengakses URL 404, semua metode saran akan berjalan: pencocokan slug, koreksi ejaan, pencocokan judul, pencarian konten, pencocokan kategori/tag, perbaikan URL, dan fallback arsip. Profil Mesin memungkinkan Anda mengganti perilaku ini untuk bagian tertentu dari situs Anda — pilih dengan tepat metode mana yang berjalan ketika URL 404 berada dalam pola URL yang Anda tentukan."
+msgid "By default, when a visitor hits a 404 URL, all suggestion methods run: slug matching, spelling correction, title matching, content search, category/tag matching, URL fixing, and archive fallback. Engine Profiles let you override this for specific sections of your site: choose exactly which methods run when a 404 URL falls within a URL pattern you define."
+msgstr "Secara default, ketika pengunjung mengakses URL 404, semua metode saran akan berjalan: pencocokan slug, koreksi ejaan, pencocokan judul, pencarian konten, pencocokan kategori/tag, perbaikan URL, dan fallback arsip. Profil Mesin memungkinkan Anda mengganti perilaku ini untuk bagian tertentu dari situs Anda: pilih dengan tepat metode mana yang berjalan ketika URL 404 berada dalam pola URL yang Anda tentukan."
 
 msgid "Example 1:"
 msgstr "Contoh 1:"
 
-msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing — fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
-msgstr "Toko Anda berada di /products/. Koreksi ejaan bekerja dengan baik untuk artikel blog, tetapi di bagian produk Anda hanya menginginkan pencocokan slug yang tepat dan perbaikan URL — saran ejaan yang tidak tepat dapat mengarah ke produk yang salah. Buat profil dengan pola URL /products/* dan centang hanya \"Pencocokan Slug\" dan \"Perbaikan URL\"."
+msgid "Your store lives at /products/. Spelling correction works great on blog posts, but on a product section you want only exact slug matching and URL fixing: fuzzy spelling suggestions might point to the wrong product. Create a profile with the URL pattern /products/* and check only \"Slug Matching\" and \"URL Fix\"."
+msgstr "Toko Anda berada di /products/. Koreksi ejaan bekerja dengan baik untuk artikel blog, tetapi di bagian produk Anda hanya menginginkan pencocokan slug yang tepat dan perbaikan URL: saran ejaan yang tidak tepat dapat mengarah ke produk yang salah. Buat profil dengan pola URL /products/* dan centang hanya \"Pencocokan Slug\" dan \"Perbaikan URL\"."
 
 msgid "Example 2:"
 msgstr "Contoh 2:"
@@ -3205,8 +3152,8 @@ msgstr "Cara profil diterapkan:"
 msgid "Each profile has a URL pattern (e.g. /products/*) that is tested against the incoming 404 URL."
 msgstr "Setiap profil memiliki pola URL (mis. /products/*) yang diuji terhadap URL 404 yang masuk."
 
-msgid "Profiles are checked in priority order — lower number means checked first."
-msgstr "Profil diperiksa dalam urutan prioritas — nomor yang lebih kecil diperiksa lebih dulu."
+msgid "Profiles are checked in priority order: lower number means checked first."
+msgstr "Profil diperiksa dalam urutan prioritas: nomor yang lebih kecil diperiksa lebih dulu."
 
 msgid "The first profile whose URL pattern matches the 404 URL wins. Only the engines you selected in that profile will run."
 msgstr "Profil pertama yang pola URL-nya cocok dengan URL 404 akan menang. Hanya mesin yang Anda pilih dalam profil tersebut yang akan berjalan."
@@ -3383,8 +3330,8 @@ msgstr "Konfirmasi Impor"
 msgid "Back"
 msgstr "Kembali"
 
-msgid "Found %d redirect(s) from %s — proceed with import?"
-msgstr "Ditemukan %d pengalihan dari %s — lanjutkan impor?"
+msgid "Found %1$d redirect(s) from %2$s. Proceed with import?"
+msgstr "Ditemukan %1$d pengalihan dari %2$s. Lanjutkan impor?"
 
 msgid "No redirects found in %s. Nothing to import."
 msgstr "Tidak ada pengalihan ditemukan di %s. Tidak ada yang diimpor."
@@ -3436,8 +3383,8 @@ msgstr "Hasil"
 msgid "Not ignored"
 msgstr "Tidak diabaikan"
 
-msgid "Matched — request ignored"
-msgstr "Cocok — permintaan diabaikan"
+msgid "Matched - request ignored"
+msgstr "Cocok - permintaan diabaikan"
 
 msgid "Found existing redirect"
 msgstr "Pengalihan yang ada ditemukan"
@@ -3451,8 +3398,8 @@ msgstr "Semua kondisi terpenuhi"
 msgid "Blocked by conditions"
 msgstr "Diblokir oleh kondisi"
 
-msgid "Destination unreachable — skipped"
-msgstr "Tujuan tidak dapat dijangkau — dilewati"
+msgid "Destination unreachable - skipped"
+msgstr "Tujuan tidak dapat dijangkau - dilewati"
 
 msgid "Matched"
 msgstr "Cocok"
@@ -3475,8 +3422,8 @@ msgstr "Halaman 404 ditampilkan"
 msgid "Redirected to external URL"
 msgstr "Dialihkan ke URL eksternal"
 
-msgid "No redirect — showed 404 page"
-msgstr "Tidak ada pengalihan — halaman 404 ditampilkan"
+msgid "No redirect - showed 404 page"
+msgstr "Tidak ada pengalihan - halaman 404 ditampilkan"
 
 msgid "Engine: %s"
 msgstr "Mesin: %s"
@@ -3487,8 +3434,51 @@ msgstr "Dialihkan (%s)"
 msgid "Responded with %s"
 msgstr "Merespons dengan %s"
 
-msgid "Showed 404 page — %s"
-msgstr "Halaman 404 ditampilkan — %s"
+msgid "Showed 404 page - %s"
+msgstr "Halaman 404 ditampilkan - %s"
+
+msgid "Time budget"
+msgstr "Anggaran waktu"
+
+msgid "Exhausted"
+msgstr "Habis"
+
+msgid "WordPress URL guess"
+msgstr "Tebakan URL WordPress"
+
+msgid "Skipped: auto_redirects off"
+msgstr "Dilewati: pengalihan otomatis nonaktif"
+
+msgid "Skipped: engine profile/filter"
+msgstr "Dilewati: profil mesin/filter"
+
+msgid "Ignored self-redirect guess"
+msgstr "Tebakan pengalihan ke diri sendiri diabaikan"
+
+msgid "Matched candidate"
+msgstr "Kandidat cocok"
+
+msgid "Excluded destination: skipped"
+msgstr "Tujuan dikecualikan: dilewati"
+
+msgid "Matched: redirecting"
+msgstr "Cocok: mengalihkan"
+
+msgid "Redirect blocked: continued"
+msgstr "Pengalihan diblokir: dilanjutkan"
+
+msgid "WordPress canonical"
+msgstr "Kanonis WordPress"
+
+msgid "Showed 404 page - redirect destination invalid"
+msgstr "Halaman 404 ditampilkan - tujuan pengalihan tidak valid"
+
+# translation-verified: Product name WordPress stays in Latin letters, as in the catalog's other WordPress entries
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "Not a 404 - the page WordPress found is served"
+msgstr "Bukan 404 - halaman yang ditemukan WordPress ditampilkan"
 
 msgid "Attach PDF report to digest email"
 msgstr "Lampirkan laporan PDF ke email ringkasan"
@@ -3659,12 +3649,6 @@ msgstr "Sudah Ditangani"
 msgid "Dismiss"
 msgstr "Abaikan"
 
-msgid "All good — %d redirects active, no URLs need attention"
-msgstr "Semua baik: %d pengalihan aktif, tidak ada URL yang perlu diperhatikan"
-
-msgid "%1$d redirects active — %2$d captured URLs have repeat visitors"
-msgstr "%1$d pengalihan aktif: %2$d URL yang ditangkap memiliki pengunjung berulang"
-
 msgid "View"
 msgstr "View"
 
@@ -3705,28 +3689,20 @@ msgid "Home"
 msgstr "Home"
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading status…"
-msgstr "Memuat status…"
+msgid "Loading redirects..."
+msgstr "Memuat pengalihan..."
 
 #: includes/ViewTrait_RedirectsTable.php
-msgid "Loading redirects…"
-msgstr "Memuat pengalihan…"
-
-#: includes/ViewTrait_RedirectsTable.php
-msgid "Loading captured URLs…"
-msgstr "Memuat URL yang ditangkap…"
+msgid "Loading captured URLs..."
+msgstr "Memuat URL yang ditangkap..."
 
 #: includes/ViewTrait_Logs.php
-msgid "Loading logs…"
-msgstr "Memuat catatan log…"
-
-#: includes/ViewTrait_RedirectsTable.php includes/ajax/view_updater.js
-msgid "Loading…"
-msgstr "Memuat…"
+msgid "Loading logs..."
+msgstr "Memuat catatan log..."
 
 #: includes/ViewTrait_Settings.php includes/js/settingsDeferred.js
-msgid "Loading Google Search Console section…"
-msgstr "Memuat bagian Google Search Console…"
+msgid "Loading Google Search Console section..."
+msgstr "Memuat bagian Google Search Console..."
 
 #: includes/ajax/Ajax_Php.php includes/js/settingsDeferred.js
 msgid "Unable to load Google Search Console section."
@@ -3804,8 +3780,8 @@ msgid "HTTP %d from the developer endpoint"
 msgstr "HTTP %d dari endpoint pengembang"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "the request never reached the developer endpoint"
-msgstr "permintaan tidak pernah mencapai endpoint pengembang"
+msgid "WordPress could not complete the request to the developer endpoint"
+msgstr "WordPress tidak dapat menyelesaikan permintaan ke endpoint pengembang"
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "the report could not be packaged (%s)"
@@ -3820,8 +3796,8 @@ msgid "the HTTP transport failed for an unknown reason"
 msgstr "transportasi HTTP gagal karena alasan yang tidak diketahui"
 
 #: includes/ajax/Ajax_SupportRequest.php
-msgid "Email fallback via wp_mail() also failed. Check that this site can send mail."
-msgstr "Cadangan e-mail melalui wp_mail() juga gagal. Pastikan situs ini dapat mengirim e-mail."
+msgid "Email fallback via wp_mail() did not confirm a send. Check that this site can send mail."
+msgstr "Pengiriman email cadangan melalui wp_mail() tidak dikonfirmasi. Periksa apakah situs ini dapat mengirim email."
 
 #: includes/ajax/Ajax_SupportRequest.php
 msgid "No email fallback was attempted."
@@ -3831,11 +3807,11 @@ msgstr "Tidak ada cadangan e-mail yang dicoba."
 msgid "Could not send support request: %1$s. %2$s"
 msgstr "Tidak dapat mengirim permintaan dukungan: %1$s. %2$s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Privacy details (retention, erasure path, processing region): %s"
 msgstr "Rincian privasi (penyimpanan, jalur penghapusan, wilayah pemrosesan): %s"
 
-#: includes/UninstallModal.php
+#: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Include technical details (site URL, system info, plugin counts, and a sanitized log excerpt) to help diagnose the issue"
 msgstr "Sertakan rincian teknis (alamat situs, informasi sistem, jumlah pengaya, dan cuplikan log yang telah dibersihkan) guna membantu mendiagnosis masalah"
 
@@ -3977,10 +3953,6 @@ msgstr "Kesalahan: nilai penghapusan URL yang dikumpulkan harus berupa angka leb
 #: includes/
 msgid "Error: Manual redirect deletion value must be a number greater than or equal to zero"
 msgstr "Kesalahan: nilai penghapusan pengalihan manual harus berupa angka lebih besar dari atau sama dengan nol"
-
-#: includes/
-msgid "Error: Log deletion value must be a number greater than or equal to zero"
-msgstr "Kesalahan: nilai penghapusan log harus berupa angka lebih besar dari atau sama dengan nol"
 
 #: includes/
 msgid "Error: Auto redirect deletion value must be a number greater than or equal to zero"
@@ -4721,3 +4693,104 @@ msgstr "[ABJ404-IMPORT-SOURCE-NOT-FOUND] Tabel sumber Legacy Redirectioner \"%s\
 #: includes/import/ForeignSourceQueryGateway.php
 msgid "The database did not confirm a successful source read. Check the source plugin data and database connection before retrying."
 msgstr "Basis data tidak mengonfirmasi keberhasilan pembacaan sumber. Periksa data plugin sumber dan koneksi basis data sebelum mencoba kembali."
+
+#: includes/view/View_Stats.php
+msgid "Activity by period"
+msgstr "Aktivitas per periode"
+
+#: includes/view/View_Stats.php
+msgid "Each period uses its own scale. All bars start at zero."
+msgstr "Setiap periode memiliki skalanya sendiri. Semua batang dimulai dari nol."
+
+#: includes/view/View_Stats.php
+msgid "Unique URLs"
+msgstr "URL unik"
+
+#: includes/view/View_Stats.php
+msgid "Unique Visitors"
+msgstr "Pengunjung unik"
+
+#: includes/view/View_Stats.php
+msgid "Unique Referrers"
+msgstr "Perujuk unik"
+
+#: includes/view/View_Stats.php
+msgid "Exact values"
+msgstr "Nilai persis"
+
+#: includes/view/View_Stats.php
+msgid "Medium (50% to below 80%)"
+msgstr "Sedang (50% hingga kurang dari 80%)"
+
+#: includes/view/View_Stats.php
+msgid "Scored"
+msgstr "Dengan skor"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of %s scored rows"
+msgstr "Persentase dari %s entri dengan skor"
+
+#: includes/view/View_Stats.php
+#, php-format
+msgid "Share of all %s active rows"
+msgstr "Persentase dari seluruh %s entri aktif"
+
+#: includes/view/View_Stats.php
+msgid "No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low."
+msgstr "Tanpa skor berarti entri tidak memiliki skor keyakinan tersimpan, seperti pada pengalihan manual atau 404 yang tidak cocok. Skor 0% termasuk kategori Rendah."
+
+#: includes/view/View_Stats.php
+msgid "Dates are in UTC. The New Captures series uses the same daily count as 404 Hits."
+msgstr "Tanggal menggunakan UTC. Seri tangkapan baru menggunakan hitungan harian yang sama dengan kunjungan 404."
+
+#: includes/view/View_Stats.php
+msgid "Loading chart data..."
+msgstr "Memuat data grafik..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Why are you deactivating?"
+msgstr "Mengapa Anda menonaktifkan plugin ini?"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Saved for later if you reinstall"
+msgstr "Disimpan untuk nanti jika Anda menginstal ulang"
+
+msgid "The database temporary table %1$s is damaged. (MySQL error %2$d)"
+msgstr "Tabel sementara basis data %1$s rusak. (galat MySQL %2$d)"
+
+msgid "Ask your host to check the database server disk for a full or failing device."
+msgstr "Minta penyedia hosting Anda memeriksa disk server basis data apakah penuh atau perangkatnya rusak."
+
+msgid "The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)"
+msgstr "Tabel basis data %1$s rusak. 404 Solution tidak akan mengubahnya. (galat MySQL %2$d)"
+
+msgid "Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup."
+msgstr "Minta penyedia hosting Anda menjalankan CHECK TABLE dan REPAIR TABLE pada %s, atau memulihkannya dari cadangan."
+
+msgid "Exclusion options are available after the post is published."
+msgstr "Opsi pengecualian tersedia setelah entri dipublikasikan."
+
+msgid "Rebuilding..."
+msgstr "Sedang membangun ulang cache..."
+
+msgid "Redirect code \"%1$s\" is not supported. Use one of: %2$s."
+msgstr "Kode pengalihan \"%1$s\" tidak didukung. Gunakan salah satu dari: %2$s."
+
+msgid "Error: The spelling cache could not be cleared (%s)."
+msgstr "Kesalahan: Cache ejaan tidak dapat dihapus (%s)."
+
+msgid "%s URL(s) deleted. The rest are still in the Trash because there were too many to delete in one request. Click Empty Trash again to continue."
+msgstr "%s URL dihapus. Sisanya masih ada di Tong Sampah karena terlalu banyak untuk dihapus dalam satu permintaan. Klik \"Kosongkan Tong Sampah\" lagi untuk melanjutkan."
+
+msgid "The purge stopped because the database reported: %s"
+msgstr "Pembersihan dihentikan karena basis data melaporkan: %s"
+
+msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr "Pengalihan terpilih lainnya masih di tempatnya karena terlalu banyak untuk dipindahkan dalam satu permintaan. Jalankan pembersihan lagi untuk melanjutkan."
+
+msgid "The link you followed has expired. Please try again."
+msgstr "Tautan yang Anda ikuti telah kedaluwarsa. Silakan coba lagi."
+
+msgid "Only a WordPress administrator can change this list."
+msgstr "Hanya administrator WordPress yang dapat mengubah daftar ini."

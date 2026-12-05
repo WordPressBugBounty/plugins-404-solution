@@ -5,6 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/../DatabaseCollationHelper.php';
+require_once __DIR__ . '/../PluginTableCollationPolicy.php';
 
 /**
  * Plugin-table collation/charset drift correction.
@@ -175,13 +176,36 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
     }
 
     /**
+     * The charset and collation every plugin table is converted to: the pair the CREATE path chose.
+     *
+     * An engine without utf8mb4 gets the policy's pair for its own charset; any other gets utf8mb4 in the
+     * collation {@see resolveTargetUtf8mb4Collation()} picks (KD-597).
+     *
+     * @param array<int, string> $tableNames
+     * @param array<string, array{0: string, 1: string}|null> $tableCollations
+     * @return array{charset: string, collation: string}|null Null when the engine has no usable pair.
+     */
+    private function resolveTargetPair($tableNames, $tableCollations) {
+        global $wpdb;
+        if (ABJ_404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
+            return $this->upgrades()->bootstrapUpgrade()->legacyEnginePluginTablePair();
+        }
+        return array('charset' => 'utf8mb4', 'collation' => $this->resolveTargetUtf8mb4Collation($tableNames, $tableCollations));
+    }
+
+    /**
      * Resolve the utf8mb4 collation target for plugin-table normalization.
      *
      * Priority:
-     * 1) Active wpdb connection collation if utf8mb4
-     * 2) Most common existing utf8mb4 plugin-table collation
-     * 3) Database default collation variable if utf8mb4
+     * 1) Active wpdb connection collation if utf8mb4, through the same
+     *    policy the CREATE path uses (a case-sensitive one is replaced)
+     * 2) Most common existing case-insensitive utf8mb4 plugin-table collation
+     * 3) Database default collation variable if utf8mb4 and case-insensitive
      * 4) Safe fallback (utf8mb4_unicode_ci)
+     *
+     * Every answer ignores letter case: a redirect source must match a request
+     * in any capitalization, which the url index only offers on such a column
+     * ({@see ABJ_404_Solution_PluginTableCollationPolicy}, KD-492).
      *
      * @param array<int, string> $tableNames
      * @param array<string, array{0: string, 1: string}|null> $tableCollations Optional map: table => [collation, charset]
@@ -193,7 +217,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         if (!empty($wpdb->collate)) {
             $wpdbCollation = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$wpdb->collate);
             if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($wpdbCollation)) {
-                return $wpdbCollation;
+                return ABJ_404_Solution_PluginTableCollationPolicy::utf8mb4Collation($wpdbCollation);
             }
         }
 
@@ -205,7 +229,8 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
             }
             $collation = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$row[0]);
             $charset = strtolower((string)$row[1]);
-            if ($charset === 'utf8mb4' && ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($collation)) {
+            if ($charset === 'utf8mb4' && ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($collation)
+                && ABJ_404_Solution_PluginTableCollationPolicy::ignoresLetterCase($collation)) {
                 $counts[$collation] = ($counts[$collation] ?? 0) + 1;
             }
         }
@@ -220,12 +245,13 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
             $row = is_array($varRows[0]) ? $varRows[0] : [];
             $valueRaw = isset($row['Value']) ? $row['Value'] : (isset($row['value']) ? $row['value'] : '');
             $value = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName(is_scalar($valueRaw) ? (string)$valueRaw : '');
-            if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($value)) {
+            if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($value)
+                && ABJ_404_Solution_PluginTableCollationPolicy::ignoresLetterCase($value)) {
                 return $value;
             }
         }
 
-        return 'utf8mb4_unicode_ci';
+        return ABJ_404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
     }
 
     /**
@@ -233,12 +259,12 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
      *
      * One table's ALTER is the step. With a deadline (an admin-view slice of the
      * queued repair) no further table starts once it has passed; without one
-     * (cron, activation, upgrade) every drifted table is attempted. A table
+     * (cron) every drifted table is attempted. A table
      * whose indexes had to be dropped to convert gets the shipped indexes back
      * in this same call: nothing else is guaranteed to run createIndexes() on a
      * site whose WP-Cron never dispatches.
      *
-     * @param ?float $deadline Absolute abj_clock() nowFloat deadline, or null.
+     * @param ?float $deadline Absolute ABJ_404_Solution_ServiceLocator::clock() nowFloat deadline, or null.
      * @return array{complete:bool,progressed:bool,unconverted:list<string>}
      *   complete when every drifted table was attempted and converted.
      */
@@ -253,8 +279,16 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
 
         $declaredColumns = $this->declaredColumnCollations();
         $columnDrift = new ABJ_404_Solution_ColumnCollationDriftDetector($this->dbCore, $this->logger);
-        $targetCharset = 'utf8mb4';
-        $targetCollation = $this->resolveTargetUtf8mb4Collation($abjTableNames, $tableCollations);
+        $target = $this->resolveTargetPair($abjTableNames, $tableCollations);
+        if ($target === null) {
+            // No case-insensitive pair exists on this engine (logged where it is decided): nothing is converted
+            // to a collation nobody chose, and the repair stays unfinished.
+            return array('complete' => false, 'progressed' => false, 'unconverted' => array());
+        }
+        $targetCharset = $target['charset'];
+        $targetCollation = $target['collation'];
+        $converter = new ABJ_404_Solution_PluginTableCollationConverter(
+            $this->upgrades(), $this->dbCore, $this->logger, $this->contentRepo);
         $outcome = array('complete' => true, 'progressed' => false, 'unconverted' => array());
         $attempted = 0;
         $indexesDropped = false;
@@ -273,7 +307,8 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
 
                 [$abjTableCollation, $abjTableCharset] = $abjTableData;
 
-                $needsUpdate = !($abjTableCharset === $targetCharset && $abjTableCollation === $targetCollation);
+                // A collation name carries its charset; utf8 and utf8mb3 are one charset under two names.
+                $needsUpdate = !ABJ_404_Solution_PluginTableCollationPolicy::isSameCollation($abjTableCollation, $targetCollation);
                 if (!$needsUpdate) {
                     // Table default matches, but individual columns can still drift (e.g., some columns left as *_bin).
                     $columnMismatch = $columnDrift->tableHasMismatch($tableName, array(
@@ -293,7 +328,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
                 if (!$needsUpdate) {
                     continue;
                 }
-                if ($deadline !== null && $attempted > 0 && abj_clock()->nowFloat() >= $deadline) {
+                if ($deadline !== null && $attempted > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                     $outcome['complete'] = false;
                     $outcome['unconverted'][] = $tableName;
                     continue;
@@ -302,10 +337,9 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
 
                 $this->logger->infoMessage("Updating charset/collation on {$tableName} from {$abjTableCharset}/{$abjTableCollation} to {$targetCharset}/{$targetCollation}");
 
-                $query = $this->tableCollationConversionSql(array(
-                    'table' => $tableName, 'collation' => $targetCollation,
-                    'declarations' => $declaredColumns[$tableName] ?? array()));
-                $converted = $this->convertTableCollation($tableName, $query, $indexesDropped);
+                $converted = $converter->convert(array(
+                    'table' => $tableName, 'charset' => $targetCharset, 'collation' => $targetCollation,
+                    'declarations' => $declaredColumns[$tableName] ?? array()), $indexesDropped);
                 if ($converted) {
                     $outcome['progressed'] = true;
                     $this->logger->infoMessage("Successfully changed charset/collation of $tableName to {$targetCharset}/{$targetCollation}");
@@ -320,61 +354,6 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
             }
         }
         return $outcome;
-    }
-
-    /**
-     * Run one table's conversion, dropping its secondary indexes and retrying
-     * once when an index cannot hold the wider characters.
-     *
-     * @param bool $indexesDropped Shared restoration debt, set before attempting drops.
-     * @return bool True when the table converted successfully.
-     */
-    private function convertTableCollation(string $tableName, string $query, bool &$indexesDropped): bool {
-        $results = $this->dbCore->queryAndGetResults($query,
-            array('ignore_errors' => ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::INDEX_TOO_LARGE_TO_WIDEN_MARKERS));
-        $lastErr = isset($results['last_error']) && is_scalar($results['last_error']) ? (string)$results['last_error'] : '';
-        $querySucceeded = ($results['query_succeeded'] ?? null) === true
-            && (!array_key_exists('timed_out', $results) || $results['timed_out'] === false);
-        if ($querySucceeded && $lastErr === '') {
-            return true;
-        }
-        if (!$querySucceeded && $lastErr === '') {
-            $this->logger->warn("Charset/collation change for $tableName failed without a native error.");
-            return false;
-        }
-        if (!ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastErr)) {
-            $this->logger->warn("Charset/collation change for $tableName failed: " . $lastErr);
-            return false;
-        }
-
-        $this->logger->warn("Charset/collation change for $tableName failed: $lastErr. Deleting indexes and retrying...");
-
-        // A drop-in may throw after some DDL already committed. Restoration
-        // is owed before attempting any potentially partial destructive drop.
-        $indexesDropped = true;
-        $this->upgrades()->indexesUpgrade()->deleteIndexes($tableName);
-
-        $retryResults = $this->dbCore->queryAndGetResults($query);
-        $retryLastError = isset($retryResults['last_error']) && is_scalar($retryResults['last_error'])
-            ? (string)$retryResults['last_error']
-            : '';
-        $retrySucceeded = ($retryResults['query_succeeded'] ?? null) === true
-            && (!array_key_exists('timed_out', $retryResults) || $retryResults['timed_out'] === false);
-        if (!$retrySucceeded || $retryLastError !== '') {
-            $this->logger->warn("Charset/collation retry for $tableName failed: " . $retryLastError);
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * @param array{table:string,collation:string,declarations:array<string,array{collation:string,definition:string}>} $options Permanent column contracts.
-     */
-    private function tableCollationConversionSql(array $options): string {
-        if (!empty($options['declarations'])) {
-            return ABJ_404_Solution_DatabaseTableCharacterSetChange::statement($this->dbCore, $options);
-        }
-        return 'ALTER TABLE ' . $options['table'] . ' CONVERT TO CHARSET utf8mb4 COLLATE ' . $options['collation'];
     }
 
     /** @return array<string,array{0:string,1:string}|null>|null Live metadata, or null when inventory cannot be verified. */

@@ -68,7 +68,7 @@ class ABJ_404_Solution_ViewCacheInvalidator {
                     ABJ_404_Solution_AdminTableFlight::flushDeferredMutation();
                 } catch (Throwable $storageError) {
                     if ($failure === null) { throw $storageError; }
-                    abj_service('logging')->warnCaught('Could not invalidate table snapshots after a failed bulk mutation.', $storageError);
+                    ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught('Could not invalidate table snapshots after a failed bulk mutation.', $storageError);
                 }
             }
         }
@@ -233,9 +233,9 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      *     wildcard, leaving the range optimizer no literal prefix to seek on.
      *     Every row of the site's largest, hottest shared table was read, on
      *     the redirect-mutation path, to delete none of them. (The plugin's
-     *     other wp_options sweeps -- Uninstaller, PluginLogicLifecycle,
-     *     DatabaseUpgradeDailyMaintenance -- all go through prepare() with
-     *     esc_like(); this one never did.)
+     *     other wp_options sweeps in the shared uninstall runtime and
+     *     DatabaseUpgradeDailyMaintenance escape LIKE patterns first; this
+     *     one never did.)
      *
      * Residue on sites that upgraded from a snapshot-cache version is inert:
      * the view_cache rows are read by nothing and the table is dropped at

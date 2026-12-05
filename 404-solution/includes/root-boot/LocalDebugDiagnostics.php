@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -18,8 +21,11 @@ if (!defined('ABSPATH')) {
 if (!function_exists('abj404_get_simulated_db_latency_ms')) {
 	/** @return bool */
 	function abj404_is_local_debug_host() {
-		$serverName = array_key_exists('SERVER_NAME', $_SERVER) ? $_SERVER['SERVER_NAME'] : (array_key_exists('HTTP_HOST', $_SERVER) ? $_SERVER['HTTP_HOST'] : '');
-		$serverName = strtolower(trim((string)$serverName));
+		if (ABJ_404_Solution_SharedRuntime::get() === null) {
+			return false;
+		}
+		$server = RequestInput::server();
+		$serverName = strtolower(trim($server->line('SERVER_NAME') ?? $server->line('HTTP_HOST') ?? ''));
 		if ($serverName === '') {
 			return false;
 		}
@@ -80,8 +86,7 @@ if (!function_exists('abj404_show_diagnostic_latency_notice')) {
 		if (!is_admin() || !abj404_current_user_is_plugin_admin()) {
 			return;
 		}
-		$page = ABJ_404_Solution_RequestInputNormalizer::readText($_GET, array('name' => 'page'));
-		if ($page !== ABJ404_PP) {
+		if (ABJ_404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
 			return;
 		}
 		if (!abj404_is_local_debug_host()) {

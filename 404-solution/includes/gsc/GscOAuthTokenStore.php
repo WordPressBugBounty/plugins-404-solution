@@ -1,4 +1,7 @@
 <?php
+
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -23,20 +26,45 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         );
     }
 
-    /** @param array<string, mixed> $postData */
-    public function saveSettings(array $postData): string {
-        $clientId     = isset($postData['gsc_client_id']) ? sanitize_text_field((string)(is_scalar($postData['gsc_client_id']) ? $postData['gsc_client_id'] : '')) : '';
-        $clientSecret = isset($postData['gsc_client_secret']) ? sanitize_text_field((string)(is_scalar($postData['gsc_client_secret']) ? $postData['gsc_client_secret'] : '')) : '';
-        $siteUrl      = isset($postData['gsc_site_url']) ? esc_url_raw((string)(is_scalar($postData['gsc_site_url']) ? $postData['gsc_site_url'] : '')) : home_url('/');
+    /** @param RequestSource $post The POST source of the verified Search Console settings form. */
+    public function saveSettings(RequestSource $post): string {
+        // Keep URL escapes and let the property validator handle both identifier formats.
+        $siteUrl = $post->has('gsc_site_url')
+            ? $this->sanitizeSiteUrl($post->text('gsc_site_url') ?? '')
+            : null;
+        if ($siteUrl === '') {
+            // The admin notice renderer recognizes the literal Error: prefix.
+            return 'Error: ' . __('Enter a Search Console property as an HTTP or HTTPS URL or as sc-domain:example.com.', '404-solution');
+        }
+
+        $clientId     = $post->line('gsc_client_id') ?? '';
+        $clientSecret = $post->line('gsc_client_secret') ?? '';
 
         update_option(ABJ_404_Solution_GscConfig::OPTION_KEY, array(
             'client_id'     => $clientId,
             'client_secret' => $clientSecret,
-            'site_url'      => $siteUrl,
+            'site_url'      => $siteUrl ?? home_url('/'),
         ), false);
 
         $this->clearLastOAuthError();
         return '';
+    }
+
+    /** @param string $value The submitted Search Console property identifier. */
+    private function sanitizeSiteUrl(string $value): string {
+        $siteUrl = trim($value);
+        $domainPrefix = 'sc-domain:';
+        if (strpos($siteUrl, $domainPrefix) === 0) {
+            $hostname = substr($siteUrl, strlen($domainPrefix));
+            return filter_var($hostname, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false ? $siteUrl : '';
+        }
+
+        // Check the authority before esc_url_raw() can repair the input.
+        if (!preg_match('~\Ahttps?://[^\x00-\x20\x7f/?#<>"]+(?:[/?#]|\z)~i', $siteUrl)
+            || !is_string(parse_url($siteUrl, PHP_URL_HOST))) {
+            return '';
+        }
+        return esc_url_raw($siteUrl, array('http', 'https'));
     }
 
     public function isCentralizedMode(): bool {
@@ -61,7 +89,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
             return false;
         }
         $expiresAt = $this->payloadInt($token, 'expires_at', 0);
-        if ($expiresAt > 0 && $expiresAt < abj_clock()->now()) {
+        if ($expiresAt > 0 && $expiresAt < ABJ_404_Solution_ServiceLocator::clock()->now()) {
             return $this->refreshToken();
         }
         return true;
@@ -112,7 +140,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         $token = array(
             'access_token'  => $accessToken,
             'token_type'    => 'Bearer',
-            'expires_at'    => $expiresIn > 0 ? (abj_clock()->now() + $expiresIn - 60) : 0,
+            'expires_at'    => $expiresIn > 0 ? (ABJ_404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60) : 0,
             'refresh_token' => $refreshToken,
         );
         update_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
@@ -298,6 +326,6 @@ class ABJ_404_Solution_GscOAuthTokenStore {
     /** @param array<string, mixed> $body */
     private function expiresAtFromBody(array $body): int {
         $expiresIn = $this->payloadInt($body, 'expires_in', 0);
-        return $expiresIn > 0 ? abj_clock()->now() + $expiresIn - 60 : 0;
+        return $expiresIn > 0 ? ABJ_404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60 : 0;
     }
 }

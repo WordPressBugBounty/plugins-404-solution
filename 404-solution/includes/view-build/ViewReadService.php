@@ -81,8 +81,8 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param ABJ_404_Solution_LogsRepository $logsRepo
      * @param ABJ_404_Solution_RedirectsRepository $redirectsRepo
-     * @param ABJ_404_Solution_Functions|null $f Falls back to abj_service('functions')
-     * @param ABJ_404_Solution_Logging|null $logger Falls back to abj_service('logging')
+     * @param ABJ_404_Solution_Functions|null $f Falls back to ABJ_404_Solution_ServiceLocator::get('functions')
+     * @param ABJ_404_Solution_Logging|null $logger Falls back to ABJ_404_Solution_ServiceLocator::get('logging')
      */
     public function __construct(
         ABJ_404_Solution_DatabaseCore $dbCore,
@@ -92,8 +92,8 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
         $logger = null
     ) {
         $this->dbCore = $dbCore;
-        $functions = $f !== null ? $f : abj_service('functions');
-        $resolvedLogger = $logger !== null ? $logger : abj_service('logging');
+        $functions = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
+        $resolvedLogger = $logger !== null ? $logger : ABJ_404_Solution_ServiceLocator::get('logging');
 
         $this->diagnostics = new ABJ_404_Solution_ViewDiagnostics($dbCore);
         $this->cacheInvalidator = new ABJ_404_Solution_ViewCacheInvalidator(
@@ -187,7 +187,7 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
      * The admin header uses this to disable the URL / Destination sort links on
      * the captured tab during the post-upgrade window, where ordering by those
      * columns would otherwise filesort the captured majority over the wide
-     * varchar(2048) source column and risk the host's max_statement_time.
+     * varchar(2048) source column and risk the host's statement time limit.
      *
      * @param string $orderby UI orderby alias (url, final_dest, logshits, ...).
      * @return bool
@@ -202,7 +202,7 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
      * @return string One of ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_*.
      */
     public function sortReadinessStatusForOrderby(string $orderby): string {
-        $reader = abj_service_optional('admin_table_reader');
+        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
         if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
             return ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING;
         }
@@ -369,8 +369,8 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
     }
 
     /** @return iterable<int, array<string, mixed>> */
-    function getRedirectsWithRegEx() {
-        return $this->redirectsBulkReader->getRedirectsWithRegEx();
+    function getRedirectsWithRegEx(?string $literalPrefix = null) {
+        return $this->redirectsBulkReader->getRedirectsWithRegEx($literalPrefix);
     }
 
     /** @return iterable<int, array<string, mixed>> */

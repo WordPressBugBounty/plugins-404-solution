@@ -157,7 +157,8 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlush {
             // response emitter skips its own emission entirely, so a head not
             // sent here is never sent at all.
             $emitHead();
-            echo str_repeat(' ', $whitespaceBytes);
+            // esc_html() leaves spaces alone, so the bytes on the wire are the same run of whitespace.
+            echo esc_html(str_repeat(' ', $whitespaceBytes));
         }
 
         // Sampled BEFORE the flush, and reported alongside the after-reading:

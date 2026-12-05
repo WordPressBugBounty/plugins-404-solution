@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -9,7 +11,7 @@ if (!defined('ABSPATH')) {
  * view (Redirects, Captured, Logs): filter, filterText, orderby/order,
  * paging, perpage, score range, and the optional logsid focus row.
  *
- * Source of input is the current request ($_POST / $_GET / REQUEST_URI).
+ * Source of input is the current request (the query string, a form post, REQUEST_URI).
  * The resolved array is fed to view classes and pagination AJAX endpoints.
  *
  * Two responsibilities the audit (M201, CQS finding at PluginLogicSettingsUpdate:131)
@@ -94,8 +96,8 @@ class ABJ_404_Solution_TableViewOptionsResolver {
             $tableOptions['filterText'] = $this->tracePrelude(
                 $preludeTracer, 'filter_text_resolution', fn() => $this->resolveFilterText());
 
-            $orderbyInput = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('orderby', '');
-            $orderInput = strtoupper(ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('order', ''));
+            $orderbyInput = $this->displayParameter('orderby', '');
+            $orderInput = strtoupper($this->displayParameter('order', ''));
             $sortPreferenceRequested = in_array($pageBeingViewed, array('abj404_redirects', 'abj404_captured'), true)
                 && (
                     ($orderbyInput !== '' && in_array($orderbyInput, self::$allowedOrderbyColumns, true))
@@ -106,7 +108,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
                 : null;
             try {
                 $optionsRead = static function (): array {
-                    return abj_service('options_repository')->getOptions(true);
+                    return ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
                 };
                 $options = $this->tracePrelude(
                     $preludeTracer,
@@ -206,7 +208,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
         if ($changes !== array()) {
             // Only the sort keys: the stored row keeps whatever another request saved.
-            abj_service('options_repository')->updateStoredOptions($changes);
+            ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions($changes);
         }
     }
 
@@ -230,11 +232,23 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         );
     }
 
+    /**
+     * One display parameter of the list screen: the query string first, then the same field of a form post. Every value
+     * only selects what the table shows; the default stands for an absent or non-string value.
+     *
+     * @param string $name
+     * @param string $default
+     * @return string
+     */
+    private function displayParameter(string $name, string $default = ''): string {
+        return RequestInput::query()->line($name) ?? RequestInput::observe($name) ?? $default;
+    }
+
     /** @return int */
     private function resolveFilter(): int {
-        $rawFilter = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('filter', '');
+        $rawFilter = $this->displayParameter('filter', '');
         if ($rawFilter === '') {
-            if (ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('subpage') == 'abj404_captured') {
+            if ($this->displayParameter('subpage') == 'abj404_captured') {
                 return ABJ404_STATUS_CAPTURED;
             }
             return 0;
@@ -244,7 +258,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
     /** @return string */
     private function resolveFilterText(): string {
-        $filterText = trim(ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('filterText', ''));
+        $filterText = trim($this->displayParameter('filterText', ''));
         return $filterText;
     }
 
@@ -303,7 +317,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
     /** @return int */
     private function resolvePaged(): int {
-        $paged = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('paged', '');
+        $paged = $this->displayParameter('paged', '');
         if ($paged === '') {
             $paged = $this->readScalarFromRequestUriQuery('paged');
         }
@@ -319,7 +333,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         if (isset($options['perpage'])) {
             $perPageOption = max(absint(is_scalar($options['perpage']) ? $options['perpage'] : 0), ABJ404_OPTION_MIN_PERPAGE);
         }
-        $rawPerPage = ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('perpage', '');
+        $rawPerPage = $this->displayParameter('perpage', '');
         if ($rawPerPage === '') {
             return $perPageOption;
         }
@@ -328,14 +342,14 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
     /** @return int */
     private function resolveLogsId(): int {
-        if (ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('subpage') != 'abj404_logs') {
+        if ($this->displayParameter('subpage') != 'abj404_logs') {
             return 0;
         }
-        $logId = (string)ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('id', '');
+        $logId = (string)$this->displayParameter('id', '');
         if (preg_match('/^\d+$/', $logId) === 1) {
             return absint($logId);
         }
-        $redirectToDataFieldId = (string)ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('redirect_to_data_field_id', '');
+        $redirectToDataFieldId = (string)$this->displayParameter('redirect_to_data_field_id', '');
         if (preg_match('/^\d+$/', $redirectToDataFieldId) === 1) {
             return absint($redirectToDataFieldId);
         }
@@ -344,16 +358,16 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
     /** @return string */
     private function resolveScoreRange(): string {
-        $raw = (string)ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('score_range', 'all');
+        $raw = (string)$this->displayParameter('score_range', 'all');
         $allowed = array('all', 'high', 'medium', 'low', 'manual');
         return in_array($raw, $allowed, true) ? $raw : 'all';
     }
 
     /** @return string|null */
     private function resolveForceViewRebuild() {
-        $val = (string)ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('forceViewRebuild', '');
+        $val = (string)$this->displayParameter('forceViewRebuild', '');
         if ($val === '') {
-            $val = (string)ABJ_404_Solution_RequestInputNormalizer::getPostOrGetSanitize('abj404_force_view_rebuild', '');
+            $val = (string)$this->displayParameter('abj404_force_view_rebuild', '');
         }
         return $val === '1' ? '1' : null;
     }
@@ -370,7 +384,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         if ($name === '') {
             return '';
         }
-        $requestUri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+        $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         if ($requestUri === '') {
             return '';
         }
@@ -397,7 +411,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         if ($this->sanitizer !== null) {
             return ($this->sanitizer)($tableOptions);
         }
-        $pluginLogic = abj_service('plugin_logic');
+        $pluginLogic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
         if ($pluginLogic !== null && method_exists($pluginLogic, 'settingsUpdate')) {
             $settingsUpdate = $pluginLogic->settingsUpdate();
             if ($settingsUpdate !== null && method_exists($settingsUpdate, 'sanitizePostData')) {

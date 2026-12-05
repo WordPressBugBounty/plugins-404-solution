@@ -54,7 +54,7 @@ class ABJ_404_Solution_RedirectDestinationSuggestionService {
      * @return array{id_and_type: string, score: int, row_type: string}|null
      */
     private function findTopMatch(string $url): ?array {
-        $spellChecker = abj_service('spell_checker');
+        $spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
         $permalinksPacket = $spellChecker->findMatchingPosts($url, '1', '1');
         $permalinks = is_array($permalinksPacket[0] ?? null) ? $permalinksPacket[0] : array();
         if (empty($permalinks)) {

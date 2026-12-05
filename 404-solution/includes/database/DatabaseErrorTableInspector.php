@@ -135,15 +135,16 @@ class ABJ_404_Solution_DatabaseErrorTableInspector {
             }
             $dbName = '';
         }
-        // DAO-bypass-approved: read-only information_schema engine probe for classifying table-full DB errors.
-        $engine = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb,
-            // DAO-bypass-approved: prepare call for read-only information_schema engine probe placeholders.
-            $wpdb->prepare(
-                "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
-                $dbName,
-                $tableName
-            )
+        // DAO-bypass-approved: prepare call for read-only information_schema engine probe placeholders.
+        $probe = $wpdb->prepare(
+            "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
+            $dbName,
+            $tableName
         );
+        // The probe is diagnostics: wpdb goes on reporting the failed statement.
+        $engine = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
+            // DAO-bypass-approved: read-only information_schema engine probe for classifying table-full DB errors.
+            static fn() => ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $probe));
         return is_string($engine) && strtolower($engine) === 'innodb';
     }
 }

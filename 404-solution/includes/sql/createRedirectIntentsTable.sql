@@ -7,4 +7,4 @@ CREATE TABLE IF NOT EXISTS `{wp_abj404_redirect_intents}` (
     `deleted_at` BIGINT UNSIGNED NULL DEFAULT NULL,
     PRIMARY KEY (`intent_key`),
     KEY `created_intent` (`created_at`, `intent_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB

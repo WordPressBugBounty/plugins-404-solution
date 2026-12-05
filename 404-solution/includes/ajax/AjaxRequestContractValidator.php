@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -36,6 +39,10 @@ class ABJ_404_Solution_AjaxContractViolationException extends RuntimeException {
 class ABJ_404_Solution_AjaxRequestContractValidator {
 
     const MESSAGE = 'Invalid AJAX request.';
+    /**
+     * The violation a refused released caller is told about (see refuseReleasedCaller()). Diagnostic text, never a field name.
+     */
+    const RELEASED_CALLER_VIOLATION = 'Request refused: the caller was built before a plugin update and sent no verified request.';
     const UNEXPECTED_FIELD_PREFIX = ABJ_404_Solution_AjaxRequestContractSchemaValidator::UNEXPECTED_FIELD_PREFIX;
 
     /** @var ABJ_404_Solution_AjaxRequestContractSchemaRepository|null */
@@ -47,10 +54,31 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
     /** @var ABJ_404_Solution_AjaxRequestContractEnforcementPolicy|null */
     private static $enforcementPolicy = null;
 
-    public static function enforceCurrentRequest(string $contractId): void {
-        if (!self::requireValidCurrentRequest($contractId)) {
-            throw new ABJ_404_Solution_AjaxContractViolationException(self::MESSAGE);
+    /**
+     * @param RequestSource|null $post The POST source of a request whose nonce has verified. Null only for a released
+     *                                 caller (KD-549): see requireValidCurrentRequest().
+     */
+    public static function enforceCurrentRequest(string $contractId, ?RequestSource $post = null): void {
+        if (!self::requireValidCurrentRequest($contractId, $post)) {
+            throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
         }
+    }
+
+    /**
+     * Refuse a request whose caller was built before a plugin update: send the 400 error JSON the released handlers
+     * already understand, then stop the request. A request already running when WordPress swaps the plugin files holds
+     * the previous release's AJAX handlers, which ask for the request's contents (the retired request reader) or
+     * validate it before their nonce check. The current build reads a request only through a POST source its nonce has
+     * verified, so there is nothing to hand such a caller and nothing it may read: the request is turned away, the
+     * visitor's next request runs entirely on the new code, and no write has started. Delete with 4.4.2 update support.
+     *
+     * @return never
+     * @throws ABJ_404_Solution_AjaxContractViolationException After the error is sent (wp_send_json_error ends the request
+     *                                                         first in production).
+     */
+    public static function refuseReleasedCaller(string $contractId) {
+        self::sendValidationError($contractId, array(self::RELEASED_CALLER_VIOLATION));
+        throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
     }
 
     /**
@@ -58,12 +86,23 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
      */
     public static function enforcePayload(string $contractId, array $payload): void {
         if (!self::requireValidPayload($contractId, $payload)) {
-            throw new ABJ_404_Solution_AjaxContractViolationException(self::MESSAGE);
+            throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
         }
     }
 
-    public static function requireValidCurrentRequest(string $contractId): bool {
-        $result = self::validate($contractId, self::currentRequestPayload());
+    /**
+     * @param RequestSource|null $post The POST source of a request whose nonce has verified (AjaxSecurityGate hands it
+     *                                 out). Optional only because the 4.4.2 handlers, still in memory while an update
+     *                                 replaces the files, call this with the contract id alone and before any nonce
+     *                                 check (KD-549): such a call is refused before anything is read, and before the
+     *                                 production tolerance below, which would otherwise let it through.
+     */
+    public static function requireValidCurrentRequest(string $contractId, ?RequestSource $post = null): bool {
+        if ($post === null) {
+            self::sendValidationError($contractId, array(self::RELEASED_CALLER_VIOLATION));
+            return false;
+        }
+        $result = self::validate($contractId, self::currentRequestPayload($post));
         if ($result['valid']) {
             return true;
         }
@@ -126,15 +165,19 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
 
     /**
      * Merge request data the way admin-ajax handlers use it. POST wins over
-     * GET for duplicate keys, matching AjaxSecurityGate's nonce lookup order.
+     * GET for duplicate keys, matching AjaxSecurityGate's nonce lookup order. WordPress folds GET and POST into
+     * $_REQUEST before plugins load, so the two sources are the whole request.
      *
+     * @param RequestSource $post The POST source of a request whose nonce has verified.
      * @return array<string, mixed>
      */
-    public static function currentRequestPayload(): array {
+    public static function currentRequestPayload(RequestSource $post): array {
         $payload = array();
-        foreach (array($_GET, $_REQUEST, $_POST) as $source) {
-            foreach ($source as $key => $value) {
-                $payload[(string)$key] = $value;
+        foreach (array(RequestInput::query(), $post) as $source) {
+            foreach ($source->names() as $name) {
+                // Only the shape and the length of a field are judged, so a string is read unslashed
+                // with markup removed and anything else (an array) stands in as an empty array.
+                $payload[$name] = $source->text($name) ?? array();
             }
         }
         unset($payload['action']);

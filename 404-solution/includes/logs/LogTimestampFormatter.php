@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Formats the current instant as a log-line timestamp in the site's configured
+ * Formats an instant as a log-line timestamp in the site's configured
  * timezone.
  *
  * Both WordPress option sources this reads (`timezone_string` and `gmt_offset`)
@@ -21,11 +21,13 @@ if (!defined('ABSPATH')) {
 class ABJ_404_Solution_LogTimestampFormatter {
 
     /**
-     * Current time formatted for the active site timezone.
+     * Format a captured instant, or the current time, in the active site timezone.
      *
+     * @param int|null $timestamp Epoch seconds for an already stored record.
      * @return string A `Y-m-d H:i:s T` timestamp.
      */
-    public function format(): string {
+    public function format(?int $timestamp = null): string {
+        $instant = '@' . ($timestamp ?? ABJ_404_Solution_ServiceLocator::clock()->now());
         $timezoneStringRaw = get_option('timezone_string');
         $timezoneString = is_string($timezoneStringRaw) ? $timezoneStringRaw : '';
 
@@ -54,7 +56,7 @@ class ABJ_404_Solution_LogTimestampFormatter {
             if ($timezoneString === '' && preg_match('/^[+-][0-9]{2}:[0-9]{2}$/D', $tzString) !== 1) {
                 throw new UnexpectedValueException('Invalid gmt_offset timezone: ' . $tzString);
             }
-            $date = new DateTime('@' . abj_clock()->now());
+            $date = new DateTime($instant);
             $date->setTimezone(new DateTimeZone($tzString));
         } catch (Exception $e) {
             // Use the raw fallback sink because this method is part of
@@ -64,7 +66,7 @@ class ABJ_404_Solution_LogTimestampFormatter {
                 'logger-internal',
                 'timezone constructor failed (' . $e->getMessage() . '); using server default'
             );
-            $date = new DateTime('@' . abj_clock()->now());
+            $date = new DateTime($instant);
             $date->setTimezone(new DateTimeZone(date_default_timezone_get()));
         }
 

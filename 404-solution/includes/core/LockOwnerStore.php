@@ -42,7 +42,7 @@ class ABJ_404_Solution_LockOwnerStore {
 
 	/**
 	 * Blog id self::$usingFileMode was decided for. isFileMode() derives the
-	 * decision from per-blog state (abj404_getUploadsDir() -> wp_upload_dir(),
+	 * decision from per-blog state (UploadsDirectory::path() -> wp_upload_dir(),
 	 * and a get_option()/update_option()/delete_option() round-trip against
 	 * the per-blog options table), but the decision itself is cached in a
 	 * bare static for the lifetime of the process. Multisite background
@@ -86,21 +86,23 @@ class ABJ_404_Solution_LockOwnerStore {
 
 	/** @return string */
 	private function getFileModePath() {
-		return abj404_getUploadsDir() . 'sync_mode_file.txt';
+		return ABJ_404_Solution_UploadsDirectory::path() . 'sync_mode_file.txt';
 	}
 
 	/** @return string */
 	private function getOptionsModePath() {
-		return abj404_getUploadsDir() . 'sync_mode_options.txt';
+		return ABJ_404_Solution_UploadsDirectory::path() . 'sync_mode_options.txt';
 	}
 
 	/** @return bool */
 	function isFileMode() {
 		$currentBlogId = function_exists('get_current_blog_id') ? (int)get_current_blog_id() : 0;
+		$usingFileMode = self::$usingFileMode;
 
-		if (self::$usingFileMode == null || self::$usingFileModeBlogId !== $currentBlogId) {
+		if ($usingFileMode === null || self::$usingFileModeBlogId !== $currentBlogId) {
 			$fileModePath = $this->getFileModePath();
 			$optionsModePath = $this->getOptionsModePath();
+			$markerPath = null;
 			if (file_exists($fileModePath) && file_exists($optionsModePath)) {
 				ABJ_404_Solution_FileSystemService::safeUnlink($fileModePath);
 				ABJ_404_Solution_FileSystemService::safeUnlink($optionsModePath);
@@ -132,20 +134,18 @@ class ABJ_404_Solution_LockOwnerStore {
 					$pass = false;
 				}
 
-				ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages(dirname($optionsModePath));
-				if ($pass) {
-					$usingFileMode = false;
-					touch($optionsModePath);
-				} else {
-					$usingFileMode = true;
-					touch($fileModePath);
-				}
+				$usingFileMode = !$pass;
+				$markerPath = $pass ? $optionsModePath : $fileModePath;
 			}
+			// Keep the decision usable even if persisting the marker fails.
 			self::$usingFileMode = $usingFileMode;
 			self::$usingFileModeBlogId = $currentBlogId;
+			if ($markerPath !== null) {
+				$this->persistModeMarker($markerPath);
+			}
 		}
 
-		return self::$usingFileMode;
+		return $usingFileMode;
 	}
 
 	/** Latch this site onto file-based owner records.
@@ -182,14 +182,12 @@ class ABJ_404_Solution_LockOwnerStore {
 		$optionsModePath = $this->getOptionsModePath();
 		ABJ_404_Solution_FileSystemService::safeUnlink($optionsModePath);
 
-		$fileModePath = $this->getFileModePath();
-		ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages(dirname($fileModePath));
-		touch($fileModePath);
+		$this->persistModeMarker($this->getFileModePath());
 
-		if ($alreadyInFileMode || !function_exists('abj_service')) {
+		if ($alreadyInFileMode || !class_exists('ABJ_404_Solution_ServiceLocator', false)) {
 			return;
 		}
-		$logger = abj_service('logging');
+		$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 		if (!is_object($logger) || !method_exists($logger, 'warn')) {
 			return;
 		}
@@ -198,16 +196,36 @@ class ABJ_404_Solution_LockOwnerStore {
 			. '. Recovery: locks are taken from the uploads directory from now on.');
 	}
 
+	/** Persist the selected mode for later requests when the uploads directory allows it. */
+	private function persistModeMarker(string $path): void {
+		if (!ABJ_404_Solution_UploadsDirectory::prepare(dirname($path))) {
+			return;
+		}
+		$write = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static fn() => touch($path));
+		if ($write['result'] === true) {
+			return;
+		}
+
+		$message = 'Could not persist lock mode marker ' . $path . ' ('
+			. ($write['warning'] ?? 'touch() returned false') . '). Check the plugin uploads permissions.';
+		$logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+		if (is_object($logger) && method_exists($logger, 'warn')) {
+			$logger->warn($message);
+			return;
+		}
+		abj404_logPhpFallback('service-resolution-fallback', $message);
+	}
+
     /**
      * Take ownership of $key, but only if nobody owns it yet.
      *
      * This is the mutual-exclusion primitive itself, and it is atomic in both
      * storage modes: an O_CREAT|O_EXCL file create, or an INSERT that the
      * options table's UNIQUE(option_name) index can satisfy exactly once. The
-     * caller never reads first and then decides, because the gap between a read
-     * and the write that follows it is a window in which a second request reads
-     * the same "unowned" answer -- which is how error report 270 ended up with
-     * two requests holding 'update_db_version' at the same moment.
+     * current store never treats a read as permission to write, because two
+     * requests could see the same "unowned" answer. That is how error report
+     * 270 ended up with two holders of 'update_db_version' at the same moment.
+     * A fresh legacy file owner vetoes either current atomic claim.
      *
      * @param array{key: string, owner: string} $claim
      * @return bool true only if this call created the owner record.
@@ -225,20 +243,23 @@ class ABJ_404_Solution_LockOwnerStore {
 		if (!$this->networkAtomicStorageReady($key, true)) {
 			return false;
 		}
-    	if ($this->isFileMode()) {
-    		$fileSync = ABJ_404_Solution_FileSync::getInstance();
-    		try {
+		$fileSync = ABJ_404_Solution_FileSync::getInstance();
+		try {
+			if ($fileSync->hasFreshLegacyOwnerForKey($key)) {
+				return false;
+			}
+			if ($this->isFileMode()) {
 				return $fileSync->claimOwnerFile($claim);
-    		} catch (Throwable $e) {
-    			// An unwritable uploads directory, a full disk, a revoked
-    			// permission. Report the claim as lost, which stops the caller
-    			// entering its critical section, and record why: a lock that can
-    			// never be taken silently disables every synchronized section in
-    			// the plugin, and that has to be diagnosable.
-    			$this->logStorageFailure('claim the lock owner record for key "' . $key . '"', $e);
-    			return false;
-    		}
-    	}
+			}
+		} catch (Throwable $e) {
+			// An unwritable uploads directory, a full disk, a revoked
+			// permission. Report the claim as lost, which stops the caller
+			// entering its critical section, and record why: a lock that can
+			// never be taken silently disables every synchronized section in
+			// the plugin, and that has to be diagnosable.
+			$this->logStorageFailure('claim the lock owner record for key "' . $key . '"', $e);
+			return false;
+		}
 
 		return $this->optionRowFor($key)->claim(array('optionName' => $key, 'value' => $uniqueID));
     }
@@ -270,7 +291,7 @@ class ABJ_404_Solution_LockOwnerStore {
     			// read as an unlocked resource lets two workers into the same
     			// critical section. Record it so the corruption that may follow
     			// has something pointing back here.
-    			$logger = abj_service('logging');
+                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
     			if (is_object($logger) && method_exists($logger, 'warnCaught')) {
     				$logger->warnCaught(
     					'Lock owner file for key "' . $key . '" exists but could not be read; '
@@ -401,9 +422,9 @@ class ABJ_404_Solution_LockOwnerStore {
 		if ($readyAt === false || !is_numeric($readyAt)) {
 			if ($initialize) {
 				$stored = update_site_option(self::NETWORK_ATOMIC_READY_OPTION,
-					(string)(abj_clock()->now() + self::NETWORK_ATOMIC_MIGRATION_DELAY));
-				if (!$stored && function_exists('abj_service')) {
-					$logger = abj_service('logging');
+					(string)(ABJ_404_Solution_ServiceLocator::clock()->now() + self::NETWORK_ATOMIC_MIGRATION_DELAY));
+				if (!$stored && class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+					$logger = ABJ_404_Solution_ServiceLocator::get('logging');
 					if (is_object($logger) && method_exists($logger, 'warn')) {
 						$logger->warn('Could not persist the network lock migration deadline; network lock work remains paused.');
 					}
@@ -411,7 +432,7 @@ class ABJ_404_Solution_LockOwnerStore {
 			}
 			return false;
 		}
-		if (abj_clock()->now() < (int)$readyAt) {
+		if (ABJ_404_Solution_ServiceLocator::clock()->now() < (int)$readyAt) {
 			return false;
 		}
 		// An old request still owns the legacy site option. Stay paused until
@@ -426,10 +447,10 @@ class ABJ_404_Solution_LockOwnerStore {
      * @return void
      */
     private function logStorageFailure($attempted, Throwable $e) {
-    	if (!function_exists('abj_service')) {
+        if (!class_exists('ABJ_404_Solution_ServiceLocator', false)) {
     		return;
     	}
-    	$logger = abj_service('logging');
+        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
     	if (is_object($logger) && method_exists($logger, 'warn')) {
     		$logger->warn('Could not ' . $attempted . '; treating the lock as unavailable. '
     			. get_class($e) . ' (code ' . (string)$e->getCode() . '): ' . $e->getMessage());

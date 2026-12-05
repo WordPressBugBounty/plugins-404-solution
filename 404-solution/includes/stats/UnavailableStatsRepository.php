@@ -28,7 +28,7 @@ class ABJ_404_Solution_UnavailableStatsRepository implements ABJ_404_Solution_St
     private function unavailable() {
         throw new RuntimeException(
             'StatsRepositoryInterface is required'
-            . ($this->context !== '' ? ' for ' . $this->context : '')
+            . \esc_html($this->context !== '' ? ' for ' . $this->context : '')
             . '; inject stats_repository instead of resolving stats through DataAccess.'
         );
     }

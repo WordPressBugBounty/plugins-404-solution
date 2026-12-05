@@ -52,8 +52,8 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
         $functions = null,
         $logging = null
     ) {
-        $f = $functions !== null ? $functions : abj_service('functions');
-        $logger = $logging !== null ? $logging : abj_service('logging');
+        $f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
         $refreshLock = new ABJ_404_Solution_StatsRefreshLock($dbCore);
 
         $this->statsReadRepository = new ABJ_404_Solution_StatsReadRepository(
@@ -67,7 +67,7 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
             static function (): void {
                 // Scheduling is required for a pending acknowledgement. Let the
                 // cache report an unavailable read if the producer cannot be armed.
-                abj_service('stats_rollup')->schedule();
+                ABJ_404_Solution_ServiceLocator::get('stats_rollup')->schedule();
             }
         );
         $this->digestDataProvider = new ABJ_404_Solution_StatsDigestDataProvider(
@@ -96,7 +96,8 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
             if ((int)$sinceTimestamp === $threshold) { return $this->publishedPeriod($snapshot['data']['periods'] ?? null, $period); }
         }
         $this->dashboardSnapshotCache->requestThreshold(abs((int)$sinceTimestamp));
-        throw new RuntimeException('Statistics generation is pending for threshold ' . (string)$sinceTimestamp . '.', 503);
+        $failure = new RuntimeException('Statistics generation is pending for threshold ' . (string)$sinceTimestamp . '.', 503);
+        throw $failure;
     }
 
     /** @inheritDoc */
@@ -144,8 +145,9 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
         $snapshot = $this->dashboardSnapshotCache->getStatsDashboardSnapshot();
         if ($snapshot['data'] === array() && isset($snapshot['error'])) {
             $error = $snapshot['error'];
-            throw new RuntimeException($error['message'] . ' (' . $error['code'] . ')',
+            $failure = new RuntimeException($error['message'] . ' (' . $error['code'] . ')',
                 is_int($error['code']) ? $error['code'] : 503);
+            throw $failure;
         }
         return $snapshot;
     }
@@ -161,7 +163,10 @@ class ABJ_404_Solution_StatsRepository implements ABJ_404_Solution_StatsReposito
         $stats = is_array($periods) && is_array($periods[$period] ?? null) ? $periods[$period] : array();
         foreach ($zero as $key => $unused) {
             $count = ABJ_404_Solution_ExactInteger::read($stats[$key] ?? null, 0);
-            if ($count === null) { throw new RuntimeException('Statistics generation is pending for period ' . $period . '.', 503); }
+            if ($count === null) {
+                $failure = new RuntimeException('Statistics generation is pending for period ' . $period . '.', 503);
+                throw $failure;
+            }
             $zero[$key] = $count;
         }
         return $zero;

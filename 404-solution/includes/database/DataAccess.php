@@ -26,9 +26,8 @@ if (!defined('ABSPATH')) {
  *      RedirectsRepository, ViewReadRuntimeState, DatabaseRuntimeState}.
  *      Tests now reach the owning class directly.
  *   2. getPostOrGetSanitize / getPostOrGetSanitizeUrl request-sanitization
- *      fallbacks. The authoritative implementation lives on
- *      RequestInputNormalizer; no production caller routed through
- *      DataAccess.
+ *      fallbacks. Request input is read through the shared reader
+ *      (RequestInput); no production caller routed through DataAccess.
  *   3. stageFailurePolicy() vestigial classifier marker. The staged
  *      view-build pipeline it classified for was itself removed (denorm
  *      Step 3e-A); the classifier and its policy config were deleted
@@ -147,7 +146,7 @@ class ABJ_404_Solution_DataAccess {
         if ($functions instanceof ABJ_404_Solution_Functions) {
             return $functions;
         }
-        return abj_service('functions');
+        return ABJ_404_Solution_ServiceLocator::get('functions');
     }
 
     /**
@@ -171,7 +170,7 @@ class ABJ_404_Solution_DataAccess {
             /** @var ABJ_404_Solution_Logging $logging */
             return $logging;
         }
-        return abj_service('logging');
+        return ABJ_404_Solution_ServiceLocator::get('logging');
     }
 
     /** @return ABJ_404_Solution_DatabaseCore */
@@ -271,13 +270,13 @@ class ABJ_404_Solution_DataAccess {
      */
     public function __call(string $name, array $arguments) {
         throw new \BadMethodCallException(
-            'Method ' . $name . '() not found on ' . static::class . ' or its sub-services.'
+            'Method ' . esc_html($name) . '() not found on ' . esc_html(static::class) . ' or its sub-services.'
         );
     }
 
     /**
      * Return the current singleton instance without consulting the container
-     * or building a new one. Used by `abj_service()` to honor a test-installed
+     * or building a new one. Used by `ABJ_404_Solution_ServiceLocator::get()` to honor a test-installed
      * singleton override without forcing the container to cache a stale
      * binding. Mirrors the pattern on PluginLogic / Logging.
      *

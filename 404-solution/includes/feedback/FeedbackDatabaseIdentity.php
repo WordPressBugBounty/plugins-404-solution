@@ -18,9 +18,10 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
     /**
      * Detect the active database family and printable version without letting
      * one engine-specific probe abort report creation. MySQL-compatible wpdb
-     * installs usually answer SELECT VERSION(); SQLite-backed drop-ins may not,
-     * so PDO driver/schema signals are checked separately and failures degrade
-     * to the base db_version() value.
+     * installs usually answer SELECT VERSION(); SQLite-backed drop-ins may not
+     * and report a MySQL-looking db_version(), so the connection's class names
+     * and the schema text are checked separately and failures degrade to the
+     * base db_version() value.
      *
      * @param mixed $wpdb
      * @return array{type: string, version: string}
@@ -51,32 +52,42 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
             }
         }
 
-        $pdoDriver = self::wpdbPdoDriverName($wpdb);
-        $schemaSignal = $pdoDriver === '' ? self::databaseSchemaSignal() : '';
+        $driver = self::connectionDriverSignal($wpdb);
+        $schemaSignal = $driver === '' ? self::databaseSchemaSignal() : '';
 
         return array(
-            'type'    => self::classifyDbType($pdoDriver, $fullVersion, $schemaSignal, $wpdb),
+            'type'    => self::classifyDbType($driver, $fullVersion, $schemaSignal, $wpdb),
             'version' => $fullVersion,
         );
     }
 
     /**
+     * The database driver named by the connection's own class names.
+     *
+     * Database drop-ins replace wpdb with a subclass and keep their handle in
+     * dbh, and both class names say which driver is behind them: the SQLite
+     * Database Integration plugin is WP_SQLite_DB with a WP_SQLite_Translator
+     * handle, wp-sqlite-db is WP_SQLite_DB\wpsqlitedb, PostgreSQL handles are
+     * PgSql\Connection, and core's MySQL handle is mysqli. The handle is only
+     * named here, never called: what a driver handle answers is the driver's
+     * business, and wpdb is the plugin's only way to the database.
+     *
      * @param mixed $wpdb
-     * @return string Lowercase PDO driver name, or empty string when unavailable.
+     * @return string 'sqlite', 'pgsql', 'mysqli', or empty when no class names a driver.
      */
-    private static function wpdbPdoDriverName($wpdb): string {
-        if (!is_object($wpdb) || !isset($wpdb->dbh) || !is_object($wpdb->dbh) ||
-            !method_exists($wpdb->dbh, 'getAttribute') || !class_exists('PDO', false)) {
+    private static function connectionDriverSignal($wpdb): string {
+        if (!is_object($wpdb)) {
             return '';
         }
-
-        try {
-            $driver = $wpdb->dbh->getAttribute(\PDO::ATTR_DRIVER_NAME);
-            return is_scalar($driver) ? strtolower(trim((string)$driver)) : '';
-        } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport PDO driver probe failed: ' . $e->getMessage());
-            return '';
+        $handle = isset($wpdb->dbh) && is_object($wpdb->dbh) ? get_class($wpdb->dbh) : '';
+        $names = strtolower(get_class($wpdb) . ' ' . $handle);
+        if (strpos($names, 'sqlite') !== false) {
+            return 'sqlite';
         }
+        if (strpos($names, 'pgsql') !== false || strpos($names, 'postgres') !== false) {
+            return 'pgsql';
+        }
+        return strtolower($handle) === 'mysqli' ? 'mysqli' : '';
     }
 
     /**
@@ -100,13 +111,14 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
     /**
      * @param mixed $wpdb
      */
-    private static function classifyDbType(string $pdoDriver, string $fullVersion, string $schemaSignal, $wpdb): string {
-        $driver = strtolower(trim($pdoDriver));
+    private static function classifyDbType(string $driverSignal, string $fullVersion, string $schemaSignal, $wpdb): string {
+        $driver = strtolower(trim($driverSignal));
         $version = strtolower(trim($fullVersion));
         $serverInfo = strtolower(self::wpdbServerInfo($wpdb));
         $schema = strtolower($schemaSignal);
 
-        if ($driver === 'sqlite' || strpos($version, 'sqlite') !== false || self::schemaLooksSqlite($schema)) {
+        if ($driver === 'sqlite' || strpos($version, 'sqlite') !== false || strpos($serverInfo, 'sqlite') !== false
+                || self::schemaLooksSqlite($schema)) {
             return 'sqlite';
         }
         if (strpos($version, 'mariadb') !== false || strpos($serverInfo, 'mariadb') !== false) {

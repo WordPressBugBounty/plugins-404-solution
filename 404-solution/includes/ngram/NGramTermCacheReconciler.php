@@ -33,8 +33,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
     /** @var mixed */
     private $extractor;
 
-    /** @var mixed */
-    private $repo;
+    private ABJ_404_Solution_NGramCacheRepository $repo;
 
     /** @var mixed */
     private $coveragePolicy;
@@ -48,12 +47,12 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
     /**
      * @param ABJ_404_Solution_DatabaseCore $dbCore
      * @param mixed $extractor Object exposing extractNGrams().
-     * @param mixed $repo Object exposing storeNGrams().
+     * @param ABJ_404_Solution_NGramCacheRepository $repo Owner of n-gram row writes (store and delete).
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches().
      * @param ABJ_404_Solution_Functions $f
      * @param ABJ_404_Solution_Logging $logger
      */
-    public function __construct($dbCore, $extractor, $repo, $coveragePolicy, $f, $logger) {
+    public function __construct($dbCore, $extractor, ABJ_404_Solution_NGramCacheRepository $repo, $coveragePolicy, $f, $logger) {
         $this->dbCore = $dbCore;
         $this->extractor = $extractor;
         $this->repo = $repo;
@@ -151,7 +150,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
         $present = $this->readCachedMaintenanceIds(['table' => $request['table'], 'type' => $request['type'], 'ids' => $ids]);
         if ($present === null) { $result['failed']++; return $result; }
         foreach ($ids as $index => $id) {
-            if ($result['processed'] > 0 && abj_clock()->nowFloat() >= $request['deadline']) { break; }
+            if ($result['processed'] > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $request['deadline']) { break; }
             if (!isset($present[$id])) {
                 $outcome = $this->writeMaintenanceTerm(['term' => $terms[$index], 'id' => $id, 'type' => $request['type']], $enrich);
                 if ($outcome === 'failed') { $result['failed']++; return $result; }
@@ -284,40 +283,15 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
 
         $this->logger->infoMessage("Found " . count($orphaned) . " orphaned {$type} ngram entries. Deleting...");
 
-        $deletion = $this->deleteOrphanedTerms($ngramTable, $type, $orphaned);
+        $deletion = $this->repo->deleteOrphans($type, $orphaned);
         $deleted = $deletion['deleted'];
         $errors = $deletion['errors'];
-        $uncertain = $deletion['uncertain'];
 
-        if ($deleted > 0 || $uncertain) {
+        if ($deleted > 0 || $errors > 0) {
             $this->invalidateCoverageCaches();
         }
 
         return ['deleted' => $deleted, 'errors' => $errors];
-    }
-
-    /**
-     * @param array<int,int> $orphaned
-     * @return array{deleted:int,errors:int,uncertain:bool}
-     */
-    private function deleteOrphanedTerms(string $ngramTable, string $type, array $orphaned): array {
-        $deleted = 0; $errors = 0; $uncertain = false;
-        foreach ($orphaned as $termId) {
-            $result = $this->dbCore->queryAndGetResults("DELETE FROM {$ngramTable} WHERE id = %d AND type = %s",
-                array('query_params' => array($termId, $type)));
-            $error = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
-            $failed = $error !== '' || !array_key_exists('query_succeeded', $result)
-                || $result['query_succeeded'] !== true
-                || (array_key_exists('timed_out', $result) && $result['timed_out'] !== false);
-            if ($failed) {
-                if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($error)) {
-                    $this->logger->errorMessage("Failed to delete orphaned {$type} ngram entry ID {$termId}: "
-                        . ($error !== '' ? $error : 'query did not confirm success.'));
-                }
-                $errors++; $uncertain = true;
-            } else { $deleted++; }
-        }
-        return array('deleted' => $deleted, 'errors' => $errors, 'uncertain' => $uncertain);
     }
 
     /**
@@ -366,11 +340,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
      * @return bool
      */
     private function storeNGrams(int $pageId, string $url, string $urlNormalized, array $ngrams, string $type): bool {
-        $repo = $this->repo;
-        if (!is_object($repo) || !method_exists($repo, 'storeNGrams')) {
-            throw new RuntimeException('NGramTermCacheReconciler requires a repository with storeNGrams().');
-        }
-        return (bool)$repo->storeNGrams($pageId, $url, $urlNormalized, $ngrams, $type);
+        return (bool)$this->repo->storeNGrams($pageId, $url, $urlNormalized, $ngrams, $type);
     }
 
     /** @return void */

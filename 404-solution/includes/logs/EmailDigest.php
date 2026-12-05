@@ -39,7 +39,7 @@ class ABJ_404_Solution_EmailDigest {
             $this->statsRepo = $loggerOrStatsRepo instanceof ABJ_404_Solution_StatsRepositoryInterface
                 ? $loggerOrStatsRepo
                 : $this->resolveStatsRepository();
-            $this->logger = $logger !== null ? $logger : abj_service('logging');
+            $this->logger = $logger !== null ? $logger : ABJ_404_Solution_ServiceLocator::get('logging');
         } else {
             // Legacy / test path: caller handed in a DataAccess facade. Resolve the real
             // LogsRepository off the facade; StatsRepository must be injected or registered.
@@ -49,7 +49,7 @@ class ABJ_404_Solution_EmailDigest {
             $this->statsRepo = $this->resolveStatsRepository();
             $this->logger = $loggerOrStatsRepo instanceof ABJ_404_Solution_Logging
                 ? $loggerOrStatsRepo
-                : abj_service('logging');
+                : ABJ_404_Solution_ServiceLocator::get('logging');
         }
     }
 
@@ -84,7 +84,7 @@ class ABJ_404_Solution_EmailDigest {
      */
     public function generateDigestHTML(array $topCaptured, array $stats, string $dateRange = '', bool $rollupAvailable = true): string {
         if ($dateRange === '') {
-            $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', abj_clock()->now());
+            $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now());
         }
 
         $adminUrl = function_exists('admin_url')
@@ -95,7 +95,7 @@ class ABJ_404_Solution_EmailDigest {
             : '#';
 
         $s = $this->computeDigestStats($stats);
-        $tableRows = $this->buildDigestTableRows($topCaptured, $rollupAvailable);
+        $tableRows = $this->buildDigestTableRows($topCaptured, $rollupAvailable, (int)$s['totalCaptured']);
         $t = $this->getDigestTranslations((int) $s['resolved'], (int) $s['totalAll']);
 
         // Load the digest email body template from disk and substitute
@@ -138,11 +138,12 @@ class ABJ_404_Solution_EmailDigest {
             '{pluginVersion}'   => esc_html((string) $s['pluginVersion']),
             '{phpVersion}'      => esc_html((string) $s['phpVersion']),
             '{sentAt}'          => esc_html((string) $s['sentAt']),
-            // Last on purpose: third-party HTML must not be re-scanned for the tokens above.
             '{extraSections}'   => $this->extensionPoints()->renderSections($dateRange),
         );
 
-        return str_replace(array_keys($replacements), array_values($replacements), $template);
+        // One pass (KD-596): a captured URL in {tableRows} or third-party HTML in {extraSections}
+        // is never re-scanned for the other tokens, whatever order the map lists them in.
+        return strtr($template, $replacements);
     }
 
     /**
@@ -171,7 +172,7 @@ class ABJ_404_Solution_EmailDigest {
             'resolutionPct' => $resolutionPct, 'progressBarFill' => $progressBarFill,
             'progressBarEmpty' => $progressBarEmpty,
             'pluginVersion' => defined('ABJ404_VERSION') ? ABJ404_VERSION : '',
-            'phpVersion' => PHP_VERSION, 'sentAt' => date('Y-m-d H:i T', abj_clock()->now()),
+            'phpVersion' => PHP_VERSION, 'sentAt' => date('Y-m-d H:i T', ABJ_404_Solution_ServiceLocator::clock()->now()),
         ];
     }
 
@@ -180,10 +181,11 @@ class ABJ_404_Solution_EmailDigest {
      * @param bool $rollupAvailable
      * @return string
      */
-    private function buildDigestTableRows(array $topCaptured, bool $rollupAvailable): string {
+    private function buildDigestTableRows(array $topCaptured, bool $rollupAvailable, int $captured): string {
         if (empty($topCaptured)) {
             $emptyMessage = $rollupAvailable
-                ? esc_html__('No captured 404s in this period.', '404-solution')
+                ? ($captured > 0 ? esc_html__('Not available', '404-solution')
+                    : esc_html__('No captured 404s in this period.', '404-solution'))
                 : esc_html__('Top URLs unavailable: log rollup is being rebuilt. Will be available in the next digest.', '404-solution');
             $emptyTemplate = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestEmptyRow.html', false);
             return str_replace('{emptyMessage}', $emptyMessage, $emptyTemplate);
@@ -214,11 +216,16 @@ class ABJ_404_Solution_EmailDigest {
                 $badgeBg = '#f1f5f9'; $badgeFg = '#475569';
             }
 
-            $tableRows .= str_replace(
-                array('{rowBg}', '{urlText}', '{badgeBg}', '{badgeFg}', '{hits}', '{created}'),
-                array($rowBg, $urlText, $badgeBg, $badgeFg, (string) $hits, esc_html($created)),
-                $rowTemplate
-            );
+            // One pass (KD-596): the captured URL in {urlText} is visitor data and must not be
+            // re-scanned for {badgeBg}, {hits} or {created}.
+            $tableRows .= strtr($rowTemplate, array(
+                '{rowBg}'   => $rowBg,
+                '{urlText}' => $urlText,
+                '{badgeBg}' => $badgeBg,
+                '{badgeFg}' => $badgeFg,
+                '{hits}'    => (string) $hits,
+                '{created}' => esc_html($created),
+            ));
         }
         return $tableRows;
     }
@@ -326,12 +333,12 @@ class ABJ_404_Solution_EmailDigest {
             return 'Digest skipped: no captured 404s to report.';
         }
 
-        $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', abj_clock()->now());
+        $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now());
         $body = $this->generateDigestHTML($topCaptured, $stats, $dateRange, $rollupAvailable);
 
         $subject = sprintf(
             /* translators: %s: current date */
-            __('404 Solution Digest — %s', '404-solution'),
+            __('404 Solution Digest: %s', '404-solution'),
             $dateRange
         );
 
@@ -364,8 +371,8 @@ class ABJ_404_Solution_EmailDigest {
         // reads via getOptions(), or the cooldown gate silently never
         // engages (the storage-mismatch half of WP.org support topic
         // weekly-digest-3 -- see EmailDigestCadenceRealStorageRoundTripTest).
-        $lastSent = abj_clock()->now();
-        abj_service('options_repository')->setRawSettingValue('admin_notification_last_sent', $lastSent);
+        $lastSent = ABJ_404_Solution_ServiceLocator::clock()->now();
+        ABJ_404_Solution_ServiceLocator::get('options_repository')->setRawSettingValue('admin_notification_last_sent', $lastSent);
 
         // Compatibility-window dual-write: 4.3.1 (already shipped to
         // production) persisted this same value as a STANDALONE WP option
@@ -411,19 +418,16 @@ class ABJ_404_Solution_EmailDigest {
      * never a week -- the same pattern LoggingFeedbackDispatcher uses for
      * its weekly heartbeat (frequent trigger, elapsed-time gate).
      *
-     * @param string|null $frequencyOverride When provided, used instead of
-     *     re-reading the option. Callers that just validated and are about
-     *     to persist a new frequency value (e.g. SettingsNotificationPolicy)
-     *     must pass it explicitly: the options repository write happens
-     *     later in the same request, so a re-fetch here would read the
-     *     stale pre-save value and could incorrectly clear/schedule against
-     *     the wrong instant-vs-not state.
+     * The frequency is always read from the stored options: callers run this once the new value is stored
+     * (SettingsNotificationPolicy::syncDigestScheduleAfterStore()), and there is deliberately no way to
+     * schedule from a value that is not stored yet.
+     *
      * @return void
      */
-    public function scheduleNextDigest(?string $frequencyOverride = null): void {
-        $frequency = $frequencyOverride !== null ? $frequencyOverride : $this->readFrequencyOption($this->getOptions());
+    public function scheduleNextDigest(): void {
+        $frequency = $this->readFrequencyOption($this->getOptions());
 
-        $scheduler = abj_cron_scheduler();
+        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
         $hook = ABJ_404_Solution_CronScheduler::HOOK_SEND_DIGEST;
 
         if ($frequency === 'instant' || $frequency === 'never') {
@@ -431,7 +435,7 @@ class ABJ_404_Solution_EmailDigest {
             return;
         }
 
-        abj_cron_recurrence_migration()->ensureDailyRecurrence($hook);
+        ABJ_404_Solution_ServiceLocator::cronRecurrenceMigration()->ensureDailyRecurrence($hook);
     }
 
     /** @param array<string, mixed> $options */
@@ -463,7 +467,7 @@ class ABJ_404_Solution_EmailDigest {
             return '';
         }
 
-        $elapsed = abj_clock()->now() - $lastSent;
+        $elapsed = ABJ_404_Solution_ServiceLocator::clock()->now() - $lastSent;
         if ($elapsed < $intervalSeconds) {
             return sprintf(
                 'Digest skipped: last sent %d seconds ago; next %s digest eligible in %d seconds.',
@@ -478,7 +482,7 @@ class ABJ_404_Solution_EmailDigest {
 
     /** @return array<string, mixed> */
     private function getOptions(): array {
-        return abj_service('options_repository')->getOptions(true);
+        return ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
     }
 
     /**

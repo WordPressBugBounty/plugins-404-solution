@@ -1,5 +1,8 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -139,12 +142,12 @@ final class ABJ_404_Solution_HostPressureSampler {
 
     /** @return array<string, mixed> */
     private static function systemLoadAverage(): array {
-        if (!ABJ_404_Solution_PhpRuntimeCapabilityAdapter::isFunctionAvailable('sys_getloadavg')) {
+        if (!PhpRuntime::isFunctionAvailable('sys_getloadavg')) {
             return self::unavailable('function_unavailable', array(
                 'function_exists(sys_getloadavg)' => 'false',
             ));
         }
-        $load = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::systemLoadAverage();
+        $load = PhpRuntime::systemLoadAverage();
         if (!is_array($load) || count($load) < 3) {
             return self::unavailable('invalid_result', array(
                 'sys_getloadavg()' => 'invalid_result',
@@ -161,11 +164,12 @@ final class ABJ_404_Solution_HostPressureSampler {
     /** @return array<string, mixed> */
     private static function runtimeIdentity(): array {
         $sapi = php_sapi_name();
-        $serverSoftware = $_SERVER['SERVER_SOFTWARE'] ?? null;
+        $server = RequestInput::server();
+        $serverSoftware = $server->literal('SERVER_SOFTWARE');
         $serverSoftwareProbe = self::unavailable('not_present', array(
             '$_SERVER[SERVER_SOFTWARE]' => 'not_present',
         ), array('php_sapi_name' => php_sapi_name()));
-        if (array_key_exists('SERVER_SOFTWARE', $_SERVER)) {
+        if ($server->has('SERVER_SOFTWARE')) {
             $readable = self::readableScalar($serverSoftware, 128);
             $serverSoftwareProbe = $readable === null
                 ? self::unavailable('not_readable', array(
@@ -187,7 +191,12 @@ final class ABJ_404_Solution_HostPressureSampler {
 
     /** @return array<string, mixed> */
     private static function processEnvironment(): array {
-        $environment = getenv();
+        $environment = PhpRuntime::environment();
+        if ($environment === null) {
+            return self::unavailable('environment_unavailable', array(
+                'getenv()' => 'unavailable',
+            ));
+        }
         $probe = array('status' => 'available', 'values' => $environment);
         if (!function_exists('apply_filters')) {
             return $probe;

@@ -5,15 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/PhpErrorLogFallback.php';
-
-/**
- * Explicit adapter for wpdb drop-ins whose underlying connection is neither
- * mysqli nor a MySQL PDO connection.
- */
-interface ABJ_404_Solution_DatabaseSessionStatementConnection {
-    /** @return array{success: bool, error: string, cause?:Throwable|null} */
-    public function executeAbj404SessionStatement(string $sql): array;
-}
+require_once __DIR__ . '/DatabaseDriverCall.php';
 
 /**
  * Bounds one metadata-lock-sensitive operation without changing the session's
@@ -22,10 +14,15 @@ interface ABJ_404_Solution_DatabaseSessionStatementConnection {
  * MySQL's lock_wait_timeout defaults to 31,536,000 seconds. Unlike
  * innodb_lock_wait_timeout, it governs metadata locks, so even a normally fast
  * SHOW COLUMNS, ALTER TABLE, or INSERT into a table being altered can otherwise
- * hold a PHP request for effectively a year. The guard writes its temporary
- * session settings through the underlying connection rather than wpdb: those
- * bookkeeping statements therefore cannot overwrite last_error, last_query,
- * rows_affected, or appear to callers as application queries.
+ * hold a PHP request for effectively a year.
+ *
+ * The temporary session setting is written and restored through wpdb's public
+ * query() method, on the one connection wpdb owns, so the guarded statement
+ * and its bound always share a session. wpdb records every statement it runs
+ * in last_error, last_query, last_result, rows_affected, insert_id and
+ * num_rows, so the restore runs inside DatabaseDriverCall::preservingResult():
+ * callers read the guarded operation's own outcome, never the bookkeeping
+ * statement's.
  */
 final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
 
@@ -37,19 +34,11 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
     /** @var ABJ_404_Solution_Logging|(callable(): (ABJ_404_Solution_Logging|null))|null */
     private $logger;
 
-    /** @var (callable(mixed, string): array{success: bool, error: string, cause?:Throwable|null})|null */
-    private $sessionStatementRunner;
-
     /**
      * @param ABJ_404_Solution_Logging|(callable(): (ABJ_404_Solution_Logging|null))|null $logger
-     * @param (callable(mixed, string): array{success: bool, error: string, cause?:Throwable|null})|null $sessionStatementRunner
-     *   Optional connection adapter for database drop-ins whose handle is not
-     *   mysqli or PDO. The ordinary WordPress path needs no adapter.
      */
-    public function __construct($logger = null, $sessionStatementRunner = null) {
+    public function __construct($logger = null) {
         $this->logger = $logger;
-        $this->sessionStatementRunner = is_callable($sessionStatementRunner)
-            ? $sessionStatementRunner : null;
     }
 
     /**
@@ -60,171 +49,107 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
     public function runWithBoundedWait($wpdb, array $request): array {
         $description = $request['description'];
         $operation = $request['operation'];
-        $connection = $this->connectionOf($wpdb);
 
-        if (!$this->canRunSessionStatement($connection)) {
-            $error = 'No supported live database session connection is available.';
-            $this->restoreLastError($wpdb, $error);
+        // is_callable, not method_exists: a drop-in that wraps the connection
+        // and forwards query() through __call can run queries too.
+        if (!is_object($wpdb) || !is_callable(array($wpdb, 'query'))) {
+            $error = 'No database handle that can run queries is available.';
             $this->warnSetupFailure($description, $error);
-            return array(
-                'status' => 'setup_failed',
-                'value' => null,
-                'error' => $error,
-                'cause' => null,
-            );
+            return array('status' => 'setup_failed', 'value' => null, 'error' => $error, 'cause' => null);
         }
 
         $savedVariable = '@abj404_saved_lock_wait_timeout_' . self::$nextSavedVariableId++;
+        // One round trip saves the session's own value and lowers it. LEAST keeps
+        // an existing stricter host policy rather than widening it to the plugin
+        // ceiling. Both assignments read the value from before the statement, so
+        // the order the server applies them in does not matter, and the
+        // @@SESSION. prefix scopes only the one system variable it names: a bare
+        // SESSION keyword would carry rightward onto later items, which is not
+        // meaningful for a user variable. Each guarded operation costs two round
+        // trips instead of four, and on a loaded host a round trip is the
+        // expensive part (a 9-test fixture file issued 3,460 guarded statements
+        // and 13,840 of the 24,731 statements it ran were this bookkeeping).
         $setup = $this->runSessionStatement(
-            $connection,
-            'SET ' . $savedVariable . ' = @@SESSION.lock_wait_timeout'
-        );
-        if (!$setup['success']) {
-            $this->restoreLastError($wpdb, $setup['error']);
-            $this->warnSetupFailure($description, $setup['error']);
-            return array('status' => 'setup_failed', 'value' => null, 'error' => $setup['error'], 'cause' => $setup['cause'] ?? null);
-        }
-
-        // Keep an existing stricter host policy rather than widening it to the
-        // plugin ceiling. Split this from the save statement because MySQL and
-        // MariaDB do not accept the same mixed user/system-variable SET form.
-        $setup = $this->runSessionStatement(
-            $connection,
-            'SET SESSION lock_wait_timeout = CAST(LEAST(' . $savedVariable . ', '
+            $wpdb,
+            'SET ' . $savedVariable . ' = @@SESSION.lock_wait_timeout, '
+            . '@@SESSION.lock_wait_timeout = CAST(LEAST(@@SESSION.lock_wait_timeout, '
             . self::MAX_WAIT_SECONDS . ') AS UNSIGNED)'
         );
         if (!$setup['success']) {
-            $this->clearSavedVariable(array(
-                'connection' => $connection,
-                'savedVariable' => $savedVariable,
-                'description' => $description,
-            ));
-            $this->restoreLastError($wpdb, $setup['error']);
+            $this->clearSavedVariable($wpdb, $savedVariable, $description);
             $this->warnSetupFailure($description, $setup['error']);
+            // The clear above is a statement of its own: leave wpdb reporting the
+            // refused setup, which is what the caller is about to read.
+            ABJ_404_Solution_DatabaseDriverCall::setLastError($wpdb, $setup['error']);
             return array('status' => 'setup_failed', 'value' => null, 'error' => $setup['error'], 'cause' => $setup['cause'] ?? null);
         }
+        // The handle the bound was applied to. A reconnect inside the operation
+        // replaces it, and the new session never saw the bound.
+        $boundHandle = $this->handleOf($wpdb);
 
         try {
             $value = $operation();
             $operationError = $this->lastError($wpdb);
         } catch (Throwable $exception) {
-            $this->restoreSessionTimeout(array(
-                'connection' => $connection,
-                'savedVariable' => $savedVariable,
-                'description' => $description,
-            ));
+            $this->restoreSessionTimeout($wpdb, $savedVariable, $description, $boundHandle);
             throw $exception;
         }
 
-        $this->restoreSessionTimeout(array(
-            'connection' => $connection,
-            'savedVariable' => $savedVariable,
-            'description' => $description,
-        ));
+        ABJ_404_Solution_DatabaseDriverCall::preservingResult($wpdb,
+            function () use ($wpdb, $savedVariable, $description, $boundHandle): void {
+                $this->restoreSessionTimeout($wpdb, $savedVariable, $description, $boundHandle);
+            });
         return array('status' => 'completed', 'value' => $value, 'error' => $operationError, 'cause' => null);
     }
 
     /**
+     * Run one bookkeeping statement through wpdb and report its outcome.
+     *
+     * The guard reports its own failures through the logger, so core's error
+     * printer is silenced for these statements and one failure is one line.
+     *
      * @param object $wpdb
-     * @return mixed
+     * @return array{success: bool, error: string, cause?:Throwable|null}
      */
-    private function connectionOf($wpdb) {
-        // PDO-backed wpdb adapters commonly keep the live session in a private
-        // pdo field instead of exposing WordPress's mysqli-oriented dbh field.
-        foreach (array('dbh', 'pdo') as $propertyName) {
-            $property = $this->readProperty($wpdb, $propertyName);
-            if ($property['found'] && $property['value'] !== null) {
-                return $property['value'];
-            }
-        }
-        return null;
-    }
-
-    /** @param mixed $connection */
-    private function canRunSessionStatement($connection): bool {
-        if ($this->sessionStatementRunner !== null) {
-            return $connection !== null;
-        }
-        return (class_exists('mysqli', false) && $connection instanceof mysqli)
-            || $this->isMysqlPdo($connection)
-            || $connection instanceof ABJ_404_Solution_DatabaseSessionStatementConnection;
-    }
-
-    /** @param mixed $connection */
-    private function isMysqlPdo($connection): bool {
-        if (!$connection instanceof PDO) {
-            return false;
-        }
+    private function runSessionStatement($wpdb, string $sql): array {
+        $printerScope = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, true);
         try {
-            return $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
-        } catch (Throwable $exception) {
-            $this->warn(
-                'Could not identify the PDO driver before applying the database metadata-lock guard. '
-                . get_class($exception) . ': ' . $exception->getMessage()
-            );
-            return false;
+            // DAO-bypass-approved: session-variable bookkeeping that must run on the wrapped statement's own connection; queryAndGetResults() runs inside this guard and its reconnect retry would bound a different session.
+            $response = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $sql);
+        } catch (Throwable $t) {
+            return array('success' => false, 'error' => $t->getMessage(), 'cause' => $t);
+        } finally {
+            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printerScope);
         }
+        $error = $this->lastError($wpdb);
+        // wpdb::query() returns false for a refused statement and records why in last_error.
+        $success = $response !== false && $error === '';
+        if (!$success && $error === '') {
+            $error = 'The database refused the session statement.';
+        }
+        return array('success' => $success, 'error' => $error);
     }
 
     /**
-     * @param mixed $connection
-     * @return array{success: bool, error: string, cause?:Throwable|null}
+     * Restore the session's own timeout and release the saved value, unless the
+     * connection the bound was applied to has been replaced.
+     *
+     * @param object $wpdb
+     * @param mixed $boundHandle
      */
-    private function runSessionStatement($connection, string $sql): array {
-        try {
-            if ($this->sessionStatementRunner !== null) {
-                $adapterResponse = call_user_func($this->sessionStatementRunner, $connection, $sql);
-                if (is_array($adapterResponse)
-                    && isset($adapterResponse['success'], $adapterResponse['error'])
-                    && is_bool($adapterResponse['success'])
-                    && is_string($adapterResponse['error'])) {
-                    return $adapterResponse;
-                }
-                return array(
-                    'success' => false,
-                    'error' => 'The metadata-lock session adapter returned an invalid result.',
-                );
-            }
-
-            if ($connection instanceof ABJ_404_Solution_DatabaseSessionStatementConnection) {
-                return $connection->executeAbj404SessionStatement($sql);
-            }
-
-            if (class_exists('mysqli', false) && $connection instanceof mysqli) {
-                $mysqliResponse = mysqli_query($connection, $sql);
-                return array(
-                    'success' => $mysqliResponse !== false,
-                    'error' => $mysqliResponse === false ? (string)mysqli_error($connection) : '',
-                );
-            }
-
-            if ($connection instanceof PDO) {
-                $pdoResponse = $connection->exec($sql);
-                $error = $pdoResponse === false ? $connection->errorInfo() : array();
-                return array(
-                    'success' => $pdoResponse !== false,
-                    'error' => $pdoResponse === false && isset($error[2]) ? (string)$error[2] : '',
-                );
-            }
-        } catch (Throwable $t) {
-            return array(
-                'success' => false,
-                'error' => $t->getMessage(),
-                'cause' => $t,
-            );
+    private function restoreSessionTimeout($wpdb, string $savedVariable, string $description, $boundHandle): void {
+        if ($this->handleOf($wpdb) !== $boundHandle) {
+            // A reconnect discarded the bounded session together with its saved
+            // value; the replacement session runs on the host's own setting.
+            return;
         }
-
-        return array('success' => false, 'error' => 'No supported database session connection.');
-    }
-
-    /** @param array{connection: mixed, savedVariable: string, description: string} $request */
-    private function restoreSessionTimeout(array $request): void {
-        $connection = $request['connection'];
-        $savedVariable = $request['savedVariable'];
-        $description = $request['description'];
+        // Restore and release the saved value in one round trip. The server reads
+        // every right-hand side before it applies any assignment, so clearing the
+        // user variable in the same statement cannot clear it before the restore
+        // has read it (verified on MariaDB 11.8.9 and MySQL 26.10.0).
         $restore = $this->runSessionStatement(
-            $connection,
-            'SET SESSION lock_wait_timeout = ' . $savedVariable
+            $wpdb,
+            'SET @@SESSION.lock_wait_timeout = ' . $savedVariable . ', ' . $savedVariable . ' = NULL'
         );
         if (!$restore['success']) {
             $this->warn(
@@ -232,16 +157,15 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
                 . 'The connection retains the shorter safety timeout. Database error: '
                 . ($restore['error'] !== '' ? $restore['error'] : '(none reported)')
             );
+            // The combined statement failed as a whole, so the saved value may
+            // still be held; release it separately, best effort.
+            $this->clearSavedVariable($wpdb, $savedVariable, $description);
         }
-        $this->clearSavedVariable($request);
     }
 
-    /** @param array{connection: mixed, savedVariable: string, description: string} $request */
-    private function clearSavedVariable(array $request): void {
-        $connection = $request['connection'];
-        $savedVariable = $request['savedVariable'];
-        $description = $request['description'];
-        $clear = $this->runSessionStatement($connection, 'SET ' . $savedVariable . ' = NULL');
+    /** @param object $wpdb */
+    private function clearSavedVariable($wpdb, string $savedVariable, string $description): void {
+        $clear = $this->runSessionStatement($wpdb, 'SET ' . $savedVariable . ' = NULL');
         if (!$clear['success']) {
             $this->warn(
                 'Could not clear the saved metadata-lock timeout variable after ' . $description . '. '
@@ -250,82 +174,21 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
         }
     }
 
+    /**
+     * The opaque connection object wpdb currently holds. It is compared by
+     * identity only: wpdb opens a new object when it reconnects.
+     *
+     * @param object $wpdb
+     * @return mixed
+     */
+    private function handleOf($wpdb) {
+        return $wpdb->dbh ?? null;
+    }
+
     /** @param object $wpdb */
     private function lastError($wpdb): string {
-        $property = $this->readProperty($wpdb, 'last_error');
-        return $property['found'] && is_scalar($property['value'])
-            ? trim((string)$property['value'])
-            : '';
-    }
-
-    /** @param object $wpdb */
-    private function restoreLastError($wpdb, string $error): void {
-        $this->writeProperty($wpdb, 'last_error', $error);
-    }
-
-    /**
-     * @param object $object
-     * @return array{found: bool, value: mixed}
-     */
-    private function readProperty($object, string $name): array {
-        if (property_exists($object, $name)) {
-            try {
-                $property = new ReflectionProperty($object, $name);
-                if (PHP_VERSION_ID < 80100) {
-                    $property->setAccessible(true);
-                }
-                return array('found' => true, 'value' => $property->getValue($object));
-            } catch (Throwable $exception) {
-                $this->warn(
-                    'Could not read wpdb field ' . $name . ' around a guarded operation. '
-                    . get_class($exception) . ': ' . $exception->getMessage()
-                );
-                return array('found' => false, 'value' => null);
-            }
-        }
-        if (is_callable(array($object, '__get'))) {
-            try {
-                return array('found' => true, 'value' => call_user_func(array($object, '__get'), $name));
-            } catch (Throwable $exception) {
-                $this->warn(
-                    'Could not read wpdb drop-in field ' . $name . ' around a guarded operation. '
-                    . get_class($exception) . ': ' . $exception->getMessage()
-                );
-            }
-        }
-        return array('found' => false, 'value' => null);
-    }
-
-    /**
-     * @param object $object
-     * @param mixed $value
-     */
-    private function writeProperty($object, string $name, $value): void {
-        if (property_exists($object, $name)) {
-            try {
-                $property = new ReflectionProperty($object, $name);
-                if (PHP_VERSION_ID < 80100) {
-                    $property->setAccessible(true);
-                }
-                $property->setValue($object, $value);
-            } catch (Throwable $exception) {
-                $this->warn(
-                    'Could not restore wpdb field ' . $name . ' after guard setup failed. '
-                    . get_class($exception) . ': ' . $exception->getMessage()
-                );
-            }
-            return;
-        }
-        if (is_callable(array($object, '__set'))) {
-            try {
-                call_user_func(array($object, '__set'), $name, $value);
-            } catch (Throwable $exception) {
-                $this->warn(
-                    'Could not restore wpdb drop-in field ' . $name . ' after guard setup failed. '
-                    . get_class($exception) . ': ' . $exception->getMessage()
-                );
-            }
-        }
+        $error = $wpdb->last_error ?? '';
+        return is_scalar($error) ? trim((string)$error) : '';
     }
 
     private function warnSetupFailure(string $description, string $error): void {

@@ -49,19 +49,12 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
      * @return void
      */
     function handleModeToggle(): void {
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-settings-mode-toggle')) {
+        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_mode_toggle');
+        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-settings-mode-toggle', $post)) {
             return;
         }
 
-        abj_service('ajax_security_gate')->requireAdminWithNonce('abj404_mode_toggle');
-
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
-        /** @var ABJ_404_Solution_RequestInputNormalizer $requestReader */
-        $requestReader = $container->has('request_input_normalizer')
-            ? $container->get('request_input_normalizer')
-            : abj_service('request_input_normalizer');
-
-        $mode = $requestReader->getPostOrGetSanitize('mode');
+        $mode = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'mode');
 
         // Validate mode
         if ($mode !== 'simple' && $mode !== 'advanced') {
@@ -70,7 +63,7 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
         }
 
         // Set the mode
-        $result = abj_service('settings_mode_preference')->setMode($mode);
+        $result = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->setMode($mode);
 
         if ($result !== false) {
             wp_send_json_success(array(
@@ -80,7 +73,7 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
         } else {
             global $wpdb;
             $dbError = isset($wpdb->last_error) && is_string($wpdb->last_error) ? trim($wpdb->last_error) : '';
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_SettingsModeToggle::handleModeToggle: setSettingsMode("' . $mode .
                     '") returned false (option write failed or value unchanged). Returning HTTP 500 to AJAX caller.');

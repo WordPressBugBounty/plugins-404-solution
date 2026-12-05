@@ -50,6 +50,10 @@ class ABJ_404_Solution_MatchRequest {
     /**
      * Get the minimum score threshold for a specific engine, falling back to the global auto_score.
      *
+     * The global bar is owned by {@see ABJ_404_Solution_MinimumAutoRedirectScore}, which also answers
+     * the shipped default when auto_score is missing, blank or not a number, so the engines never
+     * judge a match against a different bar than the one the admin screens quote.
+     *
      * @param string $engineKey Engine-specific option key (e.g. 'auto_score_title')
      * @return float
      */
@@ -58,7 +62,6 @@ class ABJ_404_Solution_MatchRequest {
         if ($engineKey !== '' && isset($opts[$engineKey]) && $opts[$engineKey] !== '' && is_numeric($opts[$engineKey])) {
             return (float)$opts[$engineKey];
         }
-        return isset($opts['auto_score']) && is_numeric($opts['auto_score'])
-            ? (float)$opts['auto_score'] : 0.0;
+        return ABJ_404_Solution_MinimumAutoRedirectScore::asFloat($opts);
     }
 }

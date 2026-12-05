@@ -42,6 +42,7 @@ if (!defined('ABSPATH')) {
  * across helper invocations within a single request) and are functionally
  * identical to the former DatabaseCore::$tableRepairInProgress and
  * DatabaseCore::$invalidDataRetryInProgress.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_DatabaseTableRepairer {
 
@@ -51,7 +52,7 @@ class ABJ_404_Solution_DatabaseTableRepairer {
     /** @var bool Prevent recursive invalid-data retry attempts. */
     private static $invalidDataRetryInProgress = false;
 
-    /** @var callable(string, array<string,mixed>): array<string,mixed> */
+    /** @var callable(string, QueryOptions): array<string,mixed> */
     private $queryRunner;
 
     /** @var callable(): string */
@@ -70,7 +71,7 @@ class ABJ_404_Solution_DatabaseTableRepairer {
     private $logger;
 
     /**
-     * @param callable(string, array<string,mixed>): array<string,mixed> $queryRunner
+     * @param callable(string, QueryOptions): array<string,mixed> $queryRunner
      *   Runs a SQL query through the centralized error-handling pipeline and
      *   returns its result array. Bound by DatabaseCore over queryAndGetResults().
      * @param callable(array<string,mixed>&): void $resultHarvester
@@ -137,12 +138,8 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      */
     public function sanitizeTableName(string $name): ?string {
         $name = trim($name, '`');
-        if (!preg_match('/^[a-zA-Z0-9_]+$/', $name)) {
+        if (!preg_match('/^[a-zA-Z0-9_]+$/', $name) || !$this->isOwnedPluginTable($name)) {
             $this->logger->warn("sanitizeTableName: rejected invalid table name: " . substr($name, 0, 100));
-            return null;
-        }
-        if (strpos($name, 'abj404') === false) {
-            $this->logger->warn("sanitizeTableName: rejected non-plugin table name: " . $name);
             return null;
         }
         return $name;
@@ -158,41 +155,94 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      * deduplicated admin notice telling the site owner to contact their host.
      *
      * @param string $errorMessage The wpdb->last_error string.
-     * @return void
+     * @return bool True when an owned-table repair was attempted.
      */
-    public function repairTable(string $errorMessage): void {
-        $rawTableName = $this->tableNameFromRepairableError($errorMessage);
-
-        if ($rawTableName !== '') {
-            $tableToRepair = $this->sanitizeTableName($rawTableName);
-            if ($tableToRepair !== null) {
-                $query = "REPAIR TABLE `{$tableToRepair}`";
-                $result = ($this->queryRunner)($query, array('log_errors' => false));
-                $this->logger->infoMessage("Attempted to repair table " . $tableToRepair . ". Result: " .
-                        json_encode($result));
-            } else {
-                $this->logger->warn("The table " . $rawTableName . " needs to be " .
-                    "repaired with something like: repair table " . $rawTableName);
-
-                $cooldownKey = 'abj404_corrupted_temp_table_notice_until';
-                $alreadyNotified = function_exists('get_transient') ? get_transient($cooldownKey) : false;
-                if (!$alreadyNotified) {
-                    ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorMessage): void {
-                        ($this->noticeSetter)(
-                            'corrupted_temp_table',
-                            __('A database temporary table is corrupted - this is usually caused by a full or failing disk. Please contact your host. (MySQL error 1034)', '404-solution'),
-                            __('A temporary MySQL table was corrupted, usually caused by disk or hardware issues. The plugin cannot repair it. Please contact your hosting provider.', '404-solution'),
-                            $errorMessage
-                        );
-                    });
-                    if (function_exists('set_transient')) {
-                        // @cache-write-audit: opt-out - admin-notice dedup cooldown
-                        // (one notice per 24h per failure type), not a query result.
-                        set_transient($cooldownKey, 1, 86400);
-                    }
-                }
-            }
+    public function repairTable(string $errorMessage): bool {
+        $corruption = ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::corruptionTableFromError($errorMessage, $this->f);
+        if ($corruption === null) {
+            return false;
         }
+
+        if ($corruption['temporary']) {
+            $this->setCorruptionNotice('corrupted_temp_table', $corruption['table'], $errorMessage);
+            return false;
+        }
+
+        if ($this->isOwnedPluginTable($corruption['table'])) {
+            $query = "REPAIR TABLE `{$corruption['table']}`";
+            $result = ($this->queryRunner)($query, array('log_errors' => false, 'skip_repair' => true));
+            $this->logger->infoMessage("Attempted to repair table " . $corruption['table'] . ". Result: " .
+                    json_encode($result));
+            return true;
+        }
+
+        $this->setCorruptionNotice('corrupted_foreign_table', $corruption['table'], $errorMessage);
+        return false;
+    }
+
+    /** @param string $tableName @return bool */
+    private function isOwnedPluginTable(string $tableName): bool {
+        if (preg_match('/^[A-Za-z0-9_]+$/', $tableName) !== 1) {
+            return false;
+        }
+        global $wpdb;
+        $basePrefix = is_object($wpdb) && isset($wpdb->base_prefix) ? (string)$wpdb->base_prefix : '';
+        if ($basePrefix === '') {
+            return false;
+        }
+        $prefix = preg_quote($basePrefix, '/');
+        if (preg_match('/^' . $prefix . '(?:[0-9]+_)?abj404_/', $tableName) !== 1) {
+            return false;
+        }
+        return preg_match('/^' . $prefix . '(?:[0-9]+_)?abj404_lm_/', $tableName) !== 1;
+    }
+
+    /** @param string $type @param string $tableName @param string $errorMessage @return void */
+    private function setCorruptionNotice(string $type, string $tableName, string $errorMessage): void {
+        $cooldownKey = 'abj404_' . $type . '_notice_until';
+        $alreadyNotified = function_exists('get_transient') ? get_transient($cooldownKey) : false;
+        if ($alreadyNotified) {
+            return;
+        }
+        $errorCode = $this->corruptionErrorCode($errorMessage);
+        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($type, $tableName, $errorMessage, $errorCode): void {
+            if ($type === 'corrupted_temp_table') {
+                $message = sprintf(
+                    /* translators: 1: Database temporary table name, 2: MySQL error number. */
+                    __('The database temporary table %1$s is damaged. (MySQL error %2$d)', '404-solution'),
+                    esc_html($tableName),
+                    $errorCode
+                );
+                $guidance = __('Ask your host to check the database server disk for a full or failing device.', '404-solution');
+            } else {
+                $safeTableName = esc_html($tableName);
+                $message = sprintf(
+                    /* translators: 1: Database table name, 2: MySQL error number. */
+                    __('The database table %1$s is damaged. 404 Solution will not change it. (MySQL error %2$d)', '404-solution'),
+                    $safeTableName,
+                    $errorCode
+                );
+                $guidance = sprintf(
+                    /* translators: %s: Database table name. */
+                    __('Ask your host to run CHECK TABLE and REPAIR TABLE on %s, or restore it from a backup.', '404-solution'),
+                    $safeTableName
+                );
+            }
+            ($this->noticeSetter)($type, $message, $guidance, $errorMessage);
+        });
+        if (function_exists('set_transient')) {
+            // @cache-write-audit: opt-out - existing admin-notice dedup cooldown.
+            set_transient($cooldownKey, 1, 86400);
+        }
+    }
+
+    /** @param string $errorMessage @return int */
+    private function corruptionErrorCode(string $errorMessage): int {
+        if (stripos($errorMessage, 'incorrect key file') !== false
+                || stripos($errorMessage, 'index for table') !== false) {
+            return 1034;
+        }
+        return stripos($errorMessage, 'repair failed') !== false ? 1195 : 1194;
     }
 
     /**
@@ -241,34 +291,6 @@ class ABJ_404_Solution_DatabaseTableRepairer {
     }
 
     /**
-     * The table name a MyISAM corruption error names, or '' when the text is none of
-     * the recognized shapes.
-     *
-     * Each shape is a pattern plus the index of its table-name capture group:
-     * "Table '...' is marked as crashed and should be repaired",
-     * "Incorrect key file for table '...MYI'; try to repair it" (MySQL), and
-     * "Index for table '...MYI' is corrupt; try to repair it" (MariaDB).
-     *
-     * @param string $errorMessage The wpdb->last_error string.
-     * @return string
-     */
-    private function tableNameFromRepairableError(string $errorMessage): string {
-        $shapes = array(
-            array("Table '(.*\/)?(.+)' is marked as crashed and ", 2),
-            array("Incorrect key file for table '(?:.*\/)?([^'.]+?)(?:\\.MYI)?'", 1),
-            array("Index for table '(?:.*\/)?([^'.]+?)(?:\\.MYI)?' is corrupt", 1),
-        );
-        foreach ($shapes as $shape) {
-            $matches = array();
-            $this->f->regexMatch($shape[0], $errorMessage, $matches);
-            if (isset($matches[$shape[1]]) && $this->f->strlen($matches[$shape[1]]) > 0) {
-                return $matches[$shape[1]];
-            }
-        }
-        return '';
-    }
-
-    /**
      * Attempt REPAIR TABLE after MySQL errno 1034 ("Incorrect key file"), then
      * retry the original query once.
      *
@@ -287,8 +309,8 @@ class ABJ_404_Solution_DatabaseTableRepairer {
         ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         $errorMessage = is_string($result['last_error']) ? $result['last_error'] : '';
-        $this->repairTable($errorMessage);
-        if (stripos($errorMessage, 'abj404') !== false) {
+        $repairedOwnedTable = $this->repairTable($errorMessage);
+        if ($repairedOwnedTable) {
             if ($tracer === null) {
                 if (!(($this->connectionResetter)($errorMessage))) {
                     return;

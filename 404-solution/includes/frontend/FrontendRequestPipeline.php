@@ -112,9 +112,19 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         $urlSlugOnly = $userRequest->getOnlyTheSlug();
 
         $this->requestIgnoreNormalizer->initializeIgnoreValues($pathOnly, $urlSlugOnly);
+        if (ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
+            // SAFE_BAIL: the Files and Folders list or the Internal Process User Agents list names this
+            // request, exactly as process404() leaves it alone; "redirect all requests" widens which
+            // requests reach a regex rule, never which requests the admin put off limits.
+            $this->trace->add('Ignore list', 'Matched - request ignored', '');
+            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_IGNORED);
+            return;
+        }
         $requestedURL = $userRequest->getPathWithSortedQueryString();
 
-        $this->dispatcher->tryRegexRedirect($options, $requestedURL, $this->trace);
+        if (!$this->dispatcher->tryRegexRedirect($options, $requestedURL, $this->trace)) {
+            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_SERVED);
+        }
 
         if (is_admin() || !is_404()) {
             $this->logger->warn('If REDIRECT_ALL_REQUESTS is turned on then a regex redirect must be in place.');
@@ -159,20 +169,63 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             }
         }
 
-        abj_service('request_context')->process_start_time = abj_clock()->nowFloat();
+        ABJ_404_Solution_ServiceLocator::get('request_context')->process_start_time = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
         $userRequest = ABJ_404_Solution_UserRequest::getInstance();
         if ($userRequest === null) {
             // SAFE_BAIL: no user request context - cannot resolve a URL to look up.
             return;
         }
 
+        $this->answer404($userRequest, $degradedMode);
+    }
+
+    /**
+     * What a visit to the request gets, decided the way the front end's listener decides it
+     * ({@see abj404_404listener()}): the 404 walk when WordPress found nothing at the address, the regex rules
+     * alone when it found something and the "redirect all requests" setting is on, and nothing else, so the
+     * visitor gets the page WordPress found. A rule stored for an address a page answers is never reached by a
+     * visit, so a caller that asks what a visit would get must not walk it. For a visit the listener is the
+     * caller of these methods; a tool that only asks calls this, over collaborators that record instead of act.
+     *
+     * @param ABJ_404_Solution_UserRequest $userRequest The request being answered.
+     * @param bool $degradedMode See {@see answer404()}.
+     * @return void
+     */
+    function answerRequest(ABJ_404_Solution_UserRequest $userRequest, bool $degradedMode) {
+        if (is_404()) {
+            $this->answer404($userRequest, $degradedMode);
+            return;
+        }
+        if ($this->runtimeOptions->redirectsEveryRequest()) {
+            $this->processRedirectAllRequests();
+            return;
+        }
+        $this->trace->reset();
+        $this->trace->add('WordPress', 'Not a 404 - the page WordPress found is served', '');
+        ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_SERVED);
+    }
+
+    /**
+     * The visit's walk: the ordered steps that decide what a 404 request gets. Every step decides its answer
+     * and then hands it to the collaborators that act on it (the response service sends it, the hit recorder
+     * writes the log line), so a caller that builds this pipeline over collaborators that only record, as the
+     * forecast does ({@see ABJ_404_Solution_RedirectForecast}), walks the same steps in the same order without
+     * acting. The walk leaves what it found on the trace: the rule that answered, or how it ended when none did.
+     *
+     * @param ABJ_404_Solution_UserRequest $userRequest The request being answered.
+     * @param bool $degradedMode True when the database version could not be brought up to date, so only the
+     *     admin's own rules are looked up.
+     * @return void
+     */
+    function answer404(ABJ_404_Solution_UserRequest $userRequest, bool $degradedMode) {
         $pathOnly = $userRequest->getPath();
         $urlSlugOnly = $userRequest->getOnlyTheSlug();
         $this->requestIgnoreNormalizer->initializeIgnoreValues($pathOnly, $urlSlugOnly);
         $this->trace->reset();
 
-        if (abj_service('request_context')->ignore_donotprocess) {
+        if (ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
             $this->trace->add('Ignore list', 'Matched - request ignored', '');
+            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_IGNORED);
             $this->hitRecorder->record($pathOnly, '404', 'ignore_donotprocess', null, $this->trace->getSteps());
             $this->telemetry->emitBenchmarkHeadersIfEnabled();
             // SAFE_BAIL: ignore_donotprocess matched - admin opted this UA out.
@@ -193,13 +246,20 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         $autoRedirectsAreOn = !array_key_exists('auto_redirects', $options) || $options['auto_redirects'] == '1';
 
         if ($requestedURL != '') {
-            $deferredAutoRedirect = $this->existingRedirectLookup->dispatchManualOrFindDeferredAuto(
+            $existing = $this->existingRedirectLookup->dispatchManualOrFindDeferredAutoOutcome(
                 $requestedURL,
                 $requestedURLWithoutComments,
                 $options,
                 $degradedMode,
                 $this->trace
             );
+            if ($existing['answered']) {
+                // The admin's own rule for this address sent the visitor to the 404 page ("show the 404 page", or a
+                // destination that is gone). That is the answer: a regex rule or an automatic guess found after it
+                // must not redirect the visitor anyway. The rule's hit is already logged, one row for the visit.
+                return;
+            }
+            $deferredAutoRedirect = $existing['deferredAuto'];
 
             $sentTo404Page = $this->dispatcher->tryRegexRedirect($options, $requestedURL, $this->trace);
             if ($sentTo404Page) {
@@ -220,9 +280,12 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             }
 
             if ($deferredAutoRedirect !== null) {
-                $this->dispatcher->processRedirect($requestedURL, $deferredAutoRedirect, 'existing', $this->trace);
-                // A successful redirect emitter exits.  A loop refusal
-                // returns false and falls through to the normal 404 path.
+                // A successful redirect emitter exits. A loop refusal returns false and falls through to the
+                // normal 404 path. True means the row's destination turned out to be gone and the visitor was
+                // already sent to the 404 page, so nothing after this may redirect them or log the visit again.
+                if ($this->dispatcher->processRedirect($requestedURL, $deferredAutoRedirect, 'existing', $this->trace)) {
+                    return;
+                }
             }
 
             if ($autoRedirectsAreOn) {
@@ -239,9 +302,10 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         // tryNormalPostQuery() creates an AUTO redirect for a ?p=N request, so it
         // belongs to the same option as the other redirect-creating steps above.
         if ($autoRedirectsAreOn) {
-            $this->requestIgnoreNormalizer->tryNormalPostQuery($options);
+            $this->requestIgnoreNormalizer->tryNormalPostQuery($options, $this->trace);
         }
         $this->trace->add('Result', 'No redirect - showed 404 page');
+        ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_NO_RULE);
         // Recording the hit is independent of auto_redirects: the option only
         // decides whether the plugin may create redirects. Every plain 404
         // therefore reaches the Logs tab through this one call.

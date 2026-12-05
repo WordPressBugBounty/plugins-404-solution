@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -30,8 +32,15 @@ class ABJ_404_Solution_ImportFromPluginHandler implements ABJ_404_Solution_Admin
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $message = $this->parent->handleActionImportFromPlugin();
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. That call carries no verified request, so the handler takes the
+    // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        if ($post === null) {
+            return '';
+        }
+        $message = $this->parent->handleActionImportFromPlugin($post);
         return $message;
     }
 }

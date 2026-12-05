@@ -90,9 +90,12 @@ final class ABJ_404_Solution_SupportRequestButton {
             $contextAttr = ' data-context-summary="' . self::escAttr($contextSummary) . '"';
         }
         $template = self::readTemplate('supportRequestInlineLink.html');
-        $html = str_replace('{triggered_from}', self::escAttr($triggeredFrom), $template);
-        $html = str_replace('{context_summary_attr}', $contextAttr, $html);
-        $html = str_replace('{label}', self::escHtml($label), $html);
+        // One pass (KD-596): the context summary can carry request data and is not re-scanned for {label}.
+        $html = strtr($template, array(
+            '{triggered_from}' => self::escAttr($triggeredFrom),
+            '{context_summary_attr}' => $contextAttr,
+            '{label}' => self::escHtml($label),
+        ));
         return rtrim($html, "\n");
     }
 

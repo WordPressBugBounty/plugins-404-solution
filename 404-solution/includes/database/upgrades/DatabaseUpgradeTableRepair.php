@@ -20,6 +20,9 @@ require_once __DIR__ . '/../DatabaseNoticeRecoveryPolicy.php';
  */
 class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_DatabaseUpgradeComponent {
 
+    /** The spelling-cache rows an interrupted worker left without match data. */
+    const UNPOPULATED_MATCH_DATA = "(matchdata is null or matchdata = '')";
+
     /**
      * Run before runInitialCreateTables() during an upgrade.  Cleans up data
      * issues that would block the create/verify pass, then drops any table
@@ -48,6 +51,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
      * @return void
      */
 	function correctIssuesAfter() {
+	delete_post_meta_by_key('_abj404_create_redirect');
 	$this->correctMatchData();
 	$this->recoverMissingLogsHitsTable();
 
@@ -241,6 +245,11 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 		'{wp_abj404_logs_hits}',
 		$tempDdl);
 	$finalDdl = $this->upgrades()->bootstrapUpgrade()->applyPluginTableCharsetCollate($finalDdl);
+	if ($finalDdl === null) {
+		$this->logger->errorMessage("Missing " . $tableName . " was not recreated: no charset and collation "
+			. "pair exists to create it in (cause logged just above).");
+		return;
+	}
 	$finalDdl = $this->dbCore->doTableNameReplacements($finalDdl);
 
 	$this->logger->infoMessage("Recreating missing " . $tableName .
@@ -272,13 +281,32 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
      * delete if the table doesn't exist, and we don't want this maintenance
      * call to set the missing_table admin notice transient.
      *
+     * The remnants of a large site can be many, and one DELETE over all of them holds its locks until it finishes and
+     * can be killed half way by a host's statement limit (KD-510), so the delete is repeated in LIMIT-bounded batches
+     * paced by ABJ_404_Solution_BoundedWriteSweep. A pass that spends its budget is not a failure: the table is the
+     * sweep's only state (a row either still has no match data or it does not), so the next upgrade pass continues
+     * with whatever is left. A real failure is logged and ends the pass; the upgrade goes on.
+     *
      * @return void
      */
     function correctMatchData() {
-	$this->dbCore->queryAndGetResults(
-		"delete from {wp_abj404_spelling_cache} where matchdata is null or matchdata = ''",
-		array('log_errors' => false, 'skip_repair' => true)
+	$options = array('log_errors' => false, 'skip_repair' => true);
+	$found = $this->dbCore->queryAndGetResults(
+		sprintf('select id from {wp_abj404_spelling_cache} where %s limit 1', self::UNPOPULATED_MATCH_DATA),
+		$options
 	);
+	if (empty($found['rows'])) {
+		return;
+	}
+	$sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore, $options);
+	$drained = $sweep->drain(
+		"delete from {wp_abj404_spelling_cache} where " . self::UNPOPULATED_MATCH_DATA . " limit %d",
+		array(),
+		'spelling cache cleanup'
+	);
+	if ($drained['error'] !== '') {
+		$this->logger->warn('correctMatchData: ' . $drained['error']);
+	}
     }
 
 }

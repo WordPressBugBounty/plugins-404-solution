@@ -37,7 +37,8 @@ class ABJ_404_Solution_ViewQueryExplainDiagnostics {
             }
 
             $result = $this->dbCore->queryAndGetResults('EXPLAIN FORMAT=TRADITIONAL ' . $this->stripWrappersForExplain($failedQuery), array(
-                'timeout' => 5,
+                // Optional EXPLAIN only. A missing plan does not change the table response.
+                'timeout' => ABJ_404_Solution_StatementTimeout::diagnostic(5),
                 'log_errors' => false,
                 'skip_repair' => true,
             ));
@@ -88,8 +89,7 @@ class ABJ_404_Solution_ViewQueryExplainDiagnostics {
     private function stripWrappersForExplain(string $query): string {
         $q = trim($query);
         $q = preg_replace('/^\\s*\\/\\*\\+[^*]*\\*\\/\\s*/', '', $q) ?? $q;
-        $q = preg_replace('/^\\s*SET\\s+STATEMENT\\s+max_statement_time\\s*=\\s*\\d+\\s+FOR\\s+/i', '', $q) ?? $q;
-        return $q;
+        return ABJ_404_Solution_DatabaseQueryTimeoutManager::stripSetStatementWrapper($q);
     }
 
     /**

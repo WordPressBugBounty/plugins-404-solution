@@ -109,45 +109,90 @@ final class ABJ_404_Solution_RestApiResponsePresenter {
     }
 
     /**
-     * @param array<string, mixed> $redirect
+     * @param string $typed The address as it was sent.
+     * @param array{matched: bool, kind: string, ruleId: int, pattern: string, from: string, to: string, code: int, reason: string, status: int} $forecast
+     *     What a visit to the address would get ({@see ABJ_404_Solution_RedirectForecast::forUrl()}).
+     */
+    public function testForecast(string $typed, array $forecast): \WP_REST_Response {
+        if (!$forecast['matched']) {
+            $answer = array(
+                'matched' => false,
+                'url'     => $forecast['from'] !== '' ? $forecast['from'] : $typed,
+                'reason'  => $forecast['reason'],
+            );
+            if ($forecast['reason'] === 'loop') {
+                // The rule that matched and where it would have sent the visitor, so the admin can fix it.
+                $answer['redirect_id'] = $forecast['ruleId'];
+                $answer['to'] = $forecast['to'];
+            } elseif ($forecast['to'] !== '') {
+                // No rule answered, and the visitor is still sent on: to the custom 404 page the admin chose.
+                $answer['to'] = $forecast['to'];
+                $answer['code'] = $forecast['code'];
+            }
+            return new \WP_REST_Response($answer, 200);
+        }
+
+        $answer = array(
+            'matched'     => true,
+            'type'        => $forecast['kind'],
+            'redirect_id' => $forecast['ruleId'],
+            'from'        => $forecast['from'],
+            'to'          => $forecast['to'],
+            'code'        => $forecast['code'],
+        );
+        if ($forecast['kind'] === 'stored') {
+            // A stored match has always said which kind of row it is (manual or automatic); a pattern rule has not.
+            $answer['status'] = $forecast['status'];
+        }
+        return new \WP_REST_Response($answer, 200);
+    }
+
+    /**
+     * The three answers the redirect tester gave through 4.4.2. A request that runs while the plugin updates can still
+     * hold that release's RestApiReadService, which asks for them by these names after matching the address itself. Each
+     * is the current answer for the same match ({@see self::testForecast()}), so a REST client reads one response
+     * contract whichever release served the request.
+     *
+     * @param array<string, mixed> $redirect The stored redirect row the released service matched.
      */
     public function testStoredMatch(string $normalizedUrl, array $redirect): \WP_REST_Response {
-        $finalDest = isset($redirect['final_dest']) && is_string($redirect['final_dest']) ? $redirect['final_dest'] : '';
+        return $this->testForecast($normalizedUrl, $this->releasedMatchForecast('stored', $normalizedUrl, $redirect));
+    }
 
-        return new \WP_REST_Response(array(
-            'matched'     => true,
-            'type'        => 'stored',
-            'redirect_id' => intval(is_scalar($redirect['id'] ?? 0) ? ($redirect['id'] ?? 0) : 0),
-            'from'        => $normalizedUrl,
-            'to'          => $finalDest,
-            'code'        => intval(is_scalar($redirect['code'] ?? 301) ? ($redirect['code'] ?? 301) : 301),
-            'status'      => intval(is_scalar($redirect['status'] ?? 0) ? ($redirect['status'] ?? 0) : 0),
-        ), 200);
+    /**
+     * @param array<string, mixed> $redirect The regex redirect row the released service matched.
+     * @see self::testStoredMatch()
+     */
+    public function testRegexMatch(string $normalizedUrl, array $redirect): \WP_REST_Response {
+        return $this->testForecast($normalizedUrl, $this->releasedMatchForecast('regex', $normalizedUrl, $redirect));
+    }
+
+    /** @see self::testStoredMatch() */
+    public function testNoMatch(string $normalizedUrl): \WP_REST_Response {
+        return $this->testForecast($normalizedUrl, array(
+            'matched' => false, 'kind' => '', 'ruleId' => 0, 'pattern' => '', 'from' => $normalizedUrl, 'to' => '',
+            'code' => 0, 'reason' => 'no_match', 'status' => 0,
+        ));
     }
 
     /**
      * @param array<string, mixed> $redirect
+     * @return array{matched: bool, kind: string, ruleId: int, pattern: string, from: string, to: string, code: int, reason: string, status: int}
      */
-    public function testRegexMatch(string $normalizedUrl, array $redirect): \WP_REST_Response {
-        $id   = is_scalar($redirect['id'] ?? null) ? intval($redirect['id']) : 0;
-        $dest = is_scalar($redirect['final_dest'] ?? null) ? (string)$redirect['final_dest'] : '';
-        $code = is_scalar($redirect['code'] ?? null) ? intval($redirect['code']) : 301;
-
-        return new \WP_REST_Response(array(
-            'matched'     => true,
-            'type'        => 'regex',
-            'redirect_id' => $id,
-            'from'        => $normalizedUrl,
-            'to'          => $dest,
-            'code'        => $code,
-        ), 200);
-    }
-
-    public function testNoMatch(string $normalizedUrl): \WP_REST_Response {
-        return new \WP_REST_Response(array(
-            'matched' => false,
-            'url'     => $normalizedUrl,
-        ), 200);
+    private function releasedMatchForecast(string $kind, string $normalizedUrl, array $redirect): array {
+        $pattern = $redirect['url'] ?? '';
+        $dest = $redirect['final_dest'] ?? '';
+        return array(
+            'matched' => true,
+            'kind' => $kind,
+            'ruleId' => $this->scalarInt($redirect, 'id'),
+            'pattern' => is_string($pattern) ? $pattern : '',
+            'from' => $normalizedUrl,
+            'to' => is_string($dest) ? $dest : '',
+            'code' => isset($redirect['code']) && is_scalar($redirect['code']) ? intval($redirect['code']) : 301,
+            'reason' => '',
+            'status' => $this->scalarInt($redirect, 'status'),
+        );
     }
 
     public function createFailed(string $message = ''): \WP_Error {
@@ -183,6 +228,7 @@ final class ABJ_404_Solution_RestApiResponsePresenter {
         }
 
         return sprintf(
+            /* translators: %s: the repository's error code for the failed update. */
             __('Error: Unable to update redirect data. Repository result: %s', '404-solution'),
             esc_html($errorCode)
         );

@@ -48,7 +48,7 @@ class ABJ_404_Solution_AdminStatusFallbackResolver {
      * @return bool
      */
     private static function askPolicyAgain(bool $isPluginAdmin): bool {
-        $adminAccessPolicy = abj_service('admin_access_policy');
+        $adminAccessPolicy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
         if (!is_object($adminAccessPolicy) || !method_exists($adminAccessPolicy, 'isPluginAdmin')) {
             return $isPluginAdmin;
         }
@@ -59,7 +59,7 @@ class ABJ_404_Solution_AdminStatusFallbackResolver {
             // not: this runs only after something upstream already threw, so
             // swallowing it turns an admin-access outage into "the page shows
             // less" with nothing linking the two.
-            $logger = abj_service('logging');
+            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
             if (is_object($logger) && method_exists($logger, 'warnCaught')) {
                 $logger->warnCaught('Admin-status re-check threw; failing closed to non-admin.', $e);
             }

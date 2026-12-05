@@ -78,8 +78,8 @@ class ABJ_404_Solution_RedirectWriteService {
      */
     public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, array $dependencies = array()) {
         $this->dbCore = $dbCore;
-        $this->f = $dependencies['functions'] ?? abj_service('functions');
-        $this->logger = $dependencies['logging'] ?? abj_service('logging');
+        $this->f = $dependencies['functions'] ?? ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->logger = $dependencies['logging'] ?? ABJ_404_Solution_ServiceLocator::get('logging');
         $this->regexCacheStore = $dependencies['regexCacheStore'] ?? new ABJ_404_Solution_RedirectRegexCacheStore();
         $this->urlNormalization = $dependencies['urlNormalization'] ?? null;
         $this->chainWalker = $dependencies['chainWalker'] ?? null;
@@ -90,12 +90,15 @@ class ABJ_404_Solution_RedirectWriteService {
         if ($this->urlNormalization !== null) {
             return $this->urlNormalization;
         }
-        return abj_service('plugin_logic')->urlNormalization();
+        return ABJ_404_Solution_ServiceLocator::get('plugin_logic')->urlNormalization();
     }
 
-    /** @param int|string $id */
-    public function deleteRedirect($id): void {
-        $this->lifecycleService()->deleteRedirect($id);
+    /**
+     * @param int|string $id
+     * @return string Empty when the delete was confirmed, else the database's own error text.
+     */
+    public function deleteRedirect($id): string {
+        return $this->lifecycleService()->deleteRedirect($id);
     }
 
     public function setupRedirect(ABJ_404_Solution_RedirectSpec $spec): int {
@@ -141,6 +144,22 @@ class ABJ_404_Solution_RedirectWriteService {
         $status = $spec->getStatus();
         $disabled = $spec->getDisabled();
         $statusAsInt = ABJ_404_Solution_ExactInteger::read($status, PHP_INT_MIN);
+        // A rule a person writes may only carry a code the front end can serve (KD-479). Every writer (the Add
+        // form, an import, WP-CLI, the REST routes) reaches this point, so none can store one that is not.
+        $codeRefusal = ABJ_404_Solution_RedirectCodePolicy::insertRefusal($statusAsInt, $spec->getCode());
+        if ($codeRefusal !== '') {
+            $this->logger->warn('Redirect refused. ' . $codeRefusal . ' From: ' . esc_url($fromURL));
+            $this->lastWriteError = $codeRefusal;
+            return 0;
+        }
+        // The same gate holds an external destination to the shared scheme rule (KD-588): a stored
+        // javascript: or data: address is code a visitor's browser would run, so no writer may store one.
+        $schemeRefusal = ABJ_404_Solution_ExternalDestinationPolicy::storageRefusal($spec->getType(), $spec->getFinalDest());
+        if ($schemeRefusal !== '') {
+            $this->logger->warn('Redirect refused. ' . $schemeRefusal . ' From: ' . esc_url($fromURL));
+            $this->lastWriteError = $schemeRefusal;
+            return 0;
+        }
         // Regex sources are programs, so preserve the raw-input grammar
         // check before URL normalization can erase control bytes. Admission
         // below validates the same pattern again after canonicalization for
@@ -154,7 +173,7 @@ class ABJ_404_Solution_RedirectWriteService {
         if ($statusAsInt !== null) {
             $fromURL = $this->urlNormalization()->normalizeRedirectSourceForStatus($fromURL, $statusAsInt);
             if ($statusAsInt !== ABJ404_STATUS_REGEX) {
-                $fromURL = abj_service('query_string_helper')->redirectSourceKey($fromURL, $spec->getQueryMode(),
+                $fromURL = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $spec->getQueryMode(),
                     in_array($statusAsInt, array(ABJ404_STATUS_AUTO, ABJ404_STATUS_CAPTURED), true));
             }
             $spec = $spec->withFromURL($fromURL);
@@ -169,8 +188,8 @@ class ABJ_404_Solution_RedirectWriteService {
         }
         $insertId = 0;
 
-        if (!abj_service('request_context')->ignore_doprocess) {
-            $now = $spec->getTimestamp() ?? abj_clock()->now();
+        if (!ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_doprocess) {
+            $now = $spec->getTimestamp() ?? ABJ_404_Solution_ServiceLocator::clock()->now();
             $redirectsTable = $this->dbCore->doTableNameReplacements("{wp_abj404_redirects}");
             $canonicalUrl = ABJ_404_Solution_RedirectCanonicalUrl::compute($fromURL);
             $write = $this->persistAdmittedSource($spec, $policy, array(
@@ -192,7 +211,7 @@ class ABJ_404_Solution_RedirectWriteService {
             // count change at once.
             $completion = array('status-count-invalidation' => $statusAsInt === ABJ404_STATUS_CAPTURED
                 ? static function (): void { ABJ_404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCacheDebounced(); }
-                : static function (): void { abj_service('view_read_service')->invalidateStatusCountsCache(); });
+                : static function (): void { ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache(); });
             if ($insertId > 0) {
                 $completion['count-sync'] = $existingId > 0
                     ? function () use ($before, $existingId): void { $this->countsSync()->syncSince($before, 'id = %d', array($existingId)); }
@@ -265,7 +284,9 @@ class ABJ_404_Solution_RedirectWriteService {
      */
     private function sourceOwnerForInsert(ABJ_404_Solution_RedirectSpec $spec, string $source, bool $sourceMustBeAbsent): array {
         $lookup = new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, $this->f);
-        $live = $lookup->getLiveRowsForNormalizedUrl($source);
+        // A source that must be absent is a capture asking whether the PAGE has a row (so "/p" and "/p/" are one);
+        // every other write asks who owns this exact source, which is what promotion and conflicts are about.
+        $live = $sourceMustBeAbsent ? $lookup->getLiveRowsForPage($source) : $lookup->getLiveRowsForNormalizedUrl($source);
         if ($live['last_error'] !== '') { return array('id' => 0, 'error' => $live['last_error']); }
         $owner = $this->admissionPolicy()->sourceOwner($spec, $live['rows'], array('source' => $source, 'mustBeAbsent' => $sourceMustBeAbsent));
         $this->lastWriteRefusalReason = $owner['reason'] ?? '';
@@ -274,7 +295,7 @@ class ABJ_404_Solution_RedirectWriteService {
 
     /**
      * @param array<int, int|string> $types
-     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>}
+     * @return array{status: string, rows_affected: int, redirect_types: array<int, int>, error: string}
      */
     public function deleteSpecifiedRedirects(array $types, string $purgeType): array {
         return $this->lifecycleService()->trashStatuses(array('types' => $types, 'purgeType' => $purgeType));
@@ -289,6 +310,15 @@ class ABJ_404_Solution_RedirectWriteService {
                 esc_html((string)$type) . ", Dest: " . esc_html($update->getDestination()) .
                 ", ID(s): " . esc_html((string)$idForUpdate));
             return 'bad_update_request';
+        }
+        // Same rule as the insert: an edit may only leave the rule with a code the front end can serve (KD-479).
+        $codeRefusal = ABJ_404_Solution_RedirectCodePolicy::refusal($update->getCode());
+        if ($codeRefusal !== '') {
+            return $this->recordWriteFailure($codeRefusal);
+        }
+        $schemeRefusal = ABJ_404_Solution_ExternalDestinationPolicy::storageRefusal($type, $update->getDestination());
+        if ($schemeRefusal !== '') {
+            return $this->recordWriteFailure($schemeRefusal);
         }
         return $this->serializeGraphMutation(function () use ($update): string {
             return $this->editWriter()->write($update);
@@ -337,7 +367,7 @@ class ABJ_404_Solution_RedirectWriteService {
         $id = ABJ_404_Solution_ExactInteger::read($request['id'] ?? null, 1);
         if ($id === null) { return 'Invalid redirect ID for restore.'; }
         $status = $request['status'] ?? null;
-        if ($status !== null && !in_array($status, array(ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED, ABJ404_STATUS_LATER), true)) {
+        if ($status !== null && !ABJ_404_Solution_RedirectWriteAdmissionPolicy::isEvidenceStatus($status)) {
             return 'Invalid captured status for restore.';
         }
         return $this->serializeGraphMutation(function () use ($id, $status): string {

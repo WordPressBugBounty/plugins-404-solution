@@ -34,6 +34,7 @@ require_once __DIR__ . '/DatabaseQueryTimeoutException.php';
  * The recursion guard is a static property on this class (it must survive across
  * helper invocations within a single request) and is functionally identical to
  * the former DatabaseCore::$collationRecoveryInProgress.
+ * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
  */
 class ABJ_404_Solution_DatabaseCollationHelper {
 
@@ -49,7 +50,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
     /** @var bool Prevent recursive collation-repair scheduling within one request. */
     private static $collationSchedulingInProgress = false;
 
-    /** @var callable(string, array<string,mixed>): array<string,mixed> */
+    /** @var callable(string, QueryOptions): array<string,mixed> */
     private $queryRunner;
 
     /** @var callable(string, ?callable=): string */
@@ -68,7 +69,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
     private $clock;
 
     /**
-     * @param callable(string, array<string,mixed>): array<string,mixed> $queryRunner
+     * @param callable(string, QueryOptions): array<string,mixed> $queryRunner
      *   Runs a SQL query through the centralized error-handling pipeline and
      *   returns its result array. Bound by DatabaseCore over queryAndGetResults().
      * @param callable(string, ?callable=): string $ddlReader
@@ -225,7 +226,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      */
     public static function fillCharsetCollationPair(string $ddl, $rawCollation): string {
         $pair = self::charsetCollationPair($rawCollation);
-        return str_replace(array('{CHARSET}', '{COLLATION}'), array($pair['charset'], $pair['collation']), $ddl);
+        return strtr($ddl, array('{CHARSET}' => $pair['charset'], '{COLLATION}' => $pair['collation']));
     }
 
     /**
@@ -243,7 +244,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      * yield and keeps the fallback.
      *
      * @param string $tableName Fully-qualified table name (including prefix).
-     * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
@@ -310,7 +311,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      *
      * @param string $tableName  Fully-qualified table name (including prefix).
      * @param string $columnName Column name to look up.
-     * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
      * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
@@ -359,7 +360,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      *
      * @param string $expression SQL expression used opposite the target column.
      * @param array{table: string, column: string} $targetColumn Indexed target column metadata.
-     * @param (callable(): array<string,mixed>)|null $queryOptionsFactory Fresh
+     * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
      */
@@ -422,7 +423,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
 
         self::$collationSchedulingInProgress = true;
         try {
-            $scheduler = abj_cron_scheduler();
+            $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
             $scheduled = $scheduler->scheduleSingleIfMissing(
                 ABJ_404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS,
                 1

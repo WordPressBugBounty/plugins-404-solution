@@ -89,14 +89,13 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
         if (!is_object($wpdb) || !method_exists($wpdb, 'prepare') || !method_exists($wpdb, 'get_results')) {
             throw new \RuntimeException('wpdb unavailable for index metadata');
         }
-        $placeholders = implode(',', array_fill(0, count($tables), '%s'));
         $suppress = method_exists($wpdb, 'suppress_errors') ? $wpdb->suppress_errors(true) : false;
         try {
             // DAO-bypass-approved: bound plugin table names, read-only index metadata, no row data or repairs.
             $query = $wpdb->prepare('SELECT TABLE_NAME, INDEX_NAME AS Key_name, NON_UNIQUE AS Non_unique,
                 SEQ_IN_INDEX AS Seq_in_index, COLUMN_NAME AS Column_name, SUB_PART AS Sub_part
                 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME IN (' . $placeholders . ')', $tables);
+                AND TABLE_NAME IN (' . implode(',', array_fill(0, count($tables), '%s')) . ')', $tables);
             if (!is_string($query) || $query === '') {
                 throw new \RuntimeException('invalid shape: index metadata query could not be prepared');
             }
@@ -122,7 +121,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
      */
     private function compositeIndexTargets(): array {
         global $wpdb;
-        $upgrades = function_exists('abj_service_optional') ? abj_service_optional('database_upgrades') : null;
+        $upgrades = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('database_upgrades') : null;
         if (!is_object($upgrades) || !method_exists($upgrades, 'components')) {
             throw new \RuntimeException('service unavailable: database_upgrades');
         }

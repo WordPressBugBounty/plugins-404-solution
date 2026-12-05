@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -10,8 +12,7 @@ if (!defined('ABSPATH')) {
  *
  * Two responsibilities both anchored to the debug log:
  *   1. probeRecentErrorSignatures(): tail-read the plugin debug log
- *      (capped at 256 KB), parse lines matching the canonical
- *      "YYYY-MM-DD HH:MM:SS [TZ] (LEVEL): ..." shape that Logging.php emits,
+ *      (capped at 256 KB), decode the shared JSON or legacy text records,
  *      keep only [ERROR]/[WARN] entries within the last 7 days, group
  *      by coarse signature, return the top 5 by count.
  *   2. normalizeErrorSignature(): the PII-stripping transform that
@@ -94,9 +95,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      * payload); this probe captures the recurring error which is often
      * different and would never reach the email-on-first-error path.
      *
-     * Bounded cost: reads the tail 256 KB of the debug file, parses
-     * lines matching the canonical "YYYY-MM-DD HH:MM:SS [TZ] (LEVEL): ..."
-     * shape, keeps only [ERROR]/[WARN] entries within the last 7 days,
+     * Bounded cost: reads the tail 256 KB of the debug file, keeps only
+     * ERROR and WARN entries within the last 7 days,
      * groups by a coarse signature (first 200 chars after the level),
      * keeps the top 5 by count. Returns an empty array on any read
      * failure.
@@ -118,7 +118,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      */
     public function probeRecentErrorSignatures(): array {
         $out = array();
-        $log = function_exists('abj_service_optional') ? abj_service_optional('logging') : null;
+        $log = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
         if (!is_object($log) || !method_exists($log, 'getDebugFilePath')) {
             throw new \RuntimeException('logging service unavailable for recent_error_signatures probe');
         }
@@ -137,7 +137,12 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         if ($tail === '') {
             return $out;
         }
-        return $this->aggregateRecentSignatures($tail, abj_clock()->now() - 7 * 86400, $log);
+        if (!class_exists(LogEntry::class)) {
+            throw new \RuntimeException(
+                '[SHARED_LOG_DECODER_UNAVAILABLE] Restore the shared runtime from the plugin release ZIP.'
+            );
+        }
+        return $this->aggregateRecentSignatures($tail, ABJ_404_Solution_ServiceLocator::clock()->now() - 7 * 86400, $log);
     }
 
     /** @return int|null Null means an admitted filesystem probe failed. */
@@ -250,38 +255,17 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         }
         foreach ($lines as $line) {
             if (!is_string($line) || $line === '') { continue; }
-            // Match "YYYY-MM-DD HH:MM:SS [TZ] (LEVEL): tail..." per
-            // LogTimestampFormatter's actual 'Y-m-d H:i:s T' output (the
-            // trailing timezone abbreviation/offset is optional in the
-            // pattern so older or hand-edited log lines without one still
-            // match).
-            if (!preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\s+\S+)?\s+\((ERROR|WARN)\):\s*(.*)$/', $line, $m)) {
-                continue;
-            }
-            // The captured datetime is in the WP site's configured timezone
-            // (LogTimestampFormatter's contract), not PHP's default timezone,
-            // so it must be interpreted the same way here before comparing
-            // against the true-UTC $cutoff -- otherwise a non-UTC site's
-            // recent errors are silently miscounted as too old (or too new).
             try {
-                $ts = (new DateTimeImmutable($m[1], ABJ_404_Solution_SiteTimezone::resolve()))->getTimestamp();
+                $fields = ABJ_404_Solution_LegacyLogLine::signatureFields(LogEntry::fromLine($line));
             } catch (Exception $e) {
-                // The regex above validates digit *shape* (\d{4}-\d{2}-\d{2}
-                // \d{2}:\d{2}:\d{2}) but not calendar validity, so a
-                // corrupted or hand-edited log line (e.g. month 13) can still
-                // reach here. Rare, but a run of these would indicate log
-                // corruption or a LogTimestampFormatter regression, so make
-                // it visible in diagnostics instead of dropping it with zero
-                // trace. Delegated to a helper (rather than inlined here) to
-                // keep this already-complex parsing loop's branch count from
-                // growing further.
-                $this->logUnparseableTimestamp($log, $m[1], $e);
+                $this->logUnparseableTimestamp($log, $e);
                 continue;
             }
-            if ($ts < $cutoff) { continue; }
-            $msg = trim($m[3]);
-            if ($msg === '') { continue; }
-            $sig = $m[2] . ':' . substr($this->normalizeErrorSignature($msg), 0, 200);
+            if ($fields === null || $fields['timestamp'] < $cutoff || $fields['message'] === '') {
+                continue;
+            }
+            $ts = $fields['timestamp'];
+            $sig = $fields['level'] . ':' . substr($this->normalizeErrorSignature($fields['message']), 0, 200);
             if (!isset($byKey[$sig])) {
                 $byKey[$sig] = array('signature' => $sig, 'count' => 0, 'last_seen_at' => 0);
             }
@@ -317,14 +301,13 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      * @param object $log Already validated as an object with getDebugFilePath()
      *                     by the caller; debugMessage() itself is checked here
      *                     since not every logger double implements it.
-     * @param string $rawTimestamp The unparseable captured group, for context.
      * @param \Exception $e
      * @return void
      */
-    private function logUnparseableTimestamp($log, string $rawTimestamp, \Exception $e): void {
+    private function logUnparseableTimestamp($log, \Exception $e): void {
         if (method_exists($log, 'debugMessage')) {
-            $log->debugMessage('FeedbackEnvironmentExtras_DebugLogSignatures: unparseable log timestamp "' .
-                $rawTimestamp . '": ' . $e->getMessage());
+            $log->debugMessage('FeedbackEnvironmentExtras_DebugLogSignatures: unparseable log timestamp: '
+                . $e->getMessage());
         }
     }
 
@@ -339,7 +322,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      * Mirrors ABJ_404_Solution_CrashBeacon::lightRedact() (the cheap
      * capture-time version run inside the fatal handler) and is also run
      * again on an already-lightRedact'd message at report time
-     * (CrashBeaconReporter::buildSignature()), so the digit fold here must
+     * (CrashBeaconReporter::buildReportText()), so the digit fold here must
      * use the same "bytes" exemption or the capture-time fix has no effect
      * on the final reported text. See lightRedact()'s docblock: a byte
      * count is never PII and is the memory_limit/allocation-size

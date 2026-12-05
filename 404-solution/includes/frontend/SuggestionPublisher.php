@@ -26,6 +26,14 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_SuggestionPublisher {
 
+	/**
+	 * How many {@see self::whileDiscarding()} calls are open. Static, so every publisher instance (the spell
+	 * checker and the shortcode each hold their own) obeys the one scope.
+	 *
+	 * @var int
+	 */
+	private static $discardingDepth = 0;
+
 	/** @var ABJ_404_Solution_Logging */
 	private $logger;
 
@@ -34,6 +42,25 @@ class ABJ_404_Solution_SuggestionPublisher {
 	 */
 	public function __construct($logger) {
 		$this->logger = $logger;
+	}
+
+	/**
+	 * Runs $work with nothing published: a caller that asks what a visit to an address would get walks the
+	 * steps that publish the 404 page's suggestions for that address, and a page that was never rendered must
+	 * not find them waiting ({@see ABJ_404_Solution_RedirectForecast}). Opened and closed in pairs, also when
+	 * $work throws.
+	 *
+	 * @template T
+	 * @param callable(): T $work
+	 * @return T What $work returns.
+	 */
+	public static function whileDiscarding(callable $work) {
+		self::$discardingDepth++;
+		try {
+			return $work();
+		} finally {
+			self::$discardingDepth--;
+		}
 	}
 
 	/**
@@ -47,6 +74,9 @@ class ABJ_404_Solution_SuggestionPublisher {
 	 * @return void
 	 */
 	public function cacheComputedSuggestionsForShortcode(string $fullRequestedURL, array $permalinksPacket): void {
+		if (self::$discardingDepth > 0) {
+			return;
+		}
 		$normalizedURL = ABJ_404_Solution_SuggestionTransient::normalizedUrl($fullRequestedURL);
 		$transientKey = ABJ_404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($normalizedURL);
 		$claim = $this->acquireStateLock($normalizedURL);
@@ -64,7 +94,7 @@ class ABJ_404_Solution_SuggestionPublisher {
 				ABJ_404_Solution_SuggestionTransient::completeArray(
 					$normalizedURL,
 					$permalinksPacket,
-					abj_clock()->now(),
+					ABJ_404_Solution_ServiceLocator::clock()->now(),
 					''
 				),
 				ABJ_404_Solution_SuggestionTransient::COMPLETE_TTL_SECONDS
@@ -81,6 +111,26 @@ class ABJ_404_Solution_SuggestionPublisher {
 
 		$this->logger->debugMessage("Cached spell-check suggestions for shortcode: " .
 			esc_html($normalizedURL));
+	}
+
+	/**
+	 * Publish a computed packet as the 404 page's suggestions, but only when it was computed for the
+	 * scope the page shows. The page renders a published packet as it is, so a packet computed for
+	 * another scope could offer a category or tag the admin turned off there; the page then computes
+	 * its own suggestions for its own scope.
+	 *
+	 * @param string $fullRequestedURL The URL the packet answers.
+	 * @param array<int, mixed> $permalinksPacket The [permalinks, rowType] packet.
+	 * @param ABJ_404_Solution_SpellingMatchScope $computedScope The scope the packet was computed for.
+	 * @param array<string, mixed> $options The plugin options.
+	 */
+	public function publishWhenComputedForPageScope(string $fullRequestedURL, array $permalinksPacket,
+			ABJ_404_Solution_SpellingMatchScope $computedScope, array $options): void {
+		$pageScope = ABJ_404_Solution_SuggestionDisplayOptions::fromOptionsArray($options)->matchScope();
+		if (!$computedScope->equals($pageScope)) {
+			return;
+		}
+		$this->cacheComputedSuggestionsForShortcode($fullRequestedURL, $permalinksPacket);
 	}
 
 	/**
@@ -102,6 +152,9 @@ class ABJ_404_Solution_SuggestionPublisher {
 	 *              computes synchronously so the reader still gets suggestions.
 	 */
 	public function openPendingJob(string $requestedURL): bool {
+		if (self::$discardingDepth > 0) {
+			return false;
+		}
 		$normalizedURL = ABJ_404_Solution_SuggestionTransient::normalizedUrl($requestedURL);
 		$transientKey = ABJ_404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($normalizedURL);
 
@@ -129,7 +182,7 @@ class ABJ_404_Solution_SuggestionPublisher {
 					$normalizedURL,
 					wp_generate_password(32, false),
 					0,
-					abj_clock()->now()
+					ABJ_404_Solution_ServiceLocator::clock()->now()
 				),
 				ABJ_404_Solution_SuggestionTransient::PENDING_TTL_SECONDS
 			);
@@ -160,14 +213,14 @@ class ABJ_404_Solution_SuggestionPublisher {
 	/** @return array{key: string, owner: string}|null */
 	private function acquireStateLock(string $normalizedURL): ?array {
 		$key = ABJ_404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($normalizedURL);
-		$owner = abj_service('sync_utils')
+		$owner = ABJ_404_Solution_ServiceLocator::get('sync_utils')
 			->synchronizerAcquireLockTry($key);
 		return $owner === '' ? null : array('key' => $key, 'owner' => $owner);
 	}
 
 	/** @param array{key: string, owner: string} $claim */
 	private function releaseStateLock(array $claim): void {
-		abj_service('sync_utils')
+		ABJ_404_Solution_ServiceLocator::get('sync_utils')
 			->synchronizerReleaseLock($claim['owner'], $claim['key']);
 	}
 }

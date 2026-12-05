@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -8,6 +10,10 @@ if (!defined('ABSPATH')) {
  * Handles action 'clearSpellingCache': truncates the spelling cache table via
  * the content repository so the next suggestion request rebuilds it from
  * scratch (used after large content changes or troubleshooting bad matches).
+ * Reports success only when the table was emptied; otherwise it reports the
+ * database's own reason, because the administrator presses this button to
+ * get rid of bad matches and "cleared" over a cache that still holds them
+ * sends the search for the cause in the wrong place.
  */
 class ABJ_404_Solution_ClearSpellingCacheHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
 
@@ -30,8 +36,17 @@ class ABJ_404_Solution_ClearSpellingCacheHandler implements ABJ_404_Solution_Adm
         return true;
     }
 
-    public function handle(string $action, string &$sub): string {
-        $this->parent->getContentRepo()->deleteSpellingCache();
+    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
+    // with the two arguments that release passed. This handler does not read it. Delete with 4.4.2 update support.
+    public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
+        $error = $this->parent->getContentRepo()->deleteSpellingCache();
+        if ($error !== '') {
+            return sprintf(
+                /* translators: %s: the database's own error text. */
+                __('Error: The spelling cache could not be cleared (%s).', '404-solution'),
+                esc_html($error)
+            );
+        }
         return __('Spelling cache cleared successfully.', '404-solution');
     }
 }

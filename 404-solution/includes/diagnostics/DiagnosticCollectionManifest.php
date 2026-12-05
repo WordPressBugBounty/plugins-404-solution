@@ -1,5 +1,7 @@
 <?php
 
+use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -109,13 +111,13 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
      * @return array<string, mixed>
      */
     private static function collector(): array {
-        $hostname = ABJ_404_Solution_PhpRuntimeCapabilityAdapter::hostname();
+        $hostname = PhpRuntime::hostname();
         return array(
             'hostname' => $hostname !== null ? $hostname : '',
-            'pid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processId(),
-            'process_token' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::processToken(),
+            'pid' => PhpRuntime::processId(),
+            'process_token' => ABJ_404_Solution_ProcessIdentity::processToken(),
             'sapi' => PHP_SAPI,
-            'euid' => ABJ_404_Solution_PhpRuntimeCapabilityAdapter::effectiveUserId(),
+            'euid' => PhpRuntime::effectiveUserId(),
         );
     }
 

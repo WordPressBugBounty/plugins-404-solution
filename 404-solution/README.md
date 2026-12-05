@@ -208,6 +208,42 @@ Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools 
 
 ## Changelog ##
 
+## Version 4.4.3 (December 3, 2026) ##
+
+**Bug Fixes**
+
+* Fixed unchecking "Collect incoming 404 URLs" not stopping the recording of 404 URLs on sites that use a custom 404 page or the plugin's suggestions page.
+* Fixed settings that were saved but not obeyed: the "Files and Folders Ignore" list did not apply in the site root, to its default entries, or when set outside the settings form, "Do Not Log" user agents were still logged, and ignored folders and internal user agents were still redirected by pattern rules when the plugin is set to redirect all requests.
+* Fixed the simple settings form erasing the excluded pages and the dark mode choice, apostrophes and backslashes being altered in saved settings, and a refused save still changing the digest schedule.
+* Fixed changes to excluded pages, post types and taxonomies not refreshing the cached suggestions, and a missing minimum score for automatic redirects being treated as 0 instead of the default of 90.
+* Fixed a redirect saved with capital letters only working in that exact spelling, including on case-sensitive databases. Fixed /page and /page/ being treated as different addresses when capturing, importing, and adding redirects through the REST API or WP-CLI.
+* Fixed pattern redirects ignoring their Active From and Until dates and conditions and adding the query string twice. Fixed a destination with its own query string or #fragment being broken by the visitor's query string, and a comment page number being glued onto a destination without a trailing slash.
+* Prevented unsupported redirect codes such as 999 from being saved, kept a trashed redirect in the trash when it is edited, and fixed deleted redirects leaving conditions behind that a new redirect could inherit.
+* Fixed one visit to a missing URL writing two rows to the Logs page, and doubling its hits, when a custom 404 page, the homepage or the suggestions page was set.
+* Fixed CSV import skipping a URL that was only a recorded 404, and reporting the wrong number of overwritten redirects.
+* Fixed "Default 404 Page" rules, and 410 and 451 rules made with WP-CLI, not taking effect.
+* Fixed the suggestions on the 404 page and the automatic redirect disagreeing about categories and tags, and similar pages being missed on large sites because only a sample of the page index was scored.
+* Fixed a path segment, a junk-URL pattern or an administrator login that is exactly 0 being dropped as empty, and bot and spam cleanup skipping stale captured URLs when its pattern list was empty.
+* Fixed Clear Spelling Cache and wp abj404 flush-cache saying they succeeded when the database refused, and a failed table repair hiding the database's own error. Fixed a crashed plugin table not being repaired when the error first showed in a background read, and a database repair retrying forever on sites with two user logins that differ only in letter case.
+* Fixed Empty Trash, the Tools purge and wp abj404 purge captured being cut off by host statement time limits on large sites. They now work in batches, report progress, and keep the Captured count correct.
+* Fixed the redirect tester (the REST test route and wp abj404 test) answering differently from a real visit. It now follows the same steps a visit does, including the ignore list, the canonical redirect, automatic redirects, WordPress's own guess, the 404 page and a redirect refused as a loop, it works when no Host header is sent, and it changes nothing on the site.
+* Fixed a Search Console domain property (sc-domain:) being blanked when saved.
+* Fixed the deactivation survey's technical details box being ticked by default, and the site address reaching the report server when diagnostics were declined.
+* Fixed uninstalling the plugin deleting data that still belongs to older Link Rot Repair installs or to a second installed copy of 404 Solution.
+* Prevented the plugin from slowing WordPress's own list screens with background checks and permission checks.
+* Fixed small admin problems: a parser error or empty response when the data contained invalid UTF-8, the captured-404 count badge appearing on core Settings instead of the plugin's own menu entry, the Statistics page staying on "Loading" the first time it was opened after an update, and untranslated step labels on the Logs page along with the French word for "Captured".
+* Fixed problems on unusual hosts: lock checks reading from a replica with HyperDB or LudicrousDB, settings and version writes being refused on hosts that add a trace comment to SQL, and PHP warnings where functions such as getenv are disabled.
+
+**Improvements**
+
+* Made 404 responses faster on large sites.
+* On large sites, upgrade steps and daily maintenance now work in small batches that shrink after a slow database statement, rebuilding the hit totals is no longer cut off after four seconds, and converting tables no longer happens while the upgrade page loads.
+* The Statistics page has a new layout with ring charts, and the Trend chart marks the day under the pointer.
+* Files the plugin writes now go only to its own protected folder inside the uploads folder.
+* Added compatibility with PHP 8.6.
+* Clarified the help text for "Create redirect when a page is trashed or deleted", and renamed one settings heading to "Do Not Capture".
+* Slug changes now follow the global redirect setting. Post exclusions are still available in the block and Classic editors.
+
 ## Version 4.4.2 (November 19, 2026) ##
 
 **Bug Fixes**
@@ -578,7 +614,7 @@ Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools 
 * Fixed the health bar "unavailable" indicator rendering as a transparent dot during rollup rebuild — it now displays as a muted gray dot to communicate the transient state.
 * Fixed every frontend 404 falling through to the theme 404 page on installs where the database upgrade could not complete (corrupted DDL files, opcache divergence, restrictive shared hosting). The redirect lookup now falls back to a schema-tolerant query against the existing redirects table, so manual redirects keep firing while the upgrade is stuck. Trade-off: scheduled redirects briefly stop honoring their start/end windows during the degraded window.
 * Fixed asynchronous page suggestions failing to surface for long or low-overlap 404 URLs. The async worker now prioritizes recall over worst-case latency, since it already runs out-of-band and is rate-limited.
-* Fixed admin tables remaining stuck on "Loading…" indefinitely when the AJAX request to fetch table data hangs (for example, while the plugin is recreating a missing database table on the slow path). The AJAX call now has a 15-second client-side timeout, the retry/fallback path replaces the loading rows with a clear error message instead of just stripping the placeholder attribute, and AJAX errors render a non-blocking admin notice instead of a native browser `alert()` dialog.
+* Fixed admin tables remaining stuck on "Loading..." indefinitely when the AJAX request to fetch table data hangs (for example, while the plugin is recreating a missing database table on the slow path). The AJAX call now has a 15-second client-side timeout, the retry/fallback path replaces the loading rows with a clear error message instead of just stripping the placeholder attribute, and AJAX errors render a non-blocking admin notice instead of a native browser `alert()` dialog.
 
 **Improvements**
 

@@ -21,12 +21,12 @@ class ABJ_404_Solution_LoggingCapabilityDiagnostics {
      * @return string
      */
     public function format(string $msg): string {
-        $f = abj_service('functions');
+        $f = ABJ_404_Solution_ServiceLocator::get('functions');
         $user = wp_get_current_user();
         $usercaps = $f->str_replace(',"', ', "', wp_kses_post((string)json_encode($user->get_role_caps())));
 
         $userIsPluginAdminStr = "false";
-        if (abj_service('admin_access_policy')->isPluginAdmin()) {
+        if (ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             $userIsPluginAdminStr = "true";
         }
 

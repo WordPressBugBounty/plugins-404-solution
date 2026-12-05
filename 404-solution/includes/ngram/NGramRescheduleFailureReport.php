@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
  *
  * Split out of the batch runner because it is the piece that reaches for
  * infrastructure the orchestrator has no other reason to touch: the global
- * $wpdb, the database error classifier, and the multisite/blog context. Keeping
+ * the database error classifier and the multisite/blog context. Keeping
  * that in the batch loop mixed evidence-gathering into rebuild orchestration
  * and was most of what pushed that file past its size limit.
  */
@@ -98,10 +98,8 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
             return;
         }
 
-        global $wpdb;
-
+        $dbError = ABJ_404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
         $alreadyScheduled = $this->cronScheduler->nextScheduled($hookName, $args);
-        $dbError = (is_object($wpdb) && !empty($wpdb->last_error)) ? (string)$wpdb->last_error : 'none';
 
         $errorMsg = sprintf(
             "Failed to schedule next N-gram rebuild batch at offset %d. Hook: %s, Schedule time: %d "
@@ -117,15 +115,15 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
             $alreadyScheduled
                 ? ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
                 : 'no',
-            $dbError,
+            $dbError ?? 'none',
             $this->progress->rawInitializedValue(),
             $progressPercent,
             is_multisite() ? 'yes' : 'no',
             get_current_blog_id()
         );
 
-        if (is_object($wpdb) && !empty($wpdb->last_error)) {
-            $this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError((string)$wpdb->last_error);
+        if ($dbError !== null) {
+            $this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($dbError);
         }
 
         $this->logger->errorMessage($errorMsg);

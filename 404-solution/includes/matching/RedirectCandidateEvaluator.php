@@ -6,7 +6,8 @@ if (!defined('ABSPATH')) {
 
 /**
  * Decides whether an already-fetched redirect row is actionable. Three checks:
- *   1. Row well-formed (id != 0, final_dest != 0 unless type=HOME).
+ *   1. Row well-formed (id != 0, final_dest != 0 unless the type has no destination: HOME, or the
+ *      admin's own "show the 404 page" rule).
  *   2. Destination not dead -- a bounded on-demand check asks the
  *      redirect_dead_destination_checker whether THIS redirect's destination
  *      shows recent failed hits in the logs_hits rollup.
@@ -18,14 +19,20 @@ if (!defined('ABSPATH')) {
  */
 class ABJ_404_Solution_RedirectCandidateEvaluator {
 
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
+    /** @var ABJ_404_Solution_RedirectDeadDestinationChecker|null */
+    private $deadDestinationChecker;
+
     /**
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepository
+     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ_404_Solution_RedirectDeadDestinationChecker|null $deadDestinationChecker The checker to ask;
+     *     null asks the site's own ('redirect_dead_destination_checker').
      */
-    function __construct($redirectsRepository) {
+    function __construct($redirectsRepository, $deadDestinationChecker = null) {
         $this->redirectsRepository = $redirectsRepository;
+        $this->deadDestinationChecker = $deadDestinationChecker;
     }
 
     /**
@@ -44,30 +51,50 @@ class ABJ_404_Solution_RedirectCandidateEvaluator {
         }
 
         $typeHomeInt = (int)ABJ404_TYPE_HOME;
+        $typeShow404Int = (int)ABJ404_TYPE_404_DISPLAYED;
         $redirectType = isset($redirect['type']) && is_scalar($redirect['type']) ? (int)$redirect['type'] : 0;
 
-        if ($redirect['id'] == '0' || ($redirect['final_dest'] == '0' && $redirectType !== $typeHomeInt)) {
+        // A "show the 404 page" rule has no destination by design (final_dest is 0), and neither has a 410 or 451
+        // rule made from the command line, which is stored the same way. Dropping them here would hand the visitor
+        // to the automatic guesses the rule exists to stop.
+        $hasNoDestinationByDesign = $redirectType === $typeHomeInt || $redirectType === $typeShow404Int;
+        if ($redirect['id'] == '0' || ($redirect['final_dest'] == '0' && !$hasNoDestinationByDesign)) {
             if ($labelSuffix === '') {
                 $trace->add('Redirect lookup', 'No matching redirect');
             }
             return null;
         }
 
-        $trace->add('Redirect lookup' . $labelSuffix, 'Found existing redirect',
-            'rule #' . (is_scalar($redirect['id']) ? (string)$redirect['id'] : '?'));
+        return $this->isActionable($redirect, $labelSuffix, $trace) ? $redirect : null;
+    }
 
-        $redirectIdForCheck = is_scalar($redirect['id']) ? (int) $redirect['id'] : 0;
-        $deadIds = abj_service('redirect_dead_destination_checker')->findDeadDestinationIds(array($redirectIdForCheck));
+    /**
+     * Whether a redirect row that already matched the request may be served: its destination is
+     * not dead and its per-row conditions (time of day, country, user agent, referrer, IP range)
+     * pass for THIS visitor. The one owner of both checks, for a row found by exact lookup and for a
+     * regex rule whose pattern matched.
+     *
+     * @param array<string, mixed> $redirect A redirects table row.
+     * @param string $labelSuffix Appended to trace step labels; only suffixes the trace-label translator knows may be used.
+     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @return bool
+     */
+    function isActionable(array $redirect, string $labelSuffix, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+        $trace->add('Redirect lookup' . $labelSuffix, 'Found existing redirect',
+            'rule #' . (is_scalar($redirect['id'] ?? null) ? (string)$redirect['id'] : '?'));
+
+        $redirectId = is_scalar($redirect['id'] ?? null) ? (int) $redirect['id'] : 0;
+        $checker = $this->deadDestinationChecker ?? ABJ_404_Solution_ServiceLocator::get('redirect_dead_destination_checker');
+        $deadIds = $checker->findDeadDestinationIds(array($redirectId));
         if (!empty($deadIds)) {
             $trace->add('Health check' . $labelSuffix, 'Destination unreachable - skipped');
-            return null;
+            return false;
         }
 
         $condEvaluator = new ABJ_404_Solution_RedirectConditionEvaluator($this->redirectsRepository);
-        $redirectIdForCond = is_scalar($redirect['id']) ? (int)$redirect['id'] : 0;
-        if ($condEvaluator->shouldApplyRedirect($redirectIdForCond)) {
+        if ($condEvaluator->shouldApplyRedirect($redirectId)) {
             $trace->add('Conditions' . $labelSuffix, 'All conditions met');
-            return $redirect;
+            return true;
         }
 
         $condTrace = $condEvaluator->getLastEvaluationTrace();
@@ -76,7 +103,7 @@ class ABJ_404_Solution_RedirectCandidateEvaluator {
             return $label . ': ' . ($c['result'] ? 'passed' : 'failed');
         }, $condTrace));
         $trace->add('Conditions' . $labelSuffix, 'Blocked by conditions', $condDetail);
-        return null;
+        return false;
     }
 
     /**

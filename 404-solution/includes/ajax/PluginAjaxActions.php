@@ -93,11 +93,20 @@ final class ABJ_404_Solution_PluginAjaxActions {
         'abj404_privacy_delete',
         'abj404_support_request',
         'abj404_support_request_preview',
-        // ABJ_404_Solution_UninstallModal
-        'abj404_save_uninstall_prefs',
+        // The shared deactivation survey (runtime-config.php, "survey" section)
+        self::SURVEY_ACTION,
         // ABJ_404_Solution_SetupWizard
         'abj404_dismiss_setup_wizard',
     );
+
+    /** The deactivation dialog's action: runtime-config.php names it, the shared survey job registers its hook. */
+    const SURVEY_ACTION = 'abj404_save_uninstall_prefs';
+
+    /**
+     * Owned actions whose `wp_ajax_` hook a shared job registers, so no plugin code
+     * names it. They are listed in ACTIONS for failure severity like any other.
+     */
+    const SHARED_JOB_ACTIONS = array(self::SURVEY_ACTION);
 
     /** Owned actions also registered for logged-out visitors (`wp_ajax_nopriv_*`). */
     const NOPRIV_ACTIONS = array(
@@ -123,7 +132,7 @@ final class ABJ_404_Solution_PluginAjaxActions {
      */
     public static function hook(string $action): string {
         if (!self::isOwned($action)) {
-            throw new ABJ_404_Solution_UnlistedAjaxActionException($action,
+            throw new ABJ_404_Solution_UnlistedAjaxActionException(esc_html($action),
                 'add it to ABJ_404_Solution_PluginAjaxActions::ACTIONS so its failures are reported as the plugin\'s own');
         }
         return 'wp_ajax_' . $action;
@@ -137,7 +146,7 @@ final class ABJ_404_Solution_PluginAjaxActions {
      */
     public static function noprivHook(string $action): string {
         if (!self::isOwned($action) || !in_array($action, self::NOPRIV_ACTIONS, true)) {
-            throw new ABJ_404_Solution_UnlistedAjaxActionException($action,
+            throw new ABJ_404_Solution_UnlistedAjaxActionException(esc_html($action),
                 'add it to ABJ_404_Solution_PluginAjaxActions::NOPRIV_ACTIONS (and ACTIONS) before registering it for visitors');
         }
         return 'wp_ajax_nopriv_' . $action;

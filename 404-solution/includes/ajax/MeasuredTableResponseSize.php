@@ -108,9 +108,9 @@ final class ABJ_404_Solution_MeasuredTableResponseSize {
             return self::noSize(self::SOURCE_SUBPAGE_UNSUPPORTED);
         }
         try {
-            $view = function_exists('abj_service_optional') ? abj_service_optional('view') : null;
-            $viewReadService = function_exists('abj_service_optional')
-                ? abj_service_optional('view_read_service') : null;
+            $view = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('view') : null;
+            $viewReadService = class_exists('ABJ_404_Solution_ServiceLocator')
+                ? ABJ_404_Solution_ServiceLocator::optional('view_read_service') : null;
             if (!is_object($view) || !is_object($viewReadService)) {
                 return self::noSize(self::SOURCE_SERVICES_UNAVAILABLE);
             }

@@ -40,20 +40,22 @@ class ABJ_404_Solution_UrlEncoder {
         if ($adapter instanceof ABJ_404_Solution_MbStringAdapter) {
             $this->mbAdapter = $adapter;
             if (!($regexHelper instanceof ABJ_404_Solution_RegexHelper)) {
-                throw new InvalidArgumentException(
+                $failure = new InvalidArgumentException(
                     'ABJ_404_Solution_UrlEncoder requires a RegexHelper when constructed with an MbStringAdapter; got '
                     . (is_object($regexHelper) ? get_class($regexHelper) : gettype($regexHelper))
                 );
+                throw $failure;
             }
             $this->regexHelper = $regexHelper;
         } else if ($adapter instanceof ABJ_404_Solution_Functions) {
             $this->mbAdapter   = $adapter->getMbStringAdapter();
             $this->regexHelper = $adapter->getRegexHelper();
         } else {
-            throw new InvalidArgumentException(
+            $failure = new InvalidArgumentException(
                 'ABJ_404_Solution_UrlEncoder requires an MbStringAdapter or Functions instance; got '
                 . (is_object($adapter) ? get_class($adapter) : gettype($adapter))
             );
+            throw $failure;
         }
     }
 
@@ -152,7 +154,7 @@ class ABJ_404_Solution_UrlEncoder {
      * @return string The normalized URL (query string stripped, esc_url_raw applied)
      */
     public function normalizeURLForCacheKey($url) {
-        $url = abj_service('sanitizer')->normalizeUrlString($url);
+        $url = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
         // Strip query string (everything after '?')
         $normalized = $this->regexHelper->regexReplace('\?.*', '', $url) ?? $url;
         // Apply esc_url_raw for security and consistency (esc_url would turn "&" into "&#038;")
