@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded duplicate redirect scanning and deletion for maintenance continuations.
  *
@@ -12,40 +17,40 @@ if (!defined('ABSPATH')) {
  * deliberate and keeps a committed delete safe before checkpoint persistence.
  *
  * Discovery of which URLs have duplicates is read-only and lives in
- * ABJ_404_Solution_RedirectDuplicateCandidateScanner; this class owns the slice protocol (limits, cursor, result)
+ * ABJ404_Solution_RedirectDuplicateCandidateScanner; this class owns the slice protocol (limits, cursor, result)
  * and everything that writes: survivor choice and deletion.
  *
- * @phpstan-import-type DuplicateScan from ABJ_404_Solution_RedirectDuplicateCandidateScanner
- * @phpstan-import-type DuplicateCandidate from ABJ_404_Solution_RedirectDuplicateCandidateScanner
- * @phpstan-type DuplicateLimits array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
+ * @phpstan-import-type DuplicateScan from ABJ404_Solution_RedirectDuplicateCandidateScanner
+ * @phpstan-import-type DuplicateCandidate from ABJ404_Solution_RedirectDuplicateCandidateScanner
+ * @phpstan-type DuplicateLimits array{batch_size:int,max_batches:int,timeout:ABJ404_Solution_StatementTimeout|null}
  */
 // allow-no-test-found: public daily-cron duplicate convergence and replay coverage lives in tests/MaintenanceContinuationDuplicateCleanupIntegrationTest.php.
-class ABJ_404_Solution_RedirectDuplicatesRepository {
+class ABJ404_Solution_RedirectDuplicatesRepository {
 
-    /** @var ABJ_404_Solution_CleanupQuerySession */
+    /** @var ABJ404_Solution_CleanupQuerySession */
     private $querySession;
 
-    /** @var ABJ_404_Solution_RedirectDuplicateCandidateScanner Finds the next URLs that exist more than once. */
+    /** @var ABJ404_Solution_RedirectDuplicateCandidateScanner Finds the next URLs that exist more than once. */
     private $scanner;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface|null Owns the sweep that removes deleted redirects' conditions; null until a deletion needs it. */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface|null Owns the sweep that removes deleted redirects' conditions; null until a deletion needs it. */
     private $redirectsRepo;
 
     /** @var bool DELETE execution/result failure requires conservative invalidation. */
     private $destructiveUncertain = false;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo This slot did not exist through 4.4.2, and a
+     * @param ABJ404_Solution_RedirectsRepositoryInterface|null $redirectsRepo This slot did not exist through 4.4.2, and a
      *     request that runs while the plugin updates can still hold that release's RedirectsCleanupRepository, which
      *     builds this with the query session alone. Without it the repository is the one the service container holds,
      *     looked up when a deletion needs it (the one the current caller passes).
      */
     public function __construct(
-        ABJ_404_Solution_CleanupQuerySession $querySession,
-        ?ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo = null
+        ABJ404_Solution_CleanupQuerySession $querySession,
+        ?ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo = null
     ) {
         $this->querySession = $querySession;
-        $this->scanner = new ABJ_404_Solution_RedirectDuplicateCandidateScanner($querySession);
+        $this->scanner = new ABJ404_Solution_RedirectDuplicateCandidateScanner($querySession);
         $this->redirectsRepo = $redirectsRepo;
     }
 
@@ -168,12 +173,12 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
         $candidateAfter = $scan['after_id'];
         foreach ($candidates as $candidate) {
             $cursorBeforeCandidate = $candidateAfter;
-            $survivorId = null;
             $affected = null;
             $lockFailure = $this->querySession->withRedirectGraphOwnership(
-                function (string $ownershipPredicate) use ($candidate, $limits, &$survivorId, &$affected): void {
+                function (string $ownershipPredicate) use ($candidate, $limits, &$affected): void {
                     $survivorId = $this->survivorId($candidate['url']);
                     if ($survivorId === null) {
+                        $affected = 0;
                         return;
                     }
                     $affected = $this->deleteExtras(array(
@@ -228,7 +233,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
         );
     }
 
-    /** @return int|null */
+    /** @return int|null Null for a confirmed empty group or a recorded read failure. */
     private function survivorId(string $url): ?int {
         // allow-unbounded-select: the statement ends with "LIMIT 1" (the LIMIT lands in a separate concatenated string than SELECT/FROM)
         $result = $this->querySession->query(
@@ -245,8 +250,12 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             return null;
         }
         $rows = $result['rows'] ?? null;
+        // A cleanup can remove the whole group before this slice takes ownership.
+        if ($rows === []) {
+            return null;
+        }
         $row = is_array($rows) ? ($rows[0] ?? null) : null;
-        $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+        $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
         if ($id === null) {
             $this->querySession->noteFailure('duplicate survivor lookup omitted a valid id');
             return null;
@@ -266,7 +275,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
         // The statement may commit before reconnect/result harvesting fails;
         // queue before execution so an uncertain write cannot leave stale page
         // cache state behind.
-        ABJ_404_Solution_RedirectPageCachePurge::queueUrls(array($url));
+        ABJ404_Solution_RedirectPageCachePurge::queueUrls(array($url));
         $result = $this->querySession->query(
             'DELETE FROM {wp_abj404_redirects} WHERE url = %s AND id <> %d AND ('
                 . $ownershipPredicate . ') LIMIT %d',
@@ -277,7 +286,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             $this->destructiveUncertain = true;
             return null;
         }
-        $affected = ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
+        $affected = ABJ404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
         if ($affected === null) {
             $this->destructiveUncertain = true;
             $this->querySession->noteFailure('duplicate extras deletion omitted a valid affected count');
@@ -325,7 +334,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             // Conditions leave with their redirects. A failed sweep is recorded as this slice's failure (the
             // deletion itself committed); the next deletion's sweep removes what it missed.
             if ($this->redirectsRepo === null) {
-                $this->redirectsRepo = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+                $this->redirectsRepo = ABJ404_Solution_ServiceLocator::get('redirects_repository');
             }
             // KD-567: a request that booted on 4.4.2 can hold that release's repository, which has no sweep; the next
             // deletion's sweep removes what this one skips. Delete with 4.4.2 update support.
@@ -334,7 +343,7 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             if ($sweepError !== '') {
                 $this->querySession->noteFailure('orphaned redirect conditions cleanup: ' . $sweepError);
             }
-            ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
+            ABJ404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
         }
         return array(
             'removed' => $removed,
@@ -343,4 +352,8 @@ class ABJ_404_Solution_RedirectDuplicatesRepository {
             'failure' => $failure,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDuplicatesRepository::class);
 }

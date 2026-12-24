@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 /**
  * Turns a sensitive value into a stable, partially-revealing placeholder.
@@ -20,9 +20,9 @@ namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
  *
  * Pure value shaping: no patterns, no I/O, no state. Deciding WHICH runs of
  * text are sensitive belongs to PiiRedactor; this class only
- * decides what a sensitive value looks like once found. It is the adaptive
- * counterpart of the original 404 Solution IP pseudonym, which does the
- * same job for a network address.
+ * decides what a sensitive value looks like once found. A network address is
+ * the exception to the partially-revealing shape: maskIp() replaces it whole
+ * with a keyed token, because any readable part of an address is recoverable.
  */
 final class SensitiveValueMask {
 
@@ -99,34 +99,50 @@ final class SensitiveValueMask {
         return $masked . '-' . self::correlationHash($text);
     }
 
-    /** Preserve the source plugin's visible network prefix and legacy host pseudonym. */
+    /** Shortest AUTH_SALT treated as a secret; WordPress generates 64 characters. */
+    private const MIN_IP_KEY_LENGTH = 32;
+
+    /** The placeholder WordPress ships in wp-config-sample.php, public and so no key at all. */
+    private const PUBLISHED_SALT_PLACEHOLDER = 'put your unique phrase here';
+
+    /**
+     * Mask a network address so nothing of it can be read or recovered.
+     *
+     * The whole address is replaced. An address has at most 2^32 (IPv4) values,
+     * so any readable part, or any hash of a part that is not keyed with a
+     * secret, is recovered by trying every candidate: the earlier scheme kept
+     * three octets and md5 of the fourth, which gave the address back after 256
+     * hashes. The token is a truncated HMAC-SHA256 keyed by AUTH_SALT, which
+     * stays on the site and is never in a sent report, so two lines about the
+     * same visitor still correlate within one report. Without a usable key the
+     * token is fixed ('ip-redacted'): losing correlation is the only safe
+     * outcome when the key is missing.
+     *
+     * @param string $ip
+     * @return string
+     */
     public static function maskIp(string $ip): string {
-        $separator = strpos($ip, ':') === false ? '.' : ':';
-        $parts = explode($separator, $ip);
-        $kept = $separator === '.' ? count($parts) - 1 : min(count($parts) - 1, 3);
-        return implode($separator, array_slice($parts, 0, $kept))
-            . $separator . self::legacyIpHashPrefix($parts[$kept]);
+        $key = defined('AUTH_SALT') ? constant('AUTH_SALT') : '';
+        return self::maskIpWithKey($ip, is_string($key) ? $key : '');
     }
 
-    /** Keep the same pseudonym as older log rows for distinct visitor counts. */
-    private static function legacyIpHashPrefix(string $value): string {
-        $digest = md5($value);
-        $number = 0;
-        foreach (str_split($digest) as $digit) {
-            // PHP promotes to float at integer overflow, as base_convert did.
-            $number = $number * 16 + hexdec($digit);
+    /**
+     * maskIp() with the key supplied, so the keyed path is testable without a
+     * process-wide constant. A key that is empty, shorter than a real salt, or
+     * WordPress's published placeholder gives the fixed token.
+     *
+     * @param string $ip
+     * @param string $key
+     * @return string
+     */
+    public static function maskIpWithKey(string $ip, string $key): string {
+        if (strlen($key) < self::MIN_IP_KEY_LENGTH || stripos($key, self::PUBLISHED_SALT_PLACEHOLDER) !== false) {
+            return 'ip-redacted';
         }
-        if (is_int($number)) {
-            return substr(base_convert($digest, 16, 32), 0, 12);
-        }
-
-        $digits = '0123456789abcdefghijklmnopqrstuv';
-        $base32 = '';
-        do {
-            $base32 = $digits[(int) fmod($number, 32)] . $base32;
-            $number /= 32;
-        } while ($number >= 1);
-        return substr($base32, 0, 12);
+        // One visitor, one token: '2001:DB8::1' and its expanded form are the same address.
+        $packed = @inet_pton($ip);
+        $canonical = $packed === false ? strtolower($ip) : bin2hex($packed);
+        return 'ip-' . substr(hash_hmac('sha256', $canonical, $key), 0, 16);
     }
 
     /**

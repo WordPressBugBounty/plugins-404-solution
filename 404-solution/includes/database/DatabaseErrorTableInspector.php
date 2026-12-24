@@ -7,17 +7,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// allow-no-test-found: covered through DatabaseErrorClassifier facade by tests/MissingTableErrorDoubleReportingTest.php and tests/DataAccessRetrySemanticsTest.php
-class ABJ_404_Solution_DatabaseErrorTableInspector {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    /** @var ABJ_404_Solution_Logging */
+// allow-no-test-found: covered through DatabaseErrorClassifier facade by tests/MissingTableErrorDoubleReportingTest.php and tests/DataAccessRetrySemanticsTest.php
+class ABJ404_Solution_DatabaseErrorTableInspector {
+
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var (callable(string): bool)|null */
     private $confirmedTableAbsenceProbe;
 
     /**
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      * @param (callable(string): bool)|null $confirmedTableAbsenceProbe
      *   Returns true only when the database positively confirms absence.
      */
@@ -142,9 +147,13 @@ class ABJ_404_Solution_DatabaseErrorTableInspector {
             $tableName
         );
         // The probe is diagnostics: wpdb goes on reporting the failed statement.
-        $engine = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
+        $engine = ABJ404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
             // DAO-bypass-approved: read-only information_schema engine probe for classifying table-full DB errors.
-            static fn() => ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $probe));
+            static fn() => ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, $probe));
         return is_string($engine) && strtolower($engine) === 'innodb';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseErrorTableInspector::class);
 }

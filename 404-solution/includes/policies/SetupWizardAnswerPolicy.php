@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 // allow-no-test-found: covered by tests/SetupWizardFormSubmissionTest.php through setup wizard form submission entry points.
 
@@ -8,10 +8,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Validates setup wizard answers and maps them to setup decisions.
  */
-class ABJ_404_Solution_SetupWizardAnswerPolicy {
+class ABJ404_Solution_SetupWizardAnswerPolicy {
 
     /** @var array<string,string> */
     private const DEFAULT_ANSWERS = array(
@@ -116,7 +121,7 @@ class ABJ_404_Solution_SetupWizardAnswerPolicy {
             $options[$key] = $value;
         }
 
-        ABJ_404_Solution_SettingsRedirectPolicy::initializeSuggestionDestination($options);
+        ABJ404_Solution_SettingsRedirectPolicy::initializeSuggestionDestination($options);
         $options['capture_404'] = self::captures404s($answers) ? '1' : '0';
 
         if (self::sendsEmailAlerts($answers)) {
@@ -191,4 +196,8 @@ class ABJ_404_Solution_SetupWizardAnswerPolicy {
     private static function validAnswerValue($value, array $allowed, string $default): string {
         return is_string($value) && in_array($value, $allowed, true) ? $value : $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SetupWizardAnswerPolicy::class);
 }

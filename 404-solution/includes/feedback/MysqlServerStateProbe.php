@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
@@ -14,8 +19,8 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * session variables), what it is actually doing (status counters), and how
  * saturated it is (processlist row count). No plugin table name appears in
  * this class -- reads about this plugin's own schema live in
- * ABJ_404_Solution_PluginSchemaMetadataProbe, and reads about the plugin's
- * rollup freshness live in ABJ_404_Solution_RollupFreshnessProbe.
+ * ABJ404_Solution_PluginSchemaMetadataProbe, and reads about the plugin's
+ * rollup freshness live in ABJ404_Solution_RollupFreshnessProbe.
  *
  * Every probe throws on a genuine failure (no $wpdb, non-array response)
  * rather than returning an empty map, so the caller's recordProbe() wrapper
@@ -30,10 +35,10 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * statement in this class, so DatabaseCore's repair-and-retry recovery does
  * not apply (see docs/adr/dataaccess-refactor.md).
  */
-class ABJ_404_Solution_MysqlServerStateProbe {
+class ABJ404_Solution_MysqlServerStateProbe {
 
     private const RUNBOOK_VARIABLES = array('innodb_buffer_pool_size', 'tmp_table_size',
-        'max_heap_table_size', ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE, 'version_comment');
+        'max_heap_table_size', ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE, 'version_comment');
 
     /** @var array<string, array<string, string>> Invalid runbook rows, keyed by SHOW scope. */
     private $variableErrors = array();
@@ -47,7 +52,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
      */
     public function runbookAbsence(array $observations): array {
         $absent = array();
-        foreach (array('global' => self::RUNBOOK_VARIABLES, 'session' => array(ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE)) as $scope => $names) {
+        foreach (array('global' => self::RUNBOOK_VARIABLES, 'session' => array(ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE)) as $scope => $names) {
             $observation = $observations[$scope];
             $statement = 'SHOW ' . strtoupper($scope) . ' VARIABLES';
             foreach ($names as $name) {
@@ -78,7 +83,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
             'innodb_lock_wait_timeout',
             'tmp_table_size',
             'max_heap_table_size',
-            ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE,
+            ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE,
             'version_comment',
             'key_buffer_size',
             'max_allowed_packet',
@@ -122,7 +127,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
             'innodb_lock_wait_timeout',
             'tmp_table_size',
             'max_heap_table_size',
-            ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE,
+            ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE,
             'slow_query_log',
             'long_query_time',
             'innodb_buffer_pool_size',
@@ -173,7 +178,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
         ));
         $out = array();
         foreach ($raw as $name => $value) {
-            $quantity = ABJ_404_Solution_ExactInteger::read($value, 0);
+            $quantity = ABJ404_Solution_ExactInteger::read($value, 0);
             if ($quantity !== null) {
                 $out[$name] = $quantity;
             }
@@ -203,10 +208,10 @@ class ABJ_404_Solution_MysqlServerStateProbe {
         $rows = null;
         try {
             // DAO-bypass-approved: read-only probe of @@PROCESSLIST; no plugin tables involved.
-            $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, 'SHOW PROCESSLIST', ARRAY_A);
+            $rows = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, 'SHOW PROCESSLIST', ARRAY_A);
         } catch (\Throwable $e) {
             // allow-silent-catch: probe is best-effort; rethrow after restoring suppress so the outer tryInt records null
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probeActiveConnectionCount failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'probeActiveConnectionCount failed: ' . $e->getMessage());
             $rows = null;
         }
         if (method_exists($wpdb, 'suppress_errors')) {
@@ -250,7 +255,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
             $info = $wpdb->db_server_info();
             return is_scalar($info) ? (string)$info : '';
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'serverVersionString probe failed: ' . $e->getMessage());
             return '';
         }
@@ -287,7 +292,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
                 throw new \RuntimeException(\esc_html('invalid shape: ' . $statement . ' preparation failed'));
             }
             // DAO-bypass-approved: read-only probe of server variables/status; no plugin tables involved.
-            $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
+            $rows = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
             if (!empty($wpdb->last_error)) {
                 throw new \RuntimeException(\esc_html($statement . ' SQL read failed: ' . (string)$wpdb->last_error));
             }
@@ -404,7 +409,7 @@ class ABJ_404_Solution_MysqlServerStateProbe {
                 $out[$name] = $value;
                 continue;
             }
-            $integer = ABJ_404_Solution_ExactInteger::read($value, PHP_INT_MIN);
+            $integer = ABJ404_Solution_ExactInteger::read($value, PHP_INT_MIN);
             if ($integer !== null) {
                 $out[$name] = $integer;
             } elseif (is_numeric($value)) {
@@ -415,4 +420,8 @@ class ABJ_404_Solution_MysqlServerStateProbe {
         }
         return $out;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MysqlServerStateProbe::class);
 }

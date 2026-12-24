@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The set of columns `wp_abj404_redirects` actually has on THIS install, right
  * now, and the one operation that depends on knowing it: adding an optional
@@ -26,12 +31,12 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by RedirectInsertSchemaDriftIntegrationTest
  */
-class ABJ_404_Solution_RedirectsLiveColumnSet {
+class ABJ404_Solution_RedirectsLiveColumnSet {
 
-    /** @var ABJ_404_Solution_DatabaseTableNameResolver */
+    /** @var ABJ404_Solution_DatabaseTableNameResolver */
     private $tableMetadata;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
@@ -46,8 +51,8 @@ class ABJ_404_Solution_RedirectsLiveColumnSet {
 
     /**
      * @param array{
-     *   tableMetadata: ABJ_404_Solution_DatabaseTableNameResolver,
-     *   logger: ABJ_404_Solution_Logging
+     *   tableMetadata: ABJ404_Solution_DatabaseTableNameResolver,
+     *   logger: ABJ404_Solution_Logging
      * } $dependencies
      */
     public function __construct(array $dependencies) {
@@ -91,4 +96,8 @@ class ABJ_404_Solution_RedirectsLiveColumnSet {
         }
         return isset($this->columns[$key]);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsLiveColumnSet::class);
 }

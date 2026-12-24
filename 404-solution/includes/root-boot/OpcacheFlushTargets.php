@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
 
 if (!defined('ABSPATH')) {
     exit;

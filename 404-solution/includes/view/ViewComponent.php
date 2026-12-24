@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Abstract base for the concrete View_* components that replaced
  * the legacy ViewTrait_* family. Each component holds:
@@ -19,99 +24,99 @@ if (!defined('ABSPATH')) {
  * keeps its __call dispatcher for the (smaller) set of EXTERNAL callers
  * that hold a View instance rather than a component.
  */
-abstract class ABJ_404_Solution_ViewComponent {
+abstract class ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_View */
+    /** @var ABJ404_Solution_View */
     protected $view;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     protected $f;
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     protected $logic;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     protected $logger;
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     protected $viewReadService;
 
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ404_Solution_LogsRepositoryInterface */
     protected $logsRepository;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     protected $redirectsRepository;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     protected $contentRepository;
 
-    /** @var ABJ_404_Solution_StatsRepositoryInterface */
+    /** @var ABJ404_Solution_StatsRepositoryInterface */
     protected $statsRepository;
 
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     protected $shared;
 
-    /** @var ABJ_404_Solution_View_UI */
+    /** @var ABJ404_Solution_View_UI */
     protected $ui;
 
-    /** @var ABJ_404_Solution_View_AdminChrome */
+    /** @var ABJ404_Solution_View_AdminChrome */
     protected $adminChrome;
 
-    /** @var ABJ_404_Solution_View_OptionsPresenter */
+    /** @var ABJ404_Solution_View_OptionsPresenter */
     protected $optionsPresenter;
 
-    /** @var ABJ_404_Solution_View_Stats */
+    /** @var ABJ404_Solution_View_Stats */
     protected $stats;
 
-    /** @var ABJ_404_Solution_View_Tools */
+    /** @var ABJ404_Solution_View_Tools */
     protected $tools;
 
-    /** @var ABJ_404_Solution_View_Settings */
+    /** @var ABJ404_Solution_View_Settings */
     protected $settings;
 
-    /** @var ABJ_404_Solution_View_SettingsSections */
+    /** @var ABJ404_Solution_View_SettingsSections */
     protected $settingsSections;
 
-    /** @var ABJ_404_Solution_View_SimpleSettings */
+    /** @var ABJ404_Solution_View_SimpleSettings */
     protected $simpleSettings;
 
-    /** @var ABJ_404_Solution_View_Redirects */
+    /** @var ABJ404_Solution_View_Redirects */
     protected $redirects;
 
-    /** @var ABJ_404_Solution_View_RedirectsTable */
+    /** @var ABJ404_Solution_View_RedirectsTable */
     protected $redirectsTable;
 
-    /** @var ABJ_404_Solution_View_CapturedURLsTable */
+    /** @var ABJ404_Solution_View_CapturedURLsTable */
     protected $capturedURLsTable;
 
-    /** @var ABJ_404_Solution_View_RedirectForms */
+    /** @var ABJ404_Solution_View_RedirectForms */
     protected $redirectForms;
 
-    /** @var ABJ_404_Solution_View_ListTableChrome */
+    /** @var ABJ404_Solution_View_ListTableChrome */
     protected $listTableChrome;
 
-    /** @var ABJ_404_Solution_View_RedirectTypeUI */
+    /** @var ABJ404_Solution_View_RedirectTypeUI */
     protected $redirectTypeUI;
 
-    /** @var ABJ_404_Solution_View_RedirectConditions */
+    /** @var ABJ404_Solution_View_RedirectConditions */
     protected $redirectConditions;
 
-    /** @var ABJ_404_Solution_View_Logs */
+    /** @var ABJ404_Solution_View_Logs */
     protected $logs;
 
     /**
-     * @param ABJ_404_Solution_View $view
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_PluginLogic $pluginLogic
-     * @param ABJ_404_Solution_Logging $logging
-     * @param ABJ_404_Solution_ViewReadServiceInterface $viewReadService
-     * @param ABJ_404_Solution_LogsRepositoryInterface $logsRepository
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepository
-     * @param ABJ_404_Solution_StatsRepositoryInterface $statsRepository
+     * @param ABJ404_Solution_View $view
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_PluginLogic $pluginLogic
+     * @param ABJ404_Solution_Logging $logging
+     * @param ABJ404_Solution_ViewReadServiceInterface $viewReadService
+     * @param ABJ404_Solution_LogsRepositoryInterface $logsRepository
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepository
+     * @param ABJ404_Solution_StatsRepositoryInterface $statsRepository
      */
     public function __construct(
-        ABJ_404_Solution_View $view,
+        ABJ404_Solution_View $view,
         $functions,
         $pluginLogic,
         $logging,
@@ -134,26 +139,26 @@ abstract class ABJ_404_Solution_ViewComponent {
 
     /**
      * Wire up sibling component references after all components are constructed.
-     * Called once by ABJ_404_Solution_View::buildComponents().
+     * Called once by ABJ404_Solution_View::buildComponents().
      */
     public function setSiblingComponents(
-        ABJ_404_Solution_View_Shared $shared,
-        ABJ_404_Solution_View_UI $ui,
-        ABJ_404_Solution_View_AdminChrome $adminChrome,
-        ABJ_404_Solution_View_OptionsPresenter $optionsPresenter,
-        ABJ_404_Solution_View_Stats $stats,
-        ABJ_404_Solution_View_Tools $tools,
-        ABJ_404_Solution_View_Settings $settings,
-        ABJ_404_Solution_View_SettingsSections $settingsSections,
-        ABJ_404_Solution_View_SimpleSettings $simpleSettings,
-        ABJ_404_Solution_View_Redirects $redirects,
-        ABJ_404_Solution_View_RedirectsTable $redirectsTable,
-        ABJ_404_Solution_View_CapturedURLsTable $capturedURLsTable,
-        ABJ_404_Solution_View_RedirectForms $redirectForms,
-        ABJ_404_Solution_View_ListTableChrome $listTableChrome,
-        ABJ_404_Solution_View_RedirectTypeUI $redirectTypeUI,
-        ABJ_404_Solution_View_RedirectConditions $redirectConditions,
-        ABJ_404_Solution_View_Logs $logs
+        ABJ404_Solution_View_Shared $shared,
+        ABJ404_Solution_View_UI $ui,
+        ABJ404_Solution_View_AdminChrome $adminChrome,
+        ABJ404_Solution_View_OptionsPresenter $optionsPresenter,
+        ABJ404_Solution_View_Stats $stats,
+        ABJ404_Solution_View_Tools $tools,
+        ABJ404_Solution_View_Settings $settings,
+        ABJ404_Solution_View_SettingsSections $settingsSections,
+        ABJ404_Solution_View_SimpleSettings $simpleSettings,
+        ABJ404_Solution_View_Redirects $redirects,
+        ABJ404_Solution_View_RedirectsTable $redirectsTable,
+        ABJ404_Solution_View_CapturedURLsTable $capturedURLsTable,
+        ABJ404_Solution_View_RedirectForms $redirectForms,
+        ABJ404_Solution_View_ListTableChrome $listTableChrome,
+        ABJ404_Solution_View_RedirectTypeUI $redirectTypeUI,
+        ABJ404_Solution_View_RedirectConditions $redirectConditions,
+        ABJ404_Solution_View_Logs $logs
     ): void {
         $this->shared = $shared;
         $this->ui = $ui;
@@ -173,4 +178,8 @@ abstract class ABJ_404_Solution_ViewComponent {
         $this->redirectConditions = $redirectConditions;
         $this->logs = $logs;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewComponent::class);
 }

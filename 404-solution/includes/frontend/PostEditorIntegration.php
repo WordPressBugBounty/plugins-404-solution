@@ -1,17 +1,23 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Post Editor Integration for 404 Solution
  *
- * Adds the post and term exclusion controls to the WordPress editors.
+ * Adds the post and term exclusion controls to the WordPress editors, and gives the REST API what the block editor
+ * reads about the plugin (the exclusion field and the suggestions block's inserter text).
  */
-class ABJ_404_Solution_PostEditorIntegration {
+class ABJ404_Solution_PostEditorIntegration {
 
     /** @var self|null */
     private static $instance = null;
@@ -65,14 +71,14 @@ class ABJ_404_Solution_PostEditorIntegration {
         $me = self::getInstance();
 
         // Classic Editor meta box
-        add_action('add_meta_boxes', array($me, 'addMetaBox'));
-        add_action('save_post', array($me, 'saveExclusionMeta'));
+        ABJ404_Solution_GuardedHooks::addAction('add_meta_boxes', array($me, 'addMetaBox'));
+        ABJ404_Solution_GuardedHooks::addAction('save_post', array($me, 'saveExclusionMeta'));
 
         // Gutenberg sidebar panel
-        add_action('enqueue_block_editor_assets', array($me, 'enqueueGutenbergScript'));
+        ABJ404_Solution_GuardedHooks::addAction('enqueue_block_editor_assets', array($me, 'enqueueGutenbergScript'));
 
         // Term meta for exclusion on category/tag edit screens
-        add_action('init', array($me, 'registerTermMeta'));
+        ABJ404_Solution_GuardedHooks::addAction('init', array($me, 'registerTermMeta'));
     }
 
     // ==================== Classic Editor Meta Box ====================
@@ -89,7 +95,7 @@ class ABJ_404_Solution_PostEditorIntegration {
             add_meta_box(
                 'abj404_redirect_meta_box',
                 __('404 Solution', '404-solution'),
-                array($this, 'renderMetaBox'),
+                ABJ404_Solution_GuardedHooks::renderer(array($this, 'renderMetaBox'), 'meta box'),
                 $post_type,
                 'side',
                 'default',
@@ -113,7 +119,7 @@ class ABJ_404_Solution_PostEditorIntegration {
     public function renderMetaBox($post) {
         // Only show for published posts (new posts have no old URL to redirect from)
         if ($post->post_status !== 'publish') {
-            ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorUnavailableDescription.html', array(
+            ABJ404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorUnavailableDescription.html', array(
                 '{message}' => esc_html__('Exclusion options are available after the post is published.', '404-solution'),
             )));
             return;
@@ -122,7 +128,7 @@ class ABJ_404_Solution_PostEditorIntegration {
         $excludeMeta = get_post_meta($post->ID, '_abj404_exclude', true);
 
         wp_nonce_field('abj404_meta_box', 'abj404_meta_box_nonce');
-        ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorMetaBox.html', array(
+        ABJ404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorMetaBox.html', array(
             '{exclude_checked}'     => $excludeMeta === '1' ? 'checked="checked"' : '',
             '{exclude_label}'       => esc_html__('Exclude from 404 redirect suggestions', '404-solution'),
             '{exclude_description}' => esc_html__('When checked, this post will not be suggested as a redirect target for 404 errors.', '404-solution'),
@@ -135,17 +141,8 @@ class ABJ_404_Solution_PostEditorIntegration {
      * Register post meta for Gutenberg REST API access
      */
     /** @return void */
-    public function registerPostMeta() {
-        register_post_meta('', '_abj404_exclude', array(
-            'show_in_rest' => true,
-            'single' => true,
-            'type' => 'string',
-            'default' => '',
-            'auth_callback' => function() {
-                return current_user_can('edit_posts');
-            },
-            'sanitize_callback' => array(__CLASS__, 'sanitizeExclusionMeta'),
-        ));
+    public static function registerPostMeta(): void {
+        ABJ404_Solution_WordPressRequestHooks::registerExclusionMeta();
     }
 
     /**
@@ -155,7 +152,7 @@ class ABJ_404_Solution_PostEditorIntegration {
      * @return string
      */
     public static function sanitizeExclusionMeta($value) {
-        return $value === '1' ? '1' : '';
+        return ABJ404_Solution_WordPressRequestHooks::sanitizeExclusion($value);
     }
 
     /**
@@ -233,8 +230,7 @@ class ABJ_404_Solution_PostEditorIntegration {
      * @return void
      */
     public function registerTermMeta() {
-        $taxonomies = get_taxonomies(array('public' => true), 'names');
-        foreach ($taxonomies as $taxonomy) {
+        foreach (get_taxonomies(array('public' => true), 'names') as $taxonomy) {
             register_term_meta($taxonomy, '_abj404_exclude', array(
                 'show_in_rest' => true,
                 'single' => true,
@@ -242,10 +238,31 @@ class ABJ_404_Solution_PostEditorIntegration {
                 'default' => '',
                 'sanitize_callback' => array(__CLASS__, 'sanitizeExclusionMeta'),
             ));
+        }
+        ABJ404_Solution_GuardedHooks::addAction('edited_term', array($this, 'savePublicTermExclusionMeta'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('created_term', array($this, 'savePublicTermExclusionMeta'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('load-term.php', array($this, 'watchTermEditFields'), 10, 0);
+    }
 
-            add_action("{$taxonomy}_edit_form_fields", array($this, 'renderTermExclusionField'), 10, 2);
-            add_action("edited_{$taxonomy}", array($this, 'saveTermExclusionMeta'));
-            add_action("created_{$taxonomy}", array($this, 'saveTermExclusionMeta'));
+    public function watchTermEditFields(): void {
+        ABJ404_Solution_GuardedHooks::addAction('all', array($this, 'renderAtTermEditFields'));
+    }
+
+    /**
+     * WordPress fires the taxonomy-specific hook inside the edit form. An `all` callback sees its original arguments.
+     * @param mixed $term
+     */
+    public function renderAtTermEditFields(string $hookName, $term = null): void {
+        if (!($term instanceof WP_Term) || $hookName !== $term->taxonomy . '_edit_form_fields'
+                || !in_array($term->taxonomy, get_taxonomies(array('public' => true), 'names'), true)) {
+            return;
+        }
+        $this->renderTermExclusionField($term, $term->taxonomy);
+    }
+
+    public function savePublicTermExclusionMeta(int $termId, int $termTaxonomyId, string $taxonomy): void {
+        if (in_array($taxonomy, get_taxonomies(array('public' => true), 'names'), true)) {
+            $this->saveTermExclusionMeta($termId);
         }
     }
 
@@ -260,7 +277,7 @@ class ABJ_404_Solution_PostEditorIntegration {
         $value = get_term_meta($term->term_id, '_abj404_exclude', true);
         $checked = ($value === '1') ? 'checked="checked"' : '';
         wp_nonce_field('abj404_term_exclude', 'abj404_term_exclude_nonce');
-        ABJ_404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorTermExclusionField.html', array(
+        ABJ404_Solution_TemplateOutput::emit($this->renderTemplate('postEditorTermExclusionField.html', array(
             '{heading}'     => esc_html__('404 Solution', '404-solution'),
             '{checked}'     => $checked,
             '{label}'       => esc_html__('Exclude from 404 redirect suggestions', '404-solution'),
@@ -300,9 +317,10 @@ class ABJ_404_Solution_PostEditorIntegration {
      *
      * @param int|string $post_id The post being saved (unused: there is no per-post decision any more).
      * @param array<string, mixed> $options Plugin options.
+     * @param bool $releasedConsumeOverride 4.4.2's one-shot override flag (unused for the same reason).
      * @return bool Whether to create the automatic slug redirect.
      */
-    public static function shouldCreateRedirect($post_id, $options) {
+    public static function shouldCreateRedirect($post_id, $options, $releasedConsumeOverride = true) {
         return isset($options['auto_slugs']) && $options['auto_slugs'] == '1';
     }
 
@@ -312,11 +330,15 @@ class ABJ_404_Solution_PostEditorIntegration {
      * @return string
      */
     private function renderTemplate(string $templateName, array $replacements): string {
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
+        $template = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/' . $templateName,
             false
         );
         // One pass (KD-596): a value is never re-scanned for the other tokens.
         return strtr($template, $replacements);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PostEditorIntegration::class);
 }

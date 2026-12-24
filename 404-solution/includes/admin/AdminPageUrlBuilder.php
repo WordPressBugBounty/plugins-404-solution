@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds absolute URLs to this plugin's own admin screens.
  *
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by SuggestionsPageAdminNoteLinkTargetsTest
  */
-class ABJ_404_Solution_AdminPageUrlBuilder {
+class ABJ404_Solution_AdminPageUrlBuilder {
 
     const FILE_TOP_LEVEL = 'admin.php';
     const FILE_UNDER_SETTINGS = 'options-general.php';
@@ -58,4 +63,8 @@ class ABJ_404_Solution_AdminPageUrlBuilder {
         }
         return admin_url($path);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminPageUrlBuilder::class);
 }

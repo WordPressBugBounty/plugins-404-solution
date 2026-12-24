@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether the asynchronous N-gram cache rebuild needs to be started
  * or resumed, and arms the WP-Cron chain when it does.
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * the half of the rebuild lifecycle where the "is a rebuild already running?"
  * question has to be answered correctly. Running the batches once armed is a
  * separate concern with exactly one caller (the cron callback) and lives in
- * {@see ABJ_404_Solution_NGramCacheRebuildBatchRunner}.
+ * {@see ABJ404_Solution_NGramCacheRebuildBatchRunner}.
  *
  * Lock acquisition is owned by the orchestrator
  * (DatabaseUpgradeNGram). This collaborator assumes the appropriate
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * through the upgrade dispatcher) so it must remain a stable public
  * surface on this collaborator.
  */
-class ABJ_404_Solution_NGramCacheRebuildScheduler {
+class ABJ404_Solution_NGramCacheRebuildScheduler {
 
     /** WP-Cron hook this scheduler enqueues. */
     const REBUILD_CRON_HOOK = 'abj404_rebuild_ngram_cache_hook';
@@ -41,31 +46,31 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
     /** Limit repeated attempts to schedule the same incremental backlog. */
     const BACKLOG_REBUILD_COOLDOWN_KEY = 'abj404_ngram_backlog_rebuild_cooldown';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramNetworkOptionStore */
+    /** @var ABJ404_Solution_NGramNetworkOptionStore */
     private $optionStore;
 
-    /** @var ABJ_404_Solution_CronScheduler */
+    /** @var ABJ404_Solution_CronScheduler */
     private $cronScheduler;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_NGramNetworkOptionStore $optionStore
-     * @param ABJ_404_Solution_CronScheduler|null $cronScheduler
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_NGramNetworkOptionStore $optionStore
+     * @param ABJ404_Solution_CronScheduler|null $cronScheduler
      */
-    public function __construct($dbCore, $logger, $optionStore, ?ABJ_404_Solution_CronScheduler $cronScheduler = null) {
+    public function __construct($dbCore, $logger, $optionStore, ?ABJ404_Solution_CronScheduler $cronScheduler = null) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
         $this->optionStore = $optionStore;
-        $this->cronScheduler = $cronScheduler instanceof ABJ_404_Solution_CronScheduler
+        $this->cronScheduler = $cronScheduler instanceof ABJ404_Solution_CronScheduler
             ? $cronScheduler
-            : ABJ_404_Solution_ServiceLocator::cronScheduler();
+            : ABJ404_Solution_ServiceLocator::cronScheduler();
     }
 
     /**
@@ -76,18 +81,17 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
      * attempts when a chain cannot make progress.
      *
      * @param mixed $remainingCount Reconciler's remaining post count, if known.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      * @param callable():bool $schedule
      */
     public static function scheduleBackloggedRebuild($remainingCount, $logger, callable $schedule): void {
-        $cooldownKey = self::BACKLOG_REBUILD_COOLDOWN_KEY;
-        if (function_exists('get_transient') && get_transient($cooldownKey)) {
+        if (function_exists('get_transient') && get_transient(self::BACKLOG_REBUILD_COOLDOWN_KEY)) {
             $logger->debugMessage(
                 "N-gram backlog rebuild already armed within the cooldown window. Skipping.");
             return;
         }
 
-        $count = ABJ_404_Solution_ExactInteger::read($remainingCount, 0);
+        $count = ABJ404_Solution_ExactInteger::read($remainingCount, 0);
         $remaining = $count === null ? 'an unknown number of' : (string)$count;
         $logger->infoMessage(
             "N-gram cache backlog of {$remaining} posts is beyond incremental sync capacity. "
@@ -99,7 +103,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             $ttl = defined('HOUR_IN_SECONDS') ? (int) HOUR_IN_SECONDS : 3600;
             // @cache-write-audit: opt-out - escalation cooldown marker, not query result data.
             // allow-cache-empty: fixed rate-limit marker, not a cached query payload.
-            set_transient($cooldownKey, 1, $ttl);
+            set_transient(self::BACKLOG_REBUILD_COOLDOWN_KEY, 1, $ttl);
         }
 
         if (!$scheduled) {
@@ -139,7 +143,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             // anything else in the log.
             $this->logger->debugMessage(
                 "N-gram cache rebuild already scheduled for "
-                . ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', $armedAt));
+                . ABJ404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', $armedAt));
             return true;
         }
 
@@ -155,7 +159,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             $this->logger->infoMessage(
                 "N-gram cache rebuild stalled at offset {$currentOffset} of {$totalPages} with no queued event. Resuming.");
         } else {
-            $this->optionStore->updateOption(ABJ_404_Solution_NGramRebuildProgressState::OPTION_REBUILD_PAGE_ID, 0);
+            $this->optionStore->updateOption(ABJ404_Solution_NGramRebuildProgressState::OPTION_REBUILD_PAGE_ID, 0);
             $this->optionStore->updateOption('abj404_ngram_rebuild_offset', 0);
         }
 
@@ -214,7 +218,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
      * @param int|null $observedEventTimestamp This chain's own stored event, already read.
      */
     public function cronDispatchStallProven(?int $observedEventTimestamp = null): bool {
-        return (new ABJ_404_Solution_CronDispatchStallEvidence($this->cronScheduler))
+        return (new ABJ404_Solution_CronDispatchStallEvidence($this->cronScheduler))
             ->isProven($observedEventTimestamp);
     }
 
@@ -267,7 +271,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
      * @return array{timestamp:int,args:array<int,mixed>}|null
      */
     private function normalizeQueuedEvent($timestamp, array $args): ?array {
-        $normalizedTimestamp = ABJ_404_Solution_ExactInteger::read($timestamp, 1);
+        $normalizedTimestamp = ABJ404_Solution_ExactInteger::read($timestamp, 1);
         if ($normalizedTimestamp === null) {
             $this->logger->warn('N-gram rebuild cron event had an unreadable timestamp; refusing fallback admission.');
             return null;
@@ -304,9 +308,22 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
 
         foreach ($sites as $blog_id) {
             switch_to_blog($blog_id);
-            $permalinkCacheTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_permalink_cache');
-            $totalPages += $this->dbCore->queryScalarInt("SELECT COUNT(*) AS c FROM {$permalinkCacheTable}");
-            restore_current_blog();
+            try {
+                $permalinkCacheTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_permalink_cache');
+                // A site created after the network activation has no plugin tables until its
+                // activation reaches it: it has no pages to count, and asking the engine for its
+                // missing table writes a database error to debug.log on every network each time.
+                // Only a proven absence skips the read; an unanswerable probe still reads and the
+                // query handler reports whatever is wrong. The count must not bootstrap its tables.
+                $tableStatus = $this->dbCore->tableNameResolver()->tableExistenceStatus($permalinkCacheTable);
+                if ($tableStatus === ABJ404_Solution_DatabaseTableNameResolver::TABLE_ABSENT) {
+                    continue;
+                }
+                $totalPages += $this->dbCore->queryScalarInt("SELECT COUNT(*) AS c FROM {$permalinkCacheTable}",
+                    array('skip_repair' => true));
+            } finally {
+                restore_current_blog();
+            }
         }
 
         return $totalPages;
@@ -326,7 +343,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             return;
         }
 
-        $dbError = ABJ_404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
+        $dbError = ABJ404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
         $cronDisabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
         // Asked through the armed check rather than probed directly: WP-Cron
         // identifies an event by hook AND args, and a resumed chain carries its
@@ -351,7 +368,7 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
             // refusal report is: date() renders in the host process's default
             // timezone, so the same event reads differently on two hosts.
             $alreadyScheduled
-                ? ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
+                ? ABJ404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
                 : 'no',
             $cronDisabled ? 'yes' : 'no',
             $dbError ?? 'none',
@@ -373,4 +390,8 @@ class ABJ_404_Solution_NGramCacheRebuildScheduler {
         $this->logger->errorMessage($errorMsg);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheRebuildScheduler::class);
 }

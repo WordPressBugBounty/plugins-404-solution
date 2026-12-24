@@ -1,31 +1,36 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents the Add Manual Redirect modal on the Page Redirects admin table.
  */
-class ABJ_404_Solution_RedirectAddModalPresenter {
+class ABJ404_Solution_RedirectAddModalPresenter {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_View_OptionsPresenter */
+    /** @var ABJ404_Solution_View_OptionsPresenter */
     private $optionsPresenter;
 
-    /** @var ABJ_404_Solution_View_RedirectTypeUI */
+    /** @var ABJ404_Solution_View_RedirectTypeUI */
     private $redirectTypeUI;
 
-    /** @var ABJ_404_Solution_View_RedirectConditions */
+    /** @var ABJ404_Solution_View_RedirectConditions */
     private $redirectConditions;
 
-    public function __construct(ABJ_404_Solution_Functions $functions, ABJ_404_Solution_View_OptionsPresenter $optionsPresenter,
-            ABJ_404_Solution_View_RedirectTypeUI $redirectTypeUI,
-            ABJ_404_Solution_View_RedirectConditions $redirectConditions) {
+    public function __construct(ABJ404_Solution_Functions $functions, ABJ404_Solution_View_OptionsPresenter $optionsPresenter,
+            ABJ404_Solution_View_RedirectTypeUI $redirectTypeUI,
+            ABJ404_Solution_View_RedirectConditions $redirectConditions) {
         $this->functions = $functions;
         $this->optionsPresenter = $optionsPresenter;
         $this->redirectTypeUI = $redirectTypeUI;
@@ -115,7 +120,7 @@ class ABJ_404_Solution_RedirectAddModalPresenter {
             '{REDIRECT_TO_USER_FIELD_WARNING}' => '',
             '{redirectPageTitle}' => '',
             '{pageIDAndType}' => '',
-            '{data-url}' => 'admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=' .
+            '{data-url}' => 'admin-ajax.php?action=abj404_redirect_to_pages&includeDefault404Page=true&includeSpecial=true&nonce=' .
                 wp_create_nonce('abj404_ajax'),
             '{required_attribute}' => 'required',
         ));
@@ -128,14 +133,21 @@ class ABJ_404_Solution_RedirectAddModalPresenter {
         $rawDefault = $options['default_redirect'] ?? '301';
         $defaultCode = is_string($rawDefault) ? $rawDefault : '301';
         ob_start();
-        $this->redirectTypeUI->echoRedirectTypeButtonGrid($defaultCode);
-        return (string)ob_get_clean();
+        try {
+            $this->redirectTypeUI->echoRedirectTypeButtonGrid($defaultCode);
+        } finally {
+            $grid = (string)ob_get_clean();
+        }
+        return $grid;
     }
 
     private function advancedOptionsHtml(): string {
         ob_start();
-        $this->redirectConditions->echoRedirectConditionsSection();
-        $conditionsSection = (string)ob_get_clean();
+        try {
+            $this->redirectConditions->echoRedirectConditionsSection();
+        } finally {
+            $conditionsSection = (string)ob_get_clean();
+        }
 
         return $this->fillTpl('viewRedirectsTableAdvancedOptions.html', array(
             '{open_attr}' => '',
@@ -161,7 +173,11 @@ class ABJ_404_Solution_RedirectAddModalPresenter {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectAddModalPresenter::class);
 }

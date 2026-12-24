@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Immutable value object describing one database-side n-gram candidate
  * window: the ngram_count range, how many rows one read returns, and an
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  *
  * Replaces the positional ($minNgramCount, $maxNgramCount, $limit, $type)
  * parameters of
- * {@see ABJ_404_Solution_NGramCacheRepository::readWindowChunk()}. Three of
+ * {@see ABJ404_Solution_NGramCacheRepository::readWindowChunk()}. Three of
  * those were interchangeable ints, so a call that swapped min and max (or
  * limit and a bound) ran without error and returned the wrong window.
  *
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  *   - type:     entity type restriction such as 'post' or 'category'
  *               (string|null, default null, meaning all types).
  */
-final class ABJ_404_Solution_NGramCountRangeQuery {
+final class ABJ404_Solution_NGramCountRangeQuery {
 
     /** @var int */
     private $minCount;
@@ -64,7 +69,7 @@ final class ABJ_404_Solution_NGramCountRangeQuery {
             self::intField($fields, 'maxCount'),
             array_key_exists('limit', $fields)
                 ? self::intField($fields, 'limit')
-                : ABJ_404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT,
+                : ABJ404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT,
             $type
         );
     }
@@ -95,4 +100,13 @@ final class ABJ_404_Solution_NGramCountRangeQuery {
     public function type(): ?string {
         return $this->type;
     }
+
+    /** Upgrade-only: 4.4.2's repository, still in memory during an update, orders its query by this. */
+    public function orderTarget(): int {
+        return (int)(($this->minCount + $this->maxCount) / 2);
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCountRangeQuery::class);
 }

@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
 require_once __DIR__ . '/../settings/BoundSettingsRead.php';
 
@@ -16,7 +21,7 @@ require_once __DIR__ . '/../settings/BoundSettingsRead.php';
  * Action: writes PluginLogicDefaults::defaults() through PluginLogic::updateOptions(),
  * preserving the DB_VERSION key so a settings restore does not trigger a schema downgrade.
  */
-class ABJ_404_Solution_Ajax_RestoreDefaults {
+class ABJ404_Solution_Ajax_RestoreDefaults {
 
     /** @var self|null */
     private static $instance = null;
@@ -36,7 +41,7 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
     /** @return self */
     public static function getInstance(): self {
         if (self::$instance == null) {
-            self::$instance = new ABJ_404_Solution_Ajax_RestoreDefaults();
+            self::$instance = new ABJ404_Solution_Ajax_RestoreDefaults();
         }
         return self::$instance;
     }
@@ -46,8 +51,8 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
      * @return void
      */
     static function init(): void {
-        $me = ABJ_404_Solution_Ajax_RestoreDefaults::getInstance();
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_restore_defaults'),
+        $me = ABJ404_Solution_Ajax_RestoreDefaults::getInstance();
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_restore_defaults'),
             array($me, 'handleRestoreDefaults'));
     }
 
@@ -59,36 +64,37 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
      * @return void
      */
     function handleRestoreDefaults(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_restore_defaults');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-restore-defaults', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_restore_defaults');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-restore-defaults', $post)) {
             return;
         }
 
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
 
-        $defaults = ABJ_404_Solution_PluginLogicDefaults::defaults();
+        $defaults = ABJ404_Solution_PluginLogicDefaults::defaults();
 
-        $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
+        $repository = ABJ404_Solution_ServiceLocator::get('options_repository');
         if (!is_callable(array($repository, 'getRawSettingsSnapshot'))
             || !is_callable(array($repository, 'updateOptionsChecked'))) {
             wp_send_json_error(array(
                 'message' => __('Settings could not be restored because the checked storage writer is unavailable.', '404-solution') . ' [ABJ404_SETTINGS_WRITER_UNAVAILABLE]',
             ), 503);
         }
-        $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-        if (!$lock->acquire()) {
+        // JSON responses terminate PHP without running finally. Keep every response
+        // outside the connection-owned lock's lifetime: the hold ends before one is sent.
+        $restored = ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+            function (ABJ404_Solution_SiteResourceLock $lock) use ($repository, $defaults): bool {
+                return $this->restoreOptionsChecked($repository, $defaults, $lock);
+            },
+            static function (): ?bool {
+                return null;
+            }
+        );
+        if ($restored === null) {
             wp_send_json_error(array(
                 'message' => __('Settings could not be restored because another update is in progress.', '404-solution') . ' [ABJ404_SETTINGS_WRITE_BUSY]',
             ), 409);
         }
-        try {
-            $restored = $this->restoreOptionsChecked($repository, $defaults, $lock);
-        } finally {
-            $lock->release();
-        }
-
-        // JSON responses terminate PHP without running finally. Keep the
-        // response outside the connection-owned lock's lifetime.
         if (!$restored) {
             wp_send_json_error(array(
                 'message' => __('Settings could not be restored. Reload this page and try again.', '404-solution') . ' [ABJ404_SETTINGS_RESTORE_REFUSED]',
@@ -102,14 +108,14 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
 
     /**
      * Restore defaults only while their preserved values have a stable raw authority.
-     * @param ABJ_404_Solution_PluginLogicOptionsResolver $repository
+     * @param ABJ404_Solution_PluginLogicOptionsResolver $repository
      * @param array<string,mixed> $defaults
      */
     private function restoreOptionsChecked($repository, array $defaults,
-        ABJ_404_Solution_SiteResourceLock $lock): bool {
+        ABJ404_Solution_SiteResourceLock $lock): bool {
         // Preserve DB_VERSION so the restore does not appear as a schema
         // downgrade to the upgrade engine.
-        $bound = ABJ_404_Solution_BoundSettingsRead::read($repository,
+        $bound = ABJ404_Solution_BoundSettingsRead::read($repository,
             static fn() => $repository->getOptions(true));
         if ($bound === null) {
             return false;
@@ -122,7 +128,7 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
         // KD-591: only a user who holds administrator rights in their own right may change the list of
         // delegated plugin admins, and restoring defaults resets it to empty. A delegate's restore keeps it.
         if (array_key_exists('plugin_admin_users', $current)
-            && !ABJ_404_Solution_PluginAdminListAccess::currentUserMayChange()) {
+            && !ABJ404_Solution_PluginAdminListAccess::currentUserMayChange()) {
             $defaults['plugin_admin_users'] = $current['plugin_admin_users'];
         }
         if ($repository->updateOptionsChecked($defaults, $expected, $lock) !== true) {
@@ -130,4 +136,8 @@ class ABJ_404_Solution_Ajax_RestoreDefaults {
         }
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_RestoreDefaults::class);
 }

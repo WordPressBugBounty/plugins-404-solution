@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: RedirectsDenormMaintenanceIntegrationTest exercises the native hit-writeback queries; RedirectsDenormHitsRollupSourceTest pins their rollup source.
 
 /**
@@ -12,9 +17,9 @@ if (!defined('ABSPATH')) {
  * A rebuild walks bounded primary-key batches; an edit or insertion supplies
  * exact ids so its redirect reflects current hits immediately. Both paths
  * use the same schema checks, exact URL match and write acknowledgement.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_RedirectsHitsWriteBack {
+final class ABJ404_Solution_RedirectsHitsWriteBack {
 
     /**
      * Write one bounded logs_hits batch back to redirects.
@@ -22,14 +27,14 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
      * The coordinator supplies beforeQuery to renew its lease and apply the
      * request budget immediately before each metadata, id, and UPDATE query.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
      * @param array{after_id?:mixed,limit?:mixed,before_query?:(callable(): QueryOptions)|null} $options
      * @return array{cursor:int,complete:bool,error:string}
      */
     public static function writeHitsChunk(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
         array $options
     ): array {
         $afterId = $options['after_id'] ?? 0;
@@ -85,14 +90,14 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
      * re-pointed shows its URL's hits at once. A redirect whose URL has no rollup row is reset to 0/0.
      * Degrades like the chunked write-back: no columns, no rollup table or a write block skips silently.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
      * @param list<int> $ids Positive redirect ids.
      * @return string The database error, or '' when the write succeeded or was skipped.
      */
     public static function writeHitsForRedirectIds(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
         array $ids
     ): string {
         $availability = self::writeHitsAvailability($dbCore, $logger, null);
@@ -105,13 +110,13 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
     /**
      * Build and run the rollup-to-redirects UPDATE for a set of redirect ids.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param list<int> $ids
      * @param (callable(): QueryOptions)|null $beforeQuery
      * @return string The database error, or ''.
      */
     private static function writeHitsUpdateForIds(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         array $ids,
         ?callable $beforeQuery,
         bool $forceRequestedUrlIndex
@@ -124,11 +129,11 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
             array('table' => $logsHitsTable, 'column' => 'requested_url'),
             $beforeQuery
         );
-        $query = ABJ_404_Solution_RedirectsDenormColumnSql::buildHitsRollupFromRollupTableStatement(
+        $query = ABJ404_Solution_RedirectsDenormColumnSql::buildHitsRollupFromRollupTableStatement(
             array(
                 'redirects_table' => $redirectsTable,
                 'logs_hits_table' => $logsHitsTable,
-                'id_clause' => ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses($ids)['aliased'],
+                'id_clause' => ABJ404_Solution_RedirectsDenormColumnSql::buildIdClauses($ids)['aliased'],
                 'comparable_redirect_url' => $comparableRedirectUrl,
                 'force_requested_url_index' => $forceRequestedUrlIndex,
             )
@@ -139,14 +144,14 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
     private const WRITE_BACK_CHUNK_SIZE = 1000;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
      * @param (callable(): QueryOptions)|null $beforeQuery
      * @return array{available:bool,error:string,force_requested_url_index:bool}
      */
     private static function writeHitsAvailability(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
         ?callable $beforeQuery
     ): array {
         $error = '';
@@ -157,7 +162,7 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
         if ($error !== '') {
             return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
         }
-        $columns = ABJ_404_Solution_RedirectsSchemaProbe::columnSet($dbCore, $dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $beforeQuery, $error);
+        $columns = ABJ404_Solution_RedirectsSchemaProbe::columnSet($dbCore, $dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $beforeQuery, $error);
         if ($error !== '') {
             return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
         }
@@ -170,7 +175,7 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
             return array('available' => false, 'error' => '', 'force_requested_url_index' => false);
         }
         $error = '';
-        if (!ABJ_404_Solution_RedirectsSchemaProbe::tableExists($dbCore, '{wp_abj404_logs_hits}', $beforeQuery, $error)) {
+        if (!ABJ404_Solution_RedirectsSchemaProbe::tableExists($dbCore, '{wp_abj404_logs_hits}', $beforeQuery, $error)) {
             if ($error !== '') {
                 return array('available' => false, 'error' => $error, 'force_requested_url_index' => false);
             }
@@ -181,26 +186,26 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
         return array(
             'available' => true,
             'error' => '',
-            'force_requested_url_index' => ABJ_404_Solution_RedirectsSchemaProbe::requestedUrlIndexIsOptimizerUsable($dbCore, $logsHitsTable, $beforeQuery),
+            'force_requested_url_index' => ABJ404_Solution_RedirectsSchemaProbe::requestedUrlIndexIsOptimizerUsable($dbCore, $logsHitsTable, $beforeQuery),
         );
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param (callable(): QueryOptions)|null $beforeQuery
      * @param-out string $error
      */
     private static function redirectsTableKnownAbsent(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         ?callable $beforeQuery,
         ?string &$error
     ): bool {
         $error = '';
         if ($beforeQuery !== null) {
-            $exists = ABJ_404_Solution_RedirectsSchemaProbe::tableExists($dbCore, '{wp_abj404_redirects}', $beforeQuery, $error);
+            $exists = ABJ404_Solution_RedirectsSchemaProbe::tableExists($dbCore, '{wp_abj404_redirects}', $beforeQuery, $error);
             return $error === '' && !$exists;
         }
-        $readiness = new ABJ_404_Solution_TableReadinessGate(
+        $readiness = new ABJ404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
         );
@@ -208,13 +213,13 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param array{redirects_table:string,after_id:int,limit:int,before_query:(callable(): QueryOptions)|null} $options
      * @param-out string $error
      * @return list<int>
      */
     private static function nextHitsIds(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         array $options,
         ?string &$error
     ): array {
@@ -241,7 +246,7 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
             : $dbCore->queryAndGetResults($query, $queryOptions);
         if ($beforeQuery !== null) {
             // A budgeted caller yields on a timeout and resumes this chunk later.
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The redirect id read');
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The redirect id read');
         }
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
@@ -263,7 +268,7 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
         }
         $ids = array();
         foreach ($result['rows'] as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
             if ($id === null || $id <= $afterId) {
                 $error = 'Malformed redirect id row.';
                 return array();
@@ -274,11 +279,11 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param (callable(): QueryOptions)|null $beforeQuery
      */
     private static function writeHitsUpdate(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         string $query,
         ?callable $beforeQuery
     ): string {
@@ -294,7 +299,7 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
             : $dbCore->queryAndGetResults($query, $queryOptions);
         if ($beforeQuery !== null) {
             // A budgeted caller yields on a timeout and resumes this chunk later.
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The denormalize write');
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The denormalize write');
         }
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? trim((string)$result['last_error']) : '';
@@ -313,4 +318,8 @@ final class ABJ_404_Solution_RedirectsHitsWriteBack {
         }
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsHitsWriteBack::class);
 }

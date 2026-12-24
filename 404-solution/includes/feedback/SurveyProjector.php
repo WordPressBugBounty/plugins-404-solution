@@ -8,7 +8,7 @@
  * better_plugin). The report server's schema and its stored history use the
  * older wire names, so the mapping lives here once, and the outbox codec
  * freezes the result once: at intake for an unticked report, on the first drain
- * for a ticked one (see ABJ_404_Solution_SurveyRecordCodec).
+ * for a ticked one (see ABJ404_Solution_SurveyRecordCodec).
  */
 
 declare(strict_types=1);
@@ -17,7 +17,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_SurveyProjector {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_SurveyProjector {
 
     /** The reason whose free text the wire format keeps in its own field. */
     private const OTHER_REASON = 'other';
@@ -40,8 +45,8 @@ final class ABJ_404_Solution_SurveyProjector {
         $includeDiagnostics = ($context['include_technical_details'] ?? false) === true;
         $extras = self::extras($context, $includeDiagnostics);
         return $includeDiagnostics
-            ? ABJ_404_Solution_FeedbackPayloadBuilder::build('uninstall', $extras)
-            : ABJ_404_Solution_FeedbackPayloadBuilder::buildMinimal('uninstall', $extras);
+            ? ABJ404_Solution_FeedbackPayloadBuilder::build('uninstall', $extras)
+            : ABJ404_Solution_FeedbackPayloadBuilder::buildMinimal('uninstall', $extras);
     }
 
     /**
@@ -65,7 +70,7 @@ final class ABJ_404_Solution_SurveyProjector {
             'contact_email'       => self::text($context, 'reply_email'),
             'include_diagnostics' => $includeDiagnostics,
             'debug_log'           => $includeDiagnostics
-                ? ABJ_404_Solution_SupportLogExcerpt::resolve('Uninstall diagnostics') : '',
+                ? ABJ404_Solution_SupportLogExcerpt::resolve('Uninstall diagnostics') : '',
         );
     }
 
@@ -75,4 +80,8 @@ final class ABJ_404_Solution_SurveyProjector {
     private static function text(array $context, string $key): string {
         return is_string($context[$key] ?? null) ? $context[$key] : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SurveyProjector::class);
 }

@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The request text a regex rule is matched against, and the captures its destination may use.
  *
- * The regex matcher (ABJ_404_Solution_SpellURLMatcher) asks it which request strings a rule is tried against, in order, and
+ * The regex matcher (ABJ404_Solution_SpellURLMatcher) asks it which request strings a rule is tried against, in order, and
  * which of the groups the pattern captured may fill the destination's `$N` tokens. It is a class of its own, not a part of
- * ABJ_404_Solution_QueryStringHelper, because a request that is running while the plugin updates may already hold the previous
+ * ABJ404_Solution_QueryStringHelper, because a request that is running while the plugin updates may already hold the previous
  * release's helper, which has neither member (PluginUpdateReleasedQueryStringHelperTest). This class did not exist in that
  * release, so the classmap the released autoloader re-reads on a miss resolves it from the files the update left; the helper's
  * own redirectSourceKey(), which the released helper does have with this signature, supplies the source key. Delete with 4.4.2
- * update support: move both members back onto ABJ_404_Solution_QueryStringHelper.
+ * update support: move both members back onto ABJ404_Solution_QueryStringHelper.
  */
-final class ABJ_404_Solution_RegexRuleSubjects {
+final class ABJ404_Solution_RegexRuleSubjects {
 
     /**
      * The request strings a regex rule is tried against, in the order they are tried; the first
@@ -30,12 +35,12 @@ final class ABJ_404_Solution_RegexRuleSubjects {
      * of the first subject, so a capture that runs to its end takes the query along: see
      * {@see captures()}, which gives that text back to the redirect step.
      *
-     * @param ABJ_404_Solution_QueryStringHelper $helper The helper that owns the source key of a URL under a query mode.
+     * @param ABJ404_Solution_QueryStringHelper $helper The helper that owns the source key of a URL under a query mode.
      * @param string $url The request path with its sorted query string.
      * @param string|null $mode The rule's stored query mode.
      * @return non-empty-list<string>
      */
-    public static function forRequest(ABJ_404_Solution_QueryStringHelper $helper, string $url, ?string $mode): array {
+    public static function forRequest(ABJ404_Solution_QueryStringHelper $helper, string $url, ?string $mode): array {
         $subject = $helper->redirectSourceKey($url, $mode, true);
         if ($mode === null && $subject !== $url) {
             return array($subject, $url);
@@ -71,4 +76,8 @@ final class ABJ_404_Solution_RegexRuleSubjects {
         }
         return $captures;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexRuleSubjects::class);
 }

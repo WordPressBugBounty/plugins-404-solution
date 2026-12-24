@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * String, URL, and character-set sanitization service.
  *
@@ -15,38 +20,38 @@ if (!defined('ABSPATH')) {
  *  - sanitizeUrlComponent: strip invalid UTF-8/control bytes from a URL component
  *  - containsUtf8mb4Characters: detect 4-byte UTF-8 sequences (utf8mb4-only codepoints)
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split, parent task i802). This is a
  * sanitization concern distinct from the polymorphic mbstring/preg
  * adapter and from URL percent-encoding (UrlEncoder).
  *
- * Depends on ABJ_404_Solution_MbStringAdapter for sanitizeInvalidUTF8().
+ * Depends on ABJ404_Solution_MbStringAdapter for sanitizeInvalidUTF8().
  * Injected via constructor - Sanitizer does not need the rest of the
  * Functions utility surface, so it depends on the smaller adapter
  * interface directly (sibling task i825 extracted the adapter).
  */
-class ABJ_404_Solution_Sanitizer {
+class ABJ404_Solution_Sanitizer {
 
-    /** @var ABJ_404_Solution_MbStringAdapter */
+    /** @var ABJ404_Solution_MbStringAdapter */
     private $mbAdapter;
 
     /**
      * Accepts either an MbStringAdapter (the focused dependency, preferred
-     * for new callers) or the legacy ABJ_404_Solution_Functions kitchen
+     * for new callers) or the legacy ABJ404_Solution_Functions kitchen
      * sink (which carries an MbStringAdapter internally). The Functions
      * variant is kept for backward compatibility with test fixtures and
      * older wiring that has not yet migrated.
      *
-     * @param ABJ_404_Solution_MbStringAdapter|ABJ_404_Solution_Functions $adapter
+     * @param ABJ404_Solution_MbStringAdapter|ABJ404_Solution_Functions $adapter
      */
     public function __construct($adapter) {
-        if ($adapter instanceof ABJ_404_Solution_MbStringAdapter) {
+        if ($adapter instanceof ABJ404_Solution_MbStringAdapter) {
             $this->mbAdapter = $adapter;
-        } else if ($adapter instanceof ABJ_404_Solution_Functions) {
+        } else if ($adapter instanceof ABJ404_Solution_Functions) {
             $this->mbAdapter = $adapter->getMbStringAdapter();
         } else {
             throw new InvalidArgumentException(
-                'ABJ_404_Solution_Sanitizer requires an MbStringAdapter or Functions instance; got '
+                'ABJ404_Solution_Sanitizer requires an MbStringAdapter or Functions instance; got '
                 . esc_html(is_object($adapter) ? get_class($adapter) : gettype($adapter))
             );
         }
@@ -161,4 +166,8 @@ class ABJ_404_Solution_Sanitizer {
         // followed by three continuation bytes (80-BF).
         return (bool) preg_match('/[\xF0-\xF4][\x80-\xBF]{3}/', $string);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Sanitizer::class);
 }

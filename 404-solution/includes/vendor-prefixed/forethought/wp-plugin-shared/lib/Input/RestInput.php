@@ -4,7 +4,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input;
 
 /**
  * The one place the plugin reads a REST request.

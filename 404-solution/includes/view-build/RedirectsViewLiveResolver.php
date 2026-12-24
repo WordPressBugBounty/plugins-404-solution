@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsSingleTableLiveResolveTest
 
 /**
@@ -31,21 +36,21 @@ if (!defined('ABSPATH')) {
  * still resolved and rendered, the write is skipped, nothing throws (defensive
  * philosophy #2/#8). queryAndGetResults() is the centralized error handler.
  */
-class ABJ_404_Solution_RedirectsViewLiveResolver {
+class ABJ404_Solution_RedirectsViewLiveResolver {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var string|null Memoized blogname for HOME-typed rows (per request). */
     private $blognameCache = null;
 
-    /** @var ABJ_404_Solution_RedirectsDenormSchemaReadiness Live introspection of
+    /** @var ABJ404_Solution_RedirectsDenormSchemaReadiness Live introspection of
      *  the denorm columns / sort-key indexes, composed and shared so the resolver,
      *  the read coordinator, and the header UI see the same per-request memoized
      *  probes. */
     private $schemaReadiness;
 
-    /** @var ABJ_404_Solution_RedirectsHitsRollupReader Rolls up wp_abj404_logs_hits
+    /** @var ABJ404_Solution_RedirectsHitsRollupReader Rolls up wp_abj404_logs_hits
      *  for the visible page (S9-equivalent). */
     private $hitsRollupReader;
 
@@ -53,15 +58,15 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      * Error logging is intentionally delegated to queryAndGetResults (the
      * centralized DAO error handler), so no logger dependency is held here.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions|null $f UTF-8 sanitizer source; falls
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions|null $f UTF-8 sanitizer source; falls
      *   back to the container's functions service when not injected.
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $f = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $f = null) {
         $this->dbCore = $dbCore;
-        $f = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->schemaReadiness = new ABJ_404_Solution_RedirectsDenormSchemaReadiness($dbCore);
-        $this->hitsRollupReader = new ABJ_404_Solution_RedirectsHitsRollupReader($dbCore, $f);
+        $f = $f !== null ? $f : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->schemaReadiness = new ABJ404_Solution_RedirectsDenormSchemaReadiness($dbCore);
+        $this->hitsRollupReader = new ABJ404_Solution_RedirectsHitsRollupReader($dbCore, $f);
     }
 
     /**
@@ -71,9 +76,9 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      * this resolver uses, keeping the query path and the header from drifting on
      * which sorts are index-ready.
      *
-     * @return ABJ_404_Solution_RedirectsDenormSchemaReadiness
+     * @return ABJ404_Solution_RedirectsDenormSchemaReadiness
      */
-    public function schemaReadiness(): ABJ_404_Solution_RedirectsDenormSchemaReadiness {
+    public function schemaReadiness(): ABJ404_Solution_RedirectsDenormSchemaReadiness {
         return $this->schemaReadiness;
     }
 
@@ -90,7 +95,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
      * @param array<array-key, mixed> $row @param string $key @return int|null
      */
     private function intFieldOrNull(array $row, string $key): ?int {
-        return ABJ_404_Solution_ExactInteger::read($row[$key] ?? null, 0);
+        return ABJ404_Solution_ExactInteger::read($row[$key] ?? null, 0);
     }
 
     /**
@@ -417,7 +422,7 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
             if (!is_array($row)) {
                 continue;
             }
-            $key = ABJ_404_Solution_ExactInteger::read($row[$keyColumn] ?? null, 0);
+            $key = ABJ404_Solution_ExactInteger::read($row[$keyColumn] ?? null, 0);
             if ($key !== null) {
                 $map[$key] = $row;
             }
@@ -463,4 +468,8 @@ class ABJ_404_Solution_RedirectsViewLiveResolver {
         $this->blognameCache = $value;
         return $value;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsViewLiveResolver::class);
 }

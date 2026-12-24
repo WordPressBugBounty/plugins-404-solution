@@ -4,17 +4,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Defines the Page Redirects list-table columns and header metadata.
  */
-class ABJ_404_Solution_RedirectsTableColumns {
+class ABJ404_Solution_RedirectsTableColumns {
 
     /**
      * @param array<string, mixed> $tableOptions
      * @return array<string, array<string, string>>
      */
     public function build(array $tableOptions): array {
-        return ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+        return ABJ404_Solution_TableRenderTranslationTracer::traceScope(
             'redirect_header',
             'URL|Status|Type|Destination|Redirect|Confidence|Hits|Created|Last Used',
             static fn(): array => array(
@@ -68,4 +73,8 @@ class ABJ_404_Solution_RedirectsTableColumns {
             )
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsTableColumns::class);
 }

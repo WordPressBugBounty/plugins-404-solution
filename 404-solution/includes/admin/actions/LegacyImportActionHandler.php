@@ -1,28 +1,33 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
  * Handles legacy import/export admin actions that are still invoked from
  * View.php outside the POST action-handler registry.
  */
-class ABJ_404_Solution_LegacyImportActionHandler {
+class ABJ404_Solution_LegacyImportActionHandler {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
     /** @return void */
     public function handleActionChangeItemsPerRow(): void {
-        $userIsPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
+        $userIsPluginAdmin = ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
         if ((RequestInput::request()->line('action') ?? '') === 'changeItemsPerRow' && $userIsPluginAdmin) {
             check_admin_referer('abj404_changeItemsPerRow');
             $this->parent->updatePerPageOption(absint(RequestInput::request()->line('perpage') ?? ''));
@@ -31,7 +36,7 @@ class ABJ_404_Solution_LegacyImportActionHandler {
 
     /** @return void */
     public function handleActionExport(): void {
-        if (((RequestInput::request()->line('action') ?? '') === 'exportRedirects') && ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+        if (((RequestInput::request()->line('action') ?? '') === 'exportRedirects') && ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             check_admin_referer('abj404_exportRedirects');
             $format = RequestInput::request()->line('export_format') ?? '';
             $this->parent->getPluginLogic()->importExport()->doExport($format === '' ? 'native' : $format);
@@ -40,7 +45,7 @@ class ABJ_404_Solution_LegacyImportActionHandler {
 
     /** @return string|null */
     public function handleActionImportFile() {
-        if (((RequestInput::request()->line('action') ?? '') === 'importRedirectsFile') && ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+        if (((RequestInput::request()->line('action') ?? '') === 'importRedirectsFile') && ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             check_admin_referer('abj404_importRedirectsFile');
             $post = RequestInput::post();
             $result = $this->parent->getPluginLogic()->importExport()->doImportFile(
@@ -106,15 +111,15 @@ class ABJ_404_Solution_LegacyImportActionHandler {
      * @return string Human-readable result message.
      */
     public function handleActionUndoRegexAutoPromote(): string {
-        $notice = ABJ_404_Solution_RegexAutoPromote::readNotice();
+        $notice = ABJ404_Solution_RegexAutoPromote::readNotice();
         if ($notice === null || $notice['redirect_id'] <= 0) {
             return __('Error: No regex auto-promotion to undo.', '404-solution');
         }
         $repository = $this->parent->getRedirectsRepo();
         $error = $repository->updateRedirectFromStoredRow($notice['redirect_id'], function (array $row) use ($notice) {
-            return ABJ_404_Solution_RedirectUpdate::fromArray(array(
+            return ABJ404_Solution_RedirectUpdate::fromArray(array(
                 'id' => $notice['redirect_id'],
-                'type' => ABJ_404_Solution_ExactInteger::readOr($row['type'] ?? null, 0, -1),
+                'type' => ABJ404_Solution_ExactInteger::readOr($row['type'] ?? null, 0, -1),
                 'fromUrl' => $notice['original_url'],
                 'destination' => isset($row['final_dest']) && is_string($row['final_dest']) ? $row['final_dest'] : '',
                 'code' => is_scalar($row['code'] ?? null) ? (string)$row['code'] : '301',
@@ -125,8 +130,8 @@ class ABJ_404_Solution_LegacyImportActionHandler {
         });
         if ($error !== '') { return 'Error: ' . esc_html($error); }
         // The row was a regex until now; the URLs it matched are unknowable.
-        ABJ_404_Solution_RedirectPageCachePurge::queueSiteWide();
-        ABJ_404_Solution_RegexAutoPromote::clearNotice();
+        ABJ404_Solution_RedirectPageCachePurge::queueSiteWide();
+        ABJ404_Solution_RegexAutoPromote::clearNotice();
         return sprintf(
             /* translators: %s = the original from_url string that was restored */
             __('Regex auto-promotion undone. Restored "%s" with status Manual.', '404-solution'),
@@ -143,7 +148,7 @@ class ABJ_404_Solution_LegacyImportActionHandler {
      * @return string Human-readable result message.
      */
     public function handleActionImportFromPlugin(?RequestSource $post = null): string {
-        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost(new ABJ_404_Solution_ImportFromPluginHandler($this->parent));
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedHandlerPost(new ABJ404_Solution_ImportFromPluginHandler($this->parent));
         if ($post === null) {
             return '';
         }
@@ -162,15 +167,15 @@ class ABJ_404_Solution_LegacyImportActionHandler {
             );
         }
 
-        $importer = new ABJ_404_Solution_CrossPluginImporter($this->parent->getRedirectsRepo(), $this->parent->getLogger());
+        $importer = new ABJ404_Solution_CrossPluginImporter($this->parent->getRedirectsRepo(), $this->parent->getLogger());
         $count = $importer->importFrom($source);
         $issues = $importer->getLastIssues();
         if (!empty($issues)) {
             return sprintf(
-                /* translators: 1: number imported. 2: skipped row issues. */
+                /* translators: 1: number of imported redirects. 2: skipped row details. Plural form follows skipped rows. */
                 _n(
-                    '%1$d redirect imported successfully; skipped row: %2$s',
-                    '%1$d redirects imported successfully; skipped rows: %2$s',
+                    'Imported redirects: %1$d; skipped row: %2$s',
+                    'Imported redirects: %1$d; skipped rows: %2$s',
                     count($issues),
                     '404-solution'
                 ),
@@ -190,4 +195,8 @@ class ABJ_404_Solution_LegacyImportActionHandler {
             $count
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyImportActionHandler::class);
 }

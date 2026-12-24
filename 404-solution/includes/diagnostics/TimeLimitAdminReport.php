@@ -1,16 +1,21 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Controller for the plugin's own admin surface of time-limit deaths: decides
  * when the quiet notice shows and builds the Tools card, reading the records
- * from ABJ_404_Solution_TimeLimitFatalStore and rendering them through
- * ABJ_404_Solution_TimeLimitReportView.
+ * from ABJ404_Solution_TimeLimitFatalStore and rendering them through
+ * ABJ404_Solution_TimeLimitReportView.
  *
  * The notice follows the plugin's admin-notice rules
  * (docs/ui-aesthetic/UI_AESTHETIC.md, CLAUDE.md): only on the plugin's own
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  * report was opened, and not on the Tools tab, which shows the card itself.
  * Opening the card is what marks the records seen.
  */
-final class ABJ_404_Solution_TimeLimitAdminReport {
+final class ABJ404_Solution_TimeLimitAdminReport {
 
     /**
      * Hook the notice on admin requests. One add_action; the notice reads
@@ -33,9 +38,9 @@ final class ABJ_404_Solution_TimeLimitAdminReport {
             // bracket persist nothing; it exists because the diagnostics-wide
             // guard (DecisiveRecordManifestTest) requires every hook mutation
             // here to run inside traceBoundary().
-            (new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_admin_report'))->traceBoundary(
-                ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'admin_notices', static function (): void {
-                    add_action('admin_notices', array(self::class, 'echoNotice'));
+            (new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_admin_report'))->traceBoundary(
+                ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'admin_notices', static function (): void {
+                    ABJ404_Solution_GuardedHooks::addAction('admin_notices', array(self::class, 'echoNotice'));
                 });
         }
     }
@@ -53,11 +58,11 @@ final class ABJ_404_Solution_TimeLimitAdminReport {
         if ($query->line('page') !== ABJ404_PP || $query->line('subpage') === 'abj404_tools') {
             return;
         }
-        if (!ABJ_404_Solution_TimeLimitFatalStore::hasUnseen()) {
+        if (!ABJ404_Solution_TimeLimitFatalStore::hasUnseen()) {
             return;
         }
-        ABJ_404_Solution_TemplateOutput::emit(ABJ_404_Solution_TimeLimitReportView::notice(
-            '?page=' . ABJ404_PP . '&subpage=abj404_tools#' . ABJ_404_Solution_TimeLimitReportView::ANCHOR));
+        ABJ404_Solution_TemplateOutput::emit(ABJ404_Solution_TimeLimitReportView::notice(
+            '?page=' . ABJ404_PP . '&subpage=abj404_tools#' . ABJ404_Solution_TimeLimitReportView::ANCHOR));
     }
 
     /**
@@ -69,15 +74,19 @@ final class ABJ_404_Solution_TimeLimitAdminReport {
      *   a record the admin had not seen (the card opens expanded then).
      */
     public static function toolsCard(int $now): ?array {
-        $entries = ABJ_404_Solution_TimeLimitFatalStore::read();
+        $entries = ABJ404_Solution_TimeLimitFatalStore::read();
         if ($entries === array()) {
             return null;
         }
-        $unseen = ABJ_404_Solution_TimeLimitFatalStore::hasUnseen();
-        $html = ABJ_404_Solution_TimeLimitReportView::card($entries, ABJ_404_Solution_TimeLimitFatalStore::readSlowCallbacks());
+        $unseen = ABJ404_Solution_TimeLimitFatalStore::hasUnseen();
+        $html = ABJ404_Solution_TimeLimitReportView::card($entries, ABJ404_Solution_TimeLimitFatalStore::readSlowCallbacks());
         if ($unseen) {
-            ABJ_404_Solution_TimeLimitFatalStore::markSeen($now);
+            ABJ404_Solution_TimeLimitFatalStore::markSeen($now);
         }
         return array('html' => $html, 'unseen' => $unseen);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitAdminReport::class);
 }

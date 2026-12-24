@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Lock-free, bounded compare-and-swap on a single WordPress options row, for
  * state that several concurrent requests append to or clear.
@@ -13,14 +18,14 @@ if (!defined('ABSPATH')) {
  * per-request cache and primes that cache with whatever it just wrote, so two
  * racing requests each read a value that no longer exists in the database and
  * the last writer silently discards the other's change. See
- * ABJ_404_Solution_ExclusiveOptionRow for the full account. The only thing that
+ * ABJ404_Solution_ExclusiveOptionRow for the full account. The only thing that
  * arbitrates is the database, so this class reads the stored value with direct
  * SQL, computes the new value from exactly that read, and writes it with a
  * statement conditional on the row still holding what was read:
  *
  *   UPDATE {wp_options} SET option_value = new WHERE option_name = n AND <the row still holds old>
  *
- * The guard (ABJ_404_Solution_StoredValueMatch) compares bytes, including case
+ * The guard (ABJ404_Solution_StoredValueMatch) compares bytes, including case
  * and trailing spaces, independently of the options table collation and of the
  * connection charset. Zero affected rows means another request changed the row
  * in between, so the
@@ -32,15 +37,15 @@ if (!defined('ABSPATH')) {
  * It never blocks and never throws, because its callers run in fatal and
  * shutdown handlers: after the attempts are spent the update is dropped and one
  * durable WARN names the option and the attempt count. All SQL goes through the
- * DatabaseCore query layer (ABJ_404_Solution_DatabaseQueryInterface), the way
- * ABJ_404_Solution_SameSiteRequestRegistry reaches wp_options.
+ * DatabaseCore query layer (ABJ404_Solution_DatabaseQueryInterface), the way
+ * ABJ404_Solution_SameSiteRequestRegistry reaches wp_options.
  *
  * The action SEAM_ACTION fires between the read and the write. It is a real
  * extension point (observe or annotate a swap), and it is how the suite injects
  * a competing write at the exact moment the race window is open.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_OptionRowCompareAndSwap {
+final class ABJ404_Solution_OptionRowCompareAndSwap {
 
     /** Read-compute-write repetitions before an update is dropped. */
     const MAX_ATTEMPTS = 3;
@@ -101,11 +106,11 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
                 // A failed/ambiguous mutation may have reached the server before
                 // its result envelope was lost. Do not claim success, but do not
                 // leave a stale WordPress option cache pointing at the old value.
-                ABJ_404_Solution_OptionCacheInvalidator::site($optionName);
+                ABJ404_Solution_OptionCacheInvalidator::site($optionName);
                 return self::RESULT_UNAVAILABLE;
             }
             if ($written) {
-                ABJ_404_Solution_OptionCacheInvalidator::site($optionName);
+                ABJ404_Solution_OptionCacheInvalidator::site($optionName);
                 return self::RESULT_SWAPPED;
             }
         }
@@ -131,7 +136,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
         do_action(self::SEAM_ACTION, $claim['optionName'], 1);
         $result = self::query($dbCore, $claim['optionName'],
             "DELETE FROM {wp_options} WHERE option_name = %s AND "
-                . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s'),
+                . ABJ404_Solution_StoredValueMatch::equals('option_value', '%s'),
             array('query_params' => array($claim['optionName'], $claim['expectedValue']))
         );
         $deletedCount = self::affectedCount($result);
@@ -139,12 +144,12 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
             // DELETE may have committed even when the driver returned false or
             // an incomplete envelope. The caller cannot report deletion, but a
             // cache entry for the old value is no longer safe.
-            ABJ_404_Solution_OptionCacheInvalidator::site($claim['optionName']);
+            ABJ404_Solution_OptionCacheInvalidator::site($claim['optionName']);
             return false;
         }
         $deleted = $deletedCount > 0;
         if ($deleted) {
-            ABJ_404_Solution_OptionCacheInvalidator::site($claim['optionName']);
+            ABJ404_Solution_OptionCacheInvalidator::site($claim['optionName']);
         }
         return $deleted;
     }
@@ -179,7 +184,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      * @param string $optionName
      * @return array{status: 'found'|'absent'|'failed', value: string}
      */
@@ -214,28 +219,80 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      * @return bool|null true when written, false when the row changed underneath, null on a database error.
      */
     private static function replaceIfUnchanged($dbCore, string $optionName, string $current, string $next, ?callable $onFailure = null): ?bool {
         $result = self::query($dbCore, $optionName,
             "UPDATE {wp_options} SET option_value = %s WHERE option_name = %s AND "
-                . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s'),
+                . ABJ404_Solution_StoredValueMatch::equals('option_value', '%s'),
             array('query_params' => array($next, $optionName, $current)), $onFailure
         );
         return self::affectedOne($result);
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      * @return bool|null true when created, false when the row appeared underneath, null on a database error.
      */
     private static function insertIfAbsent($dbCore, string $optionName, string $next, ?callable $onFailure = null): ?bool {
-        $result = self::query($dbCore, $optionName,
-            "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
-            array('query_params' => array($optionName, $next)), $onFailure
-        );
-        return self::affectedOne($result);
+        $sql = self::insertStatement($optionName);
+        if ($sql === null) {
+            $reason = 'the option is undeclared for creation';
+            self::notifyFailure($onFailure, $reason, $optionName);
+            self::warn($reason, $optionName);
+            return null;
+        }
+        return self::affectedOne(self::query($dbCore, $optionName, $sql,
+            array('query_params' => array($next)), $onFailure));
+    }
+
+    private static function insertStatement(string $optionName): ?string {
+        switch ($optionName) {
+            case 'abj404_rebuild_health':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_rebuild_health', %s, 'no')";
+            case 'abj404_schema_high_water':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_schema_high_water', %s, 'no')";
+            case 'abj404_legacy_report_adoption':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_legacy_report_adoption', %s, 'no')";
+            case 'abj404_ajax_failure_evidence':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_ajax_failure_evidence', %s, 'no')";
+            case 'abj404_heartbeat_failure_counts':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_heartbeat_failure_counts', %s, 'no')";
+            case 'abj404_log_fallback':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_log_fallback', %s, 'no')";
+            case 'abj404_stranded_requests':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_stranded_requests', %s, 'no')";
+            case 'abj404_request_timelines':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_request_timelines', %s, 'no')";
+            case 'abj404_time_limit_fatals':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_time_limit_fatals', %s, 'no')";
+            case 'abj404_time_limit_slow_callbacks':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_time_limit_slow_callbacks', %s, 'no')";
+            case 'abj404_admin_notification_last_sent':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_admin_notification_last_sent', %s, 'no')";
+            case 'abj404_maintenance_pass':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_maintenance_pass', %s, 'no')";
+            case 'abj404_settings':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_settings', %s, 'no')";
+            case 'abj404_gsc_token':
+                return "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
+                    . "VALUES ('abj404_gsc_token', %s, 'no')";
+        }
+        return null;
     }
 
     /**
@@ -243,7 +300,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
      * pipeline deliberately propagates driver exceptions; these callers must
      * preserve the row and report unavailable instead of interrupting shutdown.
      *
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      * @param QueryOptions $options
      * @return array<string, mixed>
      */
@@ -283,7 +340,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
         if (!self::querySucceeded($result) || !array_key_exists('rows_affected', $result)) {
             return null;
         }
-        return ABJ_404_Solution_ExactInteger::read($result['rows_affected'], 0);
+        return ABJ404_Solution_ExactInteger::read($result['rows_affected'], 0);
     }
 
     /** @param array<string, mixed> $result */
@@ -337,7 +394,7 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
     private static function warn(string $why, string $optionName): void {
         $message = 'Could not update the options row "' . $optionName . '": ' . $why . '.';
         try {
-            $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
+            $logger = class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::get('logging') : null;
             if (is_object($logger) && method_exists($logger, 'warn')) {
                 $logger->warn($message);
                 return;
@@ -351,15 +408,19 @@ final class ABJ_404_Solution_OptionRowCompareAndSwap {
     }
 
     /**
-     * Read straight from the container, as ABJ_404_Solution_SameSiteRequestRegistry does.
+     * Read straight from the container, as ABJ404_Solution_SameSiteRequestRegistry does.
      *
-     * @return ABJ_404_Solution_DatabaseQueryInterface|null
+     * @return ABJ404_Solution_DatabaseQueryInterface|null
      */
     private static function dbCore() {
-        if (!class_exists('ABJ_404_Solution_ServiceContainer')) {
+        if (!class_exists('ABJ404_Solution_ServiceContainer')) {
             return null;
         }
-        $dbCore = ABJ_404_Solution_ServiceContainer::safeGet('db_core');
-        return ($dbCore instanceof ABJ_404_Solution_DatabaseQueryInterface) ? $dbCore : null;
+        $dbCore = ABJ404_Solution_ServiceContainer::safeGet('db_core');
+        return ($dbCore instanceof ABJ404_Solution_DatabaseQueryInterface) ? $dbCore : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OptionRowCompareAndSwap::class);
 }

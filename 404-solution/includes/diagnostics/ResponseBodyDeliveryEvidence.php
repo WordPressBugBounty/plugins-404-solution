@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What the server WROTE against what the browser RECEIVED, joined per browser
  * session.
@@ -29,20 +34,20 @@ if (!defined('ABSPATH')) {
  * This class owns the join and nothing else: which records belong to one
  * browser session, which emitted count pairs with which delivered count, and
  * the accounting around that. It owns no decision rule -- the tolerance and
- * the verdict live in ABJ_404_Solution_ResponseBodyRewriteVerdict, pure and
+ * the verdict live in ABJ404_Solution_ResponseBodyRewriteVerdict, pure and
  * directly tested -- no transport, and no formatting. That is the same split
- * ABJ_404_Solution_DetachAbEvidence already uses against
- * ABJ_404_Solution_DetachAbVerdict.
+ * ABJ404_Solution_DetachAbEvidence already uses against
+ * ABJ404_Solution_DetachAbVerdict.
  *
  * It does not own what a measured byte count IS either. Whether a reported
  * value is a real measurement or a refusal to answer, and the vocabulary
  * naming which source produced it, are shared with the delivered half in
- * ABJ_404_Solution_MeasuredBodyBytes: both halves have to answer that question
+ * ABJ404_Solution_MeasuredBodyBytes: both halves have to answer that question
  * identically or their difference means nothing, so it is one definition
  * rather than a copy on each side. Nor does it own READING the journal:
  * turning JSONL text into the three typed maps joined below, and deciding
  * which fields of a half-written or older-version record can be read at all,
- * is ABJ_404_Solution_BodyDeliveryObservations.
+ * is ABJ404_Solution_BodyDeliveryObservations.
  *
  * Three properties are load-bearing rather than defensive:
  *
@@ -61,7 +66,7 @@ if (!defined('ABSPATH')) {
  *      tabs write into one file, so a comparison is only ever built from
  *      records this session's own browser produced.
  */
-final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
+final class ABJ404_Solution_ResponseBodyDeliveryEvidence {
 
     private const MAX_REPORTED_STEP_CHARS = 32;
 
@@ -101,7 +106,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
     // The byte-provenance vocabulary (which source produced a count, and
     // whether a reported value is a measurement at all) is shared with the
     // delivered half of the comparison and lives in
-    // ABJ_404_Solution_MeasuredBodyBytes. Both halves must answer "is this a
+    // ABJ404_Solution_MeasuredBodyBytes. Both halves must answer "is this a
     // real measurement" identically or the comparison is meaningless, which is
     // why it is one definition rather than a copy on each side.
 
@@ -123,7 +128,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
      * @return array<string, mixed>
      */
     public static function forSession(string $sessionId): array {
-        $sessionKey = ABJ_404_Solution_DetachAbExperiment::sessionKey($sessionId);
+        $sessionKey = ABJ404_Solution_DetachAbExperiment::sessionKey($sessionId);
         try {
             if ($sessionId === '') {
                 $record = self::emptyRecord($sessionKey);
@@ -135,14 +140,14 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
             // pair an emitted size from one snapshot with a delivery record
             // from another -- a comparison neither read observed, reported with
             // the confidence of a real one.
-            $source = ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource();
-            $checkpointLines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']);
-            $traceSource = ABJ_404_Solution_AjaxTraceJournalReader::supportCollectionSource();
-            $traceLines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']);
+            $source = ABJ404_Solution_CheckpointJournalReader::supportCollectionSource();
+            $checkpointLines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']);
+            $traceSource = ABJ404_Solution_AjaxTraceJournalReader::supportCollectionSource();
+            $traceLines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']);
             return self::fromLines(
                 $checkpointLines,
                 $sessionKey,
-                ABJ_404_Solution_EncodedTableResponseSize::fromLines(
+                ABJ404_Solution_EncodedTableResponseSize::fromLines(
                     $traceLines, $checkpointLines, $sessionId)
             );
         } catch (Throwable $e) {
@@ -156,7 +161,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
     /**
      * The same record built from journal lines a caller already holds.
      *
-     * ABJ_404_Solution_CanaryReceiptEvidence reconstructs the ladder matrix
+     * ABJ404_Solution_CanaryReceiptEvidence reconstructs the ladder matrix
      * offline, from exactly these receipts, when the live `interpret`
      * response never reached the browser -- which is the case this whole
      * diagnostic exists for. Recomputing the matrix there WITHOUT this join
@@ -165,7 +170,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
      * than through two that can disagree.
      *
      * @param array<int, string> $lines Checkpoint JSONL lines, oldest first.
-     * @param string $sessionKey ABJ_404_Solution_DetachAbExperiment::sessionKey().
+     * @param string $sessionKey ABJ404_Solution_DetachAbExperiment::sessionKey().
      * @param array{bytes: int|null, source: string, request_id: string} $realRequest
      * @return array<string, mixed>
      */
@@ -175,7 +180,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
         $record['comparisons'] = $joined['comparisons'];
         $record['stream_flush_reached_sapi'] = $joined['stream_flush_reached_sapi'];
         $record['journal_lines_scanned'] = count($lines);
-        $record['verdict'] = ABJ_404_Solution_ResponseBodyRewriteVerdict::fromComparisons(
+        $record['verdict'] = ABJ404_Solution_ResponseBodyRewriteVerdict::fromComparisons(
             $joined['comparisons'], self::MAX_REPORTED_STEP_CHARS);
         return $record;
     }
@@ -199,7 +204,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
             // Produced by the real rule rather than hand-written as a
             // literal, so a "nothing to join" record can never drift out of
             // step with the shape a decided one has.
-            'verdict' => ABJ_404_Solution_ResponseBodyRewriteVerdict::fromComparisons(array()),
+            'verdict' => ABJ404_Solution_ResponseBodyRewriteVerdict::fromComparisons(array()),
         );
     }
 
@@ -218,17 +223,17 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
      * a permanent `emitted_unknown` row in every record.
      *
      * @param array<int, string> $lines JSONL lines, oldest first.
-     * @param string $sessionKey ABJ_404_Solution_DetachAbExperiment::sessionKey().
+     * @param string $sessionKey ABJ404_Solution_DetachAbExperiment::sessionKey().
      * @param array{bytes: int|null, source: string, request_id: string} $realRequest
-     *   ABJ_404_Solution_EncodedTableResponseSize::forSession(). Unknown fields
+     *   ABJ404_Solution_EncodedTableResponseSize::forSession(). Unknown fields
      *   are tolerated; only `bytes` and `request_id` are read.
      * @return array{comparisons: array<int, array<string, mixed>>,
      *   stream_flush_reached_sapi: bool|null}
      */
     public static function comparisonsIn(array $lines, string $sessionKey, array $realRequest): array {
-        $receipts = ABJ_404_Solution_BodyDeliveryObservations::receiptsInSession($lines, $sessionKey);
-        $encoded = ABJ_404_Solution_BodyDeliveryObservations::encodedSizesIn($lines);
-        $streamFlush = ABJ_404_Solution_BodyDeliveryObservations::streamFlushOutcomesIn($lines);
+        $receipts = ABJ404_Solution_BodyDeliveryObservations::receiptsInSession($lines, $sessionKey);
+        $encoded = ABJ404_Solution_BodyDeliveryObservations::encodedSizesIn($lines);
+        $streamFlush = ABJ404_Solution_BodyDeliveryObservations::streamFlushOutcomesIn($lines);
 
         // Scoped by the record's OWN session first, so "did this session's
         // stream step reach the wire" survives a lost browser receipt: that
@@ -244,14 +249,14 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
         }
 
         $comparisons = array();
-        foreach (ABJ_404_Solution_CanaryLadderStep::DISPATCHED as $step) {
+        foreach (ABJ404_Solution_CanaryLadderStep::DISPATCHED as $step) {
             if (!isset($receipts[$step])) {
                 continue;
             }
             $requestId = $receipts[$step]['request_id'];
             $flush = $streamFlush[$requestId] ?? null;
             if ($streamReachedSapi === null
-                    && $step === ABJ_404_Solution_CanaryLadderStep::STREAM && $flush !== null) {
+                    && $step === ABJ404_Solution_CanaryLadderStep::STREAM && $flush !== null) {
                 $streamReachedSapi = $flush['reached_sapi'];
             }
             $comparisons[] = self::comparison(array(
@@ -263,19 +268,19 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
             ));
         }
 
-        $realId = ABJ_404_Solution_AjaxRequestLedger::normalizeId($realRequest['request_id'] ?? null, '');
+        $realId = ABJ404_Solution_AjaxRequestLedger::normalizeId($realRequest['request_id'] ?? null, '');
         // Through the same rule the receipt sizes use: two copies would
         // eventually disagree about zero and the -1 sentinel, and both halves
         // of a comparison must treat "unknown" identically.
-        $realEmitted = ABJ_404_Solution_MeasuredBodyBytes::disclosed($realRequest['bytes'] ?? null);
+        $realEmitted = ABJ404_Solution_MeasuredBodyBytes::disclosed($realRequest['bytes'] ?? null);
         if ($realId !== '' || $realEmitted !== null) {
-            $reported = ABJ_404_Solution_DeliveredTableResponseSize::forRequest($lines, $realId);
+            $reported = ABJ404_Solution_DeliveredTableResponseSize::forRequest($lines, $realId);
             $comparisons[] = self::comparison(array(
                 'step' => self::REAL_REQUEST_STEP,
                 'request_id' => $realId,
                 'emitted' => $realEmitted === null
-                    ? array('bytes' => null, 'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE)
-                    : array('bytes' => $realEmitted, 'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_ENCODE),
+                    ? array('bytes' => null, 'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE)
+                    : array('bytes' => $realEmitted, 'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_ENCODE),
                 'delivered' => $reported['bytes'],
                 'timing_state' => $reported['resource_timing_state'],
             ));
@@ -286,7 +291,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
     /**
      * One comparison row. The known-ness of each half is NAMED here; whether a
      * known pair actually differs is a decision and stays in
-     * ABJ_404_Solution_CanaryLadderInterpretation::interpret().
+     * ABJ404_Solution_CanaryLadderInterpretation::interpret().
      *
      * Takes one keyed row rather than positional arguments. `step`,
      * `request_id` and `timing_state` are all strings, so in positional form a
@@ -320,7 +325,7 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
             'emitted_source' => $emitted['source'],
             'delivered_bytes' => $delivered,
             'delivered_source' => $delivered === null
-                ? ABJ_404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE : ABJ_404_Solution_MeasuredBodyBytes::SOURCE_RESOURCE_TIMING,
+                ? ABJ404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE : ABJ404_Solution_MeasuredBodyBytes::SOURCE_RESOURCE_TIMING,
             'resource_timing_state' => $row['timing_state'],
             'state' => $state,
         );
@@ -339,19 +344,23 @@ final class ABJ_404_Solution_ResponseBodyDeliveryEvidence {
      */
     private static function emittedBytes(?int $encodedBytes, ?array $flush): array {
         if ($encodedBytes === null) {
-            return array('bytes' => null, 'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE);
+            return array('bytes' => null, 'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE);
         }
         if ($flush !== null && $flush['whitespace_bytes'] === null) {
-            return array('bytes' => null, 'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE);
+            return array('bytes' => null, 'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_UNAVAILABLE);
         }
         $whitespace = $flush === null ? 0 : max(0, $flush['whitespace_bytes']);
         if ($whitespace === 0) {
-            return array('bytes' => $encodedBytes, 'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_ENCODE);
+            return array('bytes' => $encodedBytes, 'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_ENCODE);
         }
         return array(
             'bytes' => $encodedBytes + $whitespace,
-            'source' => ABJ_404_Solution_MeasuredBodyBytes::SOURCE_ENCODE_PLUS_STREAM,
+            'source' => ABJ404_Solution_MeasuredBodyBytes::SOURCE_ENCODE_PLUS_STREAM,
         );
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ResponseBodyDeliveryEvidence::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * WordPress boundary protocol for guarded post and post-meta SQL mutations.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * the filters, actions, serialized payloads, and cache eviction those writers
  * owe callers after the guarded statement has admitted the mutation.
  */
-final class ABJ_404_Solution_WordPressPostMutationNotifications {
+final class ABJ404_Solution_WordPressPostMutationNotifications {
 
     /**
      * @param array{postId:int,key:string,rawValue:mixed} $event
@@ -105,10 +110,16 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         $after->post_status = 'draft';
         clean_post_cache((int)$before->ID);
         wp_transition_post_status('draft', 'publish', $after);
-        foreach (array('edit_post_page', 'edit_post', 'save_post_page', 'save_post', 'wp_insert_post') as $hook) {
-            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- WordPress core's own post-save actions, replayed after the guarded write so listeners see what core's writer would have fired.
-            do_action($hook, (int)$before->ID, $after, true);
-        }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Replay the WordPress post-save action after the guarded write.
+        do_action('edit_post_page', (int)$before->ID, $after, true);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Replay the WordPress post-save action after the guarded write.
+        do_action('edit_post', (int)$before->ID, $after, true);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Replay the WordPress post-save action after the guarded write.
+        do_action('save_post_page', (int)$before->ID, $after, true);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Replay the WordPress post-save action after the guarded write.
+        do_action('save_post', (int)$before->ID, $after, true);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Replay the WordPress post-save action after the guarded write.
+        do_action('wp_insert_post', (int)$before->ID, $after, true);
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own post_updated action, replayed after the guarded write so listeners see what core's writer would have fired.
         do_action('post_updated', (int)$before->ID, $after, $before);
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own wp_after_insert_post action, replayed after the guarded write so listeners see what core's writer would have fired.
@@ -153,8 +164,8 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         if (is_bool($value)) { return $value ? '1' : ''; }
         if (is_int($value) || is_float($value) || is_string($value)) { return (string)$value; }
         // Built before the throw: the failure kind is a class constant and the sniff reads one as output (docs/exception-escaping.md, rule 3).
-        $unsupported = new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+        $unsupported = new ABJ404_Solution_DatabaseMutationFailedException(
+            ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
             'metadata serialization returned an unsupported value of type ' . esc_html($this->describe($value))
         );
         throw $unsupported;
@@ -170,4 +181,8 @@ final class ABJ_404_Solution_WordPressPostMutationNotifications {
         }
         return is_array($value) ? 'array' : 'unknown';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WordPressPostMutationNotifications::class);
 }

@@ -1,16 +1,12 @@
 <?php
-/** Execute transaction SQL on the original physical MySQL session. */
+/** Execute bracketed and transaction SQL on the original physical MySQL session. */
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
 use mysqli;
-use mysqli_result;
-use mysqli_sql_exception;
 use PDO;
-use PDOException;
-use PDOStatement;
 
 /** @internal WordPress can reconnect and replay on a different session. */
 final class NativeSession
@@ -35,6 +31,20 @@ final class NativeSession
         }
         $this->wpdb = $wpdb;
         $this->handle = $handle;
+    }
+
+    /** The checked wpdb read revives an idle connection and selects the primary on read-splitting drop-ins. */
+    public static function pin(object $db, string $name): self
+    {
+        WpdbConnection::preferPrimary($db);
+        WpdbConnection::query($db, $name, 'SELECT 1');
+        return new self($db, $name);
+    }
+
+    /** The physical handle used by the scoped driver guard and routing checks. */
+    public function handle(): object
+    {
+        return $this->handle;
     }
 
     /** Refuse further statements if a server abort may have ended the transaction. */
@@ -68,12 +78,13 @@ final class NativeSession
     /**
      * Prove the original server session still answers before WordPress runs a statement on it.
      * wpdb replays a statement on a NEW autocommit session after "server has gone away".
+     * A SELECT, not DO: the SQLite translator refuses DO, and every driver reads the one result row.
      */
     public function probe(object $wpdb, string $name): void
     {
         $this->assertUsable($wpdb, $name);
         try {
-            $this->query($name, 'DO 0');
+            $this->query($name, 'SELECT 0');
         } catch (DatabaseError $error) {
             $this->observeFailure($error);
             $this->poison($name);
@@ -173,92 +184,37 @@ final class NativeSession
     {
         // prepare() can encode literal percent characters for the WordPress query filter.
         $sql = $this->wpdb->remove_placeholder_escape($sql);
-        try {
-            return $this->handle instanceof mysqli ? $this->mysqliQuery($name, $sql) : $this->pdoQuery($name, $sql);
-        } catch (mysqli_sql_exception $error) {
-            $state = $this->handle instanceof mysqli ? mysqli_sqlstate($this->handle) : null;
-            // The classifier reads the driver text and emits a fixed summary.
-            $classified = ErrorClassifier::classify(\esc_html($name), $error->getMessage(), (int) $error->getCode(), $state);
-            throw $classified;
-        } catch (PDOException $error) {
-            $classified = self::pdoError(\esc_html($name), $error->errorInfo ?? [], $error->getMessage());
-            throw $classified;
-        } catch (\Error $error) {
-            // A closed mysqli object throws an Error instead of providing diagnostics.
-            throw ErrorClassifier::classify(\esc_html($name), 'Lost connection to the native database session.');
-        }
+        $this->checkText($name, $sql);
+        return NativeDriver::run($this->handle, $name, $sql);
     }
 
-    /** @return array{rows: list<array<string, mixed>>, write: WriteResult} */
-    private function mysqliQuery(string $name, string $sql): array
+    /** Use core's text check, including its table and connection charset rules. */
+    private function checkText(string $name, string $sql): void
     {
-        /** @var mysqli $handle */
-        $handle = $this->handle;
-        $result = WpdbConnection::withoutMysqliErrorWarnings(static fn () => @$handle->query($sql));
-        if ($result === false) {
-            // The classifier reads the driver text and emits a fixed summary.
-            $classified = ErrorClassifier::classify(\esc_html($name), $handle->error, $handle->errno ?: null, $handle->sqlstate);
-            throw $classified;
+        if (!$this->wpdb instanceof \wpdb) {
+            return;
         }
-        $rows = [];
-        if ($result instanceof mysqli_result) {
-            while ($row = $result->fetch_assoc()) {
-                $rows[] = $row;
-            }
-            $result->free();
-        }
-        return ['rows' => $rows, 'write' => new WriteResult(
-            $result instanceof mysqli_result ? 0 : $handle->affected_rows,
-            self::inserts($sql) ? (int) $handle->insert_id : 0
-        )];
-    }
-
-    /** @return array{rows: list<array<string, mixed>>, write: WriteResult} */
-    private function pdoQuery(string $name, string $sql): array
-    {
-        /** @var PDO $handle */
-        $handle = $this->handle;
-        $warns = $handle->getAttribute(PDO::ATTR_ERRMODE) === PDO::ERRMODE_WARNING;
-        if ($warns) {
-            $handle->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
-        }
-        try {
-            $result = @$handle->query($sql);
-            if (!$result instanceof PDOStatement) {
-                $classified = self::pdoError(\esc_html($name), $handle->errorInfo());
-                throw $classified;
-            }
-            if ($result->columnCount() > 0) {
-                $rows = $result->fetchAll(PDO::FETCH_ASSOC);
-                if (!is_array($rows)) {
-                    $classified = self::pdoError(\esc_html($name), $result->errorInfo());
-                    throw $classified;
+        $valid = false;
+        if (method_exists($this->wpdb, 'check_ascii') && method_exists($this->wpdb, 'strip_invalid_text_from_query')) {
+            $check = \Closure::bind(function () use ($name, $sql): ?bool {
+                if ($this->check_ascii($sql)) {
+                    return null;
                 }
-                return ['rows' => $rows, 'write' => new WriteResult(0, 0)];
-            }
-            return ['rows' => [], 'write' => new WriteResult(
-                $result->rowCount(), self::inserts($sql) ? (int) $handle->lastInsertId() : 0
-            )];
-        } finally {
-            if ($warns) {
-                $handle->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);
-            }
+                try {
+                    return WpdbConnection::scope($this, $name, fn () => $this->strip_invalid_text_from_query($sql)) === $sql;
+                } finally {
+                    // The checked scope snapshots the metadata diagnostics before flush clears them.
+                    $this->flush();
+                }
+            }, $this->wpdb, get_class($this->wpdb));
+            $valid = $check();
         }
-    }
-
-    private static function inserts(string $sql): bool
-    {
-        return preg_match('/^\s*(?:INSERT|REPLACE)\b/i', $sql) === 1;
-    }
-
-    private static function pdoError(string $name, array $info, string $message = 'PDO refused the statement.'): DatabaseError
-    {
-        $text = $info[2] ?? $message;
-        $number = isset($info[1]) ? (int) $info[1] : null;
-        $state = $info[0] ?? null;
-        // Drop raw arguments before the classifier allocates the throwable and captures its trace.
-        $info = [];
-        $message = '';
-        return ErrorClassifier::classify($name, $text, $number, $state);
+        if ($valid === false) {
+            throw ErrorClassifier::classify(\esc_html($name), 'Could not perform query because it contains invalid data.');
+        }
+        if ($valid === true) {
+            // Metadata queries can reconnect. ASCII rollback and restore never go through this path.
+            $this->assertUsable($this->wpdb, $name);
+        }
     }
 }

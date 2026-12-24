@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The one definition of "this redirect is inside its Active From / Active Until
  * window right now", as SQL.
  *
  * `start_ts` and `end_ts` are UTC epochs written by the schedule form (see
- * ABJ_404_Solution_RedirectScheduleTimezone). NULL means unbounded on that side,
+ * ABJ404_Solution_RedirectScheduleTimezone). NULL means unbounded on that side,
  * the start is inclusive and the end is exclusive, and "now" is the database
  * clock (`UNIX_TIMESTAMP()`), the same clock for every reader.
  *
@@ -28,7 +33,7 @@ if (!defined('ABSPATH')) {
  * when the live table cannot evaluate it (schema-drift tolerance: serving a rule
  * that has no schedule yet is correct, losing every redirect to an SQL error is not).
  */
-final class ABJ_404_Solution_RedirectActivationWindow {
+final class ABJ404_Solution_RedirectActivationWindow {
 
     /**
      * @param string $columnPrefix Text placed before each column name, e.g. 'r.' or
@@ -41,10 +46,14 @@ final class ABJ_404_Solution_RedirectActivationWindow {
     }
 
     /**
-     * @param ABJ_404_Solution_RedirectsLiveColumnSet $columns The live redirects table's columns.
+     * @param ABJ404_Solution_RedirectsLiveColumnSet $columns The live redirects table's columns.
      * @return bool True only when the live table positively reports both window columns.
      */
-    public static function isAvailable(ABJ_404_Solution_RedirectsLiveColumnSet $columns): bool {
+    public static function isAvailable(ABJ404_Solution_RedirectsLiveColumnSet $columns): bool {
         return $columns->has('start_ts') && $columns->has('end_ts');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectActivationWindow::class);
 }

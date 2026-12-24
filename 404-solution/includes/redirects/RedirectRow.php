@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for a row returned by `getRedirectsByIDs()` (and other
  * `SELECT ... FROM {prefix}_abj404_redirects` queries that project the same
@@ -44,7 +49,7 @@ if (!defined('ABSPATH')) {
  * return raw arrays for backwards compatibility (typed accessors layer on
  * top, no producer rewrite required).
  */
-final class ABJ_404_Solution_RedirectRow {
+final class ABJ404_Solution_RedirectRow {
 
     /** @var int */
     private $id;
@@ -220,7 +225,7 @@ final class ABJ_404_Solution_RedirectRow {
         if (!isset($raw[$key])) {
             return 0;
         }
-        return ABJ_404_Solution_ExactInteger::readOr($raw[$key], 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($raw[$key], 0, 0);
     }
 
     /**
@@ -251,4 +256,8 @@ final class ABJ_404_Solution_RedirectRow {
         }
         return '0';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectRow::class);
 }

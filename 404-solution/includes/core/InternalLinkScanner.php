@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Proactive Internal Link Scanner.
  *
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * No HTTP requests are made: this is entirely database + post_content inspection.
  * @phpstan-type MaintenanceBuild array{pass_id:non-empty-string,after_id:non-negative-int,results:array<int,array{post_id:positive-int,post_title:string,broken_url:string,hit_count:0}>,pending_post?:array{id:positive-int,title:string,hrefs:array<int,string>}}
  */
-class ABJ_404_Solution_InternalLinkScanner {
+class ABJ404_Solution_InternalLinkScanner {
 
     /** Transient key used to cache scan results. */
     const TRANSIENT_KEY = 'abj404_broken_links_scan';
@@ -55,7 +60,7 @@ class ABJ_404_Solution_InternalLinkScanner {
 
             foreach ($posts as $post) {
                 // Boundary normalizer: WP_Post shape-probing lives in the VO.
-                $ref = ABJ_404_Solution_PostRef::fromWpPost($post);
+                $ref = ABJ404_Solution_PostRef::fromWpPost($post);
                 if ($ref === null) {
                     continue;
                 }
@@ -87,7 +92,7 @@ class ABJ_404_Solution_InternalLinkScanner {
 
                     // Check if this relative path is a captured 404: the same page, whichever trailing-slash
                     // spelling or letter case the link or the captured row uses.
-                    $pageKey = ABJ_404_Solution_RedirectPageSpelling::pageKey($relative);
+                    $pageKey = ABJ404_Solution_RedirectPageSpelling::pageKey($relative);
                     if (!isset($capturedUrls[$pageKey])) {
                         continue;
                     }
@@ -127,8 +132,8 @@ class ABJ_404_Solution_InternalLinkScanner {
      * @return array{complete:bool,progressed:bool,failure?:string}
      */
     public function runMaintenanceScan(string $passId, float $deadline): array {
-        if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
-        $stored = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
+        if (ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        $stored = ABJ404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
         if ($stored['status'] === 'failed') { return $this->maintenanceFailure('Internal link build read failed'); }
         $build = ['pass_id' => $passId, 'after_id' => 0, 'results' => []];
         if ($stored['status'] === 'found') {
@@ -149,7 +154,7 @@ class ABJ_404_Solution_InternalLinkScanner {
             $posts = $this->maintenancePosts($build['after_id']);
             if ($posts === null) { return $this->maintenanceFailure('Internal link post read failed'); }
             foreach ($posts as $post) {
-                if ($processed > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
+                if ($processed > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
                 $build['pending_post'] = $this->maintenancePostSnapshot($post);
                 $finished = $this->maintenancePostChunk($build['pending_post'], $build['results'], $deadline);
                 if ($finished === null) { return $this->maintenanceFailure('Internal link redirect read failed'); }
@@ -164,7 +169,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         if (!$this->checkpointMaintenanceBuild($build)) {
             return $this->maintenanceFailure('Internal link build checkpoint failed');
         }
-        if ($complete && !ABJ_404_Solution_TransientStore::store(self::TRANSIENT_KEY, $build['results'], self::CACHE_TTL)) {
+        if ($complete && !ABJ404_Solution_TransientStore::store(self::TRANSIENT_KEY, $build['results'], self::CACHE_TTL)) {
             return $this->maintenanceFailure('Internal link result publication failed');
         }
         return ['complete' => $complete, 'progressed' => $processed > 0];
@@ -175,7 +180,7 @@ class ABJ_404_Solution_InternalLinkScanner {
      */
     private function checkpointMaintenanceBuild(array $build): bool {
         update_option(self::MAINTENANCE_BUILD_OPTION, $build, false);
-        $written = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
+        $written = ABJ404_Solution_OptionRowCompareAndSwap::readResult(self::MAINTENANCE_BUILD_OPTION);
         return $written['status'] === 'found' && maybe_unserialize($written['value']) === $build;
     }
 
@@ -224,7 +229,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         global $wpdb;
         $table = $wpdb->posts;
         if (!is_string($table) || preg_match('/\A[A-Za-z0-9_]+\z/D', $table) !== 1) { return null; }
-        $result = ABJ_404_Solution_ServiceLocator::get('db_core')->queryAndGetResults(
+        $result = ABJ404_Solution_ServiceLocator::get('db_core')->queryAndGetResults(
             "SELECT ID, post_title, post_content FROM `" . $table . "` WHERE ID > %d AND post_status = 'publish'"
                 . " AND post_type IN ('post','page') ORDER BY ID ASC LIMIT %d",
             ['query_params' => [$afterId, self::MAINTENANCE_PAGE_SIZE]]
@@ -233,7 +238,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         $posts = [];
         foreach ($result['rows'] as $row) {
             if (!is_array($row)) { return null; }
-            $id = ABJ_404_Solution_ExactInteger::read($row['ID'] ?? null, 1);
+            $id = ABJ404_Solution_ExactInteger::read($row['ID'] ?? null, 1);
             if ($id === null || !is_string($row['post_title'] ?? null) || !is_string($row['post_content'] ?? null)) { return null; }
             $posts[] = ['id' => $id, 'title' => $row['post_title'], 'content' => $row['post_content']];
         }
@@ -265,7 +270,7 @@ class ABJ_404_Solution_InternalLinkScanner {
         $offset = 0;
         $total = count($post['hrefs']);
         while ($offset < $total) {
-            if ($offset > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
+            if ($offset > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
             $hrefs = array_slice($post['hrefs'], $offset, self::MAINTENANCE_PAGE_SIZE);
             $matches = $this->maintenanceCapturedUrls(array_values(array_unique($hrefs)));
             if ($matches === null) { return null; }
@@ -286,22 +291,26 @@ class ABJ_404_Solution_InternalLinkScanner {
      * @return array<int,string>|null
      */
     private function maintenanceCapturedUrls(array $urls): ?array {
+        // A request that began before an update can hold the released match class; this pass is retried on the new files.
+        if (!method_exists(ABJ404_Solution_StoredValueMatch::class, 'equalsIgnoringCase')) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            return null;
+        }
         $parts = array_fill(0, count($urls), 'SELECT %s AS url, %s AS twin');
         $candidateParams = [];
         foreach ($urls as $url) {
-            array_push($candidateParams, $url, ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url));
+            array_push($candidateParams, $url, ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($url));
         }
         // A link to "/CASE/" reaches the same missing page as a captured "/Case": neither letter case nor the
         // trailing slash makes a different URL (the redirect lookup agrees). The plain IN list is the index
         // prefilter; the byte compare keeps the rows that differ from either spelling at most in letter case.
-        $exact = ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.url')
-            . ' OR ' . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.twin');
+        $exact = ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.url')
+            . ' OR ' . ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', 'candidate.twin');
         $match = sprintf(
             'SELECT 1 FROM {wp_abj404_redirects} r WHERE r.url IN (candidate.url, candidate.twin) AND (%s) AND r.status = %%d AND r.disabled = 0 LIMIT 1',
             $exact
         );
         $sql = 'SELECT candidate.url FROM (' . implode(' UNION ALL ', $parts) . ') candidate WHERE EXISTS (' . $match . ')';
-        $result = ABJ_404_Solution_ServiceLocator::get('db_core')->queryAndGetResults($sql, ['query_params' => array_merge($candidateParams, [intval(ABJ404_STATUS_CAPTURED)])]);
+        $result = ABJ404_Solution_ServiceLocator::get('db_core')->queryAndGetResults($sql, ['query_params' => array_merge($candidateParams, [intval(ABJ404_STATUS_CAPTURED)])]);
         if (!$this->maintenanceQuerySucceeded($result)) { return null; }
         $found = [];
         foreach ($result['rows'] as $row) {
@@ -338,7 +347,7 @@ class ABJ_404_Solution_InternalLinkScanner {
      *         whatever its trailing slash or letter case), value = hit count estimate.
      */
     private function getCapturedUrlSet(): array {
-        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
+        $dbCore = ABJ404_Solution_ServiceLocator::get('db_core');
         $capturedStatus = intval(ABJ404_STATUS_CAPTURED);
 
         $urlSet = array();
@@ -366,7 +375,7 @@ class ABJ_404_Solution_InternalLinkScanner {
                 }
                 $url = (string)$row['url'];
                 if ($url !== '') {
-                    $urlSet[ABJ_404_Solution_RedirectPageSpelling::pageKey($url)] = 0;
+                    $urlSet[ABJ404_Solution_RedirectPageSpelling::pageKey($url)] = 0;
                 }
             }
 
@@ -431,4 +440,8 @@ class ABJ_404_Solution_InternalLinkScanner {
         // Anything else is an external URL.
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_InternalLinkScanner::class);
 }

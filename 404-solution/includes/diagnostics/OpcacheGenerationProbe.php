@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -37,7 +42,7 @@ if (!defined('ABSPATH')) {
  * "not cached" -- that would read as a fresh deploy on every request of every
  * host with `opcache.restrict_api` set.
  */
-final class ABJ_404_Solution_OpcacheGenerationProbe {
+final class ABJ404_Solution_OpcacheGenerationProbe {
 
     /** @var (callable(string): ?bool)|null Per-path cache lookup, or null when unavailable. */
     private $cachedLookup;
@@ -119,7 +124,7 @@ final class ABJ_404_Solution_OpcacheGenerationProbe {
             'reason' => $reason,
             'cached' => $cached,
             'validate_timestamps' => self::iniBoolean(ini_get('opcache.validate_timestamps')),
-            'revalidate_freq' => self::numericInteger(ini_get('opcache.revalidate_freq')),
+            'revalidate_freq' => self::revalidationInterval(),
         );
     }
 
@@ -181,7 +186,7 @@ final class ABJ_404_Solution_OpcacheGenerationProbe {
         return array(
             'reason' => 'opcache-unavailable',
             'validate_timestamps' => self::iniBoolean(ini_get('opcache.validate_timestamps')),
-            'revalidate_freq' => self::numericInteger(ini_get('opcache.revalidate_freq')),
+            'revalidate_freq' => self::revalidationInterval(),
             'restart_pending' => null,
             'restart_in_progress' => null,
             'start_time' => null,
@@ -218,8 +223,18 @@ final class ABJ_404_Solution_OpcacheGenerationProbe {
         return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
     }
 
+    private static function revalidationInterval(): ?int {
+        $value = filter_var(ini_get('opcache.revalidate_freq'), FILTER_VALIDATE_INT,
+            FILTER_FLAG_ALLOW_OCTAL | FILTER_FLAG_ALLOW_HEX);
+        return is_int($value) && $value >= 0 ? $value : null;
+    }
+
     /** @param mixed $value */
     private static function numericInteger($value): ?int {
-        return ABJ_404_Solution_ExactInteger::read($value, PHP_INT_MIN);
+        return ABJ404_Solution_ExactInteger::read($value, PHP_INT_MIN);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OpcacheGenerationProbe::class);
 }

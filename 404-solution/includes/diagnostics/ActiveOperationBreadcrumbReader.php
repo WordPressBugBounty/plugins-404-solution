@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded read of the active-operation breadcrumb journal into a folded
  * snapshot.
  *
- * Split out of ABJ_404_Solution_ActiveOperationBreadcrumbs, which keeps the
+ * Split out of ABJ404_Solution_ActiveOperationBreadcrumbs, which keeps the
  * write path: locking, compaction, the remembered-fold cache and the public
  * API. This class only turns a journal file into a Snapshot: it never writes,
  * never locks and keeps no state between calls. A worker death during an
@@ -17,14 +22,14 @@ if (!defined('ABSPATH')) {
  * malformed terminated line still fails closed (null).
  *
  * The dependency is one-directional: the writer calls this reader, and this
- * reader learns the byte bounds from ABJ_404_Solution_ActiveOperationBreadcrumbState,
+ * reader learns the byte bounds from ABJ404_Solution_ActiveOperationBreadcrumbState,
  * so neither calls back into the other.
  *
- * @phpstan-import-type EncodedRecord from ABJ_404_Solution_ActiveOperationBreadcrumbState
+ * @phpstan-import-type EncodedRecord from ABJ404_Solution_ActiveOperationBreadcrumbState
  * @phpstan-type Snapshot array{ino: mixed, dev: mixed, size: int,
  *   max_sequence: int, torn_tail: bool, records: array<int, EncodedRecord>}
  */
-final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
+final class ABJ404_Solution_ActiveOperationBreadcrumbReader {
 
     /**
      * Fold the journal at $path, optionally resuming after a prefix the caller
@@ -35,7 +40,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
      * @return Snapshot|null Null when the file cannot be read within its bounds.
      */
     public static function read(string $path, int $offset = 0, ?array $base = null): ?array {
-        $exists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $exists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) { return is_file($path); }
         );
         if ($exists['warning'] !== null) {
@@ -45,7 +50,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
         if (!$exists['result']) {
             return self::emptySnapshot();
         }
-        $opened = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'rb');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($path, 'rb');
         $handle = $opened['result'];
         if ($handle === false) {
             self::reportFailure('active-operation file could not be read: ' . $path
@@ -57,7 +62,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
                 self::reportFilesystemWarning('active-operation file could not be read: ' . $path, $opened['warning']);
                 return null;
             }
-            $statResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $statResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fstat($handle); }
             );
             $stat = $statResult['result'];
@@ -67,12 +72,12 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
                 return null;
             }
             $size = is_int($stat['size'] ?? null) ? $stat['size'] : -1;
-            if ($size < 0 || $size > ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_FILE_BYTES || $offset > $size) {
+            if ($size < 0 || $size > ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_FILE_BYTES || $offset > $size) {
                 self::reportFailure('active-operation file exceeds its fixed byte bound: ' . $path);
                 return null;
             }
             $seekResult = $offset > 0
-                ? ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function () use ($handle, $offset) { return fseek($handle, $offset); })
+                ? ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function () use ($handle, $offset) { return fseek($handle, $offset); })
                 : array('result' => 0, 'warning' => null);
             if ($offset > 0 && $seekResult['result'] !== 0) {
                 self::reportFailure('active-operation file suffix could not be read: ' . $path);
@@ -85,7 +90,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
             $snapshot['torn_tail'] = false;
             return self::readRecords($handle, $path, $snapshot);
         } finally {
-            $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $closed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fclose($handle); }
             );
             self::reportFilesystemWarning('active-operation file could not be closed: ' . $path, $closed['warning']);
@@ -99,15 +104,15 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
      */
     private static function readRecords($handle, string $path, array $snapshot): ?array {
         while (true) {
-            $lineResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($handle) { return fgets($handle, ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES + 3); }
+            $lineResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+                static function () use ($handle) { return fgets($handle, ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES + 3); }
             );
             $line = $lineResult['result'];
             if ($lineResult['warning'] !== null) {
                 self::reportFilesystemWarning('active-operation file could not be read: ' . $path, $lineResult['warning']);
                 return null;
             }
-            $eofResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $eofResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return feof($handle); }
             );
             if ($line === false) {
@@ -125,7 +130,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
             $parsed = self::parseLine($line, $eofResult['result'], $path);
             if ($parsed['status'] === 'torn') { $snapshot['torn_tail'] = true; break; }
             if ($parsed['status'] !== 'complete') { return null; }
-            $snapshot['records'] = ABJ_404_Solution_ActiveOperationBreadcrumbState::foldEncodedRecord($snapshot['records'], $parsed['encoded']);
+            $snapshot['records'] = ABJ404_Solution_ActiveOperationBreadcrumbState::foldEncodedRecord($snapshot['records'], $parsed['encoded']);
             $snapshot['max_sequence'] = max($snapshot['max_sequence'], $parsed['sequence']);
         }
         return $snapshot;
@@ -163,12 +168,12 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
             return array('status' => 'failed');
         }
         $line = rtrim($line, "\r\n");
-        if (strlen($line) > ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES) {
+        if (strlen($line) > ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES) {
             self::reportFailure('active-operation file contains an over-budget record: ' . $path);
             return array('status' => 'failed');
         }
         $decoded = json_decode($line, true);
-                if (!is_array($decoded) || ABJ_404_Solution_ActiveOperationBreadcrumbState::recordKey($decoded) === '') {
+                if (!is_array($decoded) || ABJ404_Solution_ActiveOperationBreadcrumbState::recordKey($decoded) === '') {
             self::reportFailure('active-operation file contains an unparseable record: ' . $path);
             return array('status' => 'failed');
         }
@@ -194,4 +199,8 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbReader {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('active-operation-breadcrumb', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ActiveOperationBreadcrumbReader::class);
 }

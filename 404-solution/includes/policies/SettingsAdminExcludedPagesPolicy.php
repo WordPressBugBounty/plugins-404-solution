@@ -4,20 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies plugin-admin-user and excluded-page settings.
  */
-class ABJ_404_Solution_SettingsAdminExcludedPagesPolicy {
+class ABJ404_Solution_SettingsAdminExcludedPagesPolicy {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($functions, $logger) {
         $this->functions = $functions;
@@ -42,18 +47,29 @@ class ABJ_404_Solution_SettingsAdminExcludedPagesPolicy {
         }
 
         $pluginAdminUsers = $postData['plugin_admin_users'];
-        if (is_array($pluginAdminUsers)) {
-            $pluginAdminUsers = array_filter($pluginAdminUsers, function ($value) {
-                return is_scalar($value) && (bool)$this->functions->removeEmptyCustom((string)$value);
-            });
-        }
-
-        if (!ABJ_404_Solution_PluginAdminListAccess::currentUserMayChange()) {
+        if (!ABJ404_Solution_PluginAdminListAccess::currentUserMayChange()) {
             $this->warnIfAdminListChangeRefused($options['plugin_admin_users'] ?? '', $pluginAdminUsers);
             return "";
         }
 
-        $options['plugin_admin_users'] = $pluginAdminUsers;
+        $isArray = is_array($pluginAdminUsers);
+        if ($isArray) {
+            $entries = $pluginAdminUsers;
+        } else {
+            $text = is_scalar($pluginAdminUsers) ? (string)$pluginAdminUsers : '';
+            $entries = explode("\n", str_replace(array("\r\n", '\n'), "\n", $text));
+        }
+
+        $validLogins = array();
+        foreach ($entries as $key => $entry) {
+            $login = is_scalar($entry) ? trim((string)$entry) : '';
+            // Legacy logins can be "0", so check for the empty string explicitly.
+            if ($login !== '' && sanitize_user($login, true) === $login) {
+                $validLogins[$key] = $login;
+            }
+        }
+
+        $options['plugin_admin_users'] = $isArray ? $validLogins : implode("\n", $validLogins);
         return "";
     }
 
@@ -134,4 +150,8 @@ class ABJ_404_Solution_SettingsAdminExcludedPagesPolicy {
     private function clearExcludedPages(array &$options): void {
         $options['excludePages[]'] = null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsAdminExcludedPagesPolicy::class);
 }

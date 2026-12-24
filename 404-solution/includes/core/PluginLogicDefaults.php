@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Default values for the abj404_settings option array.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *   - Ajax_RestoreDefaults (full reset to defaults)
  *   - View_OptionsPresenter and View_Suggestions (settings screens)
  */
-class ABJ_404_Solution_PluginLogicDefaults {
+class ABJ404_Solution_PluginLogicDefaults {
 
     /**
      * Default abj404_settings array.
@@ -37,11 +42,12 @@ class ABJ_404_Solution_PluginLogicDefaults {
         return array(
             'default_redirect' => '301',
             'send_error_logs' => '0',
+            'log_raw_ips' => '0',
+            'redirect_all_requests' => '0',
             'capture_404' => '1',
             'capture_deletion' => 1095,
             'manual_deletion' => '0',
             'admin_notification' => '0',
-            'remove_matches' => '1',
             'suggest_max' => '5',
             'suggest_title' => '<h3>{suggest_title_text}</h3>',
             'suggest_before' => '<ol>',
@@ -79,7 +85,7 @@ class ABJ_404_Solution_PluginLogicDefaults {
                 ".well-known/acme-challenge/*")),
             'suggest_regex_exclusions' => "",
             'plugin_admin_users' => "",
-            'debug_mode' => 0,
+            'debug_mode' => '0',
             'days_wait_before_major_update' => 30,
             'DB_VERSION' => '0.0.0',
             'menuLocation' => 'underSettings',
@@ -116,4 +122,8 @@ class ABJ_404_Solution_PluginLogicDefaults {
             )),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicDefaults::class);
 }

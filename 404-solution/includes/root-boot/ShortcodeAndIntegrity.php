@@ -93,51 +93,24 @@ if (!function_exists('abj404_shortCodeListener')) {
 			return '';
 		}
 		abj404_load_textdomain_if_needed();
-	    require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
+	    ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
 	    /** @var array<string, mixed> $safeAtts */
 	    $safeAtts = is_array($atts) ? $atts : array();
-	    return ABJ_404_Solution_ShortCode::shortcodePageSuggestions($safeAtts);
+	    return ABJ404_Solution_ShortCode::shortcodePageSuggestions($safeAtts);
 	}
 }
 
 if (!function_exists('abj404_register_page_suggestions_block')) {
 	/**
-	 * Register the dynamic page-suggestions block on the WordPress 5.0 floor.
+	 * Released-caller stand-in. A request that booted on 4.4.2 or 4.4.3 and reads these files during the update hands
+	 * this name to add_action('init', ...). It registers nothing; the next request registers the block through
+	 * ABJ404_Solution_LeanBootRegistrar::registerSuggestionsBlock(). Delete with 4.4.x update support
+	 * (docs/adr/mixed-generation-update-boundary.md).
 	 *
-	 * The block deliberately reuses the shortcode callback so its frontend
-	 * output, request handling, and cache behavior stay on one rendering path.
-	 * Block metadata registration is unavailable until WordPress 5.5, so the
-	 * registration uses the PHP args form supported by the plugin's floor.
-	 *
-	 * @return void
+	 * @return null
 	 */
 	function abj404_register_page_suggestions_block() {
-		if (!function_exists('register_block_type') || !function_exists('wp_register_script')) {
-			return;
-		}
-		if (!defined('ABJ404_URL') || !defined('ABJ404_VERSION')) {
-			return;
-		}
-
-		wp_register_script(
-			'abj404-page-suggestions-block',
-			ABJ404_URL . 'includes/js/pageSuggestionsBlock.js',
-			array('wp-blocks', 'wp-element', 'wp-components', 'wp-i18n'),
-			ABJ404_VERSION,
-			true
-		);
-
-		if (class_exists('ABJ_404_Solution_WPUtils')) {
-			ABJ_404_Solution_WPUtils::registerScriptTranslations();
-		}
-
-		register_block_type('abj404/page-suggestions', array(
-			'title' => __('404 Suggestions', '404-solution'),
-			'description' => __('Shows visitors a list of pages matching the URL they were looking for', '404-solution'),
-			'category' => 'widgets',
-			'editor_script' => 'abj404-page-suggestions-block',
-			'render_callback' => 'abj404_shortCodeListener',
-		));
+		return null;
 	}
 }
 

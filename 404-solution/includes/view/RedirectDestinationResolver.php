@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves the edit-form destination view-model from a stored redirect row.
  *
  * This is the form's data-prep step, deliberately kept separate from
- * {@see ABJ_404_Solution_RedirectEditFormPresenter}, which only renders HTML
+ * {@see ABJ404_Solution_RedirectEditFormPresenter}, which only renders HTML
  * templates. Given a redirect row and the plugin options it computes the three
  * values the edit form needs to seed its controls:
  *
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * default-code fallback, so it is pure, dependency-free, and independently
  * testable.
  */
-class ABJ_404_Solution_RedirectDestinationResolver {
+class ABJ404_Solution_RedirectDestinationResolver {
 
     /**
      * Resolve final destination, pageIDAndType, and redirect code from a redirect row.
@@ -55,4 +60,8 @@ class ABJ_404_Solution_RedirectDestinationResolver {
 
         return array('final' => $final, 'pageIDAndType' => $pageIDAndType, 'codeSelected' => $codeSelected);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDestinationResolver::class);
 }

@@ -1,32 +1,37 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX adapter for log URL autocomplete.
  */
-class ABJ_404_Solution_Ajax_ViewLogs {
+class ABJ404_Solution_Ajax_ViewLogs {
 
     /** @return void */
     public static function echoViewLogsFor() {
-        /** @var ABJ_404_Solution_LogsRepository $logsRepository */
-        $logsRepository = ABJ_404_Solution_Ajax_ServiceResolver::required('logs_repository');
-        /** @var ABJ_404_Solution_Functions $f */
-        $f = ABJ_404_Solution_Ajax_ServiceResolver::required('functions');
-        $feedback = new ABJ_404_Solution_Ajax_SearchFeedback();
+        /** @var ABJ404_Solution_LogsRepository $logsRepository */
+        $logsRepository = ABJ404_Solution_Ajax_ServiceResolver::required('logs_repository');
+        /** @var ABJ404_Solution_Functions $f */
+        $f = ABJ404_Solution_Ajax_ServiceResolver::required('functions');
+        $feedback = new ABJ404_Solution_Ajax_SearchFeedback();
 
-        $authResult = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
+        $authResult = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
         if (!$authResult['ok']) {
-            self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
+            self::sendJson(ABJ404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
             return;
         }
 
-        if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('view_logs', 100, 60)) {
-            self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem(__('Rate limit exceeded. Please try again later.', '404-solution')), 200);
+        if (ABJ404_Solution_Ajax_Php::consumeRateLimit('view_logs', 100, 60)) {
+            self::sendJson(ABJ404_Solution_Ajax_SearchFeedback::autocompleteErrorItem(__('Rate limit exceeded. Please try again later.', '404-solution')), 200);
             return;
         }
 
@@ -42,8 +47,8 @@ class ABJ_404_Solution_Ajax_ViewLogs {
      * dropdown with the failure's own message, never an empty list that would
      * read as "no matches". The query executor has already logged the failure.
      *
-     * @param ABJ_404_Solution_LogsRepository $logsRepository
-     * @param ABJ_404_Solution_Ajax_SearchFeedback $feedback
+     * @param ABJ404_Solution_LogsRepository $logsRepository
+     * @param ABJ404_Solution_Ajax_SearchFeedback $feedback
      * @param string $term
      * @return array<int, array<string, mixed>>
      */
@@ -59,10 +64,10 @@ class ABJ_404_Solution_Ajax_ViewLogs {
             $rows = $logsRepository->getLogsIDandURLLike(
                 $term,
                 ABJ404_MAX_AJAX_DROPDOWN_SIZE,
-                ABJ_404_Solution_AdminTableResponseParts::queryBudgetOptions()
+                ABJ404_Solution_AdminTableResponseParts::queryBudgetOptions()
             );
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
-            return ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($failure->getMessage());
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
+            return ABJ404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($failure->getMessage());
         }
         $results = self::formatLogResults($rows);
         $suggestions = $feedback->provideSearchFeedback($results, $term);
@@ -70,17 +75,26 @@ class ABJ_404_Solution_Ajax_ViewLogs {
     }
 
     /**
+     * One suggestion per URL. The rows are the log rows flagged min_log_id, normally one per URL; a URL with two
+     * flagged rows (two requests logged at the same instant, an interrupted delete) is listed once, by its
+     * lowest id (the rows arrive ordered by URL, then id).
+     *
      * @param array<int, array<string, mixed>> $rows
      * @return array<int, array<string, string>>
      */
     public static function formatLogResults($rows) {
         $suggestions = array();
+        $listed = array();
 
         foreach ($rows as $row) {
             $reqUrl = isset($row['requested_url']) ? $row['requested_url'] : '';
             $logsId = isset($row['logsid']) ? $row['logsid'] : '';
             $suggestion = array();
             $suggestion['label'] = is_scalar($reqUrl) ? (string)$reqUrl : '';
+            if (isset($listed[$suggestion['label']])) {
+                continue;
+            }
+            $listed[$suggestion['label']] = true;
             $suggestion['category'] = 'Normal';
             $suggestion['value'] = is_scalar($logsId) ? (string)$logsId : '';
 
@@ -96,6 +110,10 @@ class ABJ_404_Solution_Ajax_ViewLogs {
      * @return void
      */
     private static function sendJson($payload, $status = 200) {
-        ABJ_404_Solution_Ajax_Php::sendJson($payload, $status);
+        ABJ404_Solution_Ajax_Php::sendJson($payload, $status);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_ViewLogs::class);
 }

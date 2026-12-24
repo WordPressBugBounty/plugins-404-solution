@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX handler for Engine Profile CRUD operations.
  *
@@ -12,21 +17,21 @@ if (!defined('ABSPATH')) {
  *   abj404_engine_profiles_save   – Insert or update a profile.
  *   abj404_engine_profiles_delete – Delete a profile by ID.
  */
-class ABJ_404_Solution_Ajax_EngineProfiles {
+class ABJ404_Solution_Ajax_EngineProfiles {
 
     /** @return void */
     public static function registerActions(): void {
-        ABJ_404_Solution_WPUtils::safeAddAction(
-            ABJ_404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_list'),
-            'ABJ_404_Solution_Ajax_EngineProfiles::handleList'
+        ABJ404_Solution_WPUtils::safeAddAction(
+            ABJ404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_list'),
+            'ABJ404_Solution_Ajax_EngineProfiles::handleList'
         );
-        ABJ_404_Solution_WPUtils::safeAddAction(
-            ABJ_404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_save'),
-            'ABJ_404_Solution_Ajax_EngineProfiles::handleSave'
+        ABJ404_Solution_WPUtils::safeAddAction(
+            ABJ404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_save'),
+            'ABJ404_Solution_Ajax_EngineProfiles::handleSave'
         );
-        ABJ_404_Solution_WPUtils::safeAddAction(
-            ABJ_404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_delete'),
-            'ABJ_404_Solution_Ajax_EngineProfiles::handleDelete'
+        ABJ404_Solution_WPUtils::safeAddAction(
+            ABJ404_Solution_PluginAjaxActions::hook('abj404_engine_profiles_delete'),
+            'ABJ404_Solution_Ajax_EngineProfiles::handleDelete'
         );
     }
 
@@ -36,12 +41,12 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleList(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
 
-        $resolver = ABJ_404_Solution_EngineProfileResolver::getInstance();
+        $resolver = ABJ404_Solution_EngineProfileResolver::getInstance();
         $profiles = $resolver->getAllProfilesForAdmin();
         // `truncated` travels with the list rather than being inferred from its
         // length: a capped list and a genuinely short one are the same size to
@@ -51,7 +56,7 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
         wp_send_json_success([
             'profiles' => $profiles,
             'truncated' => $resolver->adminProfileListWasTruncated(),
-            'limit' => ABJ_404_Solution_EngineProfileRepository::MAX_ADMIN_PROFILES,
+            'limit' => ABJ404_Solution_EngineProfileRepository::MAX_ADMIN_PROFILES,
         ]);
     }
 
@@ -64,14 +69,14 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleSave(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
 
         // Boundary normalizer: request field reading lives in the VO, not here.
-        // See ABJ_404_Solution_EngineProfileSaveRequest.
-        $req = ABJ_404_Solution_EngineProfileSaveRequest::fromRequest($post);
+        // See ABJ404_Solution_EngineProfileSaveRequest.
+        $req = ABJ404_Solution_EngineProfileSaveRequest::fromRequest($post);
 
         if (trim($req->getName()) === '') {
             wp_send_json_error(['message' => __('Profile name is required.', '404-solution')]);
@@ -103,12 +108,12 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
             }
         }
 
-        $resolver = ABJ_404_Solution_EngineProfileResolver::getInstance();
+        $resolver = ABJ404_Solution_EngineProfileResolver::getInstance();
         $resultId = $resolver->saveProfile($req->toResolverPayload());
 
         if ($resultId === false) {
             $dbError = self::readLastWriteError($resolver);
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_EngineProfiles::handleSave: saveProfile() returned false. id=' . $req->getId() .
                     ', name=' . $req->getName() . ', is_regex=' . $req->getIsRegexInt() .
@@ -132,8 +137,8 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
      * @return void
      */
     public static function handleDelete(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_engine_profiles_nonce');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-engine-profiles', $post)) {
             return;
         }
 
@@ -144,11 +149,11 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $resolver = ABJ_404_Solution_EngineProfileResolver::getInstance();
+        $resolver = ABJ404_Solution_EngineProfileResolver::getInstance();
         $ok = $resolver->deleteProfile($id);
         if (!$ok) {
             $dbError = self::readLastWriteError($resolver);
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_EngineProfiles::handleDelete: deleteProfile(' . (int)$id .
                     ') returned false (row missing or DB error). Returning HTTP 200 with success=false to AJAX caller.');
@@ -182,4 +187,8 @@ class ABJ_404_Solution_Ajax_EngineProfiles {
         return isset($wpdb->last_error) && is_string($wpdb->last_error)
             ? trim($wpdb->last_error) : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_EngineProfiles::class);
 }

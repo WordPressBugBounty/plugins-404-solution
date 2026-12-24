@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Schema-contract validator for JS-to-PHP wire payloads.
  *
@@ -68,7 +73,7 @@ if (!defined('ABSPATH')) {
  * in tests, with the list embedded in the failure message so the test
  * report names the exact field(s) that drifted.
  */
-class ABJ_404_Solution_PayloadSchema {
+class ABJ404_Solution_PayloadSchema {
 
     /**
      * Validate a payload against a schema.
@@ -259,4 +264,8 @@ class ABJ_404_Solution_PayloadSchema {
         // canonical pre-8.1 idiom: a list has int-keyed sequential keys 0..N-1.
         return array_keys($arr) !== range(0, count($arr) - 1);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PayloadSchema::class);
 }

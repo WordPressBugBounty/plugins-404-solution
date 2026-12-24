@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Invalidates the site-option cache entries affected by one option change.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * it is unavailable, malformed, or actually contains the option being
  * invalidated; unrelated cached values retain their identity.
  */
-final class ABJ_404_Solution_OptionCacheInvalidator {
+final class ABJ404_Solution_OptionCacheInvalidator {
 
     /**
      * Invalidate the cache entries used by get_option() for one site option.
@@ -35,4 +40,8 @@ final class ABJ_404_Solution_OptionCacheInvalidator {
             wp_cache_delete('alloptions', 'options');
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OptionCacheInvalidator::class);
 }

@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The byte count the canary size probes calibrate against, and where it came
  * from.
  *
- * Split out of ABJ_404_Solution_AjaxCanaryStepRunner. Every other arm of that
+ * Split out of ABJ404_Solution_AjaxCanaryStepRunner. Every other arm of that
  * class emits a payload of a known size and times the round trip; this one
  * emits nothing and times nothing. It answers a question about the SITE --
  * how big is a real admin-table response here -- by arbitrating between two
  * independent sources and naming which one answered. That is a policy
  * decision, not a probe, and it sits beside the sources it arbitrates
- * (ABJ_404_Solution_EncodedTableResponseSize,
- * ABJ_404_Solution_MeasuredTableResponseSize) rather than among the probes
+ * (ABJ404_Solution_EncodedTableResponseSize,
+ * ABJ404_Solution_MeasuredTableResponseSize) rather than among the probes
  * that consume its answer.
  *
  * It lives in includes/ajax/ rather than includes/diagnostics/ because its
@@ -47,7 +52,7 @@ if (!defined('ABSPATH')) {
  * from "measured because the trace named no table request" and from "recorded
  * exactly". A number is never returned without the source that produced it.
  */
-final class ABJ_404_Solution_CanarySizeTarget {
+final class ABJ404_Solution_CanarySizeTarget {
 
     /**
      * Resolve the calibration size for one browser session and subpage.
@@ -64,9 +69,9 @@ final class ABJ_404_Solution_CanarySizeTarget {
      */
     public static function resolve(array $inputs, array &$context): array {
         $sessionId = $inputs['session_id'];
-        $recorded = ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_size_target',
+        $recorded = ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_size_target',
             static function () use ($sessionId) {
-                return ABJ_404_Solution_EncodedTableResponseSize::forSession($sessionId);
+                return ABJ404_Solution_EncodedTableResponseSize::forSession($sessionId);
             });
         if (is_int($recorded['bytes']) && $recorded['bytes'] > 0) {
             return array(
@@ -79,7 +84,7 @@ final class ABJ_404_Solution_CanarySizeTarget {
         // Deliberately NOT inside the stage above: the builder opens its own
         // stage and trace stages are flat, so nesting would only mark
         // canary_size_target `superseded`. See MeasuredTableResponseSize.
-        $measured = ABJ_404_Solution_MeasuredTableResponseSize::forSubpage($inputs['subpage'], $context);
+        $measured = ABJ404_Solution_MeasuredTableResponseSize::forSubpage($inputs['subpage'], $context);
         return array(
             'realResponseBytes' => $measured['bytes'],
             'realResponseBytesSource' => $measured['source'],
@@ -89,4 +94,8 @@ final class ABJ_404_Solution_CanarySizeTarget {
             'realResponseRecordedSource' => $recorded['source'],
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanarySizeTarget::class);
 }

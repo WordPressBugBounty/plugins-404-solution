@@ -27,14 +27,12 @@
         var strings = {
             download: 'Download my data',
             preparing: 'Preparing...',
-            deleteConfirm: 'Yes, delete permanently',
             deleting: 'Deleting...',
             tryAgain: 'Try again',
             downloaded: 'Downloaded {count} records to your browser.',
             deleted: 'Deleted {count} stored reports for this site.',
             unexpected: 'Unexpected diagnostics response. Try again shortly.',
-            genericFailure: "Couldn't reach the diagnostics server. Try again shortly.",
-            nothingStored: 'Nothing currently stored.'
+            genericFailure: "Couldn't reach the diagnostics server. Try again shortly."
         };
         return strings[key] || key;
     }
@@ -180,6 +178,7 @@
         var modalNotice = card.querySelector('.abj404-diagnostic-data-modal-notice');
         var cancelButtons = Array.prototype.slice.call(card.querySelectorAll('.abj404-diagnostic-data-cancel'));
         var confirmButton = card.querySelector('.abj404-diagnostic-data-confirm');
+        var initialConfirmLabel = confirmButton ? confirmButton.textContent : '';
         var emptyNote = card.querySelector('.abj404-diagnostic-data-empty-note');
         var lastFocus = null;
 
@@ -240,7 +239,7 @@
             }
             modal.hidden = true;
             modal.classList.remove('active');
-            setModalLoading(false, text('deleteConfirm'));
+            setModalLoading(false, initialConfirmLabel);
             if (lastFocus && typeof lastFocus.focus === 'function') {
                 lastFocus.focus();
             }
@@ -268,7 +267,6 @@
             setButton(deleteButton, true, 'Delete my data');
             if (emptyNote) {
                 emptyNote.hidden = false;
-                emptyNote.textContent = text('nothingStored');
             }
         }
 

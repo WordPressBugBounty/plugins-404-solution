@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormBackfillIntegrationTest
 
 /**
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  * non-NULL value (empty string at minimum), so a single `WHERE dest_for_view
  * IS NULL` predicate is both the chunk selector and the completion probe. This
  * mirrors the `canonical_url IS NULL` backlog pattern in
- * {@see ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill}.
+ * {@see ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill}.
  *
  * Each chunk resolves dest_for_view + published_status with the same per-type
  * logic the staged pipeline used (stages S4-S8: posts, terms, home, external,
@@ -35,26 +40,27 @@ if (!defined('ABSPATH')) {
  *
  * The two narrow LEFT(<source>, 191) sort-key columns (dest_sort_key,
  * url_sort_key) that derive from these are drained by the sibling
- * {@see ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill}; the full
+ * {@see ABJ404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill}; the full
  * deferred pass below runs the main backfill then delegates both sort-key drains
  * there under one shared time budget.
  *
- * Reached by {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance} (daily
+ * Reached by {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance} (daily
  * cron). Never run synchronously during activation: reads must never wait on it.
  */
-class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** @var string One owner record shared by browser, deferred, and daily drains. */
     private const BACKFILL_LOCK_KEY = 'redirects_denorm_backfill';
+    private const BATCH_SIZE_OPTION = 'abj404_redirects_denorm_backfill_batch_size';
 
     /** @var bool Whether this instance already owns the shared deferred-pass lock. */
     private $backfillLockHeld = false;
 
-    /** @return ABJ_404_Solution_SynchronizationUtils */
-    private function backfillSynchronizer(): ABJ_404_Solution_SynchronizationUtils {
-        return $this->syncUtils instanceof ABJ_404_Solution_SynchronizationUtils
+    /** @return ABJ404_Solution_SynchronizationUtils */
+    private function backfillSynchronizer(): ABJ404_Solution_SynchronizationUtils {
+        return $this->syncUtils instanceof ABJ404_Solution_SynchronizationUtils
             ? $this->syncUtils
-            : ABJ_404_Solution_ServiceLocator::get('sync_utils');
+            : ABJ404_Solution_ServiceLocator::get('sync_utils');
     }
 
     /**
@@ -72,7 +78,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      *   - the dest_for_view column is missing (column add has not happened yet,
      *     e.g. immediately after upgrade before verifyColumns ran).
      *
-     * @param ?float $deadlineFloat Absolute wall-clock deadline (ABJ_404_Solution_ServiceLocator::clock
+     * @param ?float $deadlineFloat Absolute wall-clock deadline (ABJ404_Solution_ServiceLocator::clock
      *   nowFloat seconds) to stop by. When null, the method uses its own
      *   REDIRECTS_DENORM_BACKFILL_TIME_BUDGET_SEC budget. A shared deadline lets
      *   {@see runDeferredDenormBackfillPass()} bound the whole three-drain pass
@@ -122,29 +128,30 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      * both use this body so the deferred pass can hold one lock for all of its
      * work without self-deadlocking.
      *
-     * @param ?float $deadlineFloat
      * @param array{complete:bool,progressed:bool,failure?:string}|null $maintenanceOutcome
-     * @return int
      */
     private function runDenormBackfillBody(?float $deadlineFloat = null, ?array &$maintenanceOutcome = null): int {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        if ($this->redirectsTableExists($redirectsTable) !== true) {
-            return 0;
-        }
-        if ($this->columnExists($redirectsTable, 'dest_for_view') !== true) {
+        if ($this->redirectsTableExists($redirectsTable) !== true
+                || $this->columnExists($redirectsTable, 'dest_for_view') !== true) {
             return 0;
         }
 
-        $batchSizer = new ABJ_404_Solution_DatabaseMaintenanceBatchSizer(array(
-            'initial_size' => (int)$this->getRedirectsDenormBackfillChunkSize(),
+        $defaultSize = $this->getRedirectsDenormBackfillChunkSize();
+        $retrySize = $this->readCursorOption(self::BATCH_SIZE_OPTION);
+        $batchSizer = new ABJ404_Solution_DatabaseMaintenanceBatchSizer(array(
+            'initial_size' => min($defaultSize, $retrySize ?: $defaultSize),
             'maximum_size' => 5000,
             'maximum_sparse_size' => 1000,
         ));
-        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $start = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $deadline = $deadlineFloat ?? ($start + (float)$this->getRedirectsDenormBackfillTimeBudgetSec());
         $totalResolved = 0;
-        if (is_callable(array(ABJ_404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
-            $resolveChunk = ABJ_404_Solution_RedirectsDenormChunkResolver::forPass(
+        $pending = true;
+        $lastChunk = false;
+        $cursorOption = ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CURSOR_OPTION;
+        if (is_callable(array(ABJ404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
+            $resolveChunk = ABJ404_Solution_RedirectsDenormChunkResolver::forPass(
                 $this->dbCore, $this->logger, $redirectsTable, false
             );
         } else {
@@ -152,14 +159,14 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             $dbCore = $this->dbCore;
             $logger = $this->logger;
             $resolveChunk = static function (array $ids) use ($dbCore, $logger, $redirectsTable): bool {
-                return ABJ_404_Solution_RedirectsDenormChunkResolver::resolveChunk(
+                return ABJ404_Solution_RedirectsDenormChunkResolver::resolveChunk(
                     $dbCore, $logger, $redirectsTable, $ids, false
                 );
             };
         }
 
-        while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
-            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        while (ABJ404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
+            $iterationStart = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextBackfillChunkIds($redirectsTable, $requestedLimit);
             if ($ids === null) {
@@ -168,21 +175,20 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
                 return $totalResolved;
             }
             if (empty($ids)) {
+                $pending = false;
                 break;
             }
             $fetchedCount = count($ids);
             $ids = $batchSizer->boundedIds($ids);
             $lastChunk = $fetchedCount < $requestedLimit && count($ids) === $fetchedCount;
             if (!$resolveChunk($ids)) {
+                $this->writeCursorOption(self::BATCH_SIZE_OPTION, max(1, intdiv(count($ids), 2)));
                 if ($maintenanceOutcome !== null) { $maintenanceOutcome['failure'] = 'Denormalization chunk write failed'; }
                 return $totalResolved;
             }
-            $this->writeCursorOption(
-                ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CURSOR_OPTION,
-                (int)max($ids)
-            );
+            $this->writeCursorOption($cursorOption, (int)max($ids));
             $totalResolved += count($ids);
-            $batchSizer->observe($ids, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($ids, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
             if ($lastChunk) {
                 break;
             }
@@ -192,19 +198,38 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             $this->logger->infoMessage(sprintf(
                 "backfillRedirectsDenormColumns: resolved %d redirect rows in %.2fs.",
                 $totalResolved,
-                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
+                ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
 
-        if ($maintenanceOutcome !== null) {
+        // A short fetch above the cursor can still leave older rows pending.
+        if ($pending && ($lastChunk || $maintenanceOutcome !== null)) {
             $pending = $this->rowHasNull($redirectsTable, 'dest_for_view');
+        }
+        $this->settleBackfillOutcome($pending, $totalResolved, $retrySize, $maintenanceOutcome);
+        return $totalResolved;
+    }
+
+    /** @param array{complete:bool,progressed:bool,failure?:string}|null $maintenanceOutcome */
+    private function settleBackfillOutcome(?bool $pending, int $totalResolved, int $retrySize, ?array &$maintenanceOutcome): void {
+        if ($maintenanceOutcome !== null) {
             $maintenanceOutcome = [
                 'complete' => $pending === false,
                 'progressed' => $pending !== null && $totalResolved > 0,
             ];
-            if ($pending === null) { $maintenanceOutcome['failure'] = 'Denormalization completion probe failed'; }
+            if ($pending === null) {
+                $maintenanceOutcome['failure'] = 'Denormalization completion probe failed';
+            }
         }
-        return $totalResolved;
+        if ($pending === false) {
+            $cursorOption = ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CURSOR_OPTION;
+            if ($this->readCursorOption($cursorOption) > 0) {
+                $this->writeCursorOption($cursorOption, 0);
+            }
+            if ($retrySize > 0 && function_exists('delete_option')) {
+                delete_option(self::BATCH_SIZE_OPTION);
+            }
+        }
     }
 
     /**
@@ -234,7 +259,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
 
         try {
             $budget = $timeBudgetSec ?? (float)$this->getRedirectsDenormBackfillTimeBudgetSec();
-            $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + $budget;
+            $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + $budget;
             $this->backfillLockHeld = true;
             $written = $this->backfillRedirectsDenormColumns($deadline);
             $sortKey = $this->upgrades()->redirectsSortKeyBackfillUpgrade();
@@ -243,7 +268,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
             // Initial rows receive canonical_url in the same atomic write as
             // their other derived fields. Repair older completed rows with
             // canonical holes under this same owner and remaining deadline.
-            $remaining = max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
+            $remaining = max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat());
             $written += $this->upgrades()->canonicalUrlBackfillUpgrade()->backfillRedirectsCanonicalUrl($remaining);
             return $written;
         } finally {
@@ -272,13 +297,13 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
         }
         foreach (array('dest_for_view', 'canonical_url') as $column) {
             $exists = $this->columnExists($table, $column);
-            if ($exists === null || ($exists && $this->anyRowHasNull($table, $column))) {
+            if ($exists === null || ($exists && $this->rowHasNull($table, $column) !== false)) {
                 return true;
             }
         }
         foreach (array('dest_sort_key', 'url_sort_key') as $column) {
-            $latch = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($column);
-            if ($latch !== '' && ABJ_404_Solution_OptionShapeRead::scalar($latch) !== '1'
+            $latch = ABJ404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($column);
+            if ($latch !== '' && ABJ404_Solution_OptionShapeRead::scalar($latch) !== '1'
                     && $this->columnExists($table, $column) !== false) {
                 return true;
             }
@@ -310,11 +335,6 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
         return $found;
     }
 
-    /** One LIMIT 1 seek; a failed read counts as a remaining row. */
-    private function anyRowHasNull(string $table, string $column): bool {
-        return $this->rowHasNull($table, $column) !== false;
-    }
-
     /** Null means the native predicate could not be read. */
     private function rowHasNull(string $table, string $column): ?bool {
         $result = $this->dbCore->queryAndGetResults(
@@ -336,18 +356,11 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      * @return array<int, int>|null List of ids (possibly empty), or null on a query error.
      */
     private function fetchNextBackfillChunkIds(string $redirectsTable, int $chunkSize): ?array {
-        $cursorOption = ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CURSOR_OPTION;
+        $cursorOption = ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CURSOR_OPTION;
         $cursor = $this->readCursorOption($cursorOption);
         $ids = $this->queryBackfillChunkIds($redirectsTable, $chunkSize, $cursor);
-        if ($ids === null) {
-            return null;
-        }
-        if (empty($ids) && $cursor > 0) {
-            $this->writeCursorOption($cursorOption, 0);
-            $ids = $this->queryBackfillChunkIds($redirectsTable, $chunkSize, 0);
-            if ($ids === null) {
-                return null;
-            }
+        if ($ids === array() && $cursor > 0) {
+            return $this->queryBackfillChunkIds($redirectsTable, $chunkSize, 0);
         }
         return $ids;
     }
@@ -374,7 +387,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
         $ids = array();
         foreach ($rows as $row) {
             $id = is_array($row)
-                ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1)
+                ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1)
                 : null;
             if ($id === null) {
                 return null;
@@ -409,7 +422,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
      * DDL when supported.
      *
      * Sibling of
-     * {@see ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill::ensureRedirectsCanonicalUrlColumn()}:
+     * {@see ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill::ensureRedirectsCanonicalUrlColumn()}:
      * a small
      * idempotent helper that runs ahead of the generic verifyColumns() flow
      * so the column adds can use ALGORITHM=INPLACE, LOCK=NONE on InnoDB 5.6
@@ -480,4 +493,8 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill extends ABJ_404_So
                 "(bare ALTER fallback): " . $addClause);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill::class);
 }

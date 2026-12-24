@@ -4,26 +4,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders redirect and captured URL status filter links.
  */
-class ABJ_404_Solution_AdminStatusFilterTabs {
+class ABJ404_Solution_AdminStatusFilterTabs {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewReadService;
-    /** @var ABJ_404_Solution_View_ListTableChrome */
+    /** @var ABJ404_Solution_View_ListTableChrome */
     private $listTableChrome;
 
-    /** @param ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-    public function __construct(ABJ_404_Solution_Functions $functions, ABJ_404_Solution_PluginLogic $pluginLogic,
-            ABJ_404_Solution_Logging $logging, $viewReadService,
-            ABJ_404_Solution_View_ListTableChrome $listTableChrome) {
+    /** @param ABJ404_Solution_ViewReadServiceInterface $viewReadService */
+    public function __construct(ABJ404_Solution_Functions $functions, ABJ404_Solution_PluginLogic $pluginLogic,
+            ABJ404_Solution_Logging $logging, $viewReadService,
+            ABJ404_Solution_View_ListTableChrome $listTableChrome) {
         $this->f = $functions;
         $this->logic = $pluginLogic;
         $this->logger = $logging;
@@ -221,7 +226,11 @@ class ABJ_404_Solution_AdminStatusFilterTabs {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminStatusFilterTabs::class);
 }

@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Classifies PHP errors for the plugin's capture policy and fatal reactions.
  */
-class ABJ_404_Solution_ErrorTypeClassifier {
+class ABJ404_Solution_ErrorTypeClassifier {
 
     /**
      * @param int $type PHP error type value.
@@ -35,4 +40,8 @@ class ABJ_404_Solution_ErrorTypeClassifier {
         return strpos($message, 'Cannot modify header information - headers already sent') !== false
             || strpos($message, 'open_basedir restriction in effect') !== false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ErrorTypeClassifier::class);
 }

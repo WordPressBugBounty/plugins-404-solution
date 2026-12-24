@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Per-query attribution INSIDE an instrumented admin-AJAX work stage
  * (Bruno timeout cause matrix, cause class F; gap-hunt iteration 1, gap G5).
@@ -14,9 +19,9 @@ if (!defined('ABSPATH')) {
  * callback other plugins attached to the filters our render path runs. Those
  * are different causes with different fixes, and a stage name cannot separate
  * them. This class splits the DATABASE half of that window off from the PHP
- * half; ABJ_404_Solution_AjaxRowLoopProgress splits the row-formatting half.
+ * half; ABJ404_Solution_AjaxRowLoopProgress splits the row-formatting half.
  *
- * ABJ_404_Solution_QueryBudgetInstrumentation already watches the same seam,
+ * ABJ404_Solution_QueryBudgetInstrumentation already watches the same seam,
  * and is deliberately left alone: it answers a different question (did this
  * request blow a reverse-proxy timeout budget?) on a different trigger, with a
  * different gate and a different sink -- a side file that nothing in the
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * three properties this class is built around:
  *
  *  - ARMED BY THE LEDGER, NOT BY AN ENVIRONMENT VARIABLE. Recording is on for
- *    exactly the requests ABJ_404_Solution_AjaxRequestLedger already scopes
+ *    exactly the requests ABJ404_Solution_AjaxRequestLedger already scopes
  *    its checkpoints to -- the admin table AJAX endpoint -- and off everywhere
  *    else, so the hot front-end 404 path pays nothing and a beta build needs
  *    no server-side configuration to produce evidence.
@@ -45,9 +50,9 @@ if (!defined('ABSPATH')) {
  *    and that shape is one of the live hypotheses. Recording only violations
  *    is structurally blind to it.
  *
- * Records go through ABJ_404_Solution_AjaxCheckpointLogger's high-frequency
+ * Records go through ABJ404_Solution_AjaxCheckpointLogger's high-frequency
  * envelope, which means they are joined to the ledger request ID, ranked by
- * ABJ_404_Solution_DiagnosticEvidencePriority, and carried by the support
+ * ABJ404_Solution_DiagnosticEvidencePriority, and carried by the support
  * payload and the developer log archive with no extra plumbing.
  *
  * SQL is recorded as a SHAPE only, through the existing redaction helper:
@@ -61,7 +66,7 @@ if (!defined('ABSPATH')) {
  *     db_ms: float, last_ms: float|null, open: AbjOpenQuery|null,
  *     slowest: AbjSlowestQuery|null, capped: bool, summarized: bool}
  */
-final class ABJ_404_Solution_AjaxQueryTimeline {
+final class ABJ404_Solution_AjaxQueryTimeline {
 
     /**
      * Probe records emitted per request before recording stops.
@@ -106,7 +111,7 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
      */
     private static $state = null;
 
-    /** @var ABJ_404_Solution_AjaxFailureLogger|null Cached; redaction is stateless. */
+    /** @var ABJ404_Solution_AjaxFailureLogger|null Cached; redaction is stateless. */
     private static $redactor = null;
 
     /**
@@ -119,10 +124,10 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
      */
     public static function armedRequestId(): string {
         try {
-            if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+            if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
                 return '';
             }
-            return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+            return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
         } catch (Throwable $e) {
             self::reportFailure('query timeline arming failed: ' . get_class($e)
                 . ' code ' . $e->getCode() . ': ' . $e->getMessage());
@@ -142,7 +147,7 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
      *   parameter binding, and timeout wrapping -- i.e. exactly the bytes the
      *   server will see. Redacted to a shape here; never stored raw.
      * @param string $sourceLabel   Stable call-site identifier resolved by
-     *   ABJ_404_Solution_DatabaseQueryDiagnostics (SQL filename, `abj404:src`
+     *   ABJ404_Solution_DatabaseQueryDiagnostics (SQL filename, `abj404:src`
      *   marker, or Class::method), which is what makes a shape actionable.
      * @param int $timeoutSeconds   The per-query timeout hint actually applied.
      * @param string $preflightId   The completed preflight that led here.
@@ -191,12 +196,12 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
                     'breadcrumb' => $breadcrumb,
                 );
                 self::$state = $state;
-                ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+                ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                     $requestId, 'query', 'active', $breadcrumb);
                 if (!$state['capped']) {
                     $state['capped'] = true;
                     self::$state = $state;
-                    ABJ_404_Solution_AjaxCheckpointBoundaryWriter::record(
+                    ABJ404_Solution_AjaxCheckpointBoundaryWriter::record(
                         $requestId,
                         'query_probe_capped',
                         array(
@@ -217,7 +222,7 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
             );
             $state['recorded']++;
             self::$state = $state;
-            ABJ_404_Solution_AjaxCheckpointBoundaryWriter::record(
+            ABJ404_Solution_AjaxCheckpointBoundaryWriter::record(
                 $requestId,
                 'query_probe',
                 array_merge(array(
@@ -263,7 +268,7 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
                 $state['slowest'] = array('q' => $open['q'], 'ms' => round($elapsedMs, 3));
             }
             if ($open !== null && is_array($open['breadcrumb'] ?? null)) {
-                ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+                ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                     $state['request_id'], 'query', 'complete', $open['breadcrumb']);
             }
             $state['open'] = null;
@@ -311,7 +316,7 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
             // changes how every duration above it should be read.
             $summary['open_query'] = $state['open'] === null ? null : $state['open']['q'];
             $summary['open_ms'] = self::openMs($state['open']);
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($requestId, 'query_timeline_summary', $summary);
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($requestId, 'query_timeline_summary', $summary);
         } catch (Throwable $e) {
             self::reportFailure('query timeline summary failed: ' . $e->getMessage());
         }
@@ -403,9 +408,9 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
      * logger, and a container lookup per query would add a cost to the very
      * path being measured.
      */
-    private static function redactor(): ABJ_404_Solution_AjaxFailureLogger {
-        if (!(self::$redactor instanceof ABJ_404_Solution_AjaxFailureLogger)) {
-            self::$redactor = new ABJ_404_Solution_AjaxFailureLogger();
+    private static function redactor(): ABJ404_Solution_AjaxFailureLogger {
+        if (!(self::$redactor instanceof ABJ404_Solution_AjaxFailureLogger)) {
+            self::$redactor = new ABJ404_Solution_AjaxFailureLogger();
         }
         return self::$redactor;
     }
@@ -428,20 +433,20 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
      * Seconds as a float from the clock seam, or null when this process has
      * no clock.
      *
-     * flushSummary() is called from ABJ_404_Solution_AjaxResponseEmitter, and
+     * flushSummary() is called from ABJ404_Solution_AjaxResponseEmitter, and
      * that path is exercised by the response-tail subprocess probe, which
      * hand-requires a deliberately minimal file set with no service locator
      * and no autoloader. The same shape covers a corrupt plugin directory,
      * where the safe autoloader returns silently for a missing class. Reading
      * the clock must not be able to kill the response it is instrumenting.
-     * See ABJ_404_Solution_AjaxCheckpointLogger::nowFloat().
+     * See ABJ404_Solution_AjaxCheckpointLogger::nowFloat().
      */
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -458,14 +463,18 @@ final class ABJ_404_Solution_AjaxQueryTimeline {
     public static function resetForTests(): void {
         self::$state = null;
         self::$redactor = null;
-        if (class_exists('ABJ_404_Solution_DatabaseQueryFilterTracer', false)) {
-            ABJ_404_Solution_DatabaseQueryFilterTracer::resetForTests();
+        if (class_exists('ABJ404_Solution_DatabaseQueryFilterTracer', false)) {
+            ABJ404_Solution_DatabaseQueryFilterTracer::resetForTests();
         }
-        if (class_exists('ABJ_404_Solution_DatabaseQueryPreflightTracer', false)) {
-            ABJ_404_Solution_DatabaseQueryPreflightTracer::resetForTests();
+        if (class_exists('ABJ404_Solution_DatabaseQueryPreflightTracer', false)) {
+            ABJ404_Solution_DatabaseQueryPreflightTracer::resetForTests();
         }
-        if (class_exists('ABJ_404_Solution_AjaxFrequentCheckpointWriter', false)) {
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::resetForTests();
+        if (class_exists('ABJ404_Solution_AjaxFrequentCheckpointWriter', false)) {
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::resetForTests();
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxQueryTimeline::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Puts the time-limit breakdown into WordPress core's recovery-mode email.
  *
@@ -15,13 +20,13 @@ if (!defined('ABSPATH')) {
  * appended instead.
  *
  * Presentation only: it is handed the email and the breakdown and decides
- * nothing about whether the fatal is ours (ABJ_404_Solution_TimeLimitFatalReporter
- * does) or what is stored (ABJ_404_Solution_TimeLimitFatalRecorder does).
+ * nothing about whether the fatal is ours (ABJ404_Solution_TimeLimitFatalReporter
+ * does) or what is stored (ABJ404_Solution_TimeLimitFatalRecorder does).
  * Core sends the mail; this class never sends any.
  *
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
  */
-final class ABJ_404_Solution_TimeLimitRecoveryEmail {
+final class ABJ404_Solution_TimeLimitRecoveryEmail {
 
     /**
      * @var array{body_hash: string, alt_body: string}|null Plain-text alternative
@@ -43,7 +48,7 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
         if (!isset($email['message']) || !is_string($email['message'])) {
             return $email;
         }
-        $text = ABJ_404_Solution_TimeLimitReportRenderer::text($breakdown);
+        $text = ABJ404_Solution_TimeLimitReportRenderer::text($breakdown);
         $headers = self::headerLines($email['headers'] ?? '');
         if (self::hasContentType($headers)) {
             $email['message'] = self::insertAfterOurParagraph(self::paragraphs($email['message']),
@@ -51,13 +56,13 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
             return $email;
         }
         $paragraphs = self::paragraphs($email['message']);
-        $paragraphTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitParagraph.html');
+        $paragraphTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitParagraph.html');
         $htmlParagraphs = array();
         foreach ($paragraphs as $paragraph) {
             $htmlParagraphs[] = strtr($paragraphTemplate, array('{text}' => nl2br(make_clickable(esc_html($paragraph)))));
         }
-        $htmlBlock = ABJ_404_Solution_TimeLimitReportRenderer::html($breakdown);
-        $email['message'] = strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitEmailMessage.html'), array(
+        $htmlBlock = ABJ404_Solution_TimeLimitReportRenderer::html($breakdown);
+        $email['message'] = strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitEmailMessage.html'), array(
             '{body}' => self::insertAfterIndex($htmlParagraphs, self::ourParagraphIndex($paragraphs),
                 array('block' => $htmlBlock, 'delimiter' => "\n")),
         ));
@@ -67,9 +72,9 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
             'body_hash' => hash('sha256', $email['message']),
             'alt_body' => self::insertAfterOurParagraph($paragraphs, array('block' => $text, 'delimiter' => "\n\n")),
         );
-        self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+        self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'phpmailer_init', static function (): void {
-                add_action('phpmailer_init', array(self::class, 'applyPlainTextAlternative'));
+                ABJ404_Solution_GuardedHooks::addAction('phpmailer_init', array(self::class, 'applyPlainTextAlternative'));
             });
         return $email;
     }
@@ -96,7 +101,7 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
         }
         $phpmailer->AltBody = self::$pendingAlternative['alt_body'];
         self::$pendingAlternative = null;
-        self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+        self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
             'phpmailer_init', static function (): void {
                 remove_action('phpmailer_init', array(self::class, 'applyPlainTextAlternative'));
             });
@@ -118,10 +123,10 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
      * (DecisiveRecordManifestTest) requires every hook mutation in this
      * directory to run inside traceBoundary().
      *
-     * @return ABJ_404_Solution_HookInstrumentationLifecycleTracer
+     * @return ABJ404_Solution_HookInstrumentationLifecycleTracer
      */
-    private static function lifecycle(): ABJ_404_Solution_HookInstrumentationLifecycleTracer {
-        return new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_recovery_email');
+    private static function lifecycle(): ABJ404_Solution_HookInstrumentationLifecycleTracer {
+        return new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_recovery_email');
     }
 
     /**
@@ -213,4 +218,8 @@ final class ABJ_404_Solution_TimeLimitRecoveryEmail {
         }
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitRecoveryEmail::class);
 }

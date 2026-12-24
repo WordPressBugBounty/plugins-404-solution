@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Per-request state store for regex redirect lookup caching.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * cache, so the state lives in one focused owner instead of on the broad
  * RedirectsRepository facade.
  */
-class ABJ_404_Solution_RedirectRegexCacheStore {
+class ABJ404_Solution_RedirectRegexCacheStore {
 
     /** Maximum number of regex redirects to cache per request. */
     const MAX_COUNT = 50;
@@ -38,7 +43,7 @@ class ABJ_404_Solution_RedirectRegexCacheStore {
      * getRedirectsWithRegEx() (RegexRuleCandidates, SpellChecker, ViewReadService)
      * inherits this guard automatically since they never touch the cache fields
      * directly. The test route and `wp abj404 test` reach it through the same
-     * RegexRuleCandidates a visit uses (ABJ_404_Solution_RedirectForecast).
+     * RegexRuleCandidates a visit uses (ABJ404_Solution_RedirectForecast).
      *
      * @var int|null
      */
@@ -142,4 +147,8 @@ class ABJ_404_Solution_RedirectRegexCacheStore {
     private static function currentBlogId(): int {
         return function_exists('get_current_blog_id') ? (int)get_current_blog_id() : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectRegexCacheStore::class);
 }

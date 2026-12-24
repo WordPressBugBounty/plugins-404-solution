@@ -4,59 +4,57 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once __DIR__ . '/QueuedCronEventAdminContinuation.php';
-require_once __DIR__ . '/CronDispatchStallEvidence.php';
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
 /**
  * Coordinates foreground, cron and post-response slices of one minimum-log pass.
  * SQL and cursor persistence stay with the migration component. The queued
  * no-args event remains queued until completion; on a site whose WP-Cron is
- * proved stalled, ordinary admin views consume it through
- * ABJ_404_Solution_QueuedCronEventAdminContinuation, each running batches
+ * proved stalled, the shared recovery pass runs batches
  * until that continuation's deadline rather than stopping at the cron slice's
  * batch cap.
  */
-final class ABJ_404_Solution_MinLogIdBackfillContinuation {
+final class ABJ404_Solution_MinLogIdBackfillContinuation {
     private const BUDGET_SECONDS = 1.0;
     private const MAX_BATCHES = 20;
-    private ABJ_404_Solution_SynchronizationUtils $sync;
-    private ABJ_404_Solution_Clock $clock;
-    private ABJ_404_Solution_CronScheduler $cron;
-    private ABJ_404_Solution_Logging $logger;
-    /** @var callable():array{complete:bool,progressed:bool} */
+    /** A batch that moved nothing waits this long; an immediate repeat would find the same thing. */
+    private const STALLED_RETRY_SECONDS = 300;
+    private ABJ404_Solution_SynchronizationUtils $sync;
+    private ABJ404_Solution_Clock $clock;
+    /** @var callable(?string=):array{complete:bool,progressed:bool} */
     private $batch;
-    /** @var callable():(array{complete:bool}|null) */
-    private $state;
-    /** @var callable():void */
+    /** @var callable(int=):void Queue the continuation; no argument means as soon as possible. */
     private $schedule;
     /** @var string */
     private $lockKey;
-    /** @var ABJ_404_Solution_QueuedCronEventAdminContinuation|null */
-    private $adminContinuation = null;
 
     /**
-     * @param array{table:string,sync:ABJ_404_Solution_SynchronizationUtils,
-     * clock:ABJ_404_Solution_Clock,cron:ABJ_404_Solution_CronScheduler,
-     * logger:ABJ_404_Solution_Logging,batch:callable():array{complete:bool,progressed:bool},
-     * state:callable():(array{complete:bool}|null),schedule:callable():void} $dependencies
+     * @param array{table:string,sync:ABJ404_Solution_SynchronizationUtils,
+     * clock:ABJ404_Solution_Clock,batch:callable(?string=):array{complete:bool,progressed:bool},
+     * schedule:callable(int=):void} $dependencies
      */
     public function __construct(array $dependencies) {
         $this->sync = $dependencies['sync'];
         $this->clock = $dependencies['clock'];
-        $this->cron = $dependencies['cron'];
-        $this->logger = $dependencies['logger'];
         $this->batch = $dependencies['batch'];
-        $this->state = $dependencies['state'];
         $this->schedule = $dependencies['schedule'];
         $this->lockKey = 'min_log_id_backfill:' . $dependencies['table'];
     }
 
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
+    public function arm(): bool {
+        return false;
+    }
+
     /** Preserve the foreground upgrade's single-batch contract. */
-    public function runForeground(): void {
-        if (!$this->withLock(function (): void {
-            $outcome = ($this->batch)();
+    public function runForeground(?string $bundledLogsDdl = null): void {
+        if (!$this->withLock(function () use ($bundledLogsDdl): void {
+            $outcome = ($this->batch)($bundledLogsDdl);
             if (!$outcome['complete'] && !$outcome['progressed']) {
-                ($this->schedule)();
+                ($this->schedule)(self::STALLED_RETRY_SECONDS);
             }
         })) {
             ($this->schedule)();
@@ -70,48 +68,16 @@ final class ABJ_404_Solution_MinLogIdBackfillContinuation {
         }
     }
 
-    /** Admit the queued pass on an authorized ordinary admin view of a cron-stalled site. */
-    public function arm(): bool {
-        return $this->adminContinuation()->arm();
-    }
-
-    /** Post-response slice of the pass admitted by arm(). */
-    public function runAfterResponse(): void {
-        $this->adminContinuation()->runAfterResponse();
-    }
-
-    private function adminContinuation(): ABJ_404_Solution_QueuedCronEventAdminContinuation {
-        if ($this->adminContinuation === null) {
-            $this->adminContinuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation(array(
-                'hook' => ABJ_404_Solution_CronScheduler::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL,
-                'lockKey' => $this->lockKey,
-                'label' => 'min_log_id',
-                'sync' => $this->sync,
-                'clock' => $this->clock,
-                'cron' => $this->cron,
-                'logger' => $this->logger,
-                'pending' => function (): bool {
-                    $state = ($this->state)();
-                    return $state !== null && !$state['complete'];
-                },
-                'slice' => function (float $deadline): array {
-                    return $this->runUntil($deadline);
-                },
-                'describe' => function (): array {
-                    $state = ($this->state)();
-                    return $state === null ? array('state' => 'missing') : $state;
-                },
-            ));
-        }
-        return $this->adminContinuation;
-    }
-
     /**
      * Admin-view slice: batches until the deadline, at least one.
      *
+     * Only the batch reads the pass state. Nothing is stored until a batch
+     * succeeds, so a missing state is a pass still owed, and "complete" retires
+     * the queued event.
+     *
      * @return array{complete:bool,progressed:bool}
      */
-    private function runUntil(float $deadline): array {
+    public function runUntil(float $deadline): array {
         $progressed = false;
         do {
             $outcome = ($this->batch)();
@@ -119,7 +85,6 @@ final class ABJ_404_Solution_MinLogIdBackfillContinuation {
                 return array('complete' => true, 'progressed' => true);
             }
             if (!$outcome['progressed']) {
-                ($this->schedule)();
                 return array('complete' => false, 'progressed' => $progressed);
             }
             $progressed = true;
@@ -137,7 +102,7 @@ final class ABJ_404_Solution_MinLogIdBackfillContinuation {
             $outcome = ($this->batch)();
             if ($outcome['complete']) { return; }
             if (!$outcome['progressed']) {
-                ($this->schedule)();
+                ($this->schedule)(self::STALLED_RETRY_SECONDS);
                 return;
             }
         }
@@ -145,7 +110,7 @@ final class ABJ_404_Solution_MinLogIdBackfillContinuation {
     }
 
     /** @param callable():void $work */
-    private function withLock(callable $work): bool {
+    public function withLock(callable $work): bool {
         $sync = $this->sync;
         $lock = $sync->synchronizerAcquireLockTry($this->lockKey);
         if (empty($lock)) { return false; }
@@ -153,4 +118,8 @@ final class ABJ_404_Solution_MinLogIdBackfillContinuation {
         finally { $sync->synchronizerReleaseLock($lock, $this->lockKey); }
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MinLogIdBackfillContinuation::class);
 }

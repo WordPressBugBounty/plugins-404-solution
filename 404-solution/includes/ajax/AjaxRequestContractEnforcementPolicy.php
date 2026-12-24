@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether live admin-ajax contract violations may proceed.
  *
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * AJAX died with "Invalid AJAX request.") showed that a missing schema file
  * must degrade gracefully in production rather than block the user.
  */
-class ABJ_404_Solution_AjaxRequestContractEnforcementPolicy {
+class ABJ404_Solution_AjaxRequestContractEnforcementPolicy {
 
     const UNEXPECTED_FIELD_PREFIX = 'unexpected field: ';
     const SCHEMA_NOT_FOUND_PREFIX = 'schema not found or invalid for contract: ';
@@ -67,7 +72,7 @@ class ABJ_404_Solution_AjaxRequestContractEnforcementPolicy {
      * @param array<int, string> $violations
      */
     private function logToleratedViolations(string $contractId, array $violations): void {
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        $logger = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
         if (!is_object($logger) || !method_exists($logger, 'debugMessage')) {
             return;
         }
@@ -75,4 +80,8 @@ class ABJ_404_Solution_AjaxRequestContractEnforcementPolicy {
             . '" had violations but was allowed to proceed (production tolerance): '
             . implode('; ', array_values($violations)));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxRequestContractEnforcementPolicy::class);
 }

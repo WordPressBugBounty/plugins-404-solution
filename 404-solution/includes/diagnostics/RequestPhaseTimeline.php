@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * census row. The timeline is the cheap record that survives both. It lives
  * in memory (no I/O of its own) and rides out on census writes that already
  * happen, as the last field of the census row (see
- * ABJ_404_Solution_SameSiteRequestRowCodec::encode for the layout).
+ * ABJ404_Solution_SameSiteRequestRowCodec::encode for the layout).
  *
  * Stamps are milliseconds since plugin boot on the monotonic clock, so they
  * are skew-free inside PHP. Request start comes from
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  * boot, join, handler, auth, st:<stage>, encoded, echoed, detach, detached,
  * wp_shutdown, shutdown and leave, plus the census segment names markPhase
  * records (which overlap except response_encode and ob_drain), wp:<hook>
- * (ABJ_404_Solution_LifecycleHookStamps) and abj404:404, abj404:engines and
+ * (ABJ404_Solution_LifecycleHookStamps) and abj404:404, abj404:engines and
  * abj404:after_match on the front-end 404 path. The first
  * write of a name wins and at most MAX_STAMPS are kept, so one request
  * cannot grow its row without bound. PHP cannot observe bytes on the wire,
@@ -45,7 +50,7 @@ if (!defined('ABSPATH')) {
  * (describeRequest excepted: identity is not timing) and encode() is ''.
  * No method throws.
  */
-final class ABJ_404_Solution_RequestPhaseTimeline {
+final class ABJ404_Solution_RequestPhaseTimeline {
 
     /**
      * Stamp vocabulary. Letters, digits, underscore and colon only: the
@@ -196,17 +201,17 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
     public static function describeRequest(array $input): void {
         $part = isset($input['part']) && is_scalar($input['part'])
             ? (string)$input['part'] : '';
-        $clientSentAt = ABJ_404_Solution_ExactInteger::readOr(
+        $clientSentAt = ABJ404_Solution_ExactInteger::readOr(
             $input['clientSentAt'] ?? null, 0, 0);
-        self::$requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+        self::$requestId = ABJ404_Solution_AjaxRequestLedger::normalizeId(
             $input['requestId'] ?? '');
-        self::$retryCount = ABJ_404_Solution_ExactInteger::readOr(
+        self::$retryCount = ABJ404_Solution_ExactInteger::readOr(
             $input['retryCount'] ?? null, 0, 0);
         // The '' fallback matches the ledger's own retry_parent_id: "this
         // request names no parent" is the ordinary case, not an unknown id.
-        self::$retryParentId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+        self::$retryParentId = ABJ404_Solution_AjaxRequestLedger::normalizeId(
             $input['retryParentId'] ?? '', '');
-        self::$part = str_replace('|', '', ABJ_404_Solution_Utf8SafeRecord::clip($part, self::MAX_PART_CHARS));
+        self::$part = str_replace('|', '', ABJ404_Solution_Utf8SafeRecord::clip($part, self::MAX_PART_CHARS));
         $subpage = $input['subpage'] ?? '';
         self::$subpage = in_array($subpage, array('abj404_redirects', 'abj404_captured', 'abj404_logs'), true)
             ? $subpage : '';
@@ -254,7 +259,7 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
             return;
         }
         $current = PhpRuntime::resourceUsage();
-        $snapshot = ABJ_404_Solution_BootResourceSnapshot::read();
+        $snapshot = ABJ404_Solution_BootResourceSnapshot::read();
         $boot = isset($snapshot['usage']) && is_array($snapshot['usage'])
             ? $snapshot['usage'] : null;
         $delta = self::cpuDeltaMs($current, $boot);
@@ -288,8 +293,8 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
             'bytes' => self::$responseBytes,
             'cpu' => self::$cpuMs,
         );
-        if (class_exists('ABJ_404_Solution_RequestFailureFrame', false)) {
-            $frame = ABJ_404_Solution_RequestFailureFrame::snapshot();
+        if (class_exists('ABJ404_Solution_RequestFailureFrame', false)) {
+            $frame = ABJ404_Solution_RequestFailureFrame::snapshot();
             if ($frame !== null) { $timeline['failure_frame'] = $frame; }
         }
         return $timeline;
@@ -300,7 +305,7 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
      * contains the row delimiter: stamp names cannot spell one and the part
      * is stripped at describe time. '' before boot, and '' (after a durable
      * WARN naming the JSON error) in the one case the record cannot be encoded;
-     * invalid UTF-8 in it never causes that, see ABJ_404_Solution_Utf8SafeRecord.
+     * invalid UTF-8 in it never causes that, see ABJ404_Solution_Utf8SafeRecord.
      *
      * @return string
      */
@@ -308,7 +313,7 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
         if (!self::$booted) {
             return '';
         }
-        return self::bound(ABJ_404_Solution_Utf8SafeRecord::encode(self::toArray(), 'request phase timeline'));
+        return self::bound(ABJ404_Solution_Utf8SafeRecord::encode(self::toArray(), 'request phase timeline'));
     }
 
     /**
@@ -329,7 +334,7 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
             return null;
         }
         if (array_key_exists('failure_frame', $decoded)) {
-            $frame = ABJ_404_Solution_RequestFailureFrame::normalize($decoded['failure_frame']);
+            $frame = ABJ404_Solution_RequestFailureFrame::normalize($decoded['failure_frame']);
             $decoded['failure_frame'] = $frame !== null && $frame['request_id'] === ($decoded['rid'] ?? null)
                 ? $frame : null;
         }
@@ -340,21 +345,21 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
     public static function bound(string $encoded): string {
         $timeline = self::decode($encoded);
         if ($timeline === null) { return ''; }
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($timeline, 'bounded request timeline');
-        if (strlen($json) <= ABJ_404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS) { return $json; }
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($timeline, 'bounded request timeline');
+        if (strlen($json) <= ABJ404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS) { return $json; }
         $stamps = is_array($timeline['t'] ?? null) ? $timeline['t'] : array();
         $timeline = array_intersect_key($timeline, array_flip(array('v', 'rid', 'rc', 'rp', 'part',
             'subpage', 'rt', 'bo', 'cs', 'bytes', 'cpu', 'db', 'failure_frame')));
         $timeline['t'] = array_slice($stamps, -2, null, true);
         $timeline['timeline_truncated'] = true;
         if (is_array($timeline['failure_frame'] ?? null)) { $timeline['failure_frame']['truncated'] = true; }
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($timeline, 'reduced request timeline');
-        if (strlen($json) <= ABJ_404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS) { return $json; }
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($timeline, 'reduced request timeline');
+        if (strlen($json) <= ABJ404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS) { return $json; }
         // Malformed/oversized legacy detail cannot evict the original runtime,
         // named identity or terminal state. The loss remains machine-readable.
         $timeline = array_intersect_key($timeline, array_flip(array('v', 'rid', 'failure_frame', 'timeline_truncated')));
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($timeline, 'minimal request timeline');
-        return strlen($json) <= ABJ_404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS ? $json : '';
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($timeline, 'minimal request timeline');
+        return strlen($json) <= ABJ404_Solution_SameSiteRequestRowCodec::MAX_TIMELINE_CHARS ? $json : '';
     }
 
     /**
@@ -393,8 +398,8 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
         self::$responseBytes = null;
         self::$cpuMs = null;
         self::$monotonicSource = null;
-        if (class_exists('ABJ_404_Solution_RequestFailureFrame', false)) {
-            ABJ_404_Solution_RequestFailureFrame::reset();
+        if (class_exists('ABJ404_Solution_RequestFailureFrame', false)) {
+            ABJ404_Solution_RequestFailureFrame::reset();
         }
     }
 
@@ -437,11 +442,15 @@ final class ABJ_404_Solution_RequestPhaseTimeline {
         if ($current === null || $boot === null) {
             return null;
         }
-        $now = ABJ_404_Solution_CpuUsage::totalMs($current);
-        $then = ABJ_404_Solution_CpuUsage::totalMs($boot);
+        $now = ABJ404_Solution_CpuUsage::totalMs($current);
+        $then = ABJ404_Solution_CpuUsage::totalMs($boot);
         if ($now === null || $then === null) {
             return null;
         }
         return max(0, $now - $then);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestPhaseTimeline::class);
 }

@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Table-name resolution and DDL introspection: prefix, plugin-table names,
  * CREATE TABLE DDL, table-level and column-level collations, existence,
  * and column-name listing.
  */
-interface ABJ_404_Solution_DatabaseTableMetadataInterface {
+interface ABJ404_Solution_DatabaseTableMetadataInterface {
 
     /**
      * Get the normalized (lowercase) WordPress table prefix.
@@ -66,4 +71,8 @@ interface ABJ_404_Solution_DatabaseTableMetadataInterface {
      * @return array<int, string>
      */
     public function getTableColumnNames(string $tableName): array;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableMetadataInterface::class);
 }

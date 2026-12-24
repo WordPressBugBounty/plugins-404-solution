@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "abj404_updateOptions",
+  "title": "abj404_update_options",
   "description": "Plugin options update AJAX from general.js to Ajax_Php.php",
   "type": "object",
   "required": ["nonce"],

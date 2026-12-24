@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders reconstructed canary-receipt evidence into the support payload.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * This class owns only the presentation boundary: a stable grep key, a compact
  * human header, and whole-record reduction that never cuts JSON mid-document.
  */
-final class ABJ_404_Solution_CanaryReceiptSupportSection {
+final class ABJ404_Solution_CanaryReceiptSupportSection {
 
     /** Reallocated from the generic sanitized log tail and pinned by the budget test. */
     const MAX_CANARY_RECEIPT_INTERPRETATION_BYTES = 4096;
@@ -20,12 +25,12 @@ final class ABJ_404_Solution_CanaryReceiptSupportSection {
     const INTERPRETATION_KEY = 'abj404_canary_receipt_interpretation';
 
     public static function compose(string $sessionId): string {
-        if (!class_exists('ABJ_404_Solution_CanaryReceiptEvidence')) {
-            return 'Canary receipt interpretation unavailable: ABJ_404_Solution_CanaryReceiptEvidence'
+        if (!class_exists('ABJ404_Solution_CanaryReceiptEvidence')) {
+            return 'Canary receipt interpretation unavailable: ABJ404_Solution_CanaryReceiptEvidence'
                 . ' could not be loaded on this install.';
         }
         try {
-            return self::render(ABJ_404_Solution_CanaryReceiptEvidence::forSession($sessionId));
+            return self::render(ABJ404_Solution_CanaryReceiptEvidence::forSession($sessionId));
         } catch (Throwable $e) {
             return 'Canary receipt interpretation could not be computed: '
                 . substr($e->getMessage(), 0, 200);
@@ -65,4 +70,8 @@ final class ABJ_404_Solution_CanaryReceiptSupportSection {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanaryReceiptSupportSection::class);
 }

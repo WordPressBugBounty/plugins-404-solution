@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Exception thrown by getRedirectsForView() / getRedirectsForViewCount() when the
  * underlying SQL query fails or times out. Carries a structured diagnostics
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * one failed probe never blocks the others. Consumers should treat any key as
  * potentially absent or string-typed (an error marker) and render accordingly.
  */
-class ABJ_404_Solution_ViewQueryFailureException extends Exception {
+class ABJ404_Solution_ViewQueryFailureException extends Exception {
 
     /** @var array<string, mixed> */
     private $diagnostics;
@@ -36,4 +41,8 @@ class ABJ_404_Solution_ViewQueryFailureException extends Exception {
     public function getDiagnostics(): array {
         return $this->diagnostics;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewQueryFailureException::class);
 }

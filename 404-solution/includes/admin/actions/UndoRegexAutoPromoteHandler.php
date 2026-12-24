@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -12,12 +17,12 @@ if (!defined('ABSPATH')) {
  * manual redirect with the original URL. Surfaced as a one-click undo on the
  * admin notice that announces the auto-promotion.
  */
-class ABJ_404_Solution_UndoRegexAutoPromoteHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_UndoRegexAutoPromoteHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -38,4 +43,8 @@ class ABJ_404_Solution_UndoRegexAutoPromoteHandler implements ABJ_404_Solution_A
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
         return $this->parent->handleActionUndoRegexAutoPromote();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UndoRegexAutoPromoteHandler::class);
 }

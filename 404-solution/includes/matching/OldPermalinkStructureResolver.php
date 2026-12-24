@@ -4,50 +4,55 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves a 404 request against previously used WordPress permalink
  * structures without building a full old-URL map.
  *
- * Orchestrates three collaborators: ABJ_404_Solution_OldPermalinkCandidateStructureProvider
- * (which structures to try), ABJ_404_Solution_PermalinkStructureCompiler
- * (structure -> regex), and ABJ_404_Solution_OldPermalinkPostResolver (regex
+ * Orchestrates three collaborators: ABJ404_Solution_OldPermalinkCandidateStructureProvider
+ * (which structures to try), ABJ404_Solution_PermalinkStructureCompiler
+ * (structure -> regex), and ABJ404_Solution_OldPermalinkPostResolver (regex
  * match -> validated post).
  */
-class ABJ_404_Solution_OldPermalinkStructureResolver {
+class ABJ404_Solution_OldPermalinkStructureResolver {
 
-    /** @var ABJ_404_Solution_PermalinkStructureCompiler */
+    /** @var ABJ404_Solution_PermalinkStructureCompiler */
     private $compiler;
 
-    /** @var ABJ_404_Solution_OldPermalinkCandidateStructureProvider */
+    /** @var ABJ404_Solution_OldPermalinkCandidateStructureProvider */
     private $candidateProvider;
 
-    /** @var ABJ_404_Solution_OldPermalinkPostResolver */
+    /** @var ABJ404_Solution_OldPermalinkPostResolver */
     private $postResolver;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_OldPermalinkStructureStore $structureStore
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepository
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_OldPermalinkStructureStore $structureStore
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepository
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_OldPermalinkStructureStore $structureStore,
-        ABJ_404_Solution_ContentRepositoryInterface $contentRepository,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_OldPermalinkStructureStore $structureStore,
+        ABJ404_Solution_ContentRepositoryInterface $contentRepository,
+        ABJ404_Solution_Logging $logger
     ) {
-        $this->compiler = new ABJ_404_Solution_PermalinkStructureCompiler();
-        $this->candidateProvider = new ABJ_404_Solution_OldPermalinkCandidateStructureProvider($structureStore, $this->compiler);
-        $this->postResolver = new ABJ_404_Solution_OldPermalinkPostResolver($contentRepository, $logger);
+        $this->compiler = new ABJ404_Solution_PermalinkStructureCompiler();
+        $this->candidateProvider = new ABJ404_Solution_OldPermalinkCandidateStructureProvider($structureStore, $this->compiler);
+        $this->postResolver = new ABJ404_Solution_OldPermalinkPostResolver($contentRepository, $logger);
         $this->logger = $logger;
     }
 
     /**
-     * @param ABJ_404_Solution_MatchRequest $request
+     * @param ABJ404_Solution_MatchRequest $request
      * @return array{id: string, type: string, link: string, title: string, score: float}|null
      */
-    public function resolve(ABJ_404_Solution_MatchRequest $request): ?array {
+    public function resolve(ABJ404_Solution_MatchRequest $request): ?array {
         $path = $this->normalizeRequestPath($request->getRequestedURL());
         if ($path === '') {
             return null;
@@ -112,4 +117,8 @@ class ABJ_404_Solution_OldPermalinkStructureResolver {
         $path = '/' . trim($path, '/');
         return $path === '/' ? '/' : $path . '/';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OldPermalinkStructureResolver::class);
 }

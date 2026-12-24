@@ -3,12 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cursor;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\LogWriteResult;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cursor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\LogWriteResult;
 
 /** Access no storage and expose an empty log. */
 final class DisabledLog implements Log, Job

@@ -5,15 +5,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * preg-backed implementation of ABJ_404_Solution_RegexHelper.
+ * preg-backed implementation of ABJ404_Solution_RegexHelper.
  *
  * Use when the PHP mbstring extension is unavailable. Also used directly
  * by callers that need PCRE regex semantics (\d, \w, lookarounds,
  * delimiters) regardless of host mbstring availability - the regex
  * methods auto-pick a delimiter and forward to preg_*.
  */
-class ABJ_404_Solution_RegexHelperPreg extends ABJ_404_Solution_RegexHelper {
+class ABJ404_Solution_RegexHelperPreg extends ABJ404_Solution_RegexHelper {
 
     /** @var self|null */
     private static $instance = null;
@@ -108,4 +113,8 @@ class ABJ_404_Solution_RegexHelperPreg extends ABJ_404_Solution_RegexHelper {
         throw new Exception("I can't find a valid delimiter character to use for the regular expression: "
                 . esc_html($pattern));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexHelperPreg::class);
 }

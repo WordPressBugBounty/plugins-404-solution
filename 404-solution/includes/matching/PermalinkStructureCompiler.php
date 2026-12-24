@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Compiles a WordPress permalink structure string (e.g. "/%year%/%postname%/")
  * into a matching regex plus its token list, and normalizes raw structure
@@ -11,11 +16,11 @@ if (!defined('ABSPATH')) {
  *
  * Pure and stateless: given the same structure string it always returns the
  * same result, with no WordPress or database dependency. Extracted from
- * ABJ_404_Solution_OldPermalinkStructureResolver because structure-to-regex
+ * ABJ404_Solution_OldPermalinkStructureResolver because structure-to-regex
  * compilation is a distinct, independently testable concern from resolving a
  * matched request to a post.
  */
-class ABJ_404_Solution_PermalinkStructureCompiler {
+class ABJ404_Solution_PermalinkStructureCompiler {
 
     /**
      * @param string $structure
@@ -106,4 +111,8 @@ class ABJ_404_Solution_PermalinkStructureCompiler {
         $after = substr($segment, $offset + strlen($token));
         return preg_quote($before, '~') . $map[$token] . preg_quote($after, '~');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PermalinkStructureCompiler::class);
 }

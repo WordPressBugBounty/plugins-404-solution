@@ -4,16 +4,15 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Locale override filter and frontend option helpers.
+ * Frontend option helpers, and the locale callback released versions register.
  *
- * abj404_override_plugin_locale() lets a user run the plugin UI in a language
- * different from the site/user locale. abj404_is_redirect_all_requests_enabled()
- * is a small testable parser for the redirect_all_requests setting.
+ * abj404_is_redirect_all_requests_enabled() is a small testable parser for the redirect_all_requests setting.
  *
- * The add_filter('plugin_locale', ...) registration stays in 404-solution.php;
- * this file only defines the functions.
+ * The plugin_locale filter that applies the "Plugin Language Override" setting is
+ * ABJ404_Solution_LeanBootRegistrar::overridePluginLocale(). abj404_override_plugin_locale() is only for a request
+ * that booted on an older release; change the setting's behavior in the class method, not here.
  */
-// allow-no-test-found: boot-time global helpers wired via add_filter in 404-solution.php; no same-named unit file. abj404_is_redirect_all_requests_enabled (the option parser) is exercised in LoaderLazyLoadTest.
+// allow-no-test-found: no same-named unit file. abj404_is_redirect_all_requests_enabled is exercised in LoaderLazyLoadTest, the released-caller function in PluginUpdateReleasedBootCallbacksTest.
 
 if (!function_exists('abj404_is_redirect_all_requests_enabled')) {
 	/**
@@ -29,24 +28,19 @@ if (!function_exists('abj404_is_redirect_all_requests_enabled')) {
 	}
 }
 
-	/**
-	 * Override the locale for this plugin if user has configured a language override.
-	 * This allows users to use a different language for the 404 Solution plugin
- * than their WordPress site language or user language preference.
+if (!function_exists('abj404_override_plugin_locale')) {
+/**
+ * Released-caller function, kept as released. A request that booted on 4.4.2 or 4.4.3 and reads these files during the
+ * update hands this name to add_filter('plugin_locale', ...) and has stored the chosen language in $GLOBALS itself, so
+ * it keeps the user's language and loads no code of this release. Nothing in this release registers it. Delete with
+ * 4.4.x update support (docs/adr/mixed-generation-update-boundary.md).
  *
  * @param string $locale The current locale.
  * @param string $domain The text domain.
  * @return string The locale to use for translation loading.
  */
-if (!function_exists('abj404_override_plugin_locale')) {
-/**
- * @param string $locale
- * @param string $domain
- * @return string
- */
 function abj404_override_plugin_locale($locale, $domain) {
 	// Only override for our plugin's text domain.
-	// Use the value cached in $GLOBALS at plugin boot to avoid a redundant get_option() call.
 	if ($domain === '404-solution') {
 		$override = isset($GLOBALS['abj404_plugin_language_override']) && is_string($GLOBALS['abj404_plugin_language_override']) ? $GLOBALS['abj404_plugin_language_override'] : '';
 		if ($override !== '') {

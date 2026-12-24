@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What each active-operation boundary is allowed to persist, and what it must
  * carry to be worth reserving as evidence.
@@ -22,16 +27,16 @@ if (!defined('ABSPATH')) {
  *   WHICH operation it names is not evidence, and reserving it would spend a
  *   bounded slot on something a reader cannot act on.
  *
- * Deliberately separate from ABJ_404_Solution_ActiveOperationBreadcrumbs, which
+ * Deliberately separate from ABJ404_Solution_ActiveOperationBreadcrumbs, which
  * owns the file the redacted records land in. Two consumers need this contract
- * and never touch that file: ABJ_404_Solution_RequiredCheckpointEvidence derives
+ * and never touch that file: ABJ404_Solution_RequiredCheckpointEvidence derives
  * the evidence gate's active boundaries from it, and
- * ABJ_404_Solution_DurableOperationRecorder redacts through it before a field
+ * ABJ404_Solution_DurableOperationRecorder redacts through it before a field
  * reaches ANY sink, the journal included.
  *
- * @see ABJ_404_Solution_ActiveOperationBreadcrumbs for the bounded persistence.
+ * @see ABJ404_Solution_ActiveOperationBreadcrumbs for the bounded persistence.
  */
-final class ABJ_404_Solution_ActiveOperationBoundaryManifest {
+final class ABJ404_Solution_ActiveOperationBoundaryManifest {
 
     /**
      * @var array<string, array{
@@ -177,4 +182,8 @@ final class ABJ_404_Solution_ActiveOperationBoundaryManifest {
         }
         return $safe;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ActiveOperationBoundaryManifest::class);
 }

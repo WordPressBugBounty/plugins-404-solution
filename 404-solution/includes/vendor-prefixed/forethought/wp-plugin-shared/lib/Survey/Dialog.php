@@ -3,13 +3,15 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\DeclaredName;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey;
 
 /** Install one dialog for the owning plugin. */
 final class Dialog implements Survey, Job
@@ -28,7 +30,7 @@ final class Dialog implements Survey, Job
         $this->config = $config;
         $this->submission = $submission;
         $this->rootId = $config->slug() . '-survey';
-        $this->handle = $this->rootId . '-script';
+        $this->handle = $section->scriptHandle();
         $this->localizedObject = 'wp_' . str_replace('-', '_', $config->slug()) . '_survey';
     }
 
@@ -37,7 +39,8 @@ final class Dialog implements Survey, Job
     {
         \add_action('admin_enqueue_scripts', fn (string $page) => $this->enqueue($page));
         \add_action('admin_footer', fn () => $this->render(), 10, 0);
-        \add_action('wp_ajax_' . $this->section->ajaxAction(), fn () => $this->submission->handle(), 10, 0);
+        DeclaredName::subscribe($this->section->callback('subscribeSubmit'), ['wp_ajax_' . $this->section->ajaxAction()],
+            fn () => $this->submission->handle(), 'survey.subscribeSubmit');
     }
 
     private function enqueue(string $page): void
@@ -52,9 +55,12 @@ final class Dialog implements Survey, Job
             return;
         }
         \add_filter('script_loader_tag', fn (string $tag, string $handle): string => $this->tagRoot($tag, $handle), 10, 2);
-        \wp_enqueue_script($this->handle, \plugins_url('assets/survey.js', __FILE__), ['jquery', 'jquery-ui-dialog'], $this->config->version(), true);
-        \wp_enqueue_style($this->rootId . '-style', \plugins_url('assets/survey.css', __FILE__), ['wp-jquery-ui-dialog'], $this->config->version());
-        \wp_localize_script($this->handle, $this->localizedObject, ['strings' => $strings]);
+        $this->section->callback('enqueueScript')(\plugins_url('assets/survey.js', __FILE__), ['jquery', 'jquery-ui-dialog'], $this->config->version());
+        $this->section->callback('enqueueStyle')(\plugins_url('assets/survey.css', __FILE__), ['wp-jquery-ui-dialog'], $this->config->version());
+        if (!\wp_localize_script($this->handle, $this->localizedObject, ['strings' => $strings])) {
+            Diagnostic::write(new PackageError('DECLARED_NAME_NOT_WRITTEN', 'survey.enqueueScript', 'The survey script is not registered.',
+                'Enqueue the script under survey.scriptHandle.'));
+        }
     }
 
     private function tagRoot(string $tag, string $handle): string
@@ -80,12 +86,9 @@ final class Dialog implements Survey, Job
             Diagnostic::write($error);
             return;
         }
-        $rootId = $this->rootId;
-        $pluginFolder = self::pluginFolder();
-        $localizedObject = $this->localizedObject;
-        $ajaxAction = $this->section->ajaxAction();
-        $nonce = \wp_create_nonce($this->section->nonceAction($screen));
-        require __DIR__ . '/markup.php';
+        $form = require __DIR__ . '/markup.php';
+        $form($this->rootId, self::pluginFolder(), $this->localizedObject, $this->section->ajaxAction(),
+            \wp_create_nonce($this->section->nonceAction($screen)), $screen, $strings, $reasons, $extras);
     }
 
     /**

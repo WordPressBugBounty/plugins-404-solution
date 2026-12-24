@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read-side queries against published WordPress content (posts, pages, images,
  * tags, categories). Used by spell-check / suggestion ranking and by view
  * rendering pipelines that need a live snapshot of published content.
  */
-interface ABJ_404_Solution_PublishedContentLookupInterface {
+interface ABJ404_Solution_PublishedContentLookupInterface {
 
     /**
      * Find published posts and pages using named query criteria.
@@ -45,4 +50,8 @@ interface ABJ_404_Solution_PublishedContentLookupInterface {
      * @return array<int, object>
      */
     public function getPublishedCategories($term_id = null, $slug = null, $limit = null);
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PublishedContentLookupInterface::class);
 }

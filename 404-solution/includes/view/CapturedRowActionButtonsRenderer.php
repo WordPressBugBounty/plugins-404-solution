@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds the per-row action button HTML (edit/logs/trash/delete/ignore/later/
  * dismiss/create-redirect) for the Captured 404 URLs table. Supports both
@@ -12,17 +17,17 @@ if (!defined('ABSPATH')) {
  * is a distinct responsibility from assembling the row's other presentation
  * fields.
  */
-class ABJ_404_Solution_CapturedRowActionButtonsRenderer {
+class ABJ404_Solution_CapturedRowActionButtonsRenderer {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    public function __construct(ABJ_404_Solution_Functions $functions) {
+    public function __construct(ABJ404_Solution_Functions $functions) {
         $this->f = $functions;
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -57,7 +62,7 @@ class ABJ_404_Solution_CapturedRowActionButtonsRenderer {
         $edit = $logs = $trash = $delete = $ignore = $later = '';
 
         $currentFilter = $tableOptions['filter'] ?? 0;
-        $isSimpleModeRow = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleModeRow = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
 
         if ($isSimpleModeRow) {
             $edit = $this->buildActionLink('viewRedirectsTableActionLink.html', array(
@@ -127,4 +132,8 @@ class ABJ_404_Solution_CapturedRowActionButtonsRenderer {
         }
         return ['edit'=>$edit,'logs'=>$logs,'trash'=>$trash,'delete'=>$delete,'ignore'=>$ignore,'later'=>$later];
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CapturedRowActionButtonsRenderer::class);
 }

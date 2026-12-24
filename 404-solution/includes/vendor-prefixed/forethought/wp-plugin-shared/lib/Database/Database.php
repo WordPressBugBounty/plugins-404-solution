@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
 interface Database
 {
@@ -24,7 +24,8 @@ interface Database
     public function column(string $name, string $sql, array $options = []): array;
 
     /**
-     * Return changed rows and the insert ID for a checked statement.
+     * Return changed rows, the insert ID and any result rows for a checked statement.
+     * The caller interprets status rows returned by maintenance statements such as OPTIMIZE and ANALYZE.
      *
      * A MariaDB diagnostic write may use `timeout` with positive integer `seconds` and `purpose => 'diagnostic'`.
      * The write must be safe to replay because MyISAM and Aria keep rows written before the statement is killed.

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * Supports both custom-credentials flow (code exchange) and centralized
  * flow (Worker has already exchanged tokens).
  */
-class ABJ_404_Solution_GscOAuthHandler {
+class ABJ404_Solution_GscOAuthHandler {
 
     /**
      * AJAX handler: OAuth callback from Google (custom mode) or from the
@@ -21,18 +26,18 @@ class ABJ_404_Solution_GscOAuthHandler {
      * @return void
      */
     public static function handleCallback() {
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             wp_die(esc_html__('Insufficient permissions.', '404-solution'), 403);
         }
 
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
-        $gsc    = new ABJ_404_Solution_GoogleSearchConsole($logger);
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
+        $gsc    = new ABJ404_Solution_GoogleSearchConsole($logger);
 
         $isCentralized = RequestInput::query()->line('abj404_gsc_centralized') === '1';
 
         if ($isCentralized) {
+            // Never returns: every path ends in a redirect or wp_die().
             self::handleCentralizedCallback($gsc);
-            return;
         }
 
         $query = RequestInput::query();
@@ -45,13 +50,7 @@ class ABJ_404_Solution_GscOAuthHandler {
 
         if ($code === '') {
             $gsc->oauthStore()->setLastOAuthError(__('Authorization was denied or cancelled.', '404-solution'));
-            $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-            if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-                && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-                self::refuseRedirect($destination);
-            }
-            wp_safe_redirect($destination);
-            exit;
+            self::redirectToSettings();
         }
 
         $error = $gsc->oauthStore()->exchangeCodeForToken($code);
@@ -59,66 +58,61 @@ class ABJ_404_Solution_GscOAuthHandler {
         if ($error !== '') {
             $gsc->oauthStore()->setLastOAuthError($error);
         }
-        $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-            self::refuseRedirect($destination);
-        }
-        wp_safe_redirect($destination);
-        exit;
+        self::redirectToSettings();
     }
 
     /**
      * Handle the centralized OAuth callback.
      *
-     * @param ABJ_404_Solution_GoogleSearchConsole $gsc
-     * @return void
+     * @param ABJ404_Solution_GoogleSearchConsole $gsc
+     * @return never
      */
-    private static function handleCentralizedCallback(ABJ_404_Solution_GoogleSearchConsole $gsc): void {
-        $nonce = RequestInput::query()->line('nonce') ?? '';
+    private static function handleCentralizedCallback(ABJ404_Solution_GoogleSearchConsole $gsc): void {
+        $query = RequestInput::query();
+        $nonce = $query->line('nonce') ?? '';
 
         if (!wp_verify_nonce($nonce, 'abj404_gsc_oauth')) {
             wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
+        $envelope = $query->line('abj404_gsc_redeem') ?? '';
+        if ($envelope !== '') {
+            self::redeemTokens($gsc, $nonce, $envelope);
+        }
+
+        // Without an envelope the Worker sends only a signed error. A token
+        // in a URL is never stored: the URL is what browser history and the
+        // web host's access log record.
         $payload = self::verifiedCentralizedPayload($nonce);
 
         $error = self::payloadString($payload, 'abj404_gsc_error');
+        $gsc->oauthStore()->setLastOAuthError(
+            $error !== '' ? $error : __('No access token received from authorization.', '404-solution')
+        );
+        self::redirectToSettings();
+    }
+
+    /**
+     * Trade the Worker's redemption envelope for tokens, then leave for the settings page.
+     *
+     * @param ABJ404_Solution_GoogleSearchConsole $gsc
+     * @param string $nonce WordPress OAuth callback nonce.
+     * @param string $envelope The `abj404_gsc_redeem` value from the callback URL.
+     * @return never
+     */
+    private static function redeemTokens(ABJ404_Solution_GoogleSearchConsole $gsc, string $nonce, string $envelope): void {
+        $store  = $gsc->oauthStore();
+        // Spend the secret before the request because Google spends its code on first use.
+        $secret = ABJ404_Solution_GscCentralizedCallback::consumeCentralizedCallbackSecret($nonce);
+        if ($secret === '') {
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
+        }
+
+        $error = ABJ404_Solution_GscCentralizedCallback::redeemCentralizedTokens($store, $envelope, $nonce, $secret);
         if ($error !== '') {
-            $gsc->oauthStore()->setLastOAuthError($error);
-            $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-            if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-                && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-                self::refuseRedirect($destination);
-            }
-            wp_safe_redirect($destination);
-            exit;
+            $store->setLastOAuthError($error);
         }
-
-        $accessToken  = self::payloadString($payload, 'access_token');
-        $refreshToken = self::payloadString($payload, 'refresh_token');
-        $expiresIn    = self::payloadInt($payload, 'expires_in', 3600);
-
-        if ($accessToken === '') {
-            $gsc->oauthStore()->setLastOAuthError(__('No access token received from authorization.', '404-solution'));
-            $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-            if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-                && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-                self::refuseRedirect($destination);
-            }
-            wp_safe_redirect($destination);
-            exit;
-        }
-
-        $gsc->oauthStore()->storeCentralizedTokens($accessToken, $refreshToken, $expiresIn);
-
-        $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-            self::refuseRedirect($destination);
-        }
-        wp_safe_redirect($destination);
-        exit;
+        self::redirectToSettings();
     }
 
     /**
@@ -132,10 +126,9 @@ class ABJ_404_Solution_GscOAuthHandler {
         $encodedPayload = $query->line('abj404_gsc_payload') ?? '';
         $signature = $query->line('abj404_gsc_signature') ?? '';
 
-        $secretKey = ABJ_404_Solution_GscConfig::centralizedCallbackSecretTransientKey($nonce);
-        $secret = get_transient($secretKey);
+        $secret = ABJ404_Solution_GscCentralizedCallback::centralizedCallbackSecret($nonce);
 
-        if ($encodedPayload === '' || $signature === '' || !is_string($secret) || $secret === '') {
+        if ($encodedPayload === '' || $signature === '' || $secret === '') {
             wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
@@ -167,7 +160,9 @@ class ABJ_404_Solution_GscOAuthHandler {
             wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
-        delete_transient($secretKey);
+        if (ABJ404_Solution_GscCentralizedCallback::consumeCentralizedCallbackSecret($nonce, $secret) === '') {
+            wp_die(esc_html__('Security check failed.', '404-solution'), 403);
+        }
 
         return $normalizedPayload;
     }
@@ -191,31 +186,32 @@ class ABJ_404_Solution_GscOAuthHandler {
     }
 
     /**
-     * @param array<string, mixed> $payload
-     */
-    private static function payloadInt(array $payload, string $key, int $default): int {
-        $value = $payload[$key] ?? null;
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, $default);
-    }
-
-    /**
      * AJAX handler: revoke GSC authorization.
      *
      * @return void
      */
     public static function handleRevoke() {
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin() ||
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin() ||
                 !check_admin_referer('abj404_gsc_revoke')) {
             wp_die(esc_html__('Security check failed.', '404-solution'), 403);
         }
 
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
-        $gsc    = new ABJ_404_Solution_GoogleSearchConsole($logger);
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
+        $gsc    = new ABJ404_Solution_GoogleSearchConsole($logger);
         $gsc->oauthStore()->revokeAuthorization();
 
+        self::redirectToSettings();
+    }
+
+    /**
+     * Leave the AJAX endpoint for the plugin's settings page.
+     *
+     * @return never
+     */
+    private static function redirectToSettings(): void {
         $destination = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
+        if (is_callable(array('ABJ404_Solution_RedirectLoopGuard', 'permitsDestination'))
+            && !ABJ404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
             self::refuseRedirect($destination);
         }
         wp_safe_redirect($destination);
@@ -233,9 +229,13 @@ class ABJ_404_Solution_GscOAuthHandler {
      * @return void
      */
     private static function refuseRedirect(string $destination): void {
-        $message = ABJ_404_Solution_WPNotices::redirectRefusalMessage($destination);
+        $message = ABJ404_Solution_WPNotices::redirectRefusalMessage($destination);
         // WordPress's status table omits 508, so wp_die alone leaves HTTP 200.
         status_header(508, 'Loop Detected');
         wp_die(esc_html($message), '', array('response' => 508));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscOAuthHandler::class);
 }

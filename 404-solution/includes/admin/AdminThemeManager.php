@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * and browser preferences. Outputs critical theme CSS inline in the
  * <head> to prevent flash of unstyled content.
  */
-class ABJ_404_Solution_AdminThemeManager {
+class ABJ404_Solution_AdminThemeManager {
 
     /** Detect if dark mode is enabled from various sources.
      *
@@ -66,7 +71,7 @@ class ABJ_404_Solution_AdminThemeManager {
                 return;
             }
 
-            $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+            $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
             $theme = (isset($options['admin_theme']) && is_string($options['admin_theme'])) ? $options['admin_theme'] : 'default';
 
             $auto_dark_mode = !isset($options['disable_auto_dark_mode']) || $options['disable_auto_dark_mode'] != '1';
@@ -81,13 +86,13 @@ class ABJ_404_Solution_AdminThemeManager {
             }
 
             if ($theme === 'default') {
-                $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeRemoverScript.html");
+                $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeRemoverScript.html");
                 self::echoTemplate($html);
                 return;
             }
 
-            $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeSetterScript.html");
-            $f = ABJ_404_Solution_ServiceLocator::get('functions');
+            $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/themeSetterScript.html");
+            $f = ABJ404_Solution_ServiceLocator::get('functions');
             $html = $f->str_replace('{theme}', esc_js($theme), $html);
             self::echoTemplate($html);
 
@@ -122,7 +127,7 @@ class ABJ_404_Solution_AdminThemeManager {
                 '--abj404-text-muted' => '#5A6B86',
                 '--abj404-border' => '#E1E8F5',
                 '--abj404-primary' => '#1E6BD6',
-                '--abj404-accent' => '#00A27A',
+                '--abj404-accent' => '#007A5C',
                 '--abj404-info' => '#2B8AE2',
                 '--abj404-success' => '#20B67A',
                 '--abj404-warning' => '#F6A700',
@@ -186,13 +191,13 @@ class ABJ_404_Solution_AdminThemeManager {
                     $cssVars .= esc_html($var) . ':' . esc_html($value) . ';';
                 }
 
-                $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/criticalThemeCSS.html");
-                $f = ABJ_404_Solution_ServiceLocator::get('functions');
+                $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/criticalThemeCSS.html");
+                $f = ABJ404_Solution_ServiceLocator::get('functions');
                 $html = $f->str_replace('{css_variables}', $cssVars, $html);
                 self::echoTemplate($html);
             }
         } catch (Throwable $e) {
-            ABJ_404_Solution_AdminRuntimeErrorNotice::reportAdminRuntimeError('admin_head', $e);
+            ABJ404_Solution_AdminRuntimeErrorNotice::reportAdminRuntimeError('admin_head', $e);
         }
     }
 
@@ -209,4 +214,8 @@ class ABJ_404_Solution_AdminThemeManager {
             'style' => array('id' => true),
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminThemeManager::class);
 }

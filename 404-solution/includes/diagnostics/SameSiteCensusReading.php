@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One reading of how many PHP requests THIS SITE has in flight, shaped into a
  * finding small enough to ride every checkpoint record.
  *
- * ABJ_404_Solution_SameSiteRequestCensus owns the policy a reading is taken
+ * ABJ404_Solution_SameSiteRequestCensus owns the policy a reading is taken
  * under -- who is in scope, how long an entry counts as live, and which row
- * belongs to this request -- and ABJ_404_Solution_SameSiteRequestRegistry owns
+ * belongs to this request -- and ABJ404_Solution_SameSiteRequestRegistry owns
  * the rows. This class owns only what happens between them: splitting the
  * registry into live requests and leftovers, promoting the leftovers before
  * they are reaped, and deciding which fields are worth the bytes.
@@ -22,14 +27,14 @@ if (!defined('ABSPATH')) {
  * reading after some future third mutation site forgot.
  *
  * Disposing of leftovers (which rows count as abandoned, claiming and
- * recording them) belongs to ABJ_404_Solution_SameSiteCensusReaper, which the
+ * recording them) belongs to ABJ404_Solution_SameSiteCensusReaper, which the
  * nightly maintenance pass also runs over the whole registry, so a site whose
  * administrator never opens a plugin screen is cleaned too; a reading is one
  * more disposer, not the only one.
  *
- * @phpstan-import-type AgedEntry from ABJ_404_Solution_SameSiteCensusReaper
+ * @phpstan-import-type AgedEntry from ABJ404_Solution_SameSiteCensusReaper
  */
-final class ABJ_404_Solution_SameSiteCensusReading {
+final class ABJ404_Solution_SameSiteCensusReading {
 
     /**
      * Minimum gap between real readings, in milliseconds.
@@ -71,13 +76,13 @@ final class ABJ_404_Solution_SameSiteCensusReading {
      */
     public static function sample(): array {
         try {
-            $now = ABJ_404_Solution_SameSiteRequestCensus::nowMs();
+            $now = ABJ404_Solution_SameSiteRequestCensus::nowMs();
             if ($now === null) {
                 return self::unavailable('clock_unavailable', array(
-                    'ABJ_404_Solution_ServiceLocator::clock()->nowFloat()' => 'unavailable',
+                    'ABJ404_Solution_ServiceLocator::clock()->nowFloat()' => 'unavailable',
                 ));
             }
-            $ownEntry = ABJ_404_Solution_SameSiteRequestCensus::ownEntryName();
+            $ownEntry = ABJ404_Solution_SameSiteRequestCensus::ownEntryName();
             if (self::$memoSample !== null && self::$memoOwnEntry === $ownEntry
                     && ($now - self::$memoTakenAtMs) < self::SAMPLE_MEMO_MS
                     && ($now - self::$memoTakenAtMs) >= 0) {
@@ -153,9 +158,9 @@ final class ABJ_404_Solution_SameSiteCensusReading {
         // What this reading costs the request it is measuring, measured
         // through the same injected clock everything else here uses, so an
         // observer effect is visible in the evidence rather than argued about.
-        $startedAt = ABJ_404_Solution_SameSiteRequestCensus::nowFloat();
-        $registry = ABJ_404_Solution_SameSiteRequestRegistry::readAll();
-        $finishedAt = ABJ_404_Solution_SameSiteRequestCensus::nowFloat();
+        $startedAt = ABJ404_Solution_SameSiteRequestCensus::nowFloat();
+        $registry = ABJ404_Solution_SameSiteRequestRegistry::readAll();
+        $finishedAt = ABJ404_Solution_SameSiteRequestCensus::nowFloat();
         if ($registry['status'] !== 'available') {
             return self::unavailable($registry['reason'], array(
                 'SameSiteRequestRegistry::readAll()' => (string)$registry['reason'],
@@ -166,7 +171,7 @@ final class ABJ_404_Solution_SameSiteCensusReading {
         // investigation is precisely the one killed before it could
         // deregister. An entry older than any request that could still be
         // running is a leftover, not a competitor.
-        $split = ABJ_404_Solution_SameSiteCensusReaper::partition($registry['entries'], $now);
+        $split = ABJ404_Solution_SameSiteCensusReaper::partition($registry['entries'], $now);
         $stale = $split['stale'];
         $others = array();
         $live = count($split['live']);
@@ -220,9 +225,9 @@ final class ABJ_404_Solution_SameSiteCensusReading {
             'sample_age_ms' => 0,
         );
         if ($others !== array()) {
-            $sample['scope'] = ABJ_404_Solution_SameSiteRequestCensus::SCOPE;
+            $sample['scope'] = ABJ404_Solution_SameSiteRequestCensus::SCOPE;
             $sample['entries'] = $others;
-            $sample['ttl_ms'] = ABJ_404_Solution_SameSiteRequestCensus::ENTRY_TTL_MS;
+            $sample['ttl_ms'] = ABJ404_Solution_SameSiteRequestCensus::ENTRY_TTL_MS;
         }
         if (!$selfRegistered) {
             $sample['self_registered'] = false;
@@ -232,10 +237,10 @@ final class ABJ_404_Solution_SameSiteCensusReading {
             // Claimed, then promoted. A reaped row is a request that outlived
             // any plausible lifetime without deregistering -- the worst strand
             // on the site, and the one a bare DELETE would erase down to a
-            // count. See ABJ_404_Solution_StrandedRequestLedger, and
-            // ABJ_404_Solution_SameSiteCensusReaper for why the claim comes
+            // count. See ABJ404_Solution_StrandedRequestLedger, and
+            // ABJ404_Solution_SameSiteCensusReaper for why the claim comes
             // first.
-            $disposed = ABJ_404_Solution_SameSiteCensusReaper::dispose($stale);
+            $disposed = ABJ404_Solution_SameSiteCensusReaper::dispose($stale);
             $sample['stale_recorded'] = $disposed['recorded'];
             $sample['stale_reaped'] = $disposed['reaped'];
         }
@@ -255,13 +260,13 @@ final class ABJ_404_Solution_SameSiteCensusReading {
             'status' => 'unavailable',
             'reason' => $reason,
             'attempted_paths' => $attemptedPaths,
-            'scope' => ABJ_404_Solution_SameSiteRequestCensus::SCOPE,
+            'scope' => ABJ404_Solution_SameSiteRequestCensus::SCOPE,
             // -1, never 0: an unreadable census and a quiet site are opposite
             // findings, and the per-record number has to stay arithmetically
             // impossible to confuse.
             'count' => -1,
             'others' => -1,
-            'self_registered' => ABJ_404_Solution_SameSiteRequestCensus::ownEntryName() !== '',
+            'self_registered' => ABJ404_Solution_SameSiteRequestCensus::ownEntryName() !== '',
             'sample_age_ms' => 0,
         );
     }
@@ -271,4 +276,8 @@ final class ABJ_404_Solution_SameSiteCensusReading {
             abj404_logPhpFallback('same-site-census', $message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SameSiteCensusReading::class);
 }

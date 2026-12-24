@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  *
  * WHICH cache implementation owns the request caches is a different subject
  * with a different marker vocabulary, and it lives in
- * ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint.
+ * ABJ404_Solution_FeedbackEnvironmentExtras_CacheFingerprint.
  *
  * Distinct in kind from FeedbackEnvironmentExtras_HostProbes, which
  * answers dynamic runtime questions (how much disk is left, what is
@@ -32,11 +37,11 @@ if (!defined('ABSPATH')) {
  * No PII: only matched marker keys are returned. SERVER_SOFTWARE is
  * NOT echoed wholesale; it may include a hostname.
  *
- * Owned by ABJ_404_Solution_FeedbackEnvironmentExtras via composition;
+ * Owned by ABJ404_Solution_FeedbackEnvironmentExtras via composition;
  * see that class's collect() method for the keyed probe registry that
  * wraps each call below in recordProbe() for failure isolation.
  */
-class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
+class ABJ404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
 
     /**
      * Best-effort hosting-class hint. Parses well-known markers from
@@ -294,7 +299,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
      */
     private function readProcSelfCgroup(): string {
         $path = '/proc/self/cgroup';
-        $readable = ABJ_404_Solution_HostFilesystemCall::isReadable($path);
+        $readable = ABJ404_Solution_HostFilesystemCall::isReadable($path);
         if (!$readable['result']) {
             if ($readable['warning'] !== null && $readable['warning'] !== '') {
                 $this->logHostMarkerWarning('procfs readability probe', $path, $readable['warning']);
@@ -305,7 +310,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
             $this->logHostMarkerWarning('procfs readability probe', $path, $readable['warning']);
             return '';
         }
-        $read = ABJ_404_Solution_HostFilesystemCall::fileGetContents($path, self::MAX_CGROUP_BYTES);
+        $read = ABJ404_Solution_HostFilesystemCall::fileGetContents($path, self::MAX_CGROUP_BYTES);
         if ($read['warning'] !== null && $read['warning'] !== '') {
             $this->logHostMarkerWarning('procfs cgroup read', $path, $read['warning']);
             return '';
@@ -318,7 +323,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
      * locally without changing the PII-free fingerprint schema.
      */
     private function probePanelMarkerDirectory(string $path): bool {
-        $probe = ABJ_404_Solution_HostFilesystemCall::isDir($path);
+        $probe = ABJ404_Solution_HostFilesystemCall::isDir($path);
         if ($probe['warning'] !== null && $probe['warning'] !== '') {
             $this->logHostMarkerWarning('panel marker directory probe', $path, $probe['warning']);
             return false;
@@ -328,7 +333,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
 
     /** Check CloudLinux's optional alt-PHP marker without logging absence. */
     private function probeAltPhpMarker(): bool {
-        $probe = ABJ_404_Solution_HostFilesystemCall::isDir('/opt/alt/php');
+        $probe = ABJ404_Solution_HostFilesystemCall::isDir('/opt/alt/php');
         if ($probe['warning'] !== null && $probe['warning'] !== '') {
             $this->logHostMarkerWarning('CloudLinux alt-PHP marker probe', '/opt/alt/php', $probe['warning']);
             return false;
@@ -341,7 +346,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
      * marker paths are not returned in the fingerprint payload.
      */
     private function logHostMarkerWarning(string $operation, string $path, string $warning): void {
-        ABJ_404_Solution_FeedbackTransportLog::log(
+        ABJ404_Solution_FeedbackTransportLog::log(
             'warn',
             $operation . ' failed for ' . $path . ': ' . $warning
         );
@@ -463,4 +468,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint {
         }
         return 'unknown';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint::class);
 }

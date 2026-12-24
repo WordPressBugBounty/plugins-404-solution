@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -20,16 +25,16 @@ if (!defined('ABSPATH')) {
  *
  * If no conditions are stored the redirect always fires (return true).
  */
-class ABJ_404_Solution_RedirectConditionEvaluator {
+class ABJ404_Solution_RedirectConditionEvaluator {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $dao;
 
     /** @var array<int, array{type: string, result: bool}> */
     private $lastTrace = [];
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $dao
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $dao
      */
     public function __construct($dao) {
         $this->dao = $dao;
@@ -225,7 +230,7 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
             return false;
         }
 
-        $currentUser = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+        $currentUser = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
         if ($currentUser === null || !$currentUser->exists()) {
             $hasRole = false;
         } else {
@@ -375,4 +380,8 @@ class ABJ_404_Solution_RedirectConditionEvaluator {
                 return false;
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectConditionEvaluator::class);
 }

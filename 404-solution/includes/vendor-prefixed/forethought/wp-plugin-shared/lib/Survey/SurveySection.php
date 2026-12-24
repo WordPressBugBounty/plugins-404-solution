@@ -3,15 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledSurvey;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
 use Throwable;
 
 /** Validate structure at boot and evaluate the plugin's definitions when needed. */
@@ -28,7 +22,19 @@ final class SurveySection
         'betterPluginLabel', 'betterPluginPlaceholder', 'sending', 'saving', 'failure',
     ];
 
-    private const REQUIRED = ['reasons', 'extraFields', 'strings', 'ajaxAction', 'screens'];
+    private const OPTIONAL_STRINGS = [
+        'optionalLabel' => '',
+        'replyEmailHelp' => '',
+        'failureTitle' => '',
+        'deactivating' => 'Deactivating...',
+        'continueWithoutSaving' => 'Deactivate with the last saved choices',
+        'deactivationFailure' => 'WordPress could not confirm deactivation. Reload the Plugins page to check the plugin.',
+        'feedbackAccepted' => 'Thank you for your feedback.',
+        'feedbackFailed' => 'Your feedback could not be sent ({code}).',
+    ];
+
+    private const REQUIRED = ['reasons', 'extraFields', 'strings', 'ajaxAction', 'screens', 'subscribeSubmit', 'scriptHandle',
+        'enqueueScript', 'enqueueStyle', 'onExtras'];
     private const CAPABILITIES = [self::SITE_SCREEN => 'activate_plugins', self::NETWORK_SCREEN => 'manage_network_plugins'];
 
     /** @var array Validated section, including callbacks that have not run. */
@@ -37,22 +43,6 @@ final class SurveySection
     private function __construct(array $section)
     {
         $this->section = $section;
-    }
-
-    /**
-     * Build the configured job or the disabled implementation when omitted.
-     *
-     * @return DisabledSurvey|Dialog
-     */
-    public static function job(RuntimeConfig $config, Log $log, Outbox $outbox): Job
-    {
-        $section = $config->section('survey');
-        if ($section === null) {
-            return new DisabledSurvey();
-        }
-        $survey = self::fromArray($section, $config->slug());
-        $submission = new Submission($survey, $config, $outbox, $log, new SystemClock());
-        return new Dialog($survey, $config, $submission);
     }
 
     /** Validate keys and callback types without invoking plugin code. */
@@ -77,6 +67,15 @@ final class SurveySection
         if (!is_string($action) || preg_match('/\A[A-Za-z0-9_-]+\z/', $action) !== 1) {
             throw self::invalid('ajaxAction', 'Supply the full slug-derived WordPress AJAX action.');
         }
+        foreach (['subscribeSubmit', 'enqueueScript', 'enqueueStyle', 'onExtras'] as $key) {
+            if (!is_callable($section[$key])) {
+                throw self::invalid(\esc_html($key), 'Supply a callable that makes the WordPress call with its literal name.');
+            }
+        }
+        $handle = $section['scriptHandle'];
+        if (!is_string($handle) || preg_match('/\A[A-Za-z0-9_-]+\z/', $handle) !== 1) {
+            throw self::invalid('scriptHandle', 'Supply the script handle that enqueueScript registers.');
+        }
         $screens = $section['screens'];
         if (!is_array($screens) || array_values($screens) !== $screens) {
             throw self::invalid('screens', 'Supply a list containing plugins and/or plugins-network.');
@@ -97,6 +96,18 @@ final class SurveySection
     public function ajaxAction(): string
     {
         return $this->section['ajaxAction'];
+    }
+
+    /** Return the handle the plugin's script callback registers. */
+    public function scriptHandle(): string
+    {
+        return $this->section['scriptHandle'];
+    }
+
+    /** Return the plugin's literal call for one of subscribeSubmit, enqueueScript, enqueueStyle or onExtras. */
+    public function callback(string $key): callable
+    {
+        return $this->section[$key];
     }
 
     /** Bind the AJAX nonce to this action and the screen capability it represents. */
@@ -130,11 +141,18 @@ final class SurveySection
             if (!array_key_exists($key, $strings)) {
                 throw self::missing(\esc_html('strings.' . $key));
             }
-            if (!is_string($strings[$key]) || trim($strings[$key]) === '') {
+            if (!is_string($strings[$key]) || ($key !== 'replyEmailPlaceholder' && trim($strings[$key]) === '')) {
                 throw self::invalid(\esc_html('strings.' . $key), 'Supply a non-empty translated string.');
             }
         }
-        return array_intersect_key($strings, array_fill_keys(self::STRING_KEYS, true));
+        $allowed = array_fill_keys(self::STRING_KEYS, true) + self::OPTIONAL_STRINGS;
+        $strings = array_intersect_key($strings, $allowed) + self::OPTIONAL_STRINGS;
+        foreach (array_intersect_key($strings, self::OPTIONAL_STRINGS) as $key => $value) {
+            if (!is_string($value) || (self::OPTIONAL_STRINGS[$key] !== '' && trim($value) === '')) {
+                throw self::invalid(\esc_html('strings.' . $key), 'Supply translated text for this label.');
+            }
+        }
+        return $strings;
     }
 
     /**
@@ -171,7 +189,7 @@ final class SurveySection
     /**
      * Read plugin-owned control definitions with any translated labels and help.
      *
-     * @return array<string, array{type: string, label: string, help: string, default: bool|string}>
+     * @return array<string, array{type: string, label: string, help: string, helpItems: list<string>, default: bool|string, saveOnlyWhenChecked: bool}>
      */
     public function extraFields(): array
     {
@@ -181,9 +199,16 @@ final class SurveySection
             if (!self::id((string) $id) || !in_array($type, ['checkbox', 'text'], true) || !is_string($field['label'] ?? null)) {
                 throw self::invalid(\esc_html('extraFields.' . $id), 'Supply an id, checkbox or text type, and a translated label.');
             }
-            $field += ['help' => '', 'default' => $type === 'checkbox' ? false : ''];
+            $field += ['help' => '', 'helpItems' => [], 'default' => $type === 'checkbox' ? false : '', 'saveOnlyWhenChecked' => false];
             if (!is_string($field['help']) || ($type === 'checkbox' ? !is_bool($field['default']) : !is_string($field['default']))) {
                 throw self::invalid(\esc_html('extraFields.' . $id), 'Supply translated help and a default matching the control type.');
+            }
+            if (!is_bool($field['saveOnlyWhenChecked']) || ($field['saveOnlyWhenChecked'] && $type !== 'checkbox')) {
+                throw self::invalid(\esc_html('extraFields.' . $id . '.saveOnlyWhenChecked'), 'Set this flag only for a checkbox.');
+            }
+            if (!is_array($field['helpItems']) || array_values($field['helpItems']) !== $field['helpItems']
+                || array_filter($field['helpItems'], 'is_string') !== $field['helpItems']) {
+                throw self::invalid(\esc_html('extraFields.' . $id . '.helpItems'), 'Supply a list of translated help lines.');
             }
             $fields[$id] = $field;
         }

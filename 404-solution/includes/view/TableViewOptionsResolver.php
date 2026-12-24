@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  *
  * Extracted from PluginLogicSettingsUpdate.php during the M201 decomposition.
  */
-class ABJ_404_Solution_TableViewOptionsResolver {
+class ABJ404_Solution_TableViewOptionsResolver {
 
     /** @var callable|null */
     private $sanitizer;
@@ -83,7 +88,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
      * @return array<string, mixed>
      */
     function resolve(string $pageBeingViewed): array {
-        $preludeTracer = ABJ_404_Solution_TableRendererPreludeTracer::begin();
+        $preludeTracer = ABJ404_Solution_TableRendererPreludeTracer::begin();
         try {
             if ($preludeTracer !== null) {
                 $preludeTracer->prepareTranslationDomain();
@@ -104,11 +109,11 @@ class ABJ_404_Solution_TableViewOptionsResolver {
                     || ($orderInput !== '' && in_array($orderInput, self::$allowedOrderValues, true))
                 );
             $optionTracer = $sortPreferenceRequested
-                ? ABJ_404_Solution_OptionPersistenceTracer::begin()
+                ? ABJ404_Solution_OptionPersistenceTracer::begin()
                 : null;
             try {
                 $optionsRead = static function (): array {
-                    return ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+                    return ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
                 };
                 $options = $this->tracePrelude(
                     $preludeTracer,
@@ -127,7 +132,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
                     $preludeTracer,
                     'order_resolution',
                     fn() => $this->resolveOrder(
-                        $orderInput, $tableOptions['orderby'], $pageBeingViewed, $options)
+                        $orderInput, $tableOptions['orderby'], $orderbyInput, $pageBeingViewed, $options)
                 );
                 $sortPreferenceWrite = function () use (
                     $orderbyInput, $orderInput, $pageBeingViewed
@@ -174,7 +179,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
     /**
      * @template T
-     * @param ABJ_404_Solution_TableRendererPreludeTracer|null $tracer
+     * @param ABJ404_Solution_TableRendererPreludeTracer|null $tracer
      * @param callable():T $work
      * @return T
      */
@@ -208,7 +213,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
 
         if ($changes !== array()) {
             // Only the sort keys: the stored row keeps whatever another request saved.
-            ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions($changes);
+            ABJ404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions($changes);
         }
     }
 
@@ -289,30 +294,35 @@ class ABJ_404_Solution_TableViewOptionsResolver {
     }
 
     /**
+     * The direction the table is sorted in: the one in the address, else the remembered one. A date column that
+     * the address names without a direction opens newest first; a date column that is only the remembered sort
+     * keeps the remembered direction, so a table the user sorted oldest first opens that way again.
+     *
      * @param string $orderInput
      * @param string $resolvedOrderby
+     * @param string $orderbyInput The column named in the address, '' when it named none.
      * @param string $pageBeingViewed
      * @param array<string, mixed> $options
      * @return string
      */
-    private function resolveOrder(string $orderInput, string $resolvedOrderby, string $pageBeingViewed, array $options): string {
+    private function resolveOrder(string $orderInput, string $resolvedOrderby, string $orderbyInput, string $pageBeingViewed, array $options): string {
         if ($orderInput !== '' && in_array($orderInput, self::$allowedOrderValues, true)) {
             return $orderInput;
         }
-        if ($resolvedOrderby === 'created' || $resolvedOrderby === 'lastused' || $resolvedOrderby === 'timestamp') {
-            return 'DESC';
+        $isDateColumn = $resolvedOrderby === 'created' || $resolvedOrderby === 'lastused' || $resolvedOrderby === 'timestamp';
+        $columnIsRemembered = !($orderbyInput !== '' && in_array($orderbyInput, self::$allowedOrderbyColumns, true));
+        $orderKey = $pageBeingViewed === 'abj404_redirects' ? 'page_redirects_order'
+            : ($pageBeingViewed === 'abj404_captured' ? 'captured_order' : '');
+        $default = $pageBeingViewed === 'abj404_captured' ? 'DESC' : 'ASC';
+        $saved = null;
+        if ($orderKey !== '' && isset($options[$orderKey]) && is_scalar($options[$orderKey])) {
+            $candidate = strtoupper((string)$options[$orderKey]);
+            $saved = in_array($candidate, self::$allowedOrderValues, true) ? $candidate : null;
         }
-        if ($pageBeingViewed === 'abj404_redirects') {
-            $saved = isset($options['page_redirects_order']) && is_scalar($options['page_redirects_order'])
-                ? strtoupper((string)$options['page_redirects_order']) : 'ASC';
-            return in_array($saved, self::$allowedOrderValues, true) ? $saved : 'ASC';
+        if ($isDateColumn) {
+            return ($columnIsRemembered && $saved !== null) ? $saved : 'DESC';
         }
-        if ($pageBeingViewed === 'abj404_captured') {
-            $saved = isset($options['captured_order']) && is_scalar($options['captured_order'])
-                ? strtoupper((string)$options['captured_order']) : 'DESC';
-            return in_array($saved, self::$allowedOrderValues, true) ? $saved : 'DESC';
-        }
-        return 'ASC';
+        return $saved ?? $default;
     }
 
     /** @return int */
@@ -411,7 +421,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         if ($this->sanitizer !== null) {
             return ($this->sanitizer)($tableOptions);
         }
-        $pluginLogic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $pluginLogic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
         if ($pluginLogic !== null && method_exists($pluginLogic, 'settingsUpdate')) {
             $settingsUpdate = $pluginLogic->settingsUpdate();
             if ($settingsUpdate !== null && method_exists($settingsUpdate, 'sanitizePostData')) {
@@ -451,7 +461,7 @@ class ABJ_404_Solution_TableViewOptionsResolver {
             $tableOptions['perpage'] ?? ABJ404_OPTION_DEFAULT_PERPAGE,
             ABJ404_OPTION_DEFAULT_PERPAGE
         );
-        $tableOptions['logsid'] = $this->positiveIntOrZero($tableOptions['logsid'] ?? 0);
+        $tableOptions['logsid'] = $this->positiveIntOrDefault($tableOptions['logsid'] ?? 0, 0);
         return $tableOptions;
     }
 
@@ -477,18 +487,8 @@ class ABJ_404_Solution_TableViewOptionsResolver {
         }
         return $value > 0 ? $value : 0;
     }
+}
 
-    /**
-     * @param mixed $raw
-     */
-    private function positiveIntOrZero($raw): int {
-        if (!is_scalar($raw)) {
-            return 0;
-        }
-        $raw = trim((string)$raw);
-        if ($raw === '' || preg_match('/^\d+$/', $raw) !== 1) {
-            return 0;
-        }
-        return intval($raw);
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableViewOptionsResolver::class);
 }

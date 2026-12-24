@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Decisive records for post-authorization AJAX failure logging. */
-final class ABJ_404_Solution_DecisiveRecordFailureFamilies {
+final class ABJ404_Solution_DecisiveRecordFailureFamilies {
 
     /** @return array<string, array{emitter:string,events:array<int,string>,presence:string,reserve:array{start:string,end:string}|null,sentinel:string|null}> */
     public static function records(string $conditional): array {
         return array(
             'ajax_failure_branch' => array(
-                'emitter' => 'ABJ_404_Solution_PostAuthorizationFailureTracer',
+                'emitter' => 'ABJ404_Solution_PostAuthorizationFailureTracer',
                 'events' => array('ajax_failure_branch'),
                 'presence' => $conditional,
                 'reserve' => null,
                 'sentinel' => 'failure-path activation: rate_limit_branch or caught Throwable',
             ),
             'ajax_failure_log' => array(
-                'emitter' => 'ABJ_404_Solution_PostAuthorizationFailureTracer',
+                'emitter' => 'ABJ404_Solution_PostAuthorizationFailureTracer',
                 'events' => array('ajax_failure_log_start', 'ajax_failure_log_end'),
                 'presence' => $conditional,
                 'reserve' => array(
@@ -28,7 +33,7 @@ final class ABJ_404_Solution_DecisiveRecordFailureFamilies {
                 'sentinel' => 'ajax_failure_branch',
             ),
             'ajax_failure_log_operation' => array(
-                'emitter' => 'ABJ_404_Solution_PostAuthorizationFailureTracer',
+                'emitter' => 'ABJ404_Solution_PostAuthorizationFailureTracer',
                 'events' => array(
                     'ajax_failure_log_operation_start',
                     'ajax_failure_log_operation_end',
@@ -160,4 +165,8 @@ final class ABJ_404_Solution_DecisiveRecordFailureFamilies {
         }
         return $requirements;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordFailureFamilies::class);
 }

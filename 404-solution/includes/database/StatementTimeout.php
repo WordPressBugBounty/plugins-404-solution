@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Execution safety ceiling for one SQL statement. */
-final class ABJ_404_Solution_StatementTimeout {
+final class ABJ404_Solution_StatementTimeout {
 
     /** Connection backstop for DAO calls without an explicit work budget. */
     public const DEFAULT_SECONDS = 60;
@@ -46,9 +51,13 @@ final class ABJ_404_Solution_StatementTimeout {
     }
 
     /** Fit this limit to an absolute request deadline, after any bookkeeping reserve. */
-    public function beforeDeadline(float $deadline, ABJ_404_Solution_Clock $clock): ?self {
+    public function beforeDeadline(float $deadline, ABJ404_Solution_Clock $clock): ?self {
         $remaining = $deadline - $clock->nowFloat();
         if (!is_finite($remaining) || $remaining < 1.0) { return null; }
         return new self((int)floor(min($this->seconds, $remaining)));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatementTimeout::class);
 }

@@ -4,14 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * Thrown by the response service of a forecast when the visit it is walking would have ended there.
+ * Upgrade-only signal for a RedirectForecast already loaded by 4.4.3.
  *
- * A visit ends the request after it sends a redirect, a 410 or the 404 page (the process stops). A forecast
- * must not stop the request that asked it, so the leaf that would have ended the visit records its answer
- * and throws this instead; {@see ABJ_404_Solution_RedirectForecast} catches it around the walk and reads the
- * answer from the trace and the response service. It carries no data of its own.
+ * That caller stops the walk by catching this type and reading the response service's recorded answer.
+ * A response service first loaded after the update still signals that caller. Delete with 4.4.3 update support.
  */
-// allow-no-test-found: data-less exception class (no behavior); thrown by ABJ_404_Solution_ForecastNotFoundResponse and caught by ABJ_404_Solution_RedirectForecast, exercised in RedirectForecastAnswersLikeAVisitDeliveryTest.
-class ABJ_404_Solution_ForecastRequestEnded extends RuntimeException {
+// allow-no-test-found: data-less exception type for the already loaded 4.4.3 forecast caller.
+class ABJ404_Solution_ForecastRequestEnded extends RuntimeException {
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ForecastRequestEnded::class);
 }

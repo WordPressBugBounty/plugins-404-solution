@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for an "update an existing redirect row" request.
  *
- * Boundary parameter object for {@see ABJ_404_Solution_RedirectsRepository::updateRedirect()}.
+ * Boundary parameter object for {@see ABJ404_Solution_RedirectsRepository::updateRedirect()}.
  *
  * The repo method used to accept eight positional parameters:
  *
@@ -40,7 +45,7 @@ if (!defined('ABSPATH')) {
  * Construct via {@see self::fromArray()} at new call sites. The constructor
  * is private so the field order is never depended on at call sites.
  */
-final class ABJ_404_Solution_RedirectUpdate {
+final class ABJ404_Solution_RedirectUpdate {
 
     /** @var array<string, string|null> Empty preserves the stored mode. */
     private $queryModeChange;
@@ -139,7 +144,7 @@ final class ABJ_404_Solution_RedirectUpdate {
             array_key_exists('startTs', $fields) ? self::nullableInt($fields, 'startTs') : null,
             array_key_exists('endTs', $fields) ? self::nullableInt($fields, 'endTs') : null,
             array_key_exists('query_mode', $fields)
-                ? array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode($fields['query_mode'])) : array()
+                ? array('query_mode' => ABJ404_Solution_QueryStringHelper::queryMode($fields['query_mode'])) : array()
         );
     }
 
@@ -219,4 +224,8 @@ final class ABJ_404_Solution_RedirectUpdate {
     public function getEndTs() {
         return $this->endTs;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectUpdate::class);
 }

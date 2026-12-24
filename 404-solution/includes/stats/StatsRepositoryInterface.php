@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Public contract for stats aggregation, dashboard snapshots, and digest data.
  *
@@ -12,9 +17,9 @@ if (!defined('ABSPATH')) {
  * or content-keyword operations program against this interface.
  *
  * The placeholder implementation used by legacy construction paths lives in
- * {@see ABJ_404_Solution_UnavailableStatsRepository}.
+ * {@see ABJ404_Solution_UnavailableStatsRepository}.
  */
-interface ABJ_404_Solution_StatsRepositoryInterface {
+interface ABJ404_Solution_StatsRepositoryInterface {
 
     // =========================================================================
     // Core stats queries
@@ -84,7 +89,7 @@ interface ABJ_404_Solution_StatsRepositoryInterface {
     /**
      * Redirect-row counts grouped into match-confidence bands for the stats
      * page. NULL score = manual; scored rows are high/medium/low per
-     * {@see ABJ_404_Solution_ScoreThresholds}.
+     * {@see ABJ404_Solution_ScoreThresholds}.
      *
      * @return array{high:int,medium:int,low:int,manual:int,avg:float|null,total:int}|null
      *   Band counts plus rounded average score, or null on query failure.
@@ -130,4 +135,8 @@ interface ABJ_404_Solution_StatsRepositoryInterface {
      * @return void
      */
     public function bulkUpdateContentKeywords(array $idToKeywords): void;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatsRepositoryInterface::class);
 }

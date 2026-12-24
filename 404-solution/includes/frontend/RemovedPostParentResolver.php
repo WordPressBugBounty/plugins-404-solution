@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Picks where the URL of a post that is being trashed or deleted should now
  * send visitors: the most specific place on the site that still lists or
@@ -36,7 +41,7 @@ if (!defined('ABSPATH')) {
  * external-type destination; RedirectWriteAdmissionPolicy admits an
  * automatic redirect of that shape only when the URL is a live archive.
  */
-class ABJ_404_Solution_RemovedPostParentResolver {
+class ABJ404_Solution_RemovedPostParentResolver {
 
     /** Guards against corrupt post_parent chains that loop. */
     const MAX_ANCESTOR_DEPTH = 100;
@@ -152,7 +157,7 @@ class ABJ_404_Solution_RemovedPostParentResolver {
 
         // default_category for posts, default_product_cat for WooCommerce.
         $defaultOption = get_option('default_' . $taxonomy);
-        $defaultCategory = ABJ_404_Solution_ExactInteger::readOr($defaultOption, 1, 0);
+        $defaultCategory = ABJ404_Solution_ExactInteger::readOr($defaultOption, 1, 0);
         foreach ($candidates as $termId) {
             if ($termId === $defaultCategory) {
                 continue;
@@ -173,7 +178,7 @@ class ABJ_404_Solution_RemovedPostParentResolver {
     private function seoPrimaryTermId(int $postId, string $taxonomy): int {
         foreach (self::PRIMARY_TERM_META_FORMATS as $format) {
             $value = get_post_meta($postId, sprintf($format, $taxonomy), true);
-            $termId = ABJ_404_Solution_ExactInteger::readOr($value, 1, 0);
+            $termId = ABJ404_Solution_ExactInteger::readOr($value, 1, 0);
             if ($termId > 0) {
                 return $termId;
             }
@@ -240,7 +245,7 @@ class ABJ_404_Solution_RemovedPostParentResolver {
                 return 0;
             }
             $visited[$parentId] = true;
-            $parent = ABJ_404_Solution_PostRef::fromWpPost(get_post($parentId));
+            $parent = ABJ404_Solution_PostRef::fromWpPost(get_post($parentId));
             if ($parent === null) {
                 return 0;
             }
@@ -251,4 +256,8 @@ class ABJ_404_Solution_RemovedPostParentResolver {
         }
         return 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RemovedPostParentResolver::class);
 }

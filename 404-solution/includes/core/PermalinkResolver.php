@@ -5,16 +5,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves stored "ID|TYPE" permalink references into live arrays of
  * {id, type, score, link, title, status} by querying the WordPress entity
  * (post, term, attachment, etc.) the reference points at.
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split). This is a translation/lookup
  * concern, not a string/url utility.
  */
-class ABJ_404_Solution_PermalinkResolver {
+class ABJ404_Solution_PermalinkResolver {
 
     /** Turns ID|TYPE, SCORE into an array with id, type, score, link, and title.
      *
@@ -43,7 +48,7 @@ class ABJ_404_Solution_PermalinkResolver {
         $idInt = (int)$permalink['id'];
         // Use strict comparison to avoid null/false == 0 issues with type coercion
         // Cast to int for comparison since ABJ404_TYPE_* constants are integers
-        $typeInt = ABJ_404_Solution_ExactInteger::readOr($permalink['type'], 0, -1);
+        $typeInt = ABJ404_Solution_ExactInteger::readOr($permalink['type'], 0, -1);
 
         self::resolveByType($permalink, $typeInt, $idInt, $rowType, $options);
 
@@ -54,7 +59,7 @@ class ABJ_404_Solution_PermalinkResolver {
         // Decode anything that might be encoded to support utf8 characters.
         // An external link is a stored destination, sent as the admin typed it:
         // decoding would unwrap a nested URL or turn %2B into a plus.
-        $sanitizer = ABJ_404_Solution_ServiceLocator::get('sanitizer');
+        $sanitizer = ABJ404_Solution_ServiceLocator::get('sanitizer');
         $linkVal = is_string($permalink['link']) ? $permalink['link']
             : (is_scalar($permalink['link']) ? (string)$permalink['link'] : '');
         $permalink['link'] = $sanitizer->normalizeUrlString(
@@ -89,7 +94,7 @@ class ABJ_404_Solution_PermalinkResolver {
         if ($type !== ABJ404_TYPE_POST && $type !== ABJ404_TYPE_CAT && $type !== ABJ404_TYPE_TAG) {
             return '';
         }
-        $idInt = ABJ_404_Solution_ExactInteger::read($finalDest, 1);
+        $idInt = ABJ404_Solution_ExactInteger::read($finalDest, 1);
         if ($idInt === null) {
             return '';
         }
@@ -169,7 +174,7 @@ class ABJ_404_Solution_PermalinkResolver {
             // Per Defensive Coding Philosophy #8, bad-data the plugin can
             // function past is logged at WARNING level -- not errorMessage(),
             // which fires a production telemetry report / admin error notice.
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             $logger->warn("Unrecognized permalink type: " .
                 wp_kses_post((string)json_encode($permalink)));
         }
@@ -238,7 +243,7 @@ class ABJ_404_Solution_PermalinkResolver {
         $permalink['link'] = $permalink['id'];
         if ($permalink['link'] == ABJ404_TYPE_EXTERNAL) {
             if ($options == null) {
-                $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+                $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
             }
             $urlDestination = (array_key_exists('dest404pageURL', $options) &&
                 isset($options['dest404pageURL']) ? $options['dest404pageURL'] :
@@ -247,4 +252,8 @@ class ABJ_404_Solution_PermalinkResolver {
         }
         $permalink['status'] = 'published';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PermalinkResolver::class);
 }

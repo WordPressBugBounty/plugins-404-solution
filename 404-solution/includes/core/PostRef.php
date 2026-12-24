@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for a WP_Post return from `get_post()` / `get_posts()`.
  *
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  * Two consumer shapes for the same boundary, both reinventing their own
  * property-existence probing. This VO collapses them into one:
  *
- *   $ref = ABJ_404_Solution_PostRef::fromWpPost(get_post($destId));
+ *   $ref = ABJ404_Solution_PostRef::fromWpPost(get_post($destId));
  *   if ($ref === null) { return false; }
  *   if ($ref->isPublished()) { ... }
  *
@@ -48,7 +53,7 @@ if (!defined('ABSPATH')) {
  * returns `null` when the input cannot be coerced to a usable post
  * reference.
  */
-final class ABJ_404_Solution_PostRef {
+final class ABJ404_Solution_PostRef {
 
     /** @var int */
     private $id;
@@ -262,6 +267,10 @@ final class ABJ_404_Solution_PostRef {
      * @param mixed $v
      */
     private static function scalarToInt($v): int {
-        return ABJ_404_Solution_ExactInteger::readOr($v, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($v, 0, 0);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PostRef::class);
 }

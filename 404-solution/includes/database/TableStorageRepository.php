@@ -2,45 +2,41 @@
 
 if (!defined('ABSPATH')) { exit; }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Native table allocation, private-tablespace checks and optional rebuilds. */
-final class ABJ_404_Solution_TableStorageRepository {
+final class ABJ404_Solution_TableStorageRepository {
     public const STATE_OPTION = 'abj404_table_rebuilds';
     private const TABLES = [
         'logsv2' => '{wp_abj404_logsv2}', 'redirects' => '{wp_abj404_redirects}',
         'permalink_cache' => '{wp_abj404_permalink_cache}', 'spelling_cache' => '{wp_abj404_spelling_cache}',
     ];
-    private ABJ_404_Solution_DatabaseQueryInterface $core;
+    private ABJ404_Solution_DatabaseQueryInterface $core;
 
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $core) { $this->core = $core; }
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $core) { $this->core = $core; }
 
     /** @return array{engine:string,allocated_bytes:int,free_bytes:int,extent_bytes:int}|null Null means absent. */
     public function metadata(string $table): ?array {
         $name = $this->tableName($table);
-        $setting = $this->query('SHOW SESSION VARIABLES WHERE Variable_name = %s', ['information_schema_stats_expiry']);
-        $settingRow = $this->firstRow($setting);
-        $statsExpiry = null;
-        if ($settingRow !== null) {
-            $statsExpiry = ABJ_404_Solution_ExactInteger::read($settingRow['value'] ?? null, 0);
-            if ($statsExpiry === null) {
-                throw new UnexpectedValueException('Unreadable information_schema_stats_expiry session variable.');
-            }
-        }
+        ['stats_expiry' => $statsExpiry, 'extent_bytes' => $extent, 'fixed_page_size' => $fixedPageSize]
+            = $this->allocationSettings();
         $refreshStats = $statsExpiry !== null && $statsExpiry > 0;
         if ($refreshStats) {
             $this->query('SET SESSION information_schema_stats_expiry = 0');
         }
 
         try {
-            $result = $this->query('SELECT ENGINE, DATA_LENGTH, INDEX_LENGTH, DATA_FREE, '
-                . 'GREATEST(1048576, @@innodb_page_size * 64) AS extent_bytes FROM information_schema.TABLES '
+            $result = $this->query('SELECT ENGINE, DATA_LENGTH, INDEX_LENGTH, DATA_FREE, TABLE_COMMENT FROM information_schema.TABLES '
                 . 'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s LIMIT 1', [$name]);
-            $row = $this->firstRow($result);
+            $row = $this->metadataRow($result);
             if ($row === null) { return null; }
-            $data = ABJ_404_Solution_ExactInteger::read($row['data_length'] ?? null, 0);
-            $index = ABJ_404_Solution_ExactInteger::read($row['index_length'] ?? null, 0);
-            $free = ABJ_404_Solution_ExactInteger::read($row['data_free'] ?? null, 0);
-            $extent = ABJ_404_Solution_ExactInteger::read($row['extent_bytes'] ?? null, 1);
-            if (!is_string($row['engine'] ?? null) || $data === null || $index === null || $free === null || $extent === null) {
+            $data = ABJ404_Solution_ExactInteger::read($row['data_length'] ?? null, 0);
+            $index = ABJ404_Solution_ExactInteger::read($row['index_length'] ?? null, 0);
+            $free = $this->freeBytes($row, $fixedPageSize);
+            if (!is_string($row['engine'] ?? null) || $data === null || $index === null || $free === null) {
                 throw new UnexpectedValueException(\esc_html('Unreadable allocation metadata for ' . $table));
             }
             return ['engine' => $row['engine'], 'allocated_bytes' => $data + $index, 'free_bytes' => $free, 'extent_bytes' => $extent];
@@ -50,6 +46,61 @@ final class ABJ_404_Solution_TableStorageRepository {
             }
         }
     }
+
+    /**
+     * The server settings that govern an allocation read: how long information_schema caches its statistics
+     * (null when the server has no such cache), the extent size free space is released in, and whether the
+     * server is old enough to have a fixed page size.
+     *
+     * @return array{stats_expiry:int|null,extent_bytes:int,fixed_page_size:bool}
+     */
+    private function allocationSettings(): array {
+        $settings = $this->query('SHOW SESSION VARIABLES WHERE Variable_name IN (%s, %s)',
+            ['information_schema_stats_expiry', 'innodb_page_size']);
+        $values = [];
+        for ($offset = 0; ($setting = $this->metadataRow($settings, $offset)) !== null; ++$offset) {
+            $variable = $setting['variable_name'] ?? null;
+            if (!is_string($variable)) {
+                throw new UnexpectedValueException('Unreadable table storage session variable name.');
+            }
+            $values[strtolower($variable)] = $setting['value'] ?? null;
+        }
+        $statsExpiry = null;
+        if (array_key_exists('information_schema_stats_expiry', $values)) {
+            $statsExpiry = ABJ404_Solution_ExactInteger::read($values['information_schema_stats_expiry'], 0);
+            if ($statsExpiry === null) {
+                throw new UnexpectedValueException('Unreadable information_schema_stats_expiry session variable.');
+            }
+        }
+        // Legacy InnoDB has fixed 16 KiB pages and does not expose a page-size variable.
+        $extent = 1048576;
+        $fixedPageSize = !array_key_exists('innodb_page_size', $values);
+        if (!$fixedPageSize) {
+            $pageSize = ABJ404_Solution_ExactInteger::read($values['innodb_page_size'], 1);
+            if ($pageSize === null || $pageSize > intdiv(PHP_INT_MAX, 64)) {
+                throw new UnexpectedValueException('Unreadable innodb_page_size server variable.');
+            }
+            $extent = max($extent, $pageSize * 64);
+        }
+        return ['stats_expiry' => $statsExpiry, 'extent_bytes' => $extent, 'fixed_page_size' => $fixedPageSize];
+    }
+
+    /**
+     * MySQL 5.0 leaves InnoDB DATA_FREE at 0 and reports the free space as "InnoDB free: N kB" in the comment.
+     *
+     * @param array<string,mixed> $row
+     * @return int|null Null means DATA_FREE was unreadable.
+     */
+    private function freeBytes(array $row, bool $fixedPageSize): ?int {
+        $free = ABJ404_Solution_ExactInteger::read($row['data_free'] ?? null, 0);
+        $comment = $row['table_comment'] ?? null;
+        if ($fixedPageSize && $free === 0 && ($row['engine'] ?? null) === 'InnoDB' && is_string($comment)
+            && preg_match('/(?:^|; )InnoDB free: (\d+) kB$/D', $comment, $matches) === 1) {
+            return (int)$matches[1] * 1024;
+        }
+        return $free;
+    }
+
     /**
      * Identify a private rebuild destination without requiring PROCESS access
      * to the InnoDB dictionary. Explicit shared tablespaces retain their DDL
@@ -58,18 +109,19 @@ final class ABJ_404_Solution_TableStorageRepository {
      */
     public function tablespace(string $table, array $metadata): string {
         if (strcasecmp($metadata['engine'], 'InnoDB') !== 0) { return $metadata['engine']; }
-        $setting = $this->query('SELECT @@innodb_file_per_table AS enabled');
-        $settingRow = $this->firstRow($setting) ?? [];
-        $enabled = $settingRow['enabled'] ?? null;
+        // SHOW answers on every engine; `@@innodb_file_per_table` is an unknown-variable error on MySQL 5.0.
+        $setting = $this->query('SHOW VARIABLES WHERE Variable_name = %s', ['innodb_file_per_table']);
+        $settingRow = $this->metadataRow($setting) ?? [];
+        $enabled = $settingRow['value'] ?? null;
         if (!is_scalar($enabled) || !in_array(strtolower((string)$enabled), ['1', 'on'], true)) {
             return 'file_per_table_off';
         }
         $this->tableName($table);
         $result = $this->query('SHOW CREATE TABLE ' . self::TABLES[$table]);
-        $row = $this->firstRow($result) ?? [];
+        $row = $this->metadataRow($result) ?? [];
         $ddl = $row['create table'] ?? null;
         if (!is_string($ddl) || $ddl === '') { return 'unknown_tablespace'; }
-        $assignment = ABJ_404_Solution_CreateTableOptionsParser::tableTablespace($ddl);
+        $assignment = ABJ404_Solution_CreateTableOptionsParser::tableTablespace($ddl);
         if ($assignment === null) { return 'unknown_tablespace'; }
         // An ordinary rebuild uses the current file-per-table setting. Named
         // shared spaces retain their assignment across OPTIMIZE.
@@ -103,8 +155,8 @@ final class ABJ_404_Solution_TableStorageRepository {
      * @return array<string,array{attempted_at:int,outcome:string}>
      */
     public static function rebuilds(bool $strict = false): array {
-        if ($strict) { ABJ_404_Solution_OptionCacheInvalidator::site(self::STATE_OPTION); }
-        $raw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::STATE_OPTION, false);
+        if ($strict) { ABJ404_Solution_OptionCacheInvalidator::site(self::STATE_OPTION); }
+        $raw = ABJ404_Solution_OptionShapeRead::arrayValue(self::STATE_OPTION, false);
         if ($raw === false) { return []; }
         if (!is_array($raw) || ($raw['version'] ?? null) !== 1 || !is_array($raw['tables'] ?? null)) {
             if ($strict) { throw new UnexpectedValueException('Table rebuild checkpoint has an unsupported shape or version.'); }
@@ -112,7 +164,7 @@ final class ABJ_404_Solution_TableStorageRepository {
         }
         $records = [];
         foreach (array_intersect_key($raw['tables'], self::TABLES) as $table => $record) {
-            $time = is_array($record) ? ABJ_404_Solution_ExactInteger::read($record['attempted_at'] ?? null, 0) : null;
+            $time = is_array($record) ? ABJ404_Solution_ExactInteger::read($record['attempted_at'] ?? null, 0) : null;
             $outcome = is_array($record) ? ($record['outcome'] ?? null) : null;
             if ($time === null || !in_array($outcome, ['started', 'ok', 'failed', 'unsupported', 'unchanged'], true)) {
                 if ($strict) { throw new UnexpectedValueException(\esc_html('Invalid table rebuild checkpoint for ' . $table)); }
@@ -144,13 +196,19 @@ final class ABJ_404_Solution_TableStorageRepository {
      * @param array<string,mixed> $result
      * @return array<string,mixed>|null
      */
-    private function firstRow(array $result): ?array {
+    private function metadataRow(array $result, int $offset = 0): ?array {
         $rows = $result['rows'] ?? null;
         if (!is_array($rows)) { throw new UnexpectedValueException('Table metadata result omitted rows.'); }
-        $row = $rows[0] ?? null;
+        $row = $rows[$offset] ?? null;
         if ($row === null) { return null; }
         if (!is_array($row) && !is_object($row)) { throw new UnexpectedValueException('Table metadata row was malformed.'); }
-        return array_change_key_case((array)$row, CASE_LOWER);
+        $lowered = array();
+        foreach ((array)$row as $column => $value) {
+            if (is_string($column)) {
+                $lowered[strtolower($column)] = $value;
+            }
+        }
+        return $lowered;
     }
 
     /**
@@ -161,7 +219,7 @@ final class ABJ_404_Solution_TableStorageRepository {
         // Single-table metadata and OPTIMIZE are indivisible server operations.
         // The optional reclaim keeps its previous outcome on a refused query.
         $result = $this->core->queryAndGetResults($sql, ['query_params' => $params,
-            'timeout' => ABJ_404_Solution_StatementTimeout::safetyNet(),
+            'timeout' => ABJ404_Solution_StatementTimeout::safetyNet(),
             'log_errors' => false, 'log_too_slow' => false, 'skip_repair' => true]);
         if (($result['query_succeeded'] ?? null) !== true || !empty($result['timed_out']) || !empty($result['last_error'])) {
             $error = isset($result['last_error']) && is_scalar($result['last_error']) ? (string)$result['last_error'] : 'unreadable query result';
@@ -170,4 +228,8 @@ final class ABJ_404_Solution_TableStorageRepository {
         }
         return $result;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableStorageRepository::class);
 }

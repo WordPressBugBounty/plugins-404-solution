@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through both real table AJAX entry points in tests/AjaxQueryPreflightAttributionTest.php
 /**
  * Durable attribution for work before the first per-query SQL probe.
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * rethrown unchanged.
  *
  */
-final class ABJ_404_Solution_DatabaseQueryPreflightTracer {
+final class ABJ404_Solution_DatabaseQueryPreflightTracer {
 
     const CONNECTION_CHECK = 'connection_check';
     const CONNECTION_RECONNECT = 'connection_reconnect';
@@ -279,11 +284,11 @@ final class ABJ_404_Solution_DatabaseQueryPreflightTracer {
     }
 
     private static function armedRequestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxQueryTimeline')
-                || !ABJ_404_Solution_AjaxQueryTimeline::isArmed()) {
+        if (!class_exists('ABJ404_Solution_AjaxQueryTimeline')
+                || !ABJ404_Solution_AjaxQueryTimeline::isArmed()) {
             return '';
         }
-        return ABJ_404_Solution_AjaxQueryTimeline::armedRequestId();
+        return ABJ404_Solution_AjaxQueryTimeline::armedRequestId();
     }
 
     /** @param array<string, mixed> $fields */
@@ -292,7 +297,7 @@ final class ABJ_404_Solution_DatabaseQueryPreflightTracer {
             return;
         }
         try {
-            ABJ_404_Solution_AjaxCheckpointBoundaryWriter::record(
+            ABJ404_Solution_AjaxCheckpointBoundaryWriter::record(
                 $this->requestId,
                 $event,
                 $fields
@@ -316,4 +321,8 @@ final class ABJ_404_Solution_DatabaseQueryPreflightTracer {
         self::$sequenceRequestId = '';
         self::$preflightSequence = 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryPreflightTracer::class);
 }

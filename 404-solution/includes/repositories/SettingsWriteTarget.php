@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The site and database connection one settings write is aimed at, captured
  * when the write starts.
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * one that only looks like it. An unbound target (nothing captured yet) is
  * never current.
  */
-final class ABJ_404_Solution_SettingsWriteTarget {
+final class ABJ404_Solution_SettingsWriteTarget {
 
     /** @var object|null Immutable wpdb instance for the checked write. */
     private $wpdb;
@@ -108,4 +113,8 @@ final class ABJ_404_Solution_SettingsWriteTarget {
         }
         return '`' . $table . '`';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsWriteTarget::class);
 }

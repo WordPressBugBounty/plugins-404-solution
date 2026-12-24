@@ -1,16 +1,21 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
  * Decides whether a computed redirect destination can actually terminate.
  *
  * Destination-mapping redirects pass through
- * {@see ABJ_404_Solution_NotFoundResponseService::forceRedirect()}, which
+ * {@see ABJ404_Solution_NotFoundResponseService::forceRedirect()}, which
  * resolves a target and then appends the current request's comment-page and
  * query-string parts to it. Both of those steps can produce a destination that
  * sends the visitor straight back to the request being answered. This class is
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  *
  * A destination that does not use http or https (a stored `javascript:` or `data:` address) is refused
  * before any loop is looked for: no header, meta refresh or script ever carries it. The rule is
- * {@see ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo()}, shared with every writer.
+ * {@see ABJ404_Solution_RedirectDestinationScheme::permits()}, shared with every writer.
  *
  * Four independent loops are recognized, because they are visible in different
  * places:
@@ -42,38 +47,38 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by RedirectSelfLoopGuardTest
  */
-class ABJ_404_Solution_RedirectLoopGuard {
+class ABJ404_Solution_RedirectLoopGuard {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_PreviousRequestCookieTracker */
+    /** @var ABJ404_Solution_PreviousRequestCookieTracker */
     private $previousRequestCookieTracker;
 
-    /** @var ABJ_404_Solution_RedirectChainWalker|null */
+    /** @var ABJ404_Solution_RedirectChainWalker|null */
     private $chainWalker;
 
     /** @var list<array{level: string, message: string, cycle: list<string>}> What the judgement in progress found. */
     private $findings = array();
 
     /**
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
-     * @param ABJ_404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
-     * @param ABJ_404_Solution_RedirectChainWalker|null $chainWalker
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
+     * @param ABJ404_Solution_RedirectChainWalker|null $chainWalker
      */
     function __construct($functions = null, $logging = null, $previousRequestCookieTracker = null, $chainWalker = null) {
-        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->functions = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $this->previousRequestCookieTracker = $previousRequestCookieTracker !== null
             ? $previousRequestCookieTracker
-            : ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
+            : ABJ404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
         $resolvedChainWalker = $chainWalker !== null ? $chainWalker
-            : (class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('redirect_chain_walker') : null);
-        $this->chainWalker = $resolvedChainWalker instanceof ABJ_404_Solution_RedirectChainWalker
+            : (class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('redirect_chain_walker') : null);
+        $this->chainWalker = $resolvedChainWalker instanceof ABJ404_Solution_RedirectChainWalker
             ? $resolvedChainWalker : null;
     }
 
@@ -92,8 +97,8 @@ class ABJ_404_Solution_RedirectLoopGuard {
             } else {
                 $this->logger->infoMessage($finding['message']);
             }
-            if ($finding['cycle'] !== array() && class_exists('ABJ_404_Solution_WPNotices')) {
-                ABJ_404_Solution_WPNotices::queueRedirectCycle($finding['cycle']);
+            if ($finding['cycle'] !== array() && class_exists('ABJ404_Solution_WPNotices')) {
+                ABJ404_Solution_WPNotices::queueRedirectCycle($finding['cycle']);
             }
         }
         return $verdict['destination'];
@@ -123,7 +128,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
     private function terminate(array $request) {
         $finalDestination = $request['finalDestination'];
         $location = $request['location'];
-        if (!ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo($finalDestination)) {
+        if (!ABJ404_Solution_RedirectDestinationScheme::permits($finalDestination)) {
             // Never name the destination: a stored one is the contents of a record, and a log is not allowed to hold them.
             $this->finding('warn', 'A redirect was refused: its destination (' . strlen($finalDestination)
                 . ' characters) does not use http or https. Request: ' . (RequestInput::server()->literal('REQUEST_URI') ?? ''));
@@ -190,9 +195,9 @@ class ABJ_404_Solution_RedirectLoopGuard {
         $permitted = $guard->terminatingDestination(array(
             'finalDestination' => $destination, 'location' => $destination,
         )) !== false;
-        if (!$permitted && class_exists('ABJ_404_Solution_WPNotices')) {
+        if (!$permitted && class_exists('ABJ404_Solution_WPNotices')) {
             $source = RequestInput::server()->literal('REQUEST_URI') ?? '';
-            ABJ_404_Solution_WPNotices::queueRedirectCycle(array($source, $destination, $source));
+            ABJ404_Solution_WPNotices::queueRedirectCycle(array($source, $destination, $source));
         }
         return $permitted;
     }
@@ -211,7 +216,7 @@ class ABJ_404_Solution_RedirectLoopGuard {
             return false;
         }
         $this->finding('warn', 'A redirect loop was stopped: repeated source within '
-            . ABJ_404_Solution_PreviousRequestCookieTracker::LOOP_WINDOW_SECONDS . ' seconds: ' . $uri,
+            . ABJ404_Solution_PreviousRequestCookieTracker::LOOP_WINDOW_SECONDS . ' seconds: ' . $uri,
             array($uri, $destination, $uri));
         return true;
     }
@@ -473,4 +478,8 @@ class ABJ_404_Solution_RedirectLoopGuard {
         return ($slashPos !== false) ? $this->functions->substr($withoutHost, $slashPos) : '/';
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectLoopGuard::class);
 }

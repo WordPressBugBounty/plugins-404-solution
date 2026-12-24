@@ -1,17 +1,22 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Shared nonce + admin permission gate for AJAX handlers.
  */
-class ABJ_404_Solution_AjaxSecurityGate {
+class ABJ404_Solution_AjaxSecurityGate {
 
     /**
      * Sentinel for a constructor argument that was not supplied. A dependency
@@ -55,7 +60,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
             // Either the resolve-from-container sentinel or, defensively, any
             // other raw string (never a valid policy): resolve from the
             // container in both cases.
-            return ABJ_404_Solution_ServiceLocator::optional('admin_access_policy');
+            return ABJ404_Solution_ServiceLocator::optional('admin_access_policy');
         }
         return $policy;
     }
@@ -72,7 +77,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
             // Either the resolve-from-container sentinel or, defensively, any
             // other raw string (never a valid logger): resolve from the
             // container in both cases.
-            return ABJ_404_Solution_ServiceLocator::optional('logging');
+            return ABJ404_Solution_ServiceLocator::optional('logging');
         }
         return $logger;
     }
@@ -265,7 +270,7 @@ class ABJ_404_Solution_AjaxSecurityGate {
 
     protected function logAuthorizedAction(string $action): void {
         try {
-            ABJ_404_Solution_AuthorizationLogTracer::trace(function () use ($action): void {
+            ABJ404_Solution_AuthorizationLogTracer::trace(function () use ($action): void {
                 $logger = $this->getLogger();
                 if (!is_object($logger) || !method_exists($logger, 'infoMessage')) {
                     throw new RuntimeException('logging service is unavailable');
@@ -292,4 +297,8 @@ class ABJ_404_Solution_AjaxSecurityGate {
 
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxSecurityGate::class);
 }

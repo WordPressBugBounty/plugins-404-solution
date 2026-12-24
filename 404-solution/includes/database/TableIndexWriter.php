@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The DDL-issuing half of the table-index domain: given a table and the index
  * definition the shipped schema asks for, bring the engine to that state and
  * say honestly what happened.
  *
- * {@see ABJ_404_Solution_TableIndexDefinitions} is the read half and says so in
+ * {@see ABJ404_Solution_TableIndexDefinitions} is the read half and says so in
  * its own header ("Everything here is read-only ... It issues no DDL and makes
  * no repair decisions"). This is the counterpart it names. Between them sits
- * {@see ABJ_404_Solution_IndexDefinitionComparator}, which both use to ask
+ * {@see ABJ404_Solution_IndexDefinitionComparator}, which both use to ask
  * whether two definitions agree.
  *
  * What lives here is everything that depends on how an ENGINE behaves rather
@@ -20,9 +25,9 @@ if (!defined('ABSPATH')) {
  * (MariaDB 10.5+ takes ADD INDEX IF NOT EXISTS, MySQL never has), whether the
  * online-DDL hints are worth trying before a plain ALTER, and what each answer
  * it gives back actually means. The decision of WHICH indexes need repairing,
- * and in what order, is {@see ABJ_404_Solution_IndexRepairPlanner}'s; how often
+ * and in what order, is {@see ABJ404_Solution_IndexRepairPlanner}'s; how often
  * a rebuild may be re-attempted stays with
- * {@see ABJ_404_Solution_DatabaseUpgradeIndexes}, which is schema policy and
+ * {@see ABJ404_Solution_DatabaseUpgradeIndexes}, which is schema policy and
  * changes for entirely different reasons.
  *
  * The interpretation half is the reason this is a module and not a function.
@@ -43,17 +48,17 @@ if (!defined('ABSPATH')) {
  * So the schema is read back and compared, and only a match is recorded as an
  * index that is present.
  */
-class ABJ_404_Solution_TableIndexWriter {
+class ABJ404_Solution_TableIndexWriter {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore Runs the statements and owns the error taxonomy.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore Runs the statements and owns the error taxonomy.
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $logger) {
         $this->dbCore = $dbCore;
@@ -65,7 +70,7 @@ class ABJ_404_Solution_TableIndexWriter {
      * (engine or collation) that the existing indexes would block.
      *
      * @param string $tableName
-     * @param ABJ_404_Solution_Functions $functions The caller's case-normalization dependency.
+     * @param ABJ404_Solution_Functions $functions The caller's case-normalization dependency.
      * @return void
      */
     public function dropNonPrimaryIndexes(string $tableName, $functions): void {
@@ -90,7 +95,7 @@ class ABJ_404_Solution_TableIndexWriter {
                     ": SHOW INDEX returned malformed metadata; skipping all drops.");
                 return;
             }
-            $indexName = ABJ_404_Solution_ShowIndexRowReader::normalizedFields($row)['key_name'] ?? null;
+            $indexName = ABJ404_Solution_ShowIndexRowReader::normalizedFields($row)['key_name'] ?? null;
             if (!is_string($indexName) || $indexName === '') {
                 $this->logger->errorMessage("Cannot drop indexes on " . $tableName .
                     ": SHOW INDEX returned a row without a readable key name; skipping all drops.");
@@ -145,10 +150,10 @@ class ABJ_404_Solution_TableIndexWriter {
             return;
         }
         $specs = array_values($specs);
-        if (!$this->validateBatchInput($tableName, $specs, $options)) {
+        $options = $this->validatedBatchOptions($tableName, $specs, $options);
+        if ($options === null) {
             return;
         }
-        $options = $this->normalizeBatchOptions($options);
 
         $replaceExisting = !empty($options['replace_existing']);
         $tryOnlineFirst = !array_key_exists('try_online_first', $options)
@@ -161,7 +166,8 @@ class ABJ_404_Solution_TableIndexWriter {
             'replaceExisting' => $replaceExisting,
         );
         $statement = $this->buildAddIndexesStatement($request);
-        $lastError = $this->runStatement($statement);
+        // Classify optional hint refusals here before they can trigger an error report.
+        $lastError = $this->runStatement($statement, !$tryOnlineFirst);
 
         if ($lastError !== '') {
             if ($this->recordRedundantBatchChange(array(
@@ -208,18 +214,19 @@ class ABJ_404_Solution_TableIndexWriter {
 
     /**
      * @param string $statement
+     * @param bool $logErrors Whether the database core reports errors from this attempt.
      * @return string The engine's error, or '' when it had none.
      */
-    private function runStatement(string $statement): string {
-        $result = $this->dbCore->queryAndGetResults($statement);
+    private function runStatement(string $statement, bool $logErrors = true): string {
+        $result = $this->dbCore->queryAndGetResults($statement, array('log_errors' => $logErrors));
         return isset($result['last_error']) && is_scalar($result['last_error'])
             ? (string)$result['last_error'] : '';
     }
 
     /**
      * Whether the engine rejected the optional online-DDL clauses themselves.
-     * Other failures (permissions, disk, connection, syntax) must not be
-     * repeated as a bare ALTER that cannot correct their cause.
+     * MySQL 5.5 reports a parser error at the first optional clause. A syntax
+     * error earlier in the statement cannot be repaired by removing the suffix.
      *
      * @param string $lastError What the engine said.
      * @return bool
@@ -229,7 +236,8 @@ class ABJ_404_Solution_TableIndexWriter {
         $namesOnlineClause = strpos($lower, 'lock=none') !== false
             || strpos($lower, 'algorithm=inplace') !== false;
         $rejectsClause = strpos($lower, 'not supported') !== false
-            || strpos($lower, 'unsupported') !== false;
+            || strpos($lower, 'unsupported') !== false
+            || preg_match("/\\bnear '(?:algorithm=inplace|lock=none)\\b/", $lower) === 1;
         return $namesOnlineClause && $rejectsClause;
     }
 
@@ -239,27 +247,32 @@ class ABJ_404_Solution_TableIndexWriter {
      * @param string $tableName
      * @param array<int, mixed> $specs
      * @param array<string, mixed> $options
-     * @return bool
+     * @return array{replace_existing?: bool, try_online_first?: bool}|null
      */
-    private function validateBatchInput(string $tableName, array $specs, array $options): bool {
+    private function validatedBatchOptions(string $tableName, array $specs, array $options): ?array {
         if (trim($tableName) === '') {
             $this->logger->errorMessage('Cannot add indexes without a table name.');
-            return false;
+            return null;
         }
+        $normalized = array();
         foreach (array('replace_existing', 'try_online_first') as $optionName) {
-            if (array_key_exists($optionName, $options) && !is_bool($options[$optionName])) {
-                $this->logger->errorMessage("Cannot add indexes: option {$optionName} must be boolean.");
-                return false;
+            if (!array_key_exists($optionName, $options)) {
+                continue;
             }
+            if (!is_bool($options[$optionName])) {
+                $this->logger->errorMessage("Cannot add indexes: option {$optionName} must be boolean.");
+                return null;
+            }
+            $normalized[$optionName] = $options[$optionName];
         }
 
         $seenNames = array();
         foreach ($specs as $spec) {
             if (!$this->validateBatchSpec($spec, $seenNames)) {
-                return false;
+                return null;
             }
         }
-        return true;
+        return $normalized;
     }
 
     /**
@@ -298,7 +311,7 @@ class ABJ_404_Solution_TableIndexWriter {
             'columns' => trim($columnsValue),
             'unique' => $uniqueValue,
         );
-        if (ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($signatureSpec) === null) {
+        if (ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($signatureSpec) === null) {
             $this->logger->errorMessage("Cannot add indexes: unreadable definition {$name}.");
             return false;
         }
@@ -310,20 +323,6 @@ class ABJ_404_Solution_TableIndexWriter {
         }
         $seenNames[$normalizedName] = true;
         return true;
-    }
-
-    /**
-     * @param array<string, mixed> $options
-     * @return array{replace_existing?: bool, try_online_first?: bool}
-     */
-    private function normalizeBatchOptions(array $options): array {
-        $normalized = array();
-        foreach (array('replace_existing', 'try_online_first') as $optionName) {
-            if (array_key_exists($optionName, $options) && is_bool($options[$optionName])) {
-                $normalized[$optionName] = $options[$optionName];
-            }
-        }
-        return $normalized;
     }
 
     /**
@@ -351,7 +350,7 @@ class ABJ_404_Solution_TableIndexWriter {
         }
 
         $tableName = $request['tableName'];
-        $liveDefinitions = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
+        $liveDefinitions = (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
         if ($liveDefinitions === null) {
             foreach ($specs as $spec) {
                 $this->logger->warn("Index {$spec['name']} on {$tableName} was already there when this " .
@@ -364,10 +363,10 @@ class ABJ_404_Solution_TableIndexWriter {
         $missing = array();
         foreach ($specs as $spec) {
             $indexName = (string)$spec['name'];
-            $goalSignature = ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
+            $goalSignature = ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
             $liveDefinition = $liveDefinitions[strtolower($indexName)] ?? null;
             if ($goalSignature !== null && is_array($liveDefinition)
-                    && ABJ_404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($liveDefinition)
+                    && ABJ404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($liveDefinition)
                         === $goalSignature) {
                 $this->logger->infoMessage("Index {$indexName} on {$tableName} was added by another " .
                     "process while this one was building it, and it matches the shipped definition.");
@@ -422,8 +421,8 @@ class ABJ_404_Solution_TableIndexWriter {
         }
 
         $indexName = (string)$spec['name'];
-        $goalSignature = ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
-        $liveDefinitions = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
+        $goalSignature = ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
+        $liveDefinitions = (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
         if ($liveDefinitions === null) {
             $this->logger->warn("Index {$indexName} on {$tableName} was already there when this " .
                 "process tried to add it, and the table's index metadata could not be read back to " .
@@ -433,7 +432,7 @@ class ABJ_404_Solution_TableIndexWriter {
 
         $liveDefinition = $liveDefinitions[strtolower($indexName)] ?? null;
         if ($goalSignature !== null && is_array($liveDefinition)
-                && ABJ_404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($liveDefinition)
+                && ABJ404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($liveDefinition)
                     === $goalSignature) {
             $this->logger->infoMessage("Index {$indexName} on {$tableName} was added by another " .
                 "process while this one was building it, and it matches the shipped definition.");
@@ -487,4 +486,8 @@ class ABJ_404_Solution_TableIndexWriter {
         }
         return "alter table " . $tableName . ' ' . implode(', ', $clauses) . $onlineClause;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableIndexWriter::class);
 }

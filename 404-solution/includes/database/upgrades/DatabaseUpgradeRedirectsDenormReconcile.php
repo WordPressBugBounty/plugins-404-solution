@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormReconcileIntegrationTest
 
 /**
@@ -26,7 +31,7 @@ if (!defined('ABSPATH')) {
  * bugs). Revisit only on real incident evidence that hook-bypassers are common.
  *
  * Background job ONLY. Reached exclusively by
- * {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance} (the daily cron). It
+ * {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance} (the daily cron). It
  * MUST NEVER run on the read path and never gates or blocks the table view; a
  * wrong stored value can only delay a refresh by at most one nightly pass, never
  * blank the table (Step 3b live-resolves the visible page off the same sources).
@@ -49,7 +54,9 @@ if (!defined('ABSPATH')) {
  * queryAndGetResults (the centralized DAO error handler) inside the shared
  * resolver and stop the run without surfacing to the admin.
  */
-class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ404_Solution_DatabaseUpgradeComponent {
+
+    private const BATCH_SIZE_OPTION = 'abj404_redirects_denorm_reconcile_batch_size';
 
     /**
      * Recompute all four derived columns for every redirect row, one cursor-walked
@@ -78,8 +85,9 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         // SHOW TABLES existence probe, same shape as the Step 3a backfill.
         // Routing through queryAndGetResults would log a benign "table doesn't
         // exist" error on freshly-installed sites before create-tables has run.
+        // @utf8-audit: opt-out - the table name comes from the configured WordPress prefix and the fixed redirects table token.
         // DAO-bypass-approved: schema existence probe, see comment above.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($redirectsTable) . "'");
+        $found = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($redirectsTable) . "'");
         if ($found !== $redirectsTable) {
             return 0;
         }
@@ -95,18 +103,20 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             return 0;
         }
 
-        $batchSizer = new ABJ_404_Solution_DatabaseMaintenanceBatchSizer(array(
-            'initial_size' => (int)$this->getRedirectsDenormReconcileChunkSize(),
+        $defaultSize = $this->getRedirectsDenormReconcileChunkSize();
+        $retrySize = $this->readCursorOption(self::BATCH_SIZE_OPTION);
+        $batchSizer = new ABJ404_Solution_DatabaseMaintenanceBatchSizer(array(
+            'initial_size' => min($defaultSize, $retrySize ?: $defaultSize),
             'maximum_size' => 5000,
             'maximum_sparse_size' => 1000,
         ));
         $timeBudget = (float)$this->getRedirectsDenormReconcileTimeBudgetSec();
         $cursor = $this->readReconcileCursor();
-        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $start = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         if ($deadline !== null) { $timeBudget = min($timeBudget, max(0.0, $deadline - $start)); }
         $totalReconciled = 0;
-        if (is_callable(array(ABJ_404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
-            $resolveChunk = ABJ_404_Solution_RedirectsDenormChunkResolver::forPass(
+        if (is_callable(array(ABJ404_Solution_RedirectsDenormChunkResolver::class, 'forPass'))) {
+            $resolveChunk = ABJ404_Solution_RedirectsDenormChunkResolver::forPass(
                 $this->dbCore, $this->logger, $redirectsTable, true
             );
         } else {
@@ -114,14 +124,14 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $dbCore = $this->dbCore;
             $logger = $this->logger;
             $resolveChunk = static function (array $ids) use ($dbCore, $logger, $redirectsTable): bool {
-                return ABJ_404_Solution_RedirectsDenormChunkResolver::resolveChunk(
+                return ABJ404_Solution_RedirectsDenormChunkResolver::resolveChunk(
                     $dbCore, $logger, $redirectsTable, $ids, true
                 );
             };
         }
 
-        while ((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) < $timeBudget) {
-            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        while ((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start) < $timeBudget) {
+            $iterationStart = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
             $requestedLimit = $batchSizer->limit();
             $ids = $this->fetchNextReconcileChunkIds($redirectsTable, $cursor, $requestedLimit);
             if ($ids === null) {
@@ -144,6 +154,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $ids = $batchSizer->boundedIds($ids);
             $lastChunk = $fetchedCount < $requestedLimit && count($ids) === $fetchedCount;
             if (!$resolveChunk($ids)) {
+                $this->writeCursorOption(self::BATCH_SIZE_OPTION, max(1, intdiv(count($ids), 2)));
                 $failure = 'Nightly reconcile chunk write failed';
                 // Write error: leave the cursor at the last fully-resolved chunk
                 // so the next tick retries this one. Never reset on failure.
@@ -152,7 +163,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $cursor = (int)max($ids);
             $this->writeReconcileCursor($cursor);
             $totalReconciled += count($ids);
-            $batchSizer->observe($ids, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($ids, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
             if ($lastChunk) {
                 // Last (partial) chunk drained the table: pass complete, reset.
                 $this->resetReconcileCursor();
@@ -167,7 +178,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
             $this->logger->infoMessage(sprintf(
                 "reconcileRedirectsDenormColumns: recomputed %d redirect rows in %.2fs.",
                 $totalReconciled,
-                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
+                ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
         return $totalReconciled;
@@ -202,7 +213,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         $ids = array();
         foreach ($rows as $row) {
             $id = is_array($row)
-                ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1)
+                ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1)
                 : null;
             if ($id === null) {
                 return null;
@@ -222,7 +233,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         if (!function_exists('get_option')) {
             return 0;
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar($this->getRedirectsDenormReconcileCursorOption(), 0);
+        $raw = ABJ404_Solution_OptionShapeRead::scalar($this->getRedirectsDenormReconcileCursorOption(), 0);
         $cursor = is_scalar($raw) ? (int)$raw : 0;
         return max(0, $cursor);
     }
@@ -238,7 +249,7 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
         if (!function_exists('update_option')) {
             return;
         }
-        update_option($this->getRedirectsDenormReconcileCursorOption(), (string)$cursor, false);
+        update_option(ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_CURSOR_OPTION, (string)$cursor, false);
     }
 
     /**
@@ -249,5 +260,12 @@ class ABJ_404_Solution_DatabaseUpgradeRedirectsDenormReconcile extends ABJ_404_S
      */
     private function resetReconcileCursor(): void {
         $this->writeReconcileCursor(0);
+        if (function_exists('delete_option') && $this->readCursorOption(self::BATCH_SIZE_OPTION) > 0) {
+            delete_option(self::BATCH_SIZE_OPTION);
+        }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeRedirectsDenormReconcile::class);
 }

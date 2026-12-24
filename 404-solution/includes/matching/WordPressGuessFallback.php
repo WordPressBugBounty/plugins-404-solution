@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Last-resort redirect attempt using WordPress's built-in 404 permalink guess.
  *
@@ -18,28 +23,28 @@ if (!defined('ABSPATH')) {
  * Gated by the `abj404_wp_guess_fallback_enabled` filter and the engine
  * profile resolver (per-URL engine enablement).
  */
-class ABJ_404_Solution_WordPressGuessFallback {
+class ABJ404_Solution_WordPressGuessFallback {
 
-    /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @var ABJ404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
-    /** @var ABJ_404_Solution_RedirectExclusionPolicy */
+    /** @var ABJ404_Solution_RedirectExclusionPolicy */
     private $exclusionPolicy;
 
     /** @var mixed */
     private $logsRepository;
 
     /**
-     * @param ABJ_404_Solution_PluginLogicUrlNormalization $urlNormalization
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
-     * @param ABJ_404_Solution_RedirectExclusionPolicy $exclusionPolicy
+     * @param ABJ404_Solution_PluginLogicUrlNormalization $urlNormalization
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_NotFoundResponseService $notFoundResponse
+     * @param ABJ404_Solution_RedirectExclusionPolicy $exclusionPolicy
      * @param mixed $logsRepository Object with logRedirectHit(); shape is duck-typed.
      */
     function __construct($urlNormalization, $redirectsRepository, $notFoundResponse, $exclusionPolicy, $logsRepository) {
@@ -54,9 +59,9 @@ class ABJ_404_Solution_WordPressGuessFallback {
      * @param bool   $autoRedirectsAreOn Whether auto-redirect creation is enabled.
      * @param string $requestedURL       The normalized requested URL that 404'd.
      * @param array<string, mixed> $options
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      */
-    function tryFallback(bool $autoRedirectsAreOn, string $requestedURL, array $options, ABJ_404_Solution_FrontendPipelineTrace $trace): void {
+    function tryFallback(bool $autoRedirectsAreOn, string $requestedURL, array $options, ABJ404_Solution_FrontendPipelineTrace $trace): void {
         // Each skip reason is its own literal outcome so the logs page can translate it
         // (AdminTraceLabels maps the whole text; see AdminTraceLabelsTest).
         if (!$autoRedirectsAreOn) {
@@ -75,32 +80,31 @@ class ABJ_404_Solution_WordPressGuessFallback {
         }
 
         $wpGuess = redirect_guess_404_permalink();
-        if ($wpGuess && is_string($wpGuess)) {
-            // attemptGuessRedirect() either exit()s on a successful redirect or returns
-            // so the shared 'No match' trace below is recorded for every fall-through.
-            $this->attemptGuessRedirect($wpGuess, $requestedURL, $options, $trace);
+        if ($wpGuess && is_string($wpGuess) && $this->attemptGuessRedirect($wpGuess, $requestedURL, $options, $trace)) {
+            return;
         }
         $trace->add('WordPress URL guess', 'No match');
     }
 
     /**
      * Given a concrete WordPress permalink guess, decide whether to redirect to it and,
-     * if so, record the redirect and emit it (which exits). Each branch (self-redirect,
+     * if so, record the redirect and deliver the response. Each branch (self-redirect,
      * excluded destination, blocked redirect) records a trace step and returns so the
      * caller can fall through to the normal-post query / 404 page.
      *
      * @param string $wpGuess      The candidate URL returned by redirect_guess_404_permalink().
      * @param string $requestedURL The normalized requested URL that 404'd.
      * @param array<string, mixed> $options
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
+     * @return bool True when the forecast recorded the redirect.
      */
-    private function attemptGuessRedirect(string $wpGuess, string $requestedURL, array $options, ABJ_404_Solution_FrontendPipelineTrace $trace): void {
+    private function attemptGuessRedirect(string $wpGuess, string $requestedURL, array $options, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
         $wpGuessEngineName = __('wp guess', '404-solution');
 
         $normalizedGuess = $this->normalizeGuessedUrlToRequestShape($wpGuess);
         if ($normalizedGuess !== '' && $normalizedGuess === $requestedURL) {
             $trace->add('WordPress URL guess', 'Ignored self-redirect guess', $wpGuess);
-            return;
+            return false;
         }
 
         $trace->add('WordPress URL guess', 'Matched candidate', $wpGuess);
@@ -109,7 +113,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
         $wpGuessType = (string)$this->typePost();
         $wpGuessPostId = $this->resolveGuessPostId($wpGuess);
 
-        $wpGuessResult = new ABJ_404_Solution_MatchResult(
+        $wpGuessResult = new ABJ404_Solution_MatchResult(
             $wpGuessPostId !== '' ? $wpGuessPostId : '0',
             $wpGuessType,
             $wpGuess,
@@ -119,11 +123,11 @@ class ABJ_404_Solution_WordPressGuessFallback {
         );
         if ($this->exclusionPolicy->isExcluded($wpGuessResult, $options)) {
             $trace->add('WordPress URL guess', 'Excluded destination: skipped', $wpGuess);
-            return;
+            return false;
         }
 
         $trace->add('WordPress URL guess', 'Matched: redirecting', $wpGuess);
-        $this->redirectsRepository->setupRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+        $this->redirectsRepository->setupRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
             'fromURL' => $requestedURL,
             'status' => (string)ABJ404_STATUS_AUTO,
             'type' => $wpGuessType,
@@ -133,12 +137,19 @@ class ABJ_404_Solution_WordPressGuessFallback {
             'engine' => $wpGuessEngineName,
         )));
         $this->writeHit($requestedURL, $wpGuess, $wpGuessEngineName, null, $trace->getSteps());
-        ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'wp_guess', 0, '', (int)ABJ404_STATUS_AUTO);
+        ABJ404_Solution_ForecastRule::record(
+            $trace,
+            array('kind' => 'wp_guess', 'id' => 0, 'pattern' => '', 'status' => (int)ABJ404_STATUS_AUTO)
+        );
         $redirectSent = $this->notFoundResponse->forceRedirect(esc_url_raw($wpGuess), (int)$defaultRedirect);
         if ($redirectSent !== false) {
+            if ($this->notFoundResponse instanceof ABJ404_Solution_ForecastNotFoundResponse) {
+                return true;
+            }
             exit;
         }
         $trace->add('WordPress URL guess', 'Redirect blocked: continued', $wpGuess);
+        return false;
     }
 
     /**
@@ -173,8 +184,8 @@ class ABJ_404_Solution_WordPressGuessFallback {
             return false;
         }
 
-        return ABJ_404_Solution_EngineProfileResolver::getInstance()
-            ->isEngineEnabledForUrl($requestedURL, 'ABJ_404_Solution_WordPressUrlGuessEngine');
+        return ABJ404_Solution_EngineProfileResolver::getInstance()
+            ->isEngineEnabledForUrl($requestedURL, 'ABJ404_Solution_WordPressUrlGuessEngine');
     }
 
     /**
@@ -185,7 +196,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
      * @return string
      */
     private function normalizeGuessedUrlToRequestShape(string $guessedUrl): string {
-        $normalized = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($guessedUrl);
+        $normalized = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($guessedUrl);
         if ($normalized === '') {
             return '';
         }
@@ -209,7 +220,7 @@ class ABJ_404_Solution_WordPressGuessFallback {
 
         /** @var array<string, string> $urlPartsStr */
         $urlPartsStr = array_map('strval', $parts);
-        $sortedQuery = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
+        $sortedQuery = ABJ404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
         return $path . $sortedQuery;
     }
 
@@ -229,6 +240,10 @@ class ABJ_404_Solution_WordPressGuessFallback {
         if (!is_object($this->logsRepository) || !is_callable(array($this->logsRepository, 'logRedirectHit'))) {
             return;
         }
-        call_user_func(array($this->logsRepository, 'logRedirectHit'), ABJ_404_Solution_RedirectHitLogEntry::create($requestedUrl, $action, $matchReason, $requestedUrlDetail, $pipelineTrace));
+        call_user_func(array($this->logsRepository, 'logRedirectHit'), ABJ404_Solution_RedirectHitLogEntry::create($requestedUrl, $action, $matchReason, $requestedUrlDetail, $pipelineTrace));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WordPressGuessFallback::class);
 }

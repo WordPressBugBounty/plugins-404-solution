@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Finds the descendants of a term or of a hierarchical post, never more than a
  * fixed cap of them.
@@ -16,25 +21,25 @@ if (!defined('ABSPATH')) {
  * partial prefix would redirect some of a moved parent's children and silently
  * leave the rest broken.
  */
-class ABJ_404_Solution_ContentDescendantWalker {
+class ABJ404_Solution_ContentDescendantWalker {
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var int Maximum descendants returned for one root; more than this returns none. */
     private $cap;
 
     /**
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepository Bounded content reads.
-     * @param ABJ_404_Solution_Logging $logger Logger.
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepository Bounded content reads.
+     * @param ABJ404_Solution_Logging $logger Logger.
      * @param int $cap Maximum descendants returned for one root.
      */
     public function __construct(
-        ABJ_404_Solution_ContentRepositoryInterface $contentRepository,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_ContentRepositoryInterface $contentRepository,
+        ABJ404_Solution_Logging $logger,
         int $cap
     ) {
         $this->contentRepository = $contentRepository;
@@ -86,7 +91,7 @@ class ABJ_404_Solution_ContentDescendantWalker {
 
             $nextFrontier = array();
             foreach ($termChildRead['ids'] as $childId) {
-                $parsedId = ABJ_404_Solution_ExactInteger::read($childId, 1);
+                $parsedId = ABJ404_Solution_ExactInteger::read($childId, 1);
                 if ($parsedId === null) {
                     $this->warn('Skipping automatic term descendant redirects for root ID ' . $rootId .
                         ' taxonomy ' . $taxonomy . ': malformed child ID.');
@@ -179,4 +184,8 @@ class ABJ_404_Solution_ContentDescendantWalker {
     private function warn(string $message): void {
         $this->logger->warn(__CLASS__ . ': ' . $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentDescendantWalker::class);
 }

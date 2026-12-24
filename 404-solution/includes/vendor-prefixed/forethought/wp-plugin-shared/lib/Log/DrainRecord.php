@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 use ErrorException;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /**
  * Record, per ring row identity, how far that row's lines have been written to the log file.

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -19,17 +24,17 @@ if (!defined('ABSPATH')) {
  * That parent method is now a thin shim that calls addAdminRedirect() here
  * so existing tests/callers do not break.
  */
-class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_AddRedirectHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    /** @var ABJ_404_Solution_RedirectFormResolver */
+    /** @var ABJ404_Solution_RedirectFormResolver */
     private $resolver;
 
     public function __construct(
-        ABJ_404_Solution_PluginLogicAdminActions $parent,
-        ?ABJ_404_Solution_RedirectFormResolver $resolver = null
+        ABJ404_Solution_PluginLogicAdminActions $parent,
+        ?ABJ404_Solution_RedirectFormResolver $resolver = null
     ) {
         $this->parent = $parent;
         $this->resolver = $resolver !== null ? $resolver : $parent->redirectFormResolver();
@@ -47,12 +52,12 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
         return true;
     }
 
-    // KD-549: $post is optional so the 4.4.2 dispatcher, still in memory while an update replaces the files, can call
-    // with the two arguments that release passed. That call carries no verified request, so the handler takes the
-    // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
+    // Both the current dispatcher and 4.4.2's two-argument call let the handler verify the form here.
+    // A verified source from 4.4.3's dispatcher can still arrive during an update.
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
-        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedFormPost('addRedirect', $this->nonceAction(), $this->nonceArg());
         if ($post === null) {
+            ABJ404_Solution_AdminFormVerificationNotice::queue();
             return '';
         }
         $message = $this->addAdminRedirect($post);
@@ -67,10 +72,17 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
      * PluginLogicAdminActions::addAdminRedirect() shim and existing tests can
      * call it directly.
      *
-     * @param RequestSource $post The POST source of the request whose nonce verified.
+     * @param RequestSource|null $post The POST source of the request whose nonce verified. Null only from 4.4.2's
+     *     facade, still in memory during an update; the form's own nonce is then checked here.
      * @return string error message, '' on success
      */
-    public function addAdminRedirect(RequestSource $post): string {
+    public function addAdminRedirect(?RequestSource $post = null): string {
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedFormPost('addRedirect', $this->nonceAction(), $this->nonceArg());
+        return $post === null ? ABJ404_Solution_AdminFormVerificationNotice::message() : $this->addFromForm($post);
+    }
+
+    /** @return string error message, '' on success */
+    private function addFromForm(RequestSource $post): string {
         $message = "";
         $urlNormalization = $this->parent->getUrlNormalization();
         $redirectsRepo = $this->parent->getRedirectsRepo();
@@ -108,12 +120,12 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
         $tdType2 = is_scalar($typeAndDest['type']) ? (string)$typeAndDest['type'] : '';
         $tdDest2 = is_scalar($typeAndDest['dest']) ? (string)$typeAndDest['dest'] : '';
         $postedCodeForCheck2 = $post->line('code') ?? '';
-        $codeNeedsNoDestination = ABJ_404_Solution_RedirectCodePolicy::isTerminal($postedCodeForCheck2);
+        $codeNeedsNoDestination = ABJ404_Solution_RedirectCodePolicy::isTerminal($postedCodeForCheck2);
         if ($tdType2 != "" && ($tdDest2 !== "" || $codeNeedsNoDestination)) {
             $code = $postedCodeForCheck2 !== '' ? $postedCodeForCheck2 : '301';
 
             try {
-                $newRedirectId = $redirectsRepo->setupRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+                $newRedirectId = $redirectsRepo->setupRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
                     'fromURL' => $manualURL,
                     'status' => (string)$statusType,
                     'type' => $tdType2,
@@ -121,7 +133,7 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
                     'code' => $code,
                     'disabled' => 0,
                 )));
-            } catch (ABJ_404_Solution_RedirectCycleException $e) {
+            } catch (ABJ404_Solution_RedirectCycleException $e) {
                 $logger->warn($e->getMessage());
                 return __('Error:', '404-solution') . ' ' . esc_html($e->getMessage()) . '<BR/>';
             }
@@ -146,4 +158,8 @@ class ABJ_404_Solution_AddRedirectHandler implements ABJ_404_Solution_AdminActio
 
         return $message;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AddRedirectHandler::class);
 }

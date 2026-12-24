@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Sources candidate taxonomy-term rows (categories or tags) for a 404 match.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  * it. The collaborators are optional; when any is absent (legacy/unit
  * construction) the source always uses the full-taxonomy scan.
  */
-class ABJ_404_Solution_TermCandidateSource {
+class ABJ404_Solution_TermCandidateSource {
 
     /** N-gram cache type for category archives. */
     const TYPE_CATEGORY = 'category';
@@ -43,20 +48,20 @@ class ABJ_404_Solution_TermCandidateSource {
     /** @var mixed Object exposing getPublishedCategories()/getPublishedTags() (the full-scan fallback). */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_NGramFilter|null */
+    /** @var ABJ404_Solution_NGramFilter|null */
     private $ngramFilter;
 
-    /** @var ABJ_404_Solution_PublishedTermsProvider|null */
+    /** @var ABJ404_Solution_PublishedTermsProvider|null */
     private $publishedTermsProvider;
 
-    /** @var ABJ_404_Solution_TermNGramCoveragePolicy|null */
+    /** @var ABJ404_Solution_TermNGramCoveragePolicy|null */
     private $termCoveragePolicy;
 
     /**
      * @param mixed $contentRepo Object exposing getPublishedCategories()/getPublishedTags().
-     * @param ABJ_404_Solution_NGramFilter|null $ngramFilter
-     * @param ABJ_404_Solution_PublishedTermsProvider|null $publishedTermsProvider
-     * @param ABJ_404_Solution_TermNGramCoveragePolicy|null $termCoveragePolicy
+     * @param ABJ404_Solution_NGramFilter|null $ngramFilter
+     * @param ABJ404_Solution_PublishedTermsProvider|null $publishedTermsProvider
+     * @param ABJ404_Solution_TermNGramCoveragePolicy|null $termCoveragePolicy
      */
     public function __construct(
         $contentRepo,
@@ -78,7 +83,7 @@ class ABJ_404_Solution_TermCandidateSource {
      * @return array<int, object> Uniform term-row shape; same either way.
      */
     public function getCandidateTermRows(string $type, string $query): array {
-        $budget = ABJ_404_Solution_MatchingTimeBudget::current();
+        $budget = ABJ404_Solution_MatchingTimeBudget::current();
         if ($budget !== null && $budget->isExhausted()) {
             $this->logBudgetExhaustedSkip();
             return [];
@@ -109,7 +114,7 @@ class ABJ_404_Solution_TermCandidateSource {
      * @return void
      */
     private function logBudgetExhaustedSkip(): void {
-        ABJ_404_Solution_ServiceLocator::get('logging')->debugMessage("Term candidates: time budget exhausted, returning no candidates");
+        ABJ404_Solution_ServiceLocator::get('logging')->debugMessage("Term candidates: time budget exhausted, returning no candidates");
     }
 
     /**
@@ -146,4 +151,8 @@ class ABJ_404_Solution_TermCandidateSource {
         }
         return $objects;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TermCandidateSource::class);
 }

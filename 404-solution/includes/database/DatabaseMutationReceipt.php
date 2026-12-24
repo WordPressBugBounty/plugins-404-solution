@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What one write reported about itself: the rows it changed and the id it
  * generated, read from the server as ROW_COUNT() and LAST_INSERT_ID().
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * The caller sends QUERY on the write's own session, immediately after the
  * write, and hands the returned row to fromRow().
  */
-final class ABJ_404_Solution_DatabaseMutationReceipt {
+final class ABJ404_Solution_DatabaseMutationReceipt {
 
     /**
      * A write: INSERT, UPDATE, DELETE or REPLACE, behind any number of leading
@@ -84,8 +89,8 @@ final class ABJ_404_Solution_DatabaseMutationReceipt {
         if ($command === null || !is_array($row)) {
             return null;
         }
-        $rowCount = ABJ_404_Solution_ExactInteger::read($row['row_count'] ?? null, 0);
-        $insertId = ABJ_404_Solution_ExactInteger::read($row['insert_id'] ?? null, 0);
+        $rowCount = ABJ404_Solution_ExactInteger::read($row['row_count'] ?? null, 0);
+        $insertId = ABJ404_Solution_ExactInteger::read($row['insert_id'] ?? null, 0);
         if ($rowCount === null || $insertId === null) {
             return null;
         }
@@ -103,4 +108,8 @@ final class ABJ_404_Solution_DatabaseMutationReceipt {
     public function insertId(): int {
         return $this->insertId;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseMutationReceipt::class);
 }

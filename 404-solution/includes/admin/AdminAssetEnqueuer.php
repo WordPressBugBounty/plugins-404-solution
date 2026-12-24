@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Enqueues admin scripts, styles, and support-request bootstrap assets.
  */
-class ABJ_404_Solution_AdminAssetEnqueuer {
+class ABJ404_Solution_AdminAssetEnqueuer {
 
     /**
      * Include things necessary for ajax.
@@ -44,31 +49,31 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             $needsDestinationAutocomplete = in_array($subpage, array('abj404_redirects', 'abj404_captured', 'abj404_options', 'abj404_edit'), true);
 
             // remove the "thank you for creating with wordpress" message
-            add_filter('admin_footer_text',
-                'ABJ_404_Solution_WordPress_Connector::remove_admin_footer_text');
+            ABJ404_Solution_GuardedHooks::addFilter('admin_footer_text',
+                'ABJ404_Solution_WordPress_Connector::remove_admin_footer_text');
             // remove the version number message
-            add_filter('update_footer',
-                'ABJ_404_Solution_WordPress_Connector::remove_admin_footer_text', 11);
+            ABJ404_Solution_GuardedHooks::addFilter('update_footer',
+                'ABJ404_Solution_WordPress_Connector::remove_admin_footer_text', 11);
 
             // jquery is used for the searchable dropdown list of pages for adding a redirect and other things.
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('jquery');
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('jquery-ui-autocomplete');
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('jquery-effects-core');
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('jquery-effects-highlight');
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('jquery-color');
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('jquery');
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('jquery-ui-autocomplete');
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('jquery-effects-core');
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('jquery-effects-highlight');
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('jquery-color');
 
             // The admin ready signal: fires the public wp.hooks action
             // 'abj404.adminReady' once this screen's handlers are bound and its
             // first asynchronous render has settled (see the module comment).
             // Loaded ahead of the page scripts so their ready code can hold it.
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-admin-ready',
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-admin-ready',
                 ABJ404_URL . 'includes/js/adminReady.js', array('jquery', 'wp-hooks'));
             wp_localize_script('abj404-admin-ready', 'abj404AdminReadyContext', array(
                 'page' => ABJ404_PP,
                 'subpage' => $isEditPage ? 'abj404_edit' : $subpage,
             ));
 
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-admin-ajax',
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-admin-ajax',
                 ABJ404_URL . 'includes/js/abj404-admin-ajax.js', array('jquery'));
 
             $redirectToScriptUrl = $includesUrl . 'ajax/redirect_to_ajax.js';
@@ -76,7 +81,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
                 'abj404-redirect_to_ajax',
                 $redirectToScriptUrl,
                 array('jquery', 'jquery-ui-autocomplete', 'abj404-admin-ajax'),
-                ABJ_404_Solution_WPUtils::createUpdatedVersionNumber($redirectToScriptUrl)
+                ABJ404_Solution_WPUtils::createUpdatedVersionNumber($redirectToScriptUrl)
             );
             wp_register_script('abj404-exclude_pages_ajax', $includesUrl . 'ajax/exclude_pages_ajax.js',
                 array('jquery', 'jquery-ui-autocomplete', 'abj404-redirect_to_ajax', 'abj404-admin-ajax'));
@@ -89,12 +94,12 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             // The codes the page answers itself, which need no destination, come from the policy that admits them, so
             // the form never keeps a list of its own. They are strings because the form's code field holds a string.
             wp_localize_script('abj404-redirect_to_ajax', 'abj404RedirectCodes', array(
-                'noDestination' => array_map('strval', ABJ_404_Solution_RedirectCodePolicy::terminalCodes()),
+                'noDestination' => array_map('strval', ABJ404_Solution_RedirectCodePolicy::terminalCodes()),
             ));
             if ($needsDestinationAutocomplete) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect_to_ajax');
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect_to_ajax');
                 wp_localize_script('abj404-exclude_pages_ajax', 'abj404localization', $translation_array );
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-exclude_pages_ajax');
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-exclude_pages_ajax');
             }
 
             wp_register_script('abj404-enable_disable_apply_button_js',
@@ -102,17 +107,17 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             $translation_array = array('{altText}' => __('Choose at least one URL', '404-solution'));
             wp_localize_script('abj404-enable_disable_apply_button_js', 'abj404localization', $translation_array);
             if ($isListPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-enable_disable_apply_button_js');
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-trash_link_ajax', $includesUrl . 'ajax/trash_link_ajax.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-enable_disable_apply_button_js');
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-trash_link_ajax', $includesUrl . 'ajax/trash_link_ajax.js',
                         array('jquery', 'abj404-admin-ajax'));
             }
             if ($isListPage || $isEditPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-table-interactions', $includesUrl . 'js/tableInteractions.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-table-interactions', $includesUrl . 'js/tableInteractions.js',
                         array('jquery', 'abj404-admin-ajax'));
                 // The redirect form (edit screen and the Add Redirect modal): condition rows and the type picker.
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-conditions',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-conditions',
                     $includesUrl . 'js/redirectConditions.js', array());
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-type',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-redirect-type',
                     $includesUrl . 'js/redirectType.js', array('jquery'));
             }
 
@@ -125,18 +130,18 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
                 // as a hard dependency of both chart scripts. It used to be fetched from a
                 // third-party CDN at runtime, which is a WordPress.org guideline violation
                 // and a supply-chain risk in the authenticated admin context.
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-chartjs',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-chartjs',
                     ABJ404_URL . 'includes/js/lib/chart.umd.min.js', array());
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-confidence-chart',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-confidence-chart',
                     ABJ404_URL . 'includes/js/statsCompositionCharts.js', array('abj404-chartjs'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-trends',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-stats-trends',
                     ABJ404_URL . 'includes/js/statsTrends.js', array('abj404-chartjs', 'abj404-admin-ajax'));
             }
 
             if ($isToolsPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-migrate-plugin',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-migrate-plugin',
                     ABJ404_URL . 'includes/js/toolsMigratePlugin.js', array('abj404-admin-ajax'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-cache-form',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-tools-cache-form',
                     ABJ404_URL . 'includes/js/toolsCacheForm.js', array('jquery'));
                 wp_localize_script('abj404-tools-cache-form', 'abj404ToolsCache', array(
                     'rebuilding' => __('Rebuilding...', '404-solution'),
@@ -144,33 +149,33 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             }
 
             if ($isLogsPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-search_logs_ajax', $includesUrl . 'ajax/search_logs_ajax.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-search_logs_ajax', $includesUrl . 'ajax/search_logs_ajax.js',
                     array('jquery', 'jquery-ui-autocomplete', 'abj404-admin-ajax'));
             }
 
             if ($isOptionsPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-gsc-copy-uri', $includesUrl . 'js/gscCopyUri.js', array());
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-general-js', $includesUrl . 'js/general.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-gsc-copy-uri', $includesUrl . 'js/gscCopyUri.js', array());
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-general-js', $includesUrl . 'js/general.js',
                     array('jquery', 'abj404-admin-ajax'));
                 wp_localize_script('abj404-general-js', 'abj404General', array(
                     'savingSettings' => __('Saving settings...', '404-solution'),
                 ));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-theme-preview', $includesUrl . 'js/themePreview.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-theme-preview', $includesUrl . 'js/themePreview.js',
                     array('jquery'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-settings-mode-toggle', $includesUrl . 'ajax/SettingsModeToggle.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-settings-mode-toggle', $includesUrl . 'ajax/SettingsModeToggle.js',
                     array('jquery', 'abj404-admin-ajax'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-restore-defaults', $includesUrl . 'ajax/RestoreDefaults.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-restore-defaults', $includesUrl . 'ajax/RestoreDefaults.js',
                     array('jquery', 'abj404-admin-ajax'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-diagnostic-data-card',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-diagnostic-data-card',
                     $includesUrl . 'js/diagnosticDataCard.js', array('jquery', 'abj404-admin-ajax'));
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-behavior-tiles', ABJ404_URL . 'includes/js/behaviorTiles.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-behavior-tiles', ABJ404_URL . 'includes/js/behaviorTiles.js',
                     array());
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-settings-deferred', ABJ404_URL . 'includes/js/settingsDeferred.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-settings-deferred', ABJ404_URL . 'includes/js/settingsDeferred.js',
                     array('jquery', 'abj404-admin-ajax'));
             }
 
             if ($isCardAccordionPage) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-options-accordion', $includesUrl . 'js/optionsAccordion.js',
+                ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-options-accordion', $includesUrl . 'js/optionsAccordion.js',
                     array('jquery'));
                 wp_localize_script('abj404-options-accordion', 'abj404Accordion', array(
                     'expandAll' => __('Expand All', '404-solution'),
@@ -182,7 +187,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
                 self::enqueueEngineProfilesAssets($includesUrl);
             }
 
-            ABJ_404_Solution_WPUtils::my_wp_enq_scrpt(
+            ABJ404_Solution_WPUtils::my_wp_enq_scrpt(
                 'abj404-review-feedback',
                 $includesUrl . 'js/reviewFeedback.js',
                 array()
@@ -192,15 +197,15 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
 
             // Every translated script has been registered by this point, so one call
             // wires wp.i18n for whichever of them this screen actually enqueued.
-            ABJ_404_Solution_WPUtils::registerScriptTranslations();
+            ABJ404_Solution_WPUtils::registerScriptTranslations();
 
-            ABJ_404_Solution_WPUtils::my_wp_enq_style('abj404solution-styles', ABJ404_URL . 'includes/html/404solutionStyles.css',
+            ABJ404_Solution_WPUtils::my_wp_enq_style('abj404solution-styles', ABJ404_URL . 'includes/html/404solutionStyles.css',
                     array());
-            ABJ_404_Solution_WPUtils::my_wp_enq_style('abj404solution-themes', ABJ404_URL . 'includes/html/adminThemes.css',
+            ABJ404_Solution_WPUtils::my_wp_enq_style('abj404solution-themes', ABJ404_URL . 'includes/html/adminThemes.css',
                     array());
 
             if (is_rtl()) {
-                ABJ_404_Solution_WPUtils::my_wp_enq_style('abj404solution-rtl', ABJ404_URL . 'includes/html/404solutionStyles-rtl.css',
+                ABJ404_Solution_WPUtils::my_wp_enq_style('abj404solution-rtl', ABJ404_URL . 'includes/html/404solutionStyles-rtl.css',
                         array('abj404solution-styles'));
             }
         } catch (Throwable $e) {
@@ -216,7 +221,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
      * @return void
      */
     private static function enqueueEngineProfilesAssets(string $includesUrl): void {
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-engine-profiles',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-engine-profiles',
             $includesUrl . 'ajax/ajax-engine-profiles.js',
             array('jquery', 'abj404-admin-ajax'));
         wp_localize_script('abj404-engine-profiles', 'abj404EngineProfiles', array(
@@ -281,7 +286,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
         }
         try {
             self::registerSupportRequestAssets();
-            ABJ_404_Solution_WPUtils::registerScriptTranslations();
+            ABJ404_Solution_WPUtils::registerScriptTranslations();
         } catch (Throwable $e) {
             call_user_func($errorReporter, 'admin_enqueue_scripts:plugins.php', $e);
         }
@@ -292,7 +297,7 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
      * @return void
      */
     private static function enqueueViewUpdaterModules(string $vuBase): void {
-        $enq = array('ABJ_404_Solution_WPUtils', 'my_wp_enq_scrpt');
+        $enq = array('ABJ404_Solution_WPUtils', 'my_wp_enq_scrpt');
         // Client build identity (Bruno timeout cause matrix, gap GF). Loaded
         // ahead of every diagnostic module so each can hand it the source of
         // its own executing body; a module that ran before it would silently
@@ -440,35 +445,35 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
         // table screens: the support client is itself one of the modules whose
         // shipped bytes have to be provable (gap GF), and it is the module
         // that collects the evidence, so a stale copy of it is the worst case.
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-build-registry',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-build-registry',
             ABJ404_URL . 'includes/ajax/view_updater_client_build_registry.js', array());
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-tab-identity',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-tab-identity',
             ABJ404_URL . 'includes/ajax/view_updater_client_tab_identity.js',
             array('abj404-view-updater-client-build-registry'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-attempt-buffer',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-attempt-buffer',
             ABJ404_URL . 'includes/ajax/view_updater_client_attempt_buffer.js',
             array('abj404-view-updater-client-build-registry'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-telemetry-store',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-view-updater-client-telemetry-store',
             ABJ404_URL . 'includes/ajax/view_updater_client_telemetry_store.js',
             array('abj404-view-updater-client-tab-identity',
                 'abj404-view-updater-client-attempt-buffer',
                 'abj404-view-updater-client-build-registry'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-client',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-client',
             ABJ404_URL . 'includes/ajax/SupportRequest.js',
             array('abj404-view-updater-client-telemetry-store', 'abj404-view-updater-client-build-registry'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-transport',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-transport',
             ABJ404_URL . 'includes/js/support-request-transport.js',
             array('abj404-support-request-client'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-modal-view',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-modal-view',
             ABJ404_URL . 'includes/js/support-request-modal-view.js', array());
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-button',
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt('abj404-support-request-button',
             ABJ404_URL . 'includes/js/support-request-button.js',
             array('abj404-support-request-client', 'abj404-support-request-transport', 'abj404-support-request-modal-view'));
         if (!function_exists('wp_add_inline_script')) {
             return;
         }
-        $supportNonce = wp_create_nonce(ABJ_404_Solution_Ajax_SupportRequest::NONCE_ACTION);
-        $previewNonce = wp_create_nonce(ABJ_404_Solution_Ajax_SupportRequestPreview::NONCE_ACTION);
+        $supportNonce = wp_create_nonce(ABJ404_Solution_Ajax_SupportRequest::NONCE_ACTION);
+        $previewNonce = wp_create_nonce(ABJ404_Solution_Ajax_SupportRequestPreview::NONCE_ACTION);
         $ajaxUrl = function_exists('admin_url') ? admin_url('admin-ajax.php') : '/wp-admin/admin-ajax.php';
         $payload = wp_json_encode(array(
             'ajaxurl' => $ajaxUrl,
@@ -482,10 +487,14 @@ class ABJ_404_Solution_AdminAssetEnqueuer {
             'canaryStaticAssetUrl' => ABJ404_URL . 'includes/diagnostics/assets/canary-1kb.txt',
             // Gap-hunt iteration 3: the repeated ladder baseline belongs only
             // to the same pre-release diagnostic that consumes its result.
-            'detachAbDiagnosticEnabled' => ABJ_404_Solution_DetachAbExperiment::isEnabled(),
+            'detachAbDiagnosticEnabled' => ABJ404_Solution_DetachAbExperiment::isEnabled(),
         ));
         $bootstrap = 'window.ABJ404=window.ABJ404||{};Object.assign(window.ABJ404,'
             . (is_string($payload) ? $payload : '{}') . ');';
         wp_add_inline_script('abj404-support-request-client', $bootstrap, 'before');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminAssetEnqueuer::class);
 }

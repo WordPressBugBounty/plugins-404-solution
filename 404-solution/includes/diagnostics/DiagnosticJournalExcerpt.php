@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * A bounded, readable excerpt of a set of JSONL diagnostic files.
  *
  * The plugin keeps more than one durable diagnostic journal for a single AJAX
- * request, on purpose: the stage trace (ABJ_404_Solution_AjaxTraceJournal) and
- * the independent checkpoint log (ABJ_404_Solution_AjaxCheckpointLogger), which
+ * request, on purpose: the stage trace (ABJ404_Solution_AjaxTraceJournal) and
+ * the independent checkpoint log (ABJ404_Solution_AjaxCheckpointLogger), which
  * exists precisely so a defect in the trace cannot erase the evidence about it.
  * Both have to reach the support payload, and both need the same read: whole
  * lines only, oldest file first, everything inside one byte budget.
@@ -20,13 +25,13 @@ if (!defined('ABSPATH')) {
  * This class reads bytes and formats the block. It decides nothing about WHICH
  * files matter (callers supply the paths, the budget and the header) and
  * nothing about which RECORDS matter -- that ranking is
- * ABJ_404_Solution_DiagnosticEvidencePriority's, and it is the reason this
+ * ABJ404_Solution_DiagnosticEvidencePriority's, and it is the reason this
  * class no longer splits the budget evenly per file and no longer takes a
  * blind byte tail. Measured on a real session, that older read shipped 4 of 72
  * request IDs and none of the failing ones: the files are one ordered stream of
  * records now, ranked by what actually failed.
  */
-final class ABJ_404_Solution_DiagnosticJournalExcerpt {
+final class ABJ404_Solution_DiagnosticJournalExcerpt {
 
     /**
      * Ceiling on the bytes read from disk before ranking, across all files.
@@ -57,7 +62,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
 
     /**
      * Every key compose() adds to the summary on top of
-     * ABJ_404_Solution_DiagnosticEvidencePriority::SUMMARY_KEYS, in the exact
+     * ABJ404_Solution_DiagnosticEvidencePriority::SUMMARY_KEYS, in the exact
      * order the merge in compose() adds them.
      *
      * summaryReserveBytes() derives its worst-case byte reserve from this
@@ -94,7 +99,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
     public static function summaryReserveBytes(): int {
         if (self::$summaryReserveBytesCache === null) {
             $keys = array_merge(
-                ABJ_404_Solution_DiagnosticEvidencePriority::SUMMARY_KEYS,
+                ABJ404_Solution_DiagnosticEvidencePriority::SUMMARY_KEYS,
                 self::COMPOSE_SUMMARY_KEYS
             );
             $worstCase = array_fill_keys($keys, PHP_INT_MAX);
@@ -112,7 +117,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
      * a normal state, not a failure. That silence is only READABLE because the
      * support collector states, separately and unconditionally, which
      * directories and files it checked -- see
-     * ABJ_404_Solution_DiagnosticCollectionManifest. Without that manifest an
+     * ABJ404_Solution_DiagnosticCollectionManifest. Without that manifest an
      * empty return here is indistinguishable from a wrong directory, a wrong
      * node, or a regression in this reader, which is precisely how beta.1's
      * "the journal came back empty" ended up undiagnosable. Do NOT make this
@@ -138,7 +143,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
             ?array $fileSelection = null): string {
         try {
             $selection = $fileSelection
-                ?? ABJ_404_Solution_DiagnosticJournalFileSelector::select($paths, $knownFailingIds);
+                ?? ABJ404_Solution_DiagnosticJournalFileSelector::select($paths, $knownFailingIds);
             $files = isset($selection['paths']) && is_array($selection['paths'])
                 ? $selection['paths'] : array();
             if ($files === array()) {
@@ -156,7 +161,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
             if (!is_array($lines) || $lines === array()) {
                 return '';
             }
-            $selected = ABJ_404_Solution_DiagnosticEvidencePriority::select(
+            $selected = ABJ404_Solution_DiagnosticEvidencePriority::select(
                 $lines, $contentBudget, $knownFailingIds);
             if ($selected['lines'] === array()) {
                 return '';
@@ -202,7 +207,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
      */
     public static function failureIndex(array $paths): array {
         try {
-            return ABJ_404_Solution_DiagnosticClientVerdict::requestIdsIn(
+            return ABJ404_Solution_DiagnosticClientVerdict::requestIdsIn(
                 self::failureVerdictLines($paths));
         } catch (Throwable $e) {
             self::reportFailure('Diagnostic failure index failed: ' . $e->getMessage());
@@ -217,12 +222,14 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
      * allowance as an excerpt with no externally known failures.
      *
      * @param array<int, string> $paths One channel's candidate files, as compose() takes them.
+     * @param bool $preservePathOrder Whether the caller supplies the oldest-first order.
      * @return array<int, string> Empty when nothing readable was found.
      */
-    public static function readAllLines(array $paths): array {
+    public static function readAllLines(array $paths, bool $preservePathOrder = false): array {
         try {
-            $selection = ABJ_404_Solution_DiagnosticJournalFileSelector::select($paths);
-            $files = $selection['paths'];
+            $selection = ABJ404_Solution_DiagnosticJournalFileSelector::select($paths);
+            $files = $preservePathOrder
+                ? array_intersect($paths, $selection['paths']) : $selection['paths'];
             if ($files === array()) {
                 return array();
             }
@@ -246,7 +253,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
     private static function failureVerdictLines(array $paths): array {
         $lines = array();
         foreach ($paths as $path) {
-            $fileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+            $fileResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
             if ($fileResult['warning'] !== null) {
                 self::reportFailure('Diagnostic failure index file check warning: ' . $path . ' (' . $fileResult['warning'] . ')');
                 continue;
@@ -254,11 +261,11 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
             if (!$fileResult['result']) {
                 continue;
             }
-            $openResult = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'rb');
+            $openResult = ABJ404_Solution_HostFilesystemCall::fopen($path, 'rb');
             if ($openResult['warning'] !== null) {
                 self::reportFailure('Diagnostic failure index open warning: ' . $path . ' (' . $openResult['warning'] . ')');
                 if (is_resource($openResult['result'])) {
-                    $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($openResult['result']);
+                    $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($openResult['result']);
                     if ($closeResult['warning'] !== null) {
                         self::reportFailure('Diagnostic failure index close warning: ' . $path . ' (' . $closeResult['warning'] . ')');
                     }
@@ -274,7 +281,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
             $pathHealthy = true;
             try {
                 while (true) {
-                    $lineResult = ABJ_404_Solution_HostFilesystemCall::fgets($handle);
+                    $lineResult = ABJ404_Solution_HostFilesystemCall::fgets($handle);
                     if ($lineResult['warning'] !== null) {
                         self::reportFailure('Diagnostic failure index read warning: ' . $path . ' (' . $lineResult['warning'] . ')');
                         $pathHealthy = false;
@@ -284,9 +291,9 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
                     if ($line === false) {
                         break;
                     }
-                    if (strpos($line, ABJ_404_Solution_DiagnosticClientVerdict::PRIOR_ATTEMPT_EVENT) === false
+                    if (strpos($line, ABJ404_Solution_DiagnosticClientVerdict::PRIOR_ATTEMPT_EVENT) === false
                             && strpos($line,
-                                ABJ_404_Solution_DiagnosticClientVerdict::BEACON_BRANCH_EVENT) === false) {
+                                ABJ404_Solution_DiagnosticClientVerdict::BEACON_BRANCH_EVENT) === false) {
                         continue;
                     }
                     $line = trim($line);
@@ -295,7 +302,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
                     }
                 }
             } finally {
-                $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($handle);
+                $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($handle);
                 if ($closeResult['warning'] !== null) {
                     self::reportFailure('Diagnostic failure index close warning: ' . $path . ' (' . $closeResult['warning'] . ')');
                     $pathHealthy = false;
@@ -314,7 +321,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
     private static function selectionCount(array $selection, string $field): int {
         $manifest = isset($selection['manifest']) && is_array($selection['manifest'])
             ? $selection['manifest'] : array();
-        return ABJ_404_Solution_ExactInteger::readOr($manifest[$field] ?? null, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($manifest[$field] ?? null, 0, 0);
     }
 
     /**
@@ -335,7 +342,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
         $filesSkipped = 0;
         $bytesUnread = 0;
         foreach (array_reverse($files) as $path) {
-            $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
+            $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($path);
             if ($sizeResult['warning'] !== null) {
                 self::reportFailure('Diagnostic journal size warning: ' . $path . ' (' . $sizeResult['warning'] . ')');
             }
@@ -387,7 +394,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
         if ($limit <= 0) {
             return '';
         }
-        $fileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+        $fileResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
         if ($fileResult['warning'] !== null) {
             self::reportFailure('Diagnostic journal file check warning: ' . $path . ' (' . $fileResult['warning'] . ')');
             return '';
@@ -395,7 +402,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
         if (!$fileResult['result']) {
             return '';
         }
-        $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
+        $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($path);
         if ($sizeResult['warning'] !== null) {
             self::reportFailure('Diagnostic journal size warning: ' . $path . ' (' . $sizeResult['warning'] . ')');
         }
@@ -405,7 +412,7 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
             return '';
         }
         $offset = max(0, $size - $limit);
-        $readResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $readResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path, $offset, $limit) {
                 return file_get_contents($path, false, null, $offset, $limit);
             }
@@ -457,4 +464,8 @@ final class ABJ_404_Solution_DiagnosticJournalExcerpt {
         // Unconditional; see AjaxCheckpointLogger::reportFailure().
         abj404_logPhpFallback('ajax-trace', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticJournalExcerpt::class);
 }

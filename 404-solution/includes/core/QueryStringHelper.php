@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * URL query-string and JSON-in-querystring transformation service.
  *
@@ -17,10 +22,10 @@ if (!defined('ABSPATH')) {
  *    re-trigger a 404) and any plugin-owned control arg listed in
  *    REMOVED_QUERY_ARG_KEYS (request-scoped opt-ins that are meaningless,
  *    or actively wrong, once carried onto a stored/outbound URL).
- *  - decodeComplicatedData: urldecode then json_decode the unslashed form
+ *  - decodeComplicatedData: percent-decode then json_decode the unslashed form
  *    payload from the AJAX update-options path.
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split, parent task i802). The three
  * methods share the responsibility of normalizing query-string-shaped
  * input/output across the dispatch and admin-AJAX surfaces; they are
@@ -32,14 +37,14 @@ if (!defined('ABSPATH')) {
  * through the sibling Sanitizer service) and on Logging for the JSON
  * decode error path.
  */
-class ABJ_404_Solution_QueryStringHelper {
+class ABJ404_Solution_QueryStringHelper {
 
     /**
      * The plugin's noscript-fallback suggestion opt-in query arg
      * (t_260924_170058_682): a no-JS reader who clicked "Show suggested
      * pages" re-requests the current page with this arg set to '1'.
-     * ABJ_404_Solution_ShortCode::isNoscriptSuggestOptIn() reads it from the
-     * request and ABJ_404_Solution_ShortcodeSuggestionsPresenter::
+     * ABJ404_Solution_ShortCode::isNoscriptSuggestOptIn() reads it from the
+     * request and ABJ404_Solution_ShortcodeSuggestionsPresenter::
      * noscriptSuggestUrl() writes it into the placeholder's fallback link;
      * both reference this constant instead of repeating the literal.
      *
@@ -59,19 +64,19 @@ class ABJ_404_Solution_QueryStringHelper {
      */
     const REMOVED_QUERY_ARG_KEYS = array('p', self::SUGGEST_OPT_IN_QUERY_ARG);
 
-    /** @var ABJ_404_Solution_Sanitizer */
+    /** @var ABJ404_Solution_Sanitizer */
     private $sanitizer;
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Sanitizer $sanitizer
-     * @param ABJ_404_Solution_Logging|null $logger Optional: when omitted,
+     * @param ABJ404_Solution_Sanitizer $sanitizer
+     * @param ABJ404_Solution_Logging|null $logger Optional: when omitted,
      *   decodeComplicatedData() lazy-resolves through the service container
      *   so early-boot and direct test instantiation still get logging.
      */
-    public function __construct(ABJ_404_Solution_Sanitizer $sanitizer, $logger = null) {
+    public function __construct(ABJ404_Solution_Sanitizer $sanitizer, $logger = null) {
         $this->sanitizer = $sanitizer;
         $this->logger    = $logger;
     }
@@ -218,8 +223,7 @@ class ABJ_404_Solution_QueryStringHelper {
     }
 
     /**
-     * First urldecode then json_decode the data, then return it.
-     * All of this encoding and decoding is so that [] characters are supported.
+     * Decode the form JSON sent through encodeURI(), which leaves plus signs literal.
      *
      * @param string $data
      * @return mixed
@@ -228,7 +232,7 @@ class ABJ_404_Solution_QueryStringHelper {
         // The caller unslashes the request before this runs (wp_magic_quotes() escapes the
         // apostrophes encodeURI() leaves literal), so the text is plain JSON. Rewriting
         // backslash-apostrophe pairs here would corrupt a value the user typed with that pair.
-        $dataDecoded = urldecode((string)$data);
+        $dataDecoded = rawurldecode((string)$data);
         $fixedData = json_decode($dataDecoded, true);
 
         $jsonErrorNumber = json_last_error();
@@ -246,17 +250,21 @@ class ABJ_404_Solution_QueryStringHelper {
         return $fixedData;
     }
 
-    /** @return ABJ_404_Solution_Logging|null */
+    /** @return ABJ404_Solution_Logging|null */
     private function resolveLogger() {
         if ($this->logger !== null) {
             return $this->logger;
         }
-        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-            $resolved = ABJ_404_Solution_ServiceLocator::optional('logging');
-            if ($resolved instanceof ABJ_404_Solution_Logging) {
+        if (class_exists('ABJ404_Solution_ServiceLocator')) {
+            $resolved = ABJ404_Solution_ServiceLocator::optional('logging');
+            if ($resolved instanceof ABJ404_Solution_Logging) {
                 return $resolved;
             }
         }
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_QueryStringHelper::class);
 }

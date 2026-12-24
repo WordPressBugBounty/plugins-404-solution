@@ -6,14 +6,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/GscConfig.php';
 
-/** Persistence adapter for the GSC fetch lock and its migration marker. */
-final class ABJ_404_Solution_GscFetchLockStore {
+/** Persistence adapter for the GSC fetch lock's migration marker and the transient-era lock it replaced. */
+final class ABJ404_Solution_GscFetchLockStore {
 
     /** @return mixed */
     public function atomicReadyAt() {
-        return ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION, false);
+        return ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION, false);
     }
 
     /**
@@ -29,7 +34,7 @@ final class ABJ_404_Solution_GscFetchLockStore {
      */
     public function freshAtomicReadyAt() {
         if (function_exists('wp_cache_delete')) {
-            wp_cache_delete(ABJ_404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION, 'options');
+            wp_cache_delete(ABJ404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION, 'options');
             wp_cache_delete('notoptions', 'options');
         }
         return $this->atomicReadyAt();
@@ -37,7 +42,7 @@ final class ABJ_404_Solution_GscFetchLockStore {
 
     public function persistAtomicReadyAt(int $readyAt): bool {
         return update_option(
-            ABJ_404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION,
+            ABJ404_Solution_GscConfig::ATOMIC_LOCK_READY_OPTION,
             (string)$readyAt,
             false
         );
@@ -45,39 +50,10 @@ final class ABJ_404_Solution_GscFetchLockStore {
 
     /** @return mixed */
     public function legacyOwner() {
-        return get_transient(ABJ_404_Solution_GscConfig::LOCK_TRANSIENT_KEY);
+        return get_transient(ABJ404_Solution_GscConfig::LOCK_TRANSIENT_KEY);
     }
+}
 
-    /** @param array{value: string} $claim */
-    public function claim(array $claim): bool {
-        return $this->row()->claim(array(
-            'optionName' => ABJ_404_Solution_GscConfig::LOCK_TRANSIENT_KEY,
-            'value' => $claim['value'],
-        ));
-    }
-
-    public function owner(): string {
-        return $this->row()->valueOf(ABJ_404_Solution_GscConfig::LOCK_TRANSIENT_KEY);
-    }
-
-    /** @param array{value: string} $release */
-    public function release(array $release): bool {
-        return $this->row()->releaseIfValueIs(array(
-            'optionName' => ABJ_404_Solution_GscConfig::LOCK_TRANSIENT_KEY,
-            'value' => $release['value'],
-        ));
-    }
-
-    /** @param array{currentValue: string, replacementValue: string} $renewal */
-    public function renew(array $renewal): bool {
-        return $this->row()->replaceValueIfMatches(array(
-            'optionName' => ABJ_404_Solution_GscConfig::LOCK_TRANSIENT_KEY,
-            'currentValue' => $renewal['currentValue'],
-            'replacementValue' => $renewal['replacementValue'],
-        ));
-    }
-
-    private function row(): ABJ_404_Solution_ExclusiveOptionRow {
-        return new ABJ_404_Solution_ExclusiveOptionRow();
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscFetchLockStore::class);
 }

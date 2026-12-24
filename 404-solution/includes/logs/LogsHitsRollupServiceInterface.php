@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Public contract for the wp_abj404_logs_hits rollup lifecycle.
  *
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * stay on LogsRepository. LogsRepository forwards the rollup-lifecycle
  * interface methods to this service.
  */
-interface ABJ_404_Solution_LogsHitsRollupServiceInterface {
+interface ABJ404_Solution_LogsHitsRollupServiceInterface {
 
     /** @return void */
     public function recordLogsHitsRollupStalenessSignal(): void;
@@ -51,4 +56,8 @@ interface ABJ_404_Solution_LogsHitsRollupServiceInterface {
 
     /** @return int|null */
     public function getLogsHitsTableLastScheduledAt();
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRollupServiceInterface::class);
 }

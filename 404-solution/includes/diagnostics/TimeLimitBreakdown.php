@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Attribution math for a request that PHP's time limit killed: where did its
  * wall time go, per component, in milliseconds that add up to the whole
  * request.
  *
- * Pure: the input is what ABJ_404_Solution_TimeLimitEvidence collected
+ * Pure: the input is what ABJ404_Solution_TimeLimitEvidence collected
  * (plugin include stamps, action starts and ends, per-callback intervals
  * already resolved to owners where callbacks were timed, CPU readings); the
- * output is a ABJ_404_Solution_TimeLimitRecord, which every surface renders
+ * output is a ABJ404_Solution_TimeLimitRecord, which every surface renders
  * (recovery email, error-page sentence, PHP error-log line, admin record).
  *
  * Every millisecond lands in exactly one row:
@@ -28,19 +33,19 @@ if (!defined('ABSPATH')) {
  * - unattributed: everything else, always shown, never negative (clock
  *   disagreement between the wall and monotonic clocks is clamped).
  *
- * @phpstan-import-type Owner from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type Row from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type Phase from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type CallbackRow from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type DiedIn from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Owner from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type Row from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type Phase from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type CallbackRow from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type DiedIn from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
  * @phpstan-type Interval array{owner: Owner|null, callback: string, ms: int, in_flight: bool}
  * @phpstan-type PhaseWindow array{startup_ms: int|null, elapsed_ms: int, cpu_boot_ms: int|null, cpu_now_ms: int|null}
  * @phpstan-type CpuSpan array{from_ms: int|null, to_ms: int|null}
  * @phpstan-type Share array{owner: Owner|null, ms: int}
  * @phpstan-type Hook array{start_ms: int, end_ms: int|null, cpu_ms: int|null, in_flight: bool, intervals: list<Interval>|null}
  */
-final class ABJ_404_Solution_TimeLimitBreakdown {
+final class ABJ404_Solution_TimeLimitBreakdown {
 
     /**
      * How a record's time was measured. Owned here because this class
@@ -70,36 +75,37 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
      * @return Record
      */
     public static function build(array $input): array {
-        $elapsed = max(0, ABJ_404_Solution_TimeLimitRecord::intValue($input['elapsed_ms'] ?? 0));
-        $wall = ABJ_404_Solution_TimeLimitRecord::nullableInt($input['wall_ms'] ?? null);
-        $startup = $wall === null ? null : max(0, $wall - $elapsed);
-        $total = $wall === null ? $elapsed : max($wall, $elapsed);
+        $elapsed = max(0, ABJ404_Solution_TimeLimitRecord::intValue($input['elapsed_ms'] ?? 0));
+        $wall = ABJ404_Solution_TimeLimitRecord::nullableInt($input['wall_ms'] ?? null);
+        [$startup, $total] = $wall === null
+            ? [null, $elapsed]
+            : [max(0, $wall - $elapsed), max($wall, $elapsed)];
         $labels = self::labels($input['labels'] ?? null);
         $hooks = self::hooks($input['hooks'] ?? null);
         $recording = !empty($input['recording']);
-        $fatal = ABJ_404_Solution_TimeLimitRecord::owner($input['fatal_owner'] ?? null) ?? array('kind' => 'other', 'key' => '');
+        $fatal = ABJ404_Solution_TimeLimitRecord::owner($input['fatal_owner'] ?? null) ?? array('kind' => 'other', 'key' => '');
 
         $buckets = self::pluginIncludeBuckets($input['plugins'] ?? null);
         $callbacks = self::callbackRows($hooks, $labels);
         $actions = $recording
             ? self::actionTotals($hooks, $elapsed,
-                ABJ_404_Solution_TimeLimitRecord::nullableInt($input['self_pipeline_start_ms'] ?? null), $fatal)
+                ABJ404_Solution_TimeLimitRecord::nullableInt($input['self_pipeline_start_ms'] ?? null), $fatal)
             : array('rows' => self::phaseRows($hooks, $elapsed), 'owned' => array());
         $rows = $actions['rows'];
         foreach (array_merge($callbacks['owned'], $actions['owned']) as $share) {
             self::add($buckets, $share['owner'], $share['ms']);
         }
-        self::addThemeLoad($buckets, $hooks, ABJ_404_Solution_TimeLimitRecord::owner($input['theme'] ?? null));
+        self::addThemeLoad($buckets, $hooks, ABJ404_Solution_TimeLimitRecord::owner($input['theme'] ?? null));
         $rows = self::completeRows(array_merge($rows, self::ownerRows($buckets, $labels),
             self::windowRows($hooks, $elapsed, $startup)), $total);
 
-        $cpuBoot = ABJ_404_Solution_TimeLimitRecord::nullableInt($input['cpu_boot_ms'] ?? null);
-        $cpuNow = ABJ_404_Solution_TimeLimitRecord::nullableInt($input['cpu_now_ms'] ?? null);
+        $cpuBoot = ABJ404_Solution_TimeLimitRecord::nullableInt($input['cpu_boot_ms'] ?? null);
+        $cpuNow = ABJ404_Solution_TimeLimitRecord::nullableInt($input['cpu_now_ms'] ?? null);
         return array(
-            'v' => ABJ_404_Solution_TimeLimitRecord::VERSION,
+            'v' => ABJ404_Solution_TimeLimitRecord::VERSION,
             'kind' => 'time_limit',
             'mode' => self::mode($recording, $hooks),
-            'limit_s' => ABJ_404_Solution_TimeLimitRecord::nullableInt($input['limit_s'] ?? null),
+            'limit_s' => ABJ404_Solution_TimeLimitRecord::nullableInt($input['limit_s'] ?? null),
             'total_ms' => $total,
             'wall_ms' => $wall,
             'startup_ms' => $startup,
@@ -110,8 +116,9 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
                 'cpu_boot_ms' => $cpuBoot, 'cpu_now_ms' => $cpuNow)),
             'slowest' => array_slice($callbacks['slowest'], 0, self::MAX_SLOWEST),
             'died_in' => $callbacks['died_in'] ?? array('hook' => self::innermostHook($hooks), 'kind' => $fatal['kind'],
-                'key' => $fatal['key'], 'label' => self::label($fatal, $labels), 'callback' => null),
-            'recent_slow' => ABJ_404_Solution_TimeLimitRecord::callbackList($input['recent_slow'] ?? null),
+                'key' => $fatal['key'], 'label' => $labels[ABJ404_Solution_TimeLimitRecord::ownerKey($fatal)] ?? $fatal['key'],
+                'callback' => null),
+            'recent_slow' => ABJ404_Solution_TimeLimitRecord::callbackList($input['recent_slow'] ?? null),
         );
     }
 
@@ -147,7 +154,7 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
             $parts = explode(':', $ownerKey, 2);
             $key = $parts[1] ?? '';
             $rows[] = array('kind' => $parts[0], 'key' => $key,
-                'label' => self::label(array('kind' => $parts[0], 'key' => $key), $labels), 'ms' => $ms);
+                'label' => $labels[$ownerKey] ?? $key, 'ms' => $ms);
         }
         return $rows;
     }
@@ -182,8 +189,8 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
             if (!is_array($plugin)) {
                 continue;
             }
-            $end = ABJ_404_Solution_TimeLimitRecord::intValue($plugin['end_ms'] ?? 0);
-            self::add($buckets, ABJ_404_Solution_TimeLimitRecord::owner($plugin['owner'] ?? null), $end - $prev);
+            $end = ABJ404_Solution_TimeLimitRecord::intValue($plugin['end_ms'] ?? 0);
+            self::add($buckets, ABJ404_Solution_TimeLimitRecord::owner($plugin['owner'] ?? null), $end - $prev);
             $prev = max($prev, $end);
         }
         return $buckets;
@@ -207,7 +214,7 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
                 $owned[] = array('owner' => $interval['owner'], 'ms' => $interval['ms']);
                 $owner = $interval['owner'] ?? array('kind' => 'mixed', 'key' => '');
                 $row = array('hook' => $name, 'kind' => $owner['kind'], 'key' => $owner['key'],
-                    'label' => self::label($owner, $labels),
+                    'label' => $labels[ABJ404_Solution_TimeLimitRecord::ownerKey($owner)] ?? $owner['key'],
                     'callback' => $interval['callback'], 'ms' => $interval['ms'], 'in_flight' => $interval['in_flight'], 'at' => null);
                 if ($interval['ms'] >= self::SLOW_CALLBACK_MS || $interval['in_flight']) {
                     $slowest[] = $row;
@@ -439,16 +446,16 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
                 $intervals = array();
                 foreach ($hook['intervals'] as $interval) {
                     if (is_array($interval)) {
-                        $intervals[] = array('owner' => ABJ_404_Solution_TimeLimitRecord::owner($interval['owner'] ?? null),
-                            'callback' => ABJ_404_Solution_TimeLimitRecord::stringValue($interval['callback'] ?? ''),
-                            'ms' => max(0, ABJ_404_Solution_TimeLimitRecord::intValue($interval['ms'] ?? 0)),
+                        $intervals[] = array('owner' => ABJ404_Solution_TimeLimitRecord::owner($interval['owner'] ?? null),
+                            'callback' => ABJ404_Solution_TimeLimitRecord::stringValue($interval['callback'] ?? ''),
+                            'ms' => max(0, ABJ404_Solution_TimeLimitRecord::intValue($interval['ms'] ?? 0)),
                             'in_flight' => !empty($interval['in_flight']));
                     }
                 }
             }
             $hooks[$name] = array('start_ms' => $hook['start_ms'],
-                'end_ms' => ABJ_404_Solution_TimeLimitRecord::nullableInt($hook['end_ms'] ?? null),
-                'cpu_ms' => ABJ_404_Solution_TimeLimitRecord::nullableInt($hook['cpu_ms'] ?? null),
+                'end_ms' => ABJ404_Solution_TimeLimitRecord::nullableInt($hook['end_ms'] ?? null),
+                'cpu_ms' => ABJ404_Solution_TimeLimitRecord::nullableInt($hook['cpu_ms'] ?? null),
                 'in_flight' => !empty($hook['in_flight']), 'intervals' => $intervals);
         }
         return $hooks;
@@ -468,7 +475,7 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
         if ($owner === null || $ms <= 0) {
             return;
         }
-        $key = ABJ_404_Solution_TimeLimitRecord::ownerKey($owner);
+        $key = ABJ404_Solution_TimeLimitRecord::ownerKey($owner);
         $buckets[$key] = ($buckets[$key] ?? 0) + $ms;
     }
 
@@ -485,15 +492,8 @@ final class ABJ_404_Solution_TimeLimitBreakdown {
         }
         return $labels;
     }
+}
 
-    /**
-     * The owner's display name, or its key when none was read.
-     *
-     * @param Owner $owner
-     * @param array<string, string> $labels
-     * @return string
-     */
-    private static function label(array $owner, array $labels): string {
-        return $labels[ABJ_404_Solution_TimeLimitRecord::ownerKey($owner)] ?? $owner['key'];
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitBreakdown::class);
 }

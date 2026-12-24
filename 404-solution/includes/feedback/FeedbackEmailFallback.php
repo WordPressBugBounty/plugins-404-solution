@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
  * First-failure mail fallback. Both delivery channels use the same frozen
  * JSON, including the original reply address and diagnostic evidence.
  */
-class ABJ_404_Solution_FeedbackEmailFallback {
+class ABJ404_Solution_FeedbackEmailFallback {
 
     /**
      * Send the exact report JSON and return whether WordPress confirmed mail.
      */
     public static function send(string $payloadJson, string $type): bool {
         if (!function_exists('wp_mail')) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'abj404_transport: wp_mail is unavailable (email_unavailable)');
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'abj404_transport: wp_mail is unavailable (email_unavailable)');
             return false;
         }
         $payload = json_decode($payloadJson, true, 513, JSON_THROW_ON_ERROR);
         if (!is_array($payload)) {
-            throw new ABJ_404_Solution_FeedbackReportError(
+            throw new ABJ404_Solution_FeedbackReportError(
                 'report_mail_payload_invalid', 'The frozen email fallback payload is invalid.',
                 'Check the report projection and outbox record.'
             );
@@ -37,7 +42,7 @@ class ABJ_404_Solution_FeedbackEmailFallback {
         }
         $confirmed = wp_mail($to, $mail['subject'], $mail['body'], $headers) === true;
         if (!$confirmed) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'abj404_transport: wp_mail() did not confirm a send (email_unconfirmed)'
             );
         }
@@ -118,4 +123,8 @@ class ABJ_404_Solution_FeedbackEmailFallback {
     private static function replyAddress($address): string {
         return is_string($address) ? $address : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEmailFallback::class);
 }

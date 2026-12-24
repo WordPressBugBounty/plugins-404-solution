@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Writes the native redirect CSV, the round-trip-able shape this plugin's own
  * importer reads, from a stream of getRedirectsExportPage.sql rows.
@@ -11,12 +16,12 @@ if (!defined('ABSPATH')) {
  * The rows arrive one at a time (ViewReadService::redirectsExportRows()) and
  * are written as they come, so memory stays bounded on large redirect tables.
  * Each row's destination is decided by
- * ABJ_404_Solution_RedirectExportDestination::csvColumns().
+ * ABJ404_Solution_RedirectExportDestination::csvColumns().
  *
- * Does NOT query the database. See ABJ_404_Solution_ExportService, which
+ * Does NOT query the database. See ABJ404_Solution_ExportService, which
  * pairs this writer with the row source.
  */
-class ABJ_404_Solution_NativeRedirectCsvWriter {
+class ABJ404_Solution_NativeRedirectCsvWriter {
 
     /** Header row of the native CSV; the importer matches columns by these names. */
     const HEADER = array('from_url', 'status', 'type', 'to_url', 'wp_type', 'engine', 'code', 'query_mode');
@@ -36,7 +41,7 @@ class ABJ_404_Solution_NativeRedirectCsvWriter {
      */
     public static function write(string $tempFile, $rows): ?WP_Error {
         if (file_exists($tempFile)) {
-            ABJ_404_Solution_FileSystemService::safeUnlink($tempFile);
+            ABJ404_Solution_FileSystemService::safeUnlink($tempFile);
         }
         if ($rows instanceof WP_Error) {
             return $rows;
@@ -45,33 +50,63 @@ class ABJ_404_Solution_NativeRedirectCsvWriter {
             return null;
         }
 
-        $fh = fopen($tempFile, 'w');
-        if ($fh === false) {
-            return null;
-        }
-        // try/finally: a row source that throws mid-stream must not skip
-        // fclose($fh) and leak the file handle. Same resource-lifecycle shape
-        // as includes/import/ImportService.php::doImportFile(). A page of the
-        // export that could not be read fails the whole export the way a
-        // first page that could not be read does: the database's message as a
-        // WP_Error and no file, never a CSV cut short.
-        $readFailure = null;
-        try {
-            fputcsv($fh, self::HEADER, ',', '"', '\\');
-
-            foreach ($rows as $row) {
-                fputcsv($fh, ABJ_404_Solution_RedirectExportDestination::csvColumns($row), ',', '"', '\\');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($tempFile, 'w');
+        $fh = $opened['result'];
+        if ($fh === false || $opened['warning'] !== null) {
+            if (is_resource($fh)) {
+                ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static fn() => fclose($fh));
+                ABJ404_Solution_FileSystemService::safeUnlink($tempFile);
             }
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+            return new WP_Error('export_write_failed', 'Could not open the native export file: ' .
+                ($opened['warning'] ?? 'open failed'));
+        }
+
+        $readFailure = null;
+        $writeFailure = null;
+        try {
+            $writeFailure = self::writeCsvRow($fh, self::HEADER);
+            if ($writeFailure === null) {
+                foreach ($rows as $row) {
+                    $writeFailure = self::writeCsvRow($fh, ABJ404_Solution_RedirectExportDestination::csvColumns($row));
+                    if ($writeFailure !== null) {
+                        break;
+                    }
+                }
+            }
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
             $readFailure = $failure;
         } finally {
-            fclose($fh);
+            $closed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static fn() => fclose($fh));
         }
         if ($readFailure !== null) {
-            ABJ_404_Solution_FileSystemService::safeUnlink($tempFile);
-            return new WP_Error(ABJ_404_Solution_RedirectExportFailure::CODE,
+            ABJ404_Solution_FileSystemService::safeUnlink($tempFile);
+            return new WP_Error(ABJ404_Solution_RedirectExportFailure::CODE,
                 $readFailure->getMessage(), $readFailure->getDiagnostics());
+        }
+        if ($writeFailure === null && ($closed['result'] === false || $closed['warning'] !== null)) {
+            $writeFailure = $closed['warning'] ?? 'close failed';
+        }
+        if ($writeFailure !== null) {
+            ABJ404_Solution_FileSystemService::safeUnlink($tempFile);
+            return new WP_Error('export_write_failed', 'Could not write the native export file: ' . $writeFailure);
         }
         return null;
     }
+
+    /**
+     * Write one CSV row, retaining warnings even when PHP reports a positive short write.
+     * @param resource $handle
+     * @param array<int, bool|float|int|string|null> $row
+     * @return string|null Host failure, or null on success.
+     */
+    public static function writeCsvRow($handle, array $row): ?string {
+        $written = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static fn() => fputcsv($handle, $row, ',', '"', '\\')
+        );
+        return $written['warning'] ?? ($written['result'] === false ? 'write failed' : null);
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NativeRedirectCsvWriter::class);
 }

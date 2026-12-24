@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Database infrastructure state shared by DatabaseCore helpers.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * WordPress transients so a known host limitation is not rediscovered by
  * every new PHP request.
  */
-final class ABJ_404_Solution_DatabaseRuntimeState {
+final class ABJ404_Solution_DatabaseRuntimeState {
 
     /** @var int Cooldown when DB query quota is exceeded. */
     const DB_QUOTA_COOLDOWN_SECONDS = 900;
@@ -84,4 +89,8 @@ final class ABJ_404_Solution_DatabaseRuntimeState {
         }
         return function_exists('get_transient') ? 'transient' : 'unavailable';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseRuntimeState::class);
 }

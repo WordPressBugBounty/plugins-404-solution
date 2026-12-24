@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/core/ExclusiveOptionRow.php';
 
 /**
@@ -21,12 +26,12 @@ require_once dirname(__DIR__) . '/core/ExclusiveOptionRow.php';
  * points at, and `merge_chunk_size` is the redirect-id window of the next merge
  * unit. A checkpoint written before they existed has neither and stays valid.
  *
- * A tail pass (see ABJ_404_Solution_LogsHitsLiveRollup) reuses the same record: its
+ * A tail pass (see ABJ404_Solution_LogsHitsLiveRollup) reuses the same record: its
  * phases are `tail_fold` then `tail_stamp`, `min_log_id` is the published table's
  * watermark plus one, and `max_log_id` is the newest log id it folds. A release that
  * predates the tail phases rejects such a record as malformed and runs its own full pass.
  */
-class ABJ_404_Solution_LogsHitsRebuildProgress {
+class ABJ404_Solution_LogsHitsRebuildProgress {
 
     const OPTION_NAME = 'abj404_logs_hits_rebuild_progress';
     const MAX_RAW_BYTES = 65536;
@@ -105,8 +110,8 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             throw new InvalidArgumentException('Invalid logs-hits rebuild snapshot bounds.');
         }
 
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
-        $claimSeed = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
+        $claimSeed = ABJ404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
         $state = array(
             'version' => 1,
             'kind' => 'logs_hits_rebuild',
@@ -147,7 +152,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
      */
     public function writeRecord(array $state): void {
         if (is_int($state['created_at'] ?? null)) {
-            $state['updated_at'] = max($state['created_at'], ABJ_404_Solution_ServiceLocator::clock()->now());
+            $state['updated_at'] = max($state['created_at'], ABJ404_Solution_ServiceLocator::clock()->now());
         }
         if (!$this->isValidRecord($state)) {
             throw new InvalidArgumentException('Invalid logs-hits rebuild checkpoint state.');
@@ -168,7 +173,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             return;
         }
 
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         // valueOf() returns '' for both a missing row and an existing empty
         // value. Claim first, then conditionally replace only the exact bytes
         // observed. An empty saved row can recover without overwriting a new
@@ -203,7 +208,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
             return;
         }
 
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         if (!$row->releaseIfValueIs(array(
             'optionName' => $this->optionName,
             'value' => $current,
@@ -220,7 +225,7 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
 
     /** @return void */
     private function refreshRawValue(): void {
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         $this->rawValue = $row->valueOf($this->optionName);
         $this->hasRead = true;
     }
@@ -352,4 +357,8 @@ class ABJ_404_Solution_LogsHitsRebuildProgress {
         }
         return $state['deleted_at'] === null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRebuildProgress::class);
 }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  *     source: array{plugin_version: string|null, diagnostic_build_id: string|null}, pid_status: string
  * }
  */
-final class ABJ_404_Solution_RequestFailureFrame {
+final class ABJ404_Solution_RequestFailureFrame {
     const VERSION = 1;
     const MAX_QUERY_CHECKPOINTS = 3;
     const STAGES = array('boot', 'auth', 'handler', 'table_redirects', 'table_captured',
@@ -42,7 +47,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
         if (self::$frame !== null || ($input['action'] ?? '') !== 'ajaxUpdatePaginationLinks') { return; }
         self::$frame = array(
             'v' => self::VERSION,
-            'request_id' => ABJ_404_Solution_AjaxRequestLedger::normalizeId($input['requestId'] ?? '', ''),
+            'request_id' => ABJ404_Solution_AjaxRequestLedger::normalizeId($input['requestId'] ?? '', ''),
             'observed_by' => 'original_request', 'runtime' => self::runtimeIdentity(),
             'endpoint' => self::endpoint($input), 'last_stage' => 'boot',
             'terminal_state' => 'in_progress', 'cleanup' => 'never_reached',
@@ -66,7 +71,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
         return array('php_version' => PHP_VERSION, 'sapi' => PHP_SAPI, 'config' => $config,
             'source' => array('plugin_version' => defined('ABJ404_VERSION') ? (string)ABJ404_VERSION : null,
                 'diagnostic_build_id' => defined('ABJ404_DIAGNOSTIC_BUILD_ID')
-                    ? (string)ABJ404_DIAGNOSTIC_BUILD_ID : ABJ_404_Solution_AjaxCheckpointLogger::DIAGNOSTIC_BUILD_ID),
+                    ? (string)ABJ404_DIAGNOSTIC_BUILD_ID : ABJ404_Solution_AjaxCheckpointLogger::DIAGNOSTIC_BUILD_ID),
             'pid_status' => PhpRuntime::processId() === null
                 ? 'unavailable' : 'available');
     }
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
         if (self::$frame === null) { return; }
         self::$frame['authorized'] = true;
         self::$frame['last_stage'] = 'auth';
-        self::$frame['trace_status'] = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) === ''
+        self::$frame['trace_status'] = ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) === ''
             ? 'unarmed' : 'armed';
     }
 
@@ -191,7 +196,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
     public static function snapshot(): ?array {
         if (self::$frame === null) { return null; }
         $frame = self::$frame;
-        $frame['elapsed_ms'] = ABJ_404_Solution_RequestPhaseTimeline::elapsedSinceBootMs();
+        $frame['elapsed_ms'] = ABJ404_Solution_RequestPhaseTimeline::elapsedSinceBootMs();
         $snapshot = self::normalize($frame);
         // The fatal handler reads primitives prepared while memory is healthy;
         // it never calls the runtime collector after an OOM or config change.
@@ -221,7 +226,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
     public static function normalize($raw): ?array {
         if (!is_array($raw) || ($raw['v'] ?? null) !== self::VERSION
                 || ($raw['observed_by'] ?? '') !== 'original_request') { return null; }
-        $rid = ABJ_404_Solution_AjaxRequestLedger::normalizeId($raw['request_id'] ?? '', '');
+        $rid = ABJ404_Solution_AjaxRequestLedger::normalizeId($raw['request_id'] ?? '', '');
         if ($rid === '') { return null; }
         $runtime = is_array($raw['runtime'] ?? null) ? $raw['runtime'] : array();
         return self::normalizeFrame($raw, $rid, self::normalizeRuntime($runtime));
@@ -346,7 +351,7 @@ final class ABJ_404_Solution_RequestFailureFrame {
 
     /** @param mixed $value */
     private static function integer($value, int $min, int $max): ?int {
-        $number = ABJ_404_Solution_ExactInteger::read($value, $min);
+        $number = ABJ404_Solution_ExactInteger::read($value, $min);
         return $number !== null && $number <= $max ? $number : null;
     }
 
@@ -400,4 +405,8 @@ final class ABJ_404_Solution_RequestFailureFrame {
             'state' => self::enum($raw['state'] ?? null, array('in_progress', 'complete', 'sql_failure', 'sql_timeout'), 'in_progress'),
             'deadline_mode' => self::enum($raw['deadline_mode'] ?? null, array('applied_wrapper', 'requested_hint', 'unwrapped'), 'unwrapped'));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestFailureFrame::class);
 }

@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Looks up the best destination suggestion for a captured 404 URL.
  */
-class ABJ_404_Solution_RedirectDestinationSuggestionService {
+class ABJ404_Solution_RedirectDestinationSuggestionService {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($logger) {
         $this->logger = $logger;
@@ -54,7 +59,7 @@ class ABJ_404_Solution_RedirectDestinationSuggestionService {
      * @return array{id_and_type: string, score: int, row_type: string}|null
      */
     private function findTopMatch(string $url): ?array {
-        $spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
+        $spellChecker = ABJ404_Solution_ServiceLocator::get('spell_checker');
         $permalinksPacket = $spellChecker->findMatchingPosts($url, '1', '1');
         $permalinks = is_array($permalinksPacket[0] ?? null) ? $permalinksPacket[0] : array();
         if (empty($permalinks)) {
@@ -87,7 +92,7 @@ class ABJ_404_Solution_RedirectDestinationSuggestionService {
      * @return array{title: string}|null
      */
     private function resolvePermalink(string $idAndType, int $score, string $rowType, array $options): ?array {
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray(
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray(
             $idAndType,
             $score,
             $rowType,
@@ -107,7 +112,7 @@ class ABJ_404_Solution_RedirectDestinationSuggestionService {
      */
     private function buildTypeLabelForIdAndType(string $idAndType): string {
         $typeParts = explode('|', $idAndType);
-        $typeInt = ABJ_404_Solution_ExactInteger::readOr($typeParts[1] ?? null, 0, -1);
+        $typeInt = ABJ404_Solution_ExactInteger::readOr($typeParts[1] ?? null, 0, -1);
         return $this->buildTypeLabel($typeInt, $typeParts);
     }
 
@@ -133,4 +138,8 @@ class ABJ_404_Solution_RedirectDestinationSuggestionService {
 
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDestinationSuggestionService::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The refusal wpdb::query() gives a write statement whose text its target
  * table cannot store, for statements wpdb itself cannot check.
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * one behind a leading comment. This applies wpdb's own check, through its
  * public methods, to the write statement as written.
  */
-final class ABJ_404_Solution_StatementTextCharsetCheck {
+final class ABJ404_Solution_StatementTextCharsetCheck {
 
     /**
      * The table an INSERT, REPLACE, UPDATE or DELETE writes, matched the way
@@ -76,4 +81,8 @@ final class ABJ_404_Solution_StatementTextCharsetCheck {
         }
         return str_replace('`', '', $maybe[1]);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatementTextCharsetCheck::class);
 }

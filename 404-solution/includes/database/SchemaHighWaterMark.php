@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The newest plugin version that has shaped this database's schema.
  *
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * fails closed (isNewerThan() is true, since a newer build may have written
  * it), and the next raiseTo() replaces it and logs the repair at warn level.
  */
-class ABJ_404_Solution_SchemaHighWaterMark {
+class ABJ404_Solution_SchemaHighWaterMark {
 
     /** Name of the WordPress option that stores the high-water version. */
     const OPTION = 'abj404_schema_high_water';
@@ -38,7 +43,7 @@ class ABJ_404_Solution_SchemaHighWaterMark {
     public static function read(): ?string {
         // Shape-checked: an object cache answering with an array must not
         // read as an unreadable record and engage the older-build guard.
-        $stored = ABJ_404_Solution_OptionShapeRead::scalar(self::OPTION, '');
+        $stored = ABJ404_Solution_OptionShapeRead::scalar(self::OPTION, '');
         if ($stored === '') {
             return '';
         }
@@ -55,7 +60,7 @@ class ABJ_404_Solution_SchemaHighWaterMark {
      */
     public static function raiseTo(string $version): void {
         $unreadable = null;
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+        $result = ABJ404_Solution_OptionRowCompareAndSwap::update(array(
             'optionName' => self::OPTION,
             'compute' => static function (?string $stored) use ($version, &$unreadable): ?string {
                 $unreadable = null;
@@ -71,8 +76,8 @@ class ABJ_404_Solution_SchemaHighWaterMark {
         ));
         // Report a repair only after its conditional write succeeded. A lost
         // race may instead reveal a valid newer record, which must survive.
-        if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED && $unreadable !== null) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn("The schema high-water record (option " . self::OPTION .
+        if ($result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED && $unreadable !== null) {
+            ABJ404_Solution_ServiceLocator::get('logging')->warn("The schema high-water record (option " . self::OPTION .
                 ") held an unreadable value (\"" . $unreadable . "\"); replaced it with " . $version . ".");
         }
     }
@@ -93,4 +98,8 @@ class ABJ_404_Solution_SchemaHighWaterMark {
         }
         return $recorded !== '' && version_compare($version, $recorded, '<');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SchemaHighWaterMark::class);
 }

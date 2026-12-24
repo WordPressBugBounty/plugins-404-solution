@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 /**
  * Centralized PII redaction layer for all outgoing logs and reports.
@@ -15,9 +15,11 @@ namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
  * database identifier, an opaque token -- and the order they run in. Callers
  * never build their own PII patterns.
  *
- * Two collaborators own the parts that are not shape recognition:
+ * Four collaborators own the parts that are not this class's shape recognition:
  * RequestCredentialRedactor masks the values that request
- * text labels by name (headers, cookies, form fields, nonces), and
+ * text labels by name (headers, cookies, form fields, nonces),
+ * IpAddressRedactor recognizes IPv4 and IPv6 addresses,
+ * DatabaseIdentifierRedactor masks this site's database name and table prefix, and
  * SensitiveValueMask decides what a masked value looks like.
  *
  * The shared Redactor selects the text policy, supplies the IP option, and
@@ -48,6 +50,13 @@ final class PiiRedactor {
         'pdf', 'csv', 'webm', 'ogg', 'wav',
     );
 
+    private bool $redactAllAbsolutePaths;
+
+    /** Capture text can contain unlabelled host paths with the same spelling as request routes. */
+    public function __construct(bool $redactAllAbsolutePaths = false) {
+        $this->redactAllAbsolutePaths = $redactAllAbsolutePaths;
+    }
+
     /**
      * Redact PII from a text string.
      *
@@ -75,6 +84,7 @@ final class PiiRedactor {
         $text = RedactionError::checked(preg_replace_callback(
             '~https?://[^\s"\'<>]*~i',
             static function (array $matches): string {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- redaction runs inside the logger on crash paths where wp_parse_url may not be loaded, and it reads only the host of a URL the pattern already matched
                 $host = parse_url($matches[0], PHP_URL_HOST);
                 $host = is_string($host) ? rtrim($host, '.') : '';
                 return $host === '' ? SensitiveValueMask::PRIVATE_MARKER : $host;
@@ -99,15 +109,14 @@ final class PiiRedactor {
     /** Mask the remaining identifiers under either text policy. */
     private function redactIdentifiers(string $text, bool $redactIps): string {
         if ($redactIps) {
-            $text = $this->redactIpv4($text);
-            $text = $this->redactIpv6($text);
+            $text = IpAddressRedactor::redact($text);
         }
 
         $text = $this->redactUsernames($text);
         $text = $this->redactDatabaseAccountNames($text);
         $text = $this->redactDisplayNames($text);
         $text = $this->redactAbsolutePaths($text);
-        $text = $this->redactDatabaseIdentifiers($text);
+        $text = DatabaseIdentifierRedactor::redact($text);
         $text = $this->redactLongTokens($text);
 
         return $text;
@@ -125,14 +134,17 @@ final class PiiRedactor {
      * for "/page?utm_source=x" creating a record.`) was matching greedily
      * past the query string's end and swallowing the closing quote too,
      * corrupting the rest of the sentence.
+     *
+     * Both query passes also match queryless spans so PCRE advances past
+     * each span in one match.
      */
     private function stripUrlQueryStrings(string $text): string {
-        return RedactionError::checked(preg_replace('/(https?:\/\/[^\s?]+)\?[^\s"\'\)\]\}]*/', '$1', $text));
+        return RedactionError::checked(preg_replace('/(https?:\/\/[^\s?]+)(?:\?[^\s"\'\)\]\}]*)?/', '$1', $text));
     }
 
     /** @param string $text @return string */
     private function stripPathQueryStrings(string $text): string {
-        return RedactionError::checked(preg_replace('/(?<![A-Za-z0-9:@])(\/[^\s?#]*)\?[^\s"\'\)\]\}]*/', '$1', $text));
+        return RedactionError::checked(preg_replace('/(?<![A-Za-z0-9:@])(\/[^\s?#]*)(?:\?[^\s"\'\)\]\}]*)?/', '$1', $text));
     }
 
     // =========================================================================
@@ -201,75 +213,6 @@ final class PiiRedactor {
     }
 
     // =========================================================================
-    // IP addresses
-    // =========================================================================
-
-    /**
-     * @param string $text @return string
-     *
-     * Two constraints keep this from matching ordinary dotted runs that are
-     * not network data. Each octet is range-checked (0-255), so a decimal
-     * sequence like "1024.768.900.640" is not an address; and the match may
-     * not be adjacent to another dotted-number segment, so "1.2.3.4.5" is
-     * left whole instead of having its fourth segment hashed. The trailing
-     * guard deliberately still allows a plain sentence period, so
-     * "blocked 203.0.113.42." is redacted normally.
-     *
-     * The octet accepts leading zeros ("010.000.000.001") because some
-     * proxies and legacy access logs zero-pad. Narrowing the range must
-     * never cost a redaction that used to happen: over-redaction is
-     * fail-safe here, under-redaction leaks an address.
-     */
-    private function redactIpv4(string $text): string {
-        $octet = '(?:25[0-5]|2[0-4]\d|[01]?\d?\d)';
-
-        return RedactionError::checked(preg_replace_callback(
-            '/(?<![\w.])(?:' . $octet . '\.){3}' . $octet . '(?!\w)(?!\.\d)/',
-            static function (array $matches): string {
-                return SensitiveValueMask::maskIp($matches[0]);
-            },
-            $text
-        ));
-    }
-
-    /**
-     * @param string $text @return string
-     *
-     * The alternation must not accept a bare '::', and the boundary guards
-     * must exclude ordinary identifier characters rather than only hex digits
-     * and colons. Without both, every PHP static-call frame in a stack trace
-     * ('ABJ_404_Solution_ErrorHandler::processFatalError') matched as an IPv6
-     * address and had its method name replaced with a hash on the way into
-     * the debug log and the crash report -- destroying exactly the
-     * identifiers a crash needs to be triaged. A bare '::' is the
-     * unspecified address and identifies nobody, so declining to redact it
-     * costs no privacy; every form that names a host is still matched,
-     * including the loopback '::1'.
-     */
-    private function redactIpv6(string $text): string {
-        $group = '[0-9a-fA-F]{1,4}';
-
-        $address =
-            '(?:' . $group . ':){7}' . $group
-            . '|(?:' . $group . ':){1,7}:'
-            . '|(?:' . $group . ':){1,6}:' . $group
-            . '|(?:' . $group . ':){1,5}(?::' . $group . '){1,2}'
-            . '|(?:' . $group . ':){1,4}(?::' . $group . '){1,3}'
-            . '|(?:' . $group . ':){1,3}(?::' . $group . '){1,4}'
-            . '|(?:' . $group . ':){1,2}(?::' . $group . '){1,5}'
-            . '|' . $group . ':(?::' . $group . '){1,6}'
-            . '|:(?::' . $group . '){1,7}';
-
-        return RedactionError::checked(preg_replace_callback(
-            '/(?<![0-9A-Za-z_:])(?:' . $address . ')(?![0-9A-Za-z_:])/',
-            static function (array $matches): string {
-                return SensitiveValueMask::maskIp($matches[0]);
-            },
-            $text
-        ));
-    }
-
-    // =========================================================================
     // Usernames, database account names, and display names
     // =========================================================================
 
@@ -330,6 +273,10 @@ final class PiiRedactor {
 
     /** @param string $text @return string */
     private function redactAbsolutePaths(string $text): string {
+        if ($this->redactAllAbsolutePaths) {
+            return RedactionError::checked(HostPathRedactor::redact($text));
+        }
+
         $wpMarkers = 'wp-content|wp-admin|wp-includes|wp-login\\.php|wp-config\\.php|wp-cron\\.php|wp-blog-header\\.php';
 
         $text = RedactionError::checked(preg_replace(
@@ -343,43 +290,6 @@ final class PiiRedactor {
             '\\\\$1',
             $text
         ));
-
-        return $text;
-    }
-
-    // =========================================================================
-    // Database identifiers (name + prefix)
-    // =========================================================================
-
-    /**
-     * @param string $text @return string
-     *
-     * Both lookbehinds exclude a preceding '/' (in addition to identifier
-     * characters) so a DB name or table prefix that happens to also be a
-     * substring of a file path is not redacted -- e.g. this plugin's own
-     * dev environment sets DB_NAME to '404-solution', identical to its
-     * slug, so without the '/' exclusion "/plugins/404-solution/
-     * 404-solution.php" was redacted to ".../dbname.php", destroying the
-     * actual filename in stack traces and log lines.
-     */
-    private function redactDatabaseIdentifiers(string $text): string {
-        $dbname = $this->getActualDatabaseNameForRedaction();
-        if ($dbname !== '' && strlen($dbname) >= 3 && $dbname !== 'dbname') {
-            $text = RedactionError::checked(preg_replace(
-                '/(?<![A-Za-z0-9_\/-])' . preg_quote($dbname, '/') . '(?=[.`])/',
-                'dbname',
-                $text
-            ));
-        }
-
-        $prefix = $this->getActualPrefixForRedaction();
-        if ($prefix !== '' && strlen($prefix) >= 3 && $prefix !== 'wp_') {
-            $text = RedactionError::checked(preg_replace(
-                '/(?<![A-Za-z0-9_\/-])' . preg_quote($prefix, '/') . '(?=[A-Za-z])/',
-                'wp_',
-                $text
-            ));
-        }
 
         return $text;
     }
@@ -411,33 +321,5 @@ final class PiiRedactor {
             },
             $text
         ));
-    }
-
-    // =========================================================================
-    // Database context helpers
-    // =========================================================================
-
-    /** @return string */
-    private function getActualPrefixForRedaction(): string {
-        global $wpdb;
-        if (isset($wpdb) && is_object($wpdb) && isset($wpdb->prefix) && is_string($wpdb->prefix)) {
-            return $wpdb->prefix;
-        }
-        return '';
-    }
-
-    /** @return string */
-    private function getActualDatabaseNameForRedaction(): string {
-        global $wpdb;
-        if (isset($wpdb) && is_object($wpdb) && isset($wpdb->dbname) && is_string($wpdb->dbname)) {
-            return $wpdb->dbname;
-        }
-        if (defined('DB_NAME')) {
-            $name = constant('DB_NAME');
-            if (is_string($name) && $name !== '') {
-                return $name;
-            }
-        }
-        return '';
     }
 }

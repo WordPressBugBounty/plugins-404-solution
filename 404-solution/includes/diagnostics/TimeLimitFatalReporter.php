@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a fatal is a time limit inside 404 Solution's own files and
  * hooks the WordPress surfaces that then correct the blame, at the moment of
  * failure:
  * - WordPress core's recovery-mode email (filter recovery_mode_email; and
  *   is_protected_endpoint, so core sends it for a front-end request too).
- *   The email is worded by ABJ_404_Solution_TimeLimitRecoveryEmail.
+ *   The email is worded by ABJ404_Solution_TimeLimitRecoveryEmail.
  * - The critical-error page (filter wp_php_error_message): one sentence,
  *   only for viewers who already see details there (manage_options, or
  *   WP_DEBUG with WP_DEBUG_DISPLAY). Anonymous visitors see core's message.
  * - The PHP error log line and the stored admin record are written by
- *   ABJ_404_Solution_TimeLimitFatalRecorder, from the breakdown computed here.
+ *   ABJ404_Solution_TimeLimitFatalRecorder, from the breakdown computed here.
  *
  * Core runs its fatal handler (and so both filters) before this plugin's
  * shutdown handler, so the breakdown is computed at the first of these that
@@ -26,9 +31,9 @@ if (!defined('ABSPATH')) {
  * this class never sends mail of its own. It only widens which endpoints
  * core emails about, for this one kind of fatal.
  *
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
  */
-final class ABJ_404_Solution_TimeLimitFatalReporter {
+final class ABJ404_Solution_TimeLimitFatalReporter {
 
     /** @var Record|null Breakdown computed for this request's fatal. */
     private static $breakdown = null;
@@ -50,14 +55,14 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
             return;
         }
         self::$registered = true;
-        self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+        self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'recovery_mode_email', static function (): void {
-                add_filter('recovery_mode_email', static function ($email, $url) {
-                    return self::filterRecoveryEmail($email, $url, ABJ_404_Solution_SharedCapture::fatal());
+                ABJ404_Solution_GuardedHooks::addFilter('recovery_mode_email', static function ($email, $url) {
+                    return self::filterRecoveryEmail($email, $url, ABJ404_Solution_SharedCapture::fatal());
                 }, 10, 2);
-                add_filter('wp_php_error_message', array(self::class, 'filterErrorPageMessage'), 10, 2);
-                add_filter('is_protected_endpoint', static function ($isProtected) {
-                    return self::filterProtectedEndpoint($isProtected, ABJ_404_Solution_SharedCapture::fatal());
+                ABJ404_Solution_GuardedHooks::addFilter('wp_php_error_message', array(self::class, 'filterErrorPageMessage'), 10, 2);
+                ABJ404_Solution_GuardedHooks::addFilter('is_protected_endpoint', static function ($isProtected) {
+                    return self::filterProtectedEndpoint($isProtected, ABJ404_Solution_SharedCapture::fatal());
                 }, 10, 1);
             });
     }
@@ -70,10 +75,10 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
      * (DecisiveRecordManifestTest) requires every hook mutation in this
      * directory to run inside traceBoundary().
      *
-     * @return ABJ_404_Solution_HookInstrumentationLifecycleTracer
+     * @return ABJ404_Solution_HookInstrumentationLifecycleTracer
      */
-    private static function lifecycle(): ABJ_404_Solution_HookInstrumentationLifecycleTracer {
-        return new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_fatal_reporter');
+    private static function lifecycle(): ABJ404_Solution_HookInstrumentationLifecycleTracer {
+        return new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_fatal_reporter');
     }
 
     /**
@@ -110,7 +115,7 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
         if ($breakdown === null || !is_array($email)) {
             return $email;
         }
-        return ABJ_404_Solution_TimeLimitRecoveryEmail::compose($email, $breakdown);
+        return ABJ404_Solution_TimeLimitRecoveryEmail::compose($email, $breakdown);
     }
 
     /**
@@ -128,8 +133,8 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
         if ($breakdown === null) {
             return $message;
         }
-        return $message . strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitParagraph.html'),
-            array('{text}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::errorPageSentence($breakdown))));
+        return $message . strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitParagraph.html'),
+            array('{text}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::errorPageSentence($breakdown))));
     }
 
     /**
@@ -148,11 +153,11 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
                 || strpos($error['message'], 'Maximum execution time of') !== 0) {
             return null;
         }
-        $fatal = ABJ_404_Solution_TimeLimitEvidence::parseFatal($error);
+        $fatal = ABJ404_Solution_TimeLimitEvidence::parseFatal($error);
         if ($fatal === null) {
             return null;
         }
-        $resolver = ABJ_404_Solution_CodeOwnerResolver::forCurrentSite();
+        $resolver = ABJ404_Solution_CodeOwnerResolver::forCurrentSite();
         if ($resolver->ownerOfFile($fatal['file'])['kind'] !== 'self') {
             return null;
         }
@@ -161,8 +166,8 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
             return self::$breakdown;
         }
         try {
-            self::$breakdown = ABJ_404_Solution_TimeLimitBreakdown::build(
-                ABJ_404_Solution_TimeLimitEvidence::collect($fatal, $resolver));
+            self::$breakdown = ABJ404_Solution_TimeLimitBreakdown::build(
+                ABJ404_Solution_TimeLimitEvidence::collect($fatal, $resolver));
             self::$breakdownFor = $identity;
         } catch (Throwable $e) {
             abj404_logPhpFallback('fatal-handler-fallback',
@@ -190,7 +195,7 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
      * @return void
      */
     public static function setBreakdownForTests(array $breakdown): void {
-        self::$breakdown = ABJ_404_Solution_TimeLimitRecord::normalize($breakdown);
+        self::$breakdown = ABJ404_Solution_TimeLimitRecord::normalize($breakdown);
         self::$breakdownFor = '*';
     }
 
@@ -208,4 +213,8 @@ final class ABJ_404_Solution_TimeLimitFatalReporter {
         }
         return function_exists('abj404_current_user_is_plugin_admin') && abj404_current_user_is_plugin_admin();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitFatalReporter::class);
 }

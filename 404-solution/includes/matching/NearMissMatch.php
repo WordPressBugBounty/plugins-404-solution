@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Immutable record of a match that was found and then rejected for scoring
  * under the auto-redirect threshold.
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by CapturedRedirectNearMissScoreTest
  */
-final class ABJ_404_Solution_NearMissMatch {
+final class ABJ404_Solution_NearMissMatch {
 
     /** @var float */
     private $score;
@@ -61,4 +66,8 @@ final class ABJ_404_Solution_NearMissMatch {
     public function getEngineName(): string {
         return $this->engineName;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NearMissMatch::class);
 }

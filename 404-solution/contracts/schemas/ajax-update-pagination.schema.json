@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ajaxUpdatePaginationLinks",
+  "title": "abj404_update_pagination_links",
   "description": "Admin table pagination/filter AJAX request from view_updater_pagination.js to ViewUpdater.php",
   "type": "object",
   "required": ["nonce", "subpage"],

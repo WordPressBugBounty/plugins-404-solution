@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The support-payload section carrying what stopped WordPress core from
  * canonicalizing a URL on the reporting site.
  *
- * ABJ_404_Solution_CanonicalRedirectHookCensus owns taking that reading, on the
+ * ABJ404_Solution_CanonicalRedirectHookCensus owns taking that reading, on the
  * front end, at the moment core's canonical redirect would have run. This class
  * owns only the payload job of asking for it and rendering the answer inside a
  * byte budget, which is the same contract every other *SupportSection here
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  * always broken, so "no census" and "census says the hook is fine" have to be
  * different answers in the report. An omitted section reads as neither.
  */
-final class ABJ_404_Solution_CanonicalSuppressionSupportSection {
+final class ABJ404_Solution_CanonicalSuppressionSupportSection {
 
     /**
      * Hard cap on the rendered block. It is one reading plus a capped suspect
@@ -28,13 +33,13 @@ final class ABJ_404_Solution_CanonicalSuppressionSupportSection {
      * the roster to fit rather than being cut mid-record. Reclaimed from the
      * checkpoint excerpt budget so the section sum stays inside the report
      * contract -- see
-     * ABJ_404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
+     * ABJ404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
      * SupportExcerptBudgetContractTest.
      *
      * Sized to hold a FULL roster rather than merely to be small. A recorded
      * entry runs about 90 bytes (`{"priority":20,"callback":"Some_Class::method",
      * "origin":"plugin:some-plugin"}`), so
-     * ABJ_404_Solution_CanonicalRedirectHookCensus::MAX_CALLBACKS of them plus
+     * ABJ404_Solution_CanonicalRedirectHookCensus::MAX_CALLBACKS of them plus
      * the reading around them needs roughly 2.7 KB. A 2 KB budget looked
      * conservative and was in fact the worst possible choice: every site long
      * enough to be interesting would have shed its whole roster, leaving the
@@ -67,14 +72,14 @@ final class ABJ_404_Solution_CanonicalSuppressionSupportSection {
      * the request the admin is waiting on.
      */
     public static function compose(): string {
-        if (!class_exists('ABJ_404_Solution_CanonicalRedirectHookCensus')) {
+        if (!class_exists('ABJ404_Solution_CanonicalRedirectHookCensus')) {
             return 'Canonical hook census unavailable [CANONICAL_CENSUS_CLASS_UNAVAILABLE]:'
-                . ' ABJ_404_Solution_CanonicalRedirectHookCensus could not be loaded on this install,'
+                . ' ABJ404_Solution_CanonicalRedirectHookCensus could not be loaded on this install,'
                 . ' so whether core still canonicalizes on this site was not observed.'
                 . ' Reinstall the same plugin version, then reproduce the 404 before generating support data again.';
         }
         try {
-            return self::render(ABJ_404_Solution_CanonicalRedirectHookCensus::read());
+            return self::render(ABJ404_Solution_CanonicalRedirectHookCensus::read());
         } catch (Throwable $e) {
             return 'Canonical hook census could not be read [CANONICAL_CENSUS_READ_FAILED]: '
                 . substr($e->getMessage(), 0, 200)
@@ -92,7 +97,7 @@ final class ABJ_404_Solution_CanonicalSuppressionSupportSection {
      * which is the same failure the drained client buffer already taught the
      * composer (see SupportEvidenceExcerpt::appendClientTransportTelemetry).
      *
-     * @param array<string, mixed> $record ABJ_404_Solution_CanonicalRedirectHookCensus::read().
+     * @param array<string, mixed> $record ABJ404_Solution_CanonicalRedirectHookCensus::read().
      */
     private static function render(array $record): string {
         if ($record === array()) {
@@ -170,4 +175,8 @@ final class ABJ_404_Solution_CanonicalSuppressionSupportSection {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (int)$value : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanonicalSuppressionSupportSection::class);
 }

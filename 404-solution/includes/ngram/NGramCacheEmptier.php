@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Empties the n-gram cache table and makes everything that was computed from its old rows stale.
  *
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * without doing the rest.
  *
  * What this class does NOT own: the records that say the cache was built (the "initialized" flag and the rebuild
- * cursors). Those belong to ABJ_404_Solution_NGramRebuildProgressState::markEmpty(), because a rebuild that is about
+ * cursors). Those belong to ABJ404_Solution_NGramRebuildProgressState::markEmpty(), because a rebuild that is about
  * to refill the table writes them itself, and only a caller whose table stays empty has to void them.
  *
  * Lock ownership: like the table's other writers, this class assumes the caller holds the shared 'ngram_rebuild'
@@ -29,23 +34,23 @@ if (!defined('ABSPATH')) {
  * constructor (dbCore, rebuilder, coveragePolicy, logger) keeps working only if its arguments are enough to build
  * this class. A new class has no old copy to disagree with.
  */
-class ABJ_404_Solution_NGramCacheEmptier {
+class ABJ404_Solution_NGramCacheEmptier {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var Closure The coverage policy's invalidateCoverageCaches(), bound once the policy has been checked. */
     private $invalidateCoverageCaches;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches(). Checked here, before any table is
      *     touched: the upgrade facade may hand over a legacy facade that only has that one method, so it is judged
      *     by what it can do, not by its class.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $coveragePolicy, $logger) {
         if (!is_object($coveragePolicy) || !method_exists($coveragePolicy, 'invalidateCoverageCaches')) {
@@ -68,11 +73,10 @@ class ABJ_404_Solution_NGramCacheEmptier {
      * @return string Empty when the table was emptied; otherwise the database's own error text.
      */
     public function emptyCache(): string {
-        $ngramTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
         // skip_repair: TRUNCATE itself is the recovery path during a rebuild, so a missing table must not send
         // this statement into the missing-table repairer, which would recurse into the rebuild.
-        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
-            $this->dbCore->queryAndGetResults("TRUNCATE TABLE `{$ngramTable}`", array('skip_repair' => true)),
+        $error = ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
+            $this->dbCore->queryAndGetResults('TRUNCATE TABLE `{wp_abj404_ngram_cache}`', array('skip_repair' => true)),
             'The n-gram cache truncate did not confirm success.'
         );
         if ($error !== '') {
@@ -86,4 +90,8 @@ class ABJ_404_Solution_NGramCacheEmptier {
         $invalidateCoverageCaches();
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheEmptier::class);
 }

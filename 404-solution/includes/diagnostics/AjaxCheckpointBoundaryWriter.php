@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Coordinates frequent checkpoint writes from request-safe boundaries.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * writer owns the request cache and append path. Keeping their coordination
  * here prevents either collaborator from depending back on the other.
  */
-final class ABJ_404_Solution_AjaxCheckpointBoundaryWriter {
+final class ABJ404_Solution_AjaxCheckpointBoundaryWriter {
 
     /**
      * Resolve once, then reuse the cached result for the rest of the request.
@@ -28,24 +33,28 @@ final class ABJ_404_Solution_AjaxCheckpointBoundaryWriter {
         string $event,
         array $fields = array()
     ): void {
-        if (!ABJ_404_Solution_AjaxFrequentCheckpointWriter::hasResolvedDirectoryForRequest(
+        if (!ABJ404_Solution_AjaxFrequentCheckpointWriter::hasResolvedDirectoryForRequest(
             $requestId
         )) {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 $event,
                 $fields
             );
             return;
         }
-        ABJ_404_Solution_AjaxFrequentCheckpointWriter::append(
+        ABJ404_Solution_AjaxFrequentCheckpointWriter::append(
             $requestId,
             $event,
             $fields,
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
                 $requestId
             ),
             true
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxCheckpointBoundaryWriter::class);
 }

@@ -3,14 +3,14 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\Outbox;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\DeclaredName;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 final class CronJob implements Job
@@ -22,20 +22,20 @@ final class CronJob implements Job
     private array $events = [];
     private string $action;
     private ?string $endpointAdmission = null;
-    private ?Outbox $outbox = null;
+    private ?CronEventSource $eventSource = null;
 
     /** @internal Build an unregistered cron job, including a no-op when configuration is absent. */
-    public function __construct(?CronSection $config, string $slug, Locks $locks, Log $log, ?Outbox $outbox = null)
+    public function __construct(?CronSection $config, Locks $locks, Log $log, ?CronEventSource $eventSource = null)
     {
         $this->config = $config;
-        $this->action = $slug . '_cron_recovery';
+        $this->action = $config === null ? '' : $config->recoveryAction;
         if ($config !== null) {
             $this->events = $config->events;
-            if ($outbox !== null) {
-                $this->outbox = $outbox;
-                $this->events[] = $outbox->cronEvent();
+            if ($eventSource !== null) {
+                $this->eventSource = $eventSource;
+                $this->events[] = $eventSource->cronEvent();
             }
-            $this->proof = new StallProof($config->stallOption);
+            $this->proof = new StallProof($config->stallOption, $config->writeStall);
             $this->pass = new RecoveryPass($config, $this->proof, $locks, $log);
             $this->rearm = new Rearm($locks, $config->leaseRearm);
         }
@@ -49,8 +49,8 @@ final class CronJob implements Job
         }
         \add_filter('cron_schedules', [$this, 'schedules'], PHP_INT_MAX, 1);
         \add_action('init', [$this->proof, 'observeRequest'], 0, 0);
-        \add_action('wp_ajax_' . $this->action, [$this, 'acceptEndpoint'], 10, 0);
-        \add_action('wp_ajax_nopriv_' . $this->action, [$this, 'acceptEndpoint'], 10, 0);
+        DeclaredName::subscribe($this->config->subscribeRecovery, ['wp_ajax_' . $this->action, 'wp_ajax_nopriv_' . $this->action],
+            [$this, 'acceptEndpoint'], 'cron.subscribeRecovery');
         \add_action('shutdown', [$this, 'onShutdown'], PHP_INT_MAX, 0);
     }
 
@@ -59,8 +59,8 @@ final class CronJob implements Job
     {
         if ($this->config !== null) {
             \remove_action('shutdown', [$this, 'onShutdown'], PHP_INT_MAX);
-            if ($this->outbox !== null) {
-                $this->outbox->stopShutdownDrain();
+            if ($this->eventSource !== null) {
+                $this->eventSource->stopShutdownDrain();
             }
         }
     }
@@ -120,19 +120,25 @@ final class CronJob implements Job
         }
         try {
             $kind = $this->requestKind();
+            $events = $this->events;
+            $admit = $this->config->admit ?? null;
+            if ($admit !== null) {
+                $events = $kind === 'none' ? [] : array_filter($events, static fn (array $event): bool =>
+                    $admit($event['hook'], $kind, $event['args']) === true);
+            }
         } catch (Throwable $cause) {
             self::report('CRON_ADMISSION_FAILED', 'shutdown', $cause);
             return;
         }
         if ($kind !== 'none') {
             try {
-                $this->pass->run($this->events, $kind, $this->action);
+                $this->pass->run($events, $kind, $this->action);
             } catch (Throwable $cause) {
                 self::report('CRON_RECOVERY_FAILED', 'shutdown', $cause);
             }
         }
         try {
-            $this->rearm->check($this->events, $kind === 'admin');
+            $this->rearm->check($events, $kind === 'admin');
         } catch (Throwable $cause) {
             self::report('CRON_REARM_FAILED', 'shutdown', $cause);
         }
@@ -147,7 +153,9 @@ final class CronJob implements Job
             return $this->endpointAdmission;
         }
         if (\is_admin() || \wp_doing_ajax()) {
-            return \current_user_can($this->config->capability) ? 'admin' : 'none';
+            // With a custom policy, admin identifies the request context. The callback authorizes each declaration.
+            $capability = $this->config->capability;
+            return $capability === null || \current_user_can($capability) ? 'admin' : 'none';
         }
         return 'front';
     }

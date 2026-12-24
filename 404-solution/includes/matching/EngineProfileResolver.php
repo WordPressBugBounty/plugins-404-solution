@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Engine Profile Resolver
  *
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * Profiles are stored in wp_abj404_engine_profiles and cached per-request
  * via a static property to avoid repeated DB queries on the same page.
  */
-class ABJ_404_Solution_EngineProfileResolver {
+class ABJ404_Solution_EngineProfileResolver {
 
     /** @var self|null */
     private static $instance = null;
@@ -54,8 +59,8 @@ class ABJ_404_Solution_EngineProfileResolver {
     /** @var array<string, bool> Profiles already reported as unusable this request. */
     private $reportedUnusablePatterns = array();
 
-    /** @var ABJ_404_Solution_DataAccess|null Lazy DAO accessor for centralized query handling. */
-    /** @var ABJ_404_Solution_EngineProfileRepository|null */
+    /** @var ABJ404_Solution_DataAccess|null Lazy DAO accessor for centralized query handling. */
+    /** @var ABJ404_Solution_EngineProfileRepository|null */
     private $repository = null;
 
     /** @return self */
@@ -71,9 +76,9 @@ class ABJ_404_Solution_EngineProfileResolver {
      * tests that exercise pure-logic methods (URL matching, JSON decoding)
      * never boot the database layer.
      */
-    private function repository(): ABJ_404_Solution_EngineProfileRepository {
+    private function repository(): ABJ404_Solution_EngineProfileRepository {
         if ($this->repository === null) {
-            $this->repository = new ABJ_404_Solution_EngineProfileRepository();
+            $this->repository = new ABJ404_Solution_EngineProfileRepository();
         }
         return $this->repository;
     }
@@ -196,7 +201,7 @@ class ABJ_404_Solution_EngineProfileResolver {
 
         // preg_last_error_msg() is PHP 8+ only; this plugin still supports 7.4.
         $reason = $pcreWarning !== '' ? $pcreWarning : 'preg_last_error code ' . preg_last_error();
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn('Engine profile ' . $profileId . ' has a regex that could not be evaluated and never matches: '
                 . 'pattern "' . substr($pattern, 0, 200) . '", PCRE: ' . substr($reason, 0, 200));
@@ -303,7 +308,7 @@ class ABJ_404_Solution_EngineProfileResolver {
         }
 
         $enabledLower = array_values(array_filter(array_map(function ($name) {
-            return is_scalar($name) ? strtolower((string)$name) : '';
+            return is_scalar($name) ? strtolower(ABJ404_Solution_PluginClassLoader::canonicalName((string)$name)) : '';
         }, $enabledClassNames), function ($name) {
             return $name !== '';
         }));
@@ -319,7 +324,7 @@ class ABJ_404_Solution_EngineProfileResolver {
      * @return bool
      */
     private function classMatchesEnabledList(string $className, array $enabledLower): bool {
-        $classLower = strtolower($className);
+        $classLower = strtolower(ABJ404_Solution_PluginClassLoader::canonicalName($className));
         foreach ($enabledLower as $allowed) {
             if ($classLower === $allowed || substr($classLower, -strlen($allowed)) === $allowed) {
                 return true;
@@ -375,7 +380,7 @@ class ABJ_404_Solution_EngineProfileResolver {
      * Every profile, active or not, for the admin edit screen.
      *
      * The rows and the ceiling belong to
-     * ABJ_404_Solution_EngineProfileRepository; this stays as the published
+     * ABJ404_Solution_EngineProfileRepository; this stays as the published
      * entry point because the admin AJAX handlers reach the profile subsystem
      * through this singleton, which is also the seam their tests inject at.
      * Kept deliberately thin: no SQL, no policy, just the subsystem's front door.
@@ -401,4 +406,8 @@ class ABJ_404_Solution_EngineProfileResolver {
         $this->cachedProfilesBlogId = null;
         $this->reportedUnusablePatterns = array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EngineProfileResolver::class);
 }

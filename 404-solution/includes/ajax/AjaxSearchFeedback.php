@@ -5,10 +5,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds shared autocomplete filtering and feedback sentinel rows.
  */
-class ABJ_404_Solution_Ajax_SearchFeedback {
+class ABJ404_Solution_Ajax_SearchFeedback {
 
     /**
      * @param string $message
@@ -37,6 +42,7 @@ class ABJ_404_Solution_Ajax_SearchFeedback {
             if ($this->stringLength(trim($term)) == 0) {
                 $category = sprintf(__("(No matching results found.)", '404-solution'));
             } else {
+                /* translators: %s: The search term. */
                 $category = sprintf(__("(No matching results found for \"%s.\")", '404-solution'), $term);
             }
         } else if (count($suggestions) > ABJ404_MAX_AJAX_DROPDOWN_SIZE) {
@@ -44,12 +50,14 @@ class ABJ_404_Solution_Ajax_SearchFeedback {
             if ($this->stringLength(trim($term)) == 0) {
                 $category = sprintf(__("(Data truncated. Too many results!)", '404-solution'));
             } else {
+                /* translators: %s: The search term. */
                 $category = sprintf(__("(Data truncated. Too many results for \"%s!\".)", '404-solution'), $term);
             }
         } else {
             if ($this->stringLength(trim($term)) == 0) {
                 $category = sprintf(__("(All results displayed.)", '404-solution'));
             } else {
+                /* translators: %s: The search term. */
                 $category = sprintf(__("(All results displayed for \"%s.\")", '404-solution'), $term);
             }
         }
@@ -92,7 +100,7 @@ class ABJ_404_Solution_Ajax_SearchFeedback {
 
     /** @return mixed */
     private function functionsService() {
-        return ABJ_404_Solution_Ajax_ServiceResolver::required('functions');
+        return ABJ404_Solution_Ajax_ServiceResolver::required('functions');
     }
 
     private function stringLength(string $value): int {
@@ -100,7 +108,7 @@ class ABJ_404_Solution_Ajax_SearchFeedback {
         $callback = is_object($service) ? array($service, 'strlen') : null;
         if (is_callable($callback)) {
             $result = call_user_func($callback, $value);
-            return ABJ_404_Solution_ExactInteger::readOr($result, 0, strlen($value));
+            return ABJ404_Solution_ExactInteger::readOr($result, 0, strlen($value));
         }
         return strlen($value);
     }
@@ -123,4 +131,8 @@ class ABJ_404_Solution_Ajax_SearchFeedback {
         }
         return strpos($haystack, $needle) !== false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_SearchFeedback::class);
 }

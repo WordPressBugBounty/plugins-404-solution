@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/DatabaseDriverCall.php';
 require_once __DIR__ . '/SettingsWriteTarget.php';
 
@@ -18,16 +23,16 @@ require_once __DIR__ . '/SettingsWriteTarget.php';
  * is only warned about on the plugin screen, and must not make the writer
  * refuse every other setting and the version stamp.
  */
-final class ABJ_404_Solution_Dest404PageFence {
+final class ABJ404_Solution_Dest404PageFence {
 
-    /** @var ABJ_404_Solution_SettingsWriteTarget|null The write's target, or null to use the global wpdb. */
+    /** @var ABJ404_Solution_SettingsWriteTarget|null The write's target, or null to use the global wpdb. */
     private $target;
 
     /**
-     * @param ABJ_404_Solution_SettingsWriteTarget|null $target Where the write is aimed; without one
+     * @param ABJ404_Solution_SettingsWriteTarget|null $target Where the write is aimed; without one
      *        (or with an unbound one) the current global wpdb is read.
      */
-    public function __construct(?ABJ_404_Solution_SettingsWriteTarget $target = null) {
+    public function __construct(?ABJ404_Solution_SettingsWriteTarget $target = null) {
         $this->target = $target;
     }
 
@@ -64,7 +69,7 @@ final class ABJ_404_Solution_Dest404PageFence {
         if (!is_string($query) || $query === '') {
             return false;
         }
-        $status = ABJ_404_Solution_DatabaseDriverCall::getCheckedVar($wpdb, $query);
+        $status = ABJ404_Solution_DatabaseDriverCall::getCheckedVar($wpdb, $query);
         if (!empty($wpdb->last_error)) {
             return false;
         }
@@ -146,8 +151,12 @@ final class ABJ_404_Solution_Dest404PageFence {
     /** @param object $wpdb The wpdb returned by wpdb(). */
     private function postsTable($wpdb): string {
         $target = $this->target;
-        return ABJ_404_Solution_SettingsWriteTarget::safeTable(
+        return ABJ404_Solution_SettingsWriteTarget::safeTable(
             $target !== null && $target->wpdb() !== null ? $target->postsTable() : ($wpdb->posts ?? '')
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Dest404PageFence::class);
 }

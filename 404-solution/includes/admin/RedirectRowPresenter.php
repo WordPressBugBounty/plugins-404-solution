@@ -4,27 +4,32 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents one Page Redirects table row using the row templates.
  */
-class ABJ_404_Solution_RedirectRowPresenter {
+class ABJ404_Solution_RedirectRowPresenter {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_RedirectDestinationWarningPolicy */
+    /** @var ABJ404_Solution_RedirectDestinationWarningPolicy */
     private $warningPolicy;
 
-    /** @var ABJ_404_Solution_RedirectDestinationLinkResolver */
+    /** @var ABJ404_Solution_RedirectDestinationLinkResolver */
     private $linkResolver;
 
-    /** @var ABJ_404_Solution_RedirectRowActionsPresenter */
+    /** @var ABJ404_Solution_RedirectRowActionsPresenter */
     private $actionsPresenter;
 
-    public function __construct(ABJ_404_Solution_Functions $functions,
-            ABJ_404_Solution_RedirectDestinationWarningPolicy $warningPolicy,
-            ABJ_404_Solution_RedirectDestinationLinkResolver $linkResolver,
-            ABJ_404_Solution_RedirectRowActionsPresenter $actionsPresenter) {
+    public function __construct(ABJ404_Solution_Functions $functions,
+            ABJ404_Solution_RedirectDestinationWarningPolicy $warningPolicy,
+            ABJ404_Solution_RedirectDestinationLinkResolver $linkResolver,
+            ABJ404_Solution_RedirectRowActionsPresenter $actionsPresenter) {
         $this->functions = $functions;
         $this->warningPolicy = $warningPolicy;
         $this->linkResolver = $linkResolver;
@@ -129,7 +134,7 @@ class ABJ_404_Solution_RedirectRowPresenter {
         $rowEngine = $state['rowEngine'];
         $rowCode = is_scalar($row['code'] ?? '') ? (string)($row['code'] ?? '') : '';
         $last = $lastUsed != 0
-            ? ABJ_404_Solution_SiteLocalTimestamp::format('Y/m/d h:i:s A', abs($lastUsed))
+            ? ABJ404_Solution_SiteLocalTimestamp::format('Y/m/d h:i:s A', abs($lastUsed))
             : __('Never Used', '404-solution');
         $rowId = is_scalar($row['id'] ?? '') ? (string)($row['id'] ?? '') : '';
         $regexState = $state['regexState'];
@@ -165,7 +170,7 @@ class ABJ_404_Solution_RedirectRowPresenter {
             '{type}' => esc_html($this->typeLabel($row)),
             '{rowCode}' => esc_html($this->codeDisplay($rowCode)),
             '{hits}' => esc_html((string)(is_scalar($row['logshits'] ?? 0) ? (int)($row['logshits'] ?? 0) : 0)),
-            '{created_date}' => esc_html(ABJ_404_Solution_SiteLocalTimestamp::format(
+            '{created_date}' => esc_html(ABJ404_Solution_SiteLocalTimestamp::format(
                 'Y/m/d h:i:s A',
                 abs(is_scalar($row['timestamp'] ?? 0) ? intval($row['timestamp'] ?? 0) : 0)
             )),
@@ -381,8 +386,8 @@ class ABJ_404_Solution_RedirectRowPresenter {
     }
 
     private function codeDisplay(string $rowCode): string {
-        if (ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple') {
-            return ABJ_404_Solution_View_RedirectTypeUI::getPlainLanguageCodeLabel($rowCode);
+        if (ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple') {
+            return ABJ404_Solution_View_RedirectTypeUI::getPlainLanguageCodeLabel($rowCode);
         }
         return $rowCode;
     }
@@ -399,8 +404,8 @@ class ABJ_404_Solution_RedirectRowPresenter {
 
     /** @return array{class: string, normalStyle: string, warningStyle: string} */
     private function regexState(string $rowUrl, int $rowStatus): array {
-        /** @var ABJ_404_Solution_RegexHelper $regexHelper */
-        $regexHelper = ABJ_404_Solution_ServiceLocator::get('regex_helper');
+        /** @var ABJ404_Solution_RegexHelper $regexHelper */
+        $regexHelper = ABJ404_Solution_ServiceLocator::get('regex_helper');
         $urlLooksLikeRegex = $regexHelper->urlLooksLikeRegex($rowUrl);
         if ($urlLooksLikeRegex && $rowStatus != ABJ404_STATUS_REGEX) {
             return array('class' => ' url-looks-like-regex', 'normalStyle' => 'display: none;', 'warningStyle' => '');
@@ -443,7 +448,11 @@ class ABJ_404_Solution_RedirectRowPresenter {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectRowPresenter::class);
 }

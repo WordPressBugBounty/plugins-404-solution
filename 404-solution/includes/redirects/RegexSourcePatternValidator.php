@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Compiles redirect source patterns at every write boundary.
  *
  * This shared validator contains no presentation concerns so admin handlers,
  * imports, REST/WP-CLI writes, and the repository can enforce one contract.
  */
-final class ABJ_404_Solution_RegexSourcePatternValidator {
+final class ABJ404_Solution_RegexSourcePatternValidator {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct($functions) {
         $this->functions = $functions;
@@ -48,4 +53,8 @@ final class ABJ_404_Solution_RegexSourcePatternValidator {
 
         return array('valid' => $warning === '', 'detail' => $warning);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexSourcePatternValidator::class);
 }

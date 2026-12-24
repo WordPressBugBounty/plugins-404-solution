@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded append-only state for operations that run after verbose caps.
  *
@@ -20,19 +25,19 @@ if (!defined('ABSPATH')) {
  * compacted file. No deliberately truncated target is exposed.
  *
  * This class owns the bounded persistence contract. Boundary field privacy is
- * owned by ABJ_404_Solution_ActiveOperationBoundaryManifest, and event semantics
+ * owned by ABJ404_Solution_ActiveOperationBoundaryManifest, and event semantics
  * remain with AjaxCheckpointLogger. Turning the journal file back into a folded
- * snapshot is ABJ_404_Solution_ActiveOperationBreadcrumbReader's job.
+ * snapshot is ABJ404_Solution_ActiveOperationBreadcrumbReader's job.
  *
- * @phpstan-import-type Snapshot from ABJ_404_Solution_ActiveOperationBreadcrumbReader
+ * @phpstan-import-type Snapshot from ABJ404_Solution_ActiveOperationBreadcrumbReader
  */
-final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
+final class ABJ404_Solution_ActiveOperationBreadcrumbs {
 
     const FILE = 'abj404_ajax_active_operations.jsonl';
     const LOCK_FILE = 'abj404_ajax_active_operations.lock';
-    const MAX_RECORDS = ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_RECORDS;
-    const MAX_RECORD_BYTES = ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES;
-    const MAX_FILE_BYTES = ABJ_404_Solution_ActiveOperationBreadcrumbState::MAX_FILE_BYTES;
+    const MAX_RECORDS = ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_RECORDS;
+    const MAX_RECORD_BYTES = ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_RECORD_BYTES;
+    const MAX_FILE_BYTES = ABJ404_Solution_ActiveOperationBreadcrumbState::MAX_FILE_BYTES;
     const LOCK_WAIT_TIMEOUT_US = 50000;
 
     /**
@@ -56,14 +61,14 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                 return $validated;
             }
             $record = self::sanitizeRecord($record);
-            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            $directory = ABJ404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
             if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
 
             $path = $directory . self::FILE;
             $lockPath = $directory . self::LOCK_FILE;
-            $acquired = ABJ_404_Solution_DiagnosticAppendStream::acquireExclusive(
+            $acquired = ABJ404_Solution_DiagnosticAppendStream::acquireExclusive(
                 $lockPath,
                 self::LOCK_WAIT_TIMEOUT_US
             );
@@ -89,7 +94,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                 $record['breadcrumb_format_version'] = 2;
                 $record['breadcrumb_seq'] = $snapshot['max_sequence'] >= PHP_INT_MAX
                     ? 1 : $snapshot['max_sequence'] + 1;
-                $encoded = ABJ_404_Solution_ActiveOperationBreadcrumbState::encodeRecord($record);
+                $encoded = ABJ404_Solution_ActiveOperationBreadcrumbState::encodeRecord($record);
                 if ($encoded === null) {
                     self::reportFailure('active-operation file contains an over-budget record.');
                     return self::failure('record_too_large');
@@ -103,7 +108,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                     }
                 }
 
-                $append = ABJ_404_Solution_DiagnosticAppendStream::append(
+                $append = ABJ404_Solution_DiagnosticAppendStream::append(
                     $path,
                     $encoded['line'] . "\n"
                 );
@@ -113,7 +118,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                         . ($append['warning'] !== '' ? ' (' . $append['warning'] . ')' : ''));
                     return self::failure('append_failed');
                 }
-                $snapshot['records'] = ABJ_404_Solution_ActiveOperationBreadcrumbState::foldEncodedRecord(
+                $snapshot['records'] = ABJ404_Solution_ActiveOperationBreadcrumbState::foldEncodedRecord(
                     $snapshot['records'],
                     $encoded
                 );
@@ -123,7 +128,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                 self::rememberSnapshot($path, $snapshot);
                 return array('status' => 'complete', 'reason' => '');
             } finally {
-                if (ABJ_404_Solution_DiagnosticAppendStream::release($lockPath)['status'] === 'failed') {
+                if (ABJ404_Solution_DiagnosticAppendStream::release($lockPath)['status'] === 'failed') {
                     self::reportFailure('active-operation lock could not be released: ' . $lockPath);
                 }
             }
@@ -147,7 +152,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
         if (preg_match('/^[A-Za-z0-9]{8,64}$/', $requestId) !== 1) {
             return array();
         }
-        $snapshot = ABJ_404_Solution_ActiveOperationBreadcrumbReader::read(self::path($directory));
+        $snapshot = ABJ404_Solution_ActiveOperationBreadcrumbReader::read(self::path($directory));
         if ($snapshot === null) {
             return array();
         }
@@ -165,7 +170,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
      * @return array<int, string>
      */
     public static function compactSupportLines(array $lines): array {
-        return ABJ_404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($lines);
+        return ABJ404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($lines);
     }
 
     /** Discard request-local cached state between PHPUnit request fixtures. */
@@ -187,7 +192,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
         }
         return array_merge(
             $core,
-            ABJ_404_Solution_ActiveOperationBoundaryManifest::selectFields($boundary, $record)
+            ABJ404_Solution_ActiveOperationBoundaryManifest::selectFields($boundary, $record)
         );
     }
 
@@ -204,7 +209,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
             return self::failure('invalid_request_id');
         }
         if (!is_string($boundary)
-                || !ABJ_404_Solution_ActiveOperationBoundaryManifest::hasBoundary($boundary)) {
+                || !ABJ404_Solution_ActiveOperationBoundaryManifest::hasBoundary($boundary)) {
             self::reportFailure('active-operation record has an invalid boundary.');
             return self::failure('invalid_boundary');
         }
@@ -223,7 +228,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
     /** @return Snapshot|null */
     private static function readExistingOrRemembered(string $path): ?array {
         clearstatcache(true, $path);
-        $exists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $exists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) { return is_file($path); }
         );
         if ($exists['warning'] !== null) {
@@ -231,9 +236,9 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
             return null;
         }
         if (!$exists['result']) {
-            return ABJ_404_Solution_ActiveOperationBreadcrumbReader::emptySnapshot();
+            return ABJ404_Solution_ActiveOperationBreadcrumbReader::emptySnapshot();
         }
-        $currentResult = ABJ_404_Solution_HostFilesystemCall::stat($path);
+        $currentResult = ABJ404_Solution_HostFilesystemCall::stat($path);
         $current = $currentResult['result'];
         if (!is_array($current) || $currentResult['warning'] !== null) {
             self::reportFailure('active-operation file identity could not be read: ' . $path
@@ -253,9 +258,9 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
             if ($size === $remembered['size']) {
                 return $remembered;
             }
-            return ABJ_404_Solution_ActiveOperationBreadcrumbReader::read($path, $remembered['size'], $remembered);
+            return ABJ404_Solution_ActiveOperationBreadcrumbReader::read($path, $remembered['size'], $remembered);
         }
-        return ABJ_404_Solution_ActiveOperationBreadcrumbReader::read($path);
+        return ABJ404_Solution_ActiveOperationBreadcrumbReader::read($path);
     }
 
     /**
@@ -266,7 +271,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
         $lines = array_column($snapshot['records'], 'line');
         $payload = implode("\n", $lines) . ($lines === array() ? '' : "\n");
         $temporary = $path . '.compact.tmp';
-        $opened = ABJ_404_Solution_HostFilesystemCall::fopen($temporary, 'wb');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($temporary, 'wb');
         $handle = $opened['result'];
         if ($handle === false) {
             self::reportFailure('active-operation compaction file could not be opened: ' . $temporary
@@ -274,16 +279,16 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
             return null;
         }
         try {
-            $writtenResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $writtenResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle, $payload) { return fwrite($handle, $payload); }
             );
             $written = $writtenResult['result'];
-            $flushedResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $flushedResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fflush($handle); }
             );
             $flushed = $flushedResult['result'];
         } finally {
-            $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $closed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fclose($handle); }
             );
         }
@@ -291,25 +296,25 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
             $warning = $writtenResult['warning'] ?? $flushedResult['warning'];
             self::reportFailure('active-operation compaction file could not be flushed: '
                 . $temporary . ($warning !== null ? ' (' . $warning . ')' : ''));
-            ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($temporary) { return unlink($temporary); }
             );
             return null;
         }
-        $renamed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $renamed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($temporary, $path) { return rename($temporary, $path); }
         );
         if (!$renamed['result']) {
             self::reportFailure('active-operation compacted file could not be atomically replaced: '
                 . $path . ($renamed['warning'] !== null ? ' (' . $renamed['warning'] . ')' : ''));
-            ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($temporary) { return unlink($temporary); }
             );
             return null;
         }
-        ABJ_404_Solution_DiagnosticAppendStream::invalidate($path);
+        ABJ404_Solution_DiagnosticAppendStream::invalidate($path);
         clearstatcache(true, $path);
-        $statResult = ABJ_404_Solution_HostFilesystemCall::stat($path);
+        $statResult = ABJ404_Solution_HostFilesystemCall::stat($path);
         $stat = $statResult['result'];
         if (!is_array($stat)) {
             self::reportFailure('active-operation compacted file identity could not be read: ' . $path
@@ -326,7 +331,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
     /** @param Snapshot $snapshot Validated folded state. */
     private static function rememberSnapshot(string $path, array $snapshot): void {
         if ($snapshot['ino'] === null || $snapshot['dev'] === null) {
-            $exists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $exists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path) { return is_file($path); }
             );
             if (!$exists['result']) {
@@ -334,7 +339,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
                 return;
             }
             clearstatcache(true, $path);
-            $statResult = ABJ_404_Solution_HostFilesystemCall::stat($path);
+            $statResult = ABJ404_Solution_HostFilesystemCall::stat($path);
             $stat = $statResult['result'];
             if (!is_array($stat)) {
                 unset(self::$rememberedTable[$path]);
@@ -360,4 +365,8 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbs {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('active-operation-breadcrumb', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ActiveOperationBreadcrumbs::class);
 }

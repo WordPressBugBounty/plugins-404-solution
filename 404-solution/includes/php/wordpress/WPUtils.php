@@ -5,14 +5,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_WPUtils {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_WPUtils {
 	
 	/** @var array<string, callable> */
 	static $actionsAlreadyAdded = array();
 	
 	/** Wrapper for the add_action function that throws an exception if the action already exists.
 	 *
-	 * @global type $wp_filter
 	 * @param string   $tag             The name of the action to which the $function_to_add is hooked.
 	 * @param callable $function_to_add The name of the function you wish to be called.
 	 * @param int      $priority        Optional. Used to specify the order in which the functions
@@ -24,8 +28,6 @@ class ABJ_404_Solution_WPUtils {
 	 * @return mixed Whatever add_action() returns.
 	 */
 	static function safeAddAction($tag, $function_to_add, $priority = 10, $accepted_args = 1) {
-		global $wp_filter;
-		
 		// If we've already added the action then make sure it's the SAME action that we've already
 		// added and that we're not overwriting something.
 		// This isn't strictly necessary but it's cleaner to have
@@ -50,12 +52,12 @@ class ABJ_404_Solution_WPUtils {
 			if ($shouldError) {
 				throw new \Exception("I can't add the action " . esc_html($tag) .
 					" because someone has already registered that tag. Here's what the existing action looks like: " .
-					esc_html((string)json_encode($wp_filter[$tag], JSON_PRETTY_PRINT)));
+					esc_html((string)json_encode($functionAlreadyAdded, JSON_PRETTY_PRINT)));
 			}
 		}
 		
 		self::$actionsAlreadyAdded[$tag] = $function_to_add;
-		return add_action($tag, $function_to_add, $priority, $accepted_args);
+		return ABJ404_Solution_GuardedHooks::addAction($tag, $function_to_add, $priority, $accepted_args);
 	}
 
 	/**
@@ -179,12 +181,135 @@ class ABJ_404_Solution_WPUtils {
 	 */
 	static function my_wp_enq_scrpt(string $handle, string $src = '', array $deps = array(),
 		$ver = false, bool $in_footer = false): void {
-			
-			$ver = ABJ_404_Solution_WPUtils::createUpdatedVersionNumber($src, $ver);
-			
-			wp_enqueue_script($handle, $src, $deps, $ver, $in_footer);
+		$ver = self::createUpdatedVersionNumber($src, $ver);
+		// Core registers these handles before the plugin enqueues them.
+		switch ($handle) {
+			case 'jquery': wp_enqueue_script('jquery'); return;
+			case 'jquery-color': wp_enqueue_script('jquery-color'); return;
+			case 'jquery-effects-core': wp_enqueue_script('jquery-effects-core'); return;
+			case 'jquery-effects-highlight': wp_enqueue_script('jquery-effects-highlight'); return;
+			case 'jquery-ui-autocomplete': wp_enqueue_script('jquery-ui-autocomplete'); return;
+		}
+
+		if (self::enqueueSettingsAndToolsScript($handle, $src, $deps, $ver, $in_footer)
+			|| self::enqueueAdminScreenScript($handle, $src, $deps, $ver, $in_footer)
+			|| self::enqueueViewUpdaterScript($handle, $src, $deps, $ver, $in_footer)
+			|| self::enqueueViewUpdaterDiagnosticsScript($handle, $src, $deps, $ver, $in_footer)) {
+			return;
+		}
+		throw new InvalidArgumentException('Unsupported script handle: ' . esc_html($handle));
 	}
-	
+
+	/** Enqueue the scripts used on Settings, Tools and the setup wizard.
+	 * @param array<int, non-empty-string> $deps
+	 * @param string|false $ver
+	 * @return bool Whether this group owns the handle.
+	 */
+	private static function enqueueSettingsAndToolsScript(string $handle, string $src, array $deps,
+		$ver, bool $in_footer): bool {
+		switch ($handle) {
+			case 'abj404-diagnostic-data-card': wp_enqueue_script('abj404-diagnostic-data-card', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-enable_disable_apply_button_js': wp_enqueue_script('abj404-enable_disable_apply_button_js', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-engine-profiles': wp_enqueue_script('abj404-engine-profiles', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-exclude_pages_ajax': wp_enqueue_script('abj404-exclude_pages_ajax', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-options-accordion': wp_enqueue_script('abj404-options-accordion', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-restore-defaults': wp_enqueue_script('abj404-restore-defaults', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-settings-deferred': wp_enqueue_script('abj404-settings-deferred', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-settings-mode-toggle': wp_enqueue_script('abj404-settings-mode-toggle', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-setup-wizard': wp_enqueue_script('abj404-setup-wizard', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-theme-preview': wp_enqueue_script('abj404-theme-preview', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-tools-cache-form': wp_enqueue_script('abj404-tools-cache-form', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-tools-migrate-plugin': wp_enqueue_script('abj404-tools-migrate-plugin', $src, $deps, $ver, $in_footer); return true;
+		}
+		return false;
+	}
+
+	/** Enqueue shared admin and screen-specific scripts outside Settings, Tools and View Updater.
+	 * @param array<int, non-empty-string> $deps
+	 * @param string|false $ver
+	 * @return bool Whether this group owns the handle.
+	 */
+	private static function enqueueAdminScreenScript(string $handle, string $src, array $deps,
+		$ver, bool $in_footer): bool {
+		switch ($handle) {
+			case 'abj404-admin-ajax': wp_enqueue_script('abj404-admin-ajax', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-admin-ready': wp_enqueue_script('abj404-admin-ready', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-behavior-tiles': wp_enqueue_script('abj404-behavior-tiles', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-chartjs': wp_enqueue_script('abj404-chartjs', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-general-js': wp_enqueue_script('abj404-general-js', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-gsc-copy-uri': wp_enqueue_script('abj404-gsc-copy-uri', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-redirect-conditions': wp_enqueue_script('abj404-redirect-conditions', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-redirect-type': wp_enqueue_script('abj404-redirect-type', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-redirect_to_ajax': wp_enqueue_script('abj404-redirect_to_ajax', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-review-feedback': wp_enqueue_script('abj404-review-feedback', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-search_logs_ajax': wp_enqueue_script('abj404-search_logs_ajax', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-stats-confidence-chart': wp_enqueue_script('abj404-stats-confidence-chart', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-stats-trends': wp_enqueue_script('abj404-stats-trends', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-support-request-button': wp_enqueue_script('abj404-support-request-button', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-support-request-client': wp_enqueue_script('abj404-support-request-client', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-support-request-modal-view': wp_enqueue_script('abj404-support-request-modal-view', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-support-request-transport': wp_enqueue_script('abj404-support-request-transport', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-table-interactions': wp_enqueue_script('abj404-table-interactions', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-trash_link_ajax': wp_enqueue_script('abj404-trash_link_ajax', $src, $deps, $ver, $in_footer); return true;
+		}
+		return false;
+	}
+
+	/** Enqueue View Updater table, refresh and pagination scripts.
+	 * @param array<int, non-empty-string> $deps
+	 * @param string|false $ver
+	 * @return bool Whether this group owns the handle.
+	 */
+	private static function enqueueViewUpdaterScript(string $handle, string $src, array $deps,
+		$ver, bool $in_footer): bool {
+		switch ($handle) {
+			case 'abj404-view-updater': wp_enqueue_script('abj404-view-updater', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-compare': wp_enqueue_script('abj404-view-updater-compare', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-health-bar': wp_enqueue_script('abj404-view-updater-health-bar', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-lazy-backfill': wp_enqueue_script('abj404-view-updater-lazy-backfill', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-nonce-refresh': wp_enqueue_script('abj404-view-updater-nonce-refresh', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-pagination': wp_enqueue_script('abj404-view-updater-pagination', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-pagination-error-notice': wp_enqueue_script('abj404-view-updater-pagination-error-notice', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-pagination-request': wp_enqueue_script('abj404-view-updater-pagination-request', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-pagination-response-apply': wp_enqueue_script('abj404-view-updater-pagination-response-apply', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-pagination-transport': wp_enqueue_script('abj404-view-updater-pagination-transport', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-refresh-pill': wp_enqueue_script('abj404-view-updater-refresh-pill', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-stats': wp_enqueue_script('abj404-view-updater-stats', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-table-flight': wp_enqueue_script('abj404-view-updater-table-flight', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-table-init': wp_enqueue_script('abj404-view-updater-table-init', $src, $deps, $ver, $in_footer); return true;
+		}
+		return false;
+	}
+
+	/** Enqueue View Updater telemetry, diagnostics and canary scripts.
+	 * @param array<int, non-empty-string> $deps
+	 * @param string|false $ver
+	 * @return bool Whether this group owns the handle.
+	 */
+	private static function enqueueViewUpdaterDiagnosticsScript(string $handle, string $src, array $deps,
+		$ver, bool $in_footer): bool {
+		switch ($handle) {
+			case 'abj404-view-updater-canary-cooldown': wp_enqueue_script('abj404-view-updater-canary-cooldown', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-canary-ladder': wp_enqueue_script('abj404-view-updater-canary-ladder', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-canary-measurements': wp_enqueue_script('abj404-view-updater-canary-measurements', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-attempt-buffer': wp_enqueue_script('abj404-view-updater-client-attempt-buffer', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-build-registry': wp_enqueue_script('abj404-view-updater-client-build-registry', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-main-thread-observations': wp_enqueue_script('abj404-view-updater-client-main-thread-observations', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-resource-timing': wp_enqueue_script('abj404-view-updater-client-resource-timing', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-tab-identity': wp_enqueue_script('abj404-view-updater-client-tab-identity', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-tab-presence': wp_enqueue_script('abj404-view-updater-client-tab-presence', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-telemetry-env': wp_enqueue_script('abj404-view-updater-client-telemetry-env', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-client-telemetry-store': wp_enqueue_script('abj404-view-updater-client-telemetry-store', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-concurrent-control-evidence': wp_enqueue_script('abj404-view-updater-concurrent-control-evidence', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-page-ajax-activity': wp_enqueue_script('abj404-view-updater-page-ajax-activity', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-response-body-shape': wp_enqueue_script('abj404-view-updater-response-body-shape', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-stage-diagnostics': wp_enqueue_script('abj404-view-updater-stage-diagnostics', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-transport-telemetry': wp_enqueue_script('abj404-view-updater-transport-telemetry', $src, $deps, $ver, $in_footer); return true;
+			case 'abj404-view-updater-transport-telemetry-delivery': wp_enqueue_script('abj404-view-updater-transport-telemetry-delivery', $src, $deps, $ver, $in_footer); return true;
+		}
+		return false;
+	}
+
 	/** Set the version to the file date/time.
 	 * @param string $handle
 	 * @param string $src
@@ -194,11 +319,24 @@ class ABJ_404_Solution_WPUtils {
 	 * @return void
 	 */
 	static function my_wp_enq_style(string $handle, string $src = '', array $deps = array(), $ver = false, string $media = 'all'): void {
-		$ver = ABJ_404_Solution_WPUtils::createUpdatedVersionNumber($src, $ver);
-		
-		wp_enqueue_style($handle, $src, $deps, $ver, $media);
+		$ver = self::createUpdatedVersionNumber($src, $ver);
+		switch ($handle) {
+			case 'abj404-setup-wizard':
+				wp_enqueue_style('abj404-setup-wizard', $src, $deps, $ver, $media);
+				return;
+			case 'abj404solution-rtl':
+				wp_enqueue_style('abj404solution-rtl', $src, $deps, $ver, $media);
+				return;
+			case 'abj404solution-styles':
+				wp_enqueue_style('abj404solution-styles', $src, $deps, $ver, $media);
+				return;
+			case 'abj404solution-themes':
+				wp_enqueue_style('abj404solution-themes', $src, $deps, $ver, $media);
+				return;
+		}
+		throw new InvalidArgumentException('Unsupported stylesheet handle: ' . esc_html($handle));
 	}
-	
+
 	/** This forces the version number of a file to be the modified date of that
 	 * file. It gets the local file location by changing the URL, gets the modified
 	 * date, then returns that date as a string for the version number.
@@ -263,7 +401,7 @@ class ABJ_404_Solution_WPUtils {
 	static function scriptTranslationHandles(): array {
 		$dataFile = (defined('ABJ404_PATH') ? ABJ404_PATH : dirname(dirname(dirname(__DIR__))) . '/') .
 			'includes/data/script-translation-handles.php';
-		if (!is_file($dataFile)) {
+		if (!is_file($dataFile) || ABJ404_Solution_ReleaseBoundary::replaced()) {
 			return array();
 		}
 		$handles = include $dataFile;
@@ -288,7 +426,7 @@ class ABJ_404_Solution_WPUtils {
 	/** Register the filter that honours the plugin's own language override for JS strings.
 	 *
 	 * The "Plugin Language Override" setting is applied to PHP translations through the
-	 * plugin_locale filter (abj404_override_plugin_locale). WordPress builds the script
+	 * plugin_locale filter (LeanBootRegistrar::overridePluginLocale). WordPress builds the script
 	 * translation filename from determine_locale() instead, which does not see that
 	 * override, so without this the admin page would render in the chosen language while
 	 * the modal stayed in the site language. Rewriting the filename keeps both sides on
@@ -302,8 +440,8 @@ class ABJ_404_Solution_WPUtils {
 			return;
 		}
 		$added = true;
-		add_filter('load_script_translation_file',
-			array('ABJ_404_Solution_WPUtils', 'useOverriddenPluginLocaleForScriptTranslations'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addFilter('load_script_translation_file',
+			array('ABJ404_Solution_WPUtils', 'useOverriddenPluginLocaleForScriptTranslations'), 10, 3);
 	}
 
 	/** Point a script-translation lookup at the overridden plugin locale when one is set.
@@ -343,4 +481,8 @@ class ABJ_404_Solution_WPUtils {
 		return is_file($overridden) ? $overridden : $file;
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPUtils::class);
 }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -22,12 +27,12 @@ if (!defined('ABSPATH')) {
  * one instance per request via setCurrent(), consumers read current(), and
  * the test base class clears it centrally between tests.
  */
-class ABJ_404_Solution_MatchingTimeBudget {
+class ABJ404_Solution_MatchingTimeBudget {
 
     /** @var self|null The request-scoped armed budget, if any. */
     private static $current = null;
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
 
     /** @var float Wall-clock epoch at which the budget runs out. */
@@ -40,11 +45,11 @@ class ABJ_404_Solution_MatchingTimeBudget {
     private $exhausted = false;
 
     /**
-     * @param ABJ_404_Solution_Clock $clock Time source for remaining() checks.
+     * @param ABJ404_Solution_Clock $clock Time source for remaining() checks.
      * @param float $deadlineEpoch Wall-clock epoch at which the budget runs out.
      * @param int $totalBudgetSeconds Total budget in whole seconds.
      */
-    public function __construct(ABJ_404_Solution_Clock $clock, float $deadlineEpoch, int $totalBudgetSeconds) {
+    public function __construct(ABJ404_Solution_Clock $clock, float $deadlineEpoch, int $totalBudgetSeconds) {
         $this->clock = $clock;
         $this->deadlineEpoch = $deadlineEpoch;
         $this->totalBudgetSeconds = $totalBudgetSeconds;
@@ -94,8 +99,8 @@ class ABJ_404_Solution_MatchingTimeBudget {
         if ($start !== null) {
             return $start;
         }
-        $ctx = ABJ_404_Solution_ServiceLocator::optional('request_context');
-        $ctxTyped = $ctx instanceof ABJ_404_Solution_RequestContext ? $ctx : null;
+        $ctx = ABJ404_Solution_ServiceLocator::optional('request_context');
+        $ctxTyped = $ctx instanceof ABJ404_Solution_RequestContext ? $ctx : null;
         if ($ctxTyped === null) {
             return null;
         }
@@ -113,7 +118,7 @@ class ABJ_404_Solution_MatchingTimeBudget {
      * @return int Host limit in seconds; 0 means unlimited.
      */
     public static function parseHostLimit($raw): int {
-        return ABJ_404_Solution_ExactInteger::readOr($raw, 1, 0);
+        return ABJ404_Solution_ExactInteger::readOr($raw, 1, 0);
     }
 
     /**
@@ -124,7 +129,7 @@ class ABJ_404_Solution_MatchingTimeBudget {
      * @return self
      */
     public static function fromEnvironment(): self {
-        $clock = ABJ_404_Solution_ServiceLocator::clock();
+        $clock = ABJ404_Solution_ServiceLocator::clock();
         $anchor = self::resolveAnchor();
         $start = $anchor !== null ? $anchor : $clock->nowFloat();
         $hostLimit = self::parseHostLimit(ini_get('max_execution_time'));
@@ -209,4 +214,8 @@ class ABJ_404_Solution_MatchingTimeBudget {
     public function isExhausted(): bool {
         return $this->exhausted;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MatchingTimeBudget::class);
 }

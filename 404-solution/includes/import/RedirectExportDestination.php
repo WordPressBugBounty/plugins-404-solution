@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides where an exported redirect points.
  *
  * The Data layer reads redirect rows; turning a row into the destination an
  * exported file should name is a decision about how WordPress resolves a post,
  * category, tag or home destination, so it lives here in Core next to
- * ABJ_404_Solution_PermalinkResolver, whose per-type resolution it reuses.
+ * ABJ404_Solution_PermalinkResolver, whose per-type resolution it reuses.
  * An exported rule has to point where the live redirect points: a category or
  * tag redirect's final_dest is a term id, which is not a post id, so only the
  * resolver knows which page the number names.
@@ -23,10 +28,10 @@ if (!defined('ABSPATH')) {
  *     destination no longer resolves keeps the stored destination id.
  *
  * Does NOT read the database and does NOT write files. See
- * ABJ_404_Solution_RedirectExportReader (rows) and
- * ABJ_404_Solution_NativeRedirectCsvWriter (CSV file).
+ * ABJ404_Solution_RedirectExportReader (rows) and
+ * ABJ404_Solution_NativeRedirectCsvWriter (CSV file).
  */
-class ABJ_404_Solution_RedirectExportDestination {
+class ABJ404_Solution_RedirectExportDestination {
 
     /**
      * Where an exported server-format rule sends the visitor: the same place
@@ -37,7 +42,7 @@ class ABJ_404_Solution_RedirectExportDestination {
      * A 410 or 451 row names its own source (the rule answers the request
      * itself). An external row names its final_dest, a home row names the
      * site's home URL, and a post, category or tag row names the URL
-     * ABJ_404_Solution_PermalinkResolver::internalDestinationUrl() resolves.
+     * ABJ404_Solution_PermalinkResolver::internalDestinationUrl() resolves.
      *
      * @param array{source: string, code: int, type: int, final_dest: string, cached_url: string} $row
      *        A row from RedirectExportReader::getExportableRedirectRows().
@@ -45,7 +50,7 @@ class ABJ_404_Solution_RedirectExportDestination {
      */
     public static function forServerRule(array $row): ?string {
         $code = $row['code'];
-        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+        if (ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return $row['source'];
         }
 
@@ -55,7 +60,7 @@ class ABJ_404_Solution_RedirectExportDestination {
         } else if ($type === (int)ABJ404_TYPE_HOME) {
             $dest = function_exists('home_url') ? home_url('/') : '/';
         } else {
-            $dest = ABJ_404_Solution_PermalinkResolver::internalDestinationUrl(
+            $dest = ABJ404_Solution_PermalinkResolver::internalDestinationUrl(
                 $type,
                 $row['final_dest'],
                 $row['cached_url']
@@ -82,11 +87,11 @@ class ABJ_404_Solution_RedirectExportDestination {
      */
     public static function csvColumns(array $row): array {
         $toUrl = $row['to_url'] ?? null;
-        $typeId = ABJ_404_Solution_ExactInteger::read($row['type_id'] ?? null, 0);
+        $typeId = ABJ404_Solution_ExactInteger::read($row['type_id'] ?? null, 0);
         if ($typeId !== null) {
             $finalDest = $row['final_dest'] ?? '';
             $cachedUrl = $row['cached_url'] ?? '';
-            $resolved = ABJ_404_Solution_PermalinkResolver::internalDestinationUrl(
+            $resolved = ABJ404_Solution_PermalinkResolver::internalDestinationUrl(
                 $typeId,
                 is_scalar($finalDest) ? (string)$finalDest : '',
                 is_string($cachedUrl) ? $cachedUrl : ''
@@ -123,4 +128,8 @@ class ABJ_404_Solution_RedirectExportDestination {
     private static function csvField($value, string $default) {
         return is_scalar($value) ? $value : $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectExportDestination::class);
 }

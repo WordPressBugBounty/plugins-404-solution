@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseInfrastructureErrorTaxonomy.php';
 require_once __DIR__ . '/../core/DatabaseDriverCall.php';
 require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
@@ -36,51 +41,51 @@ require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
  * delegates here for back-compat with DatabaseErrorClassifier's missing-table
  * repair path, which needs to re-run the original query with the same wpdb
  * output type.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_DatabaseQueryExecutor {
+class ABJ404_Solution_DatabaseQueryExecutor {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseWpdbResultHarvester */
+    /** @var ABJ404_Solution_DatabaseWpdbResultHarvester */
     private $resultHarvester;
 
-    /** @var ABJ_404_Solution_DatabaseQueryDiagnostics */
+    /** @var ABJ404_Solution_DatabaseQueryDiagnostics */
     private $queryDiagnostics;
 
-    /** @var ABJ_404_Solution_DatabaseQueryRecoveryPolicy */
+    /** @var ABJ404_Solution_DatabaseQueryRecoveryPolicy */
     private $queryRecoveryPolicy;
 
-    /** @var ABJ_404_Solution_DatabaseMetadataLockWaitGuard */
+    /** @var ABJ404_Solution_DatabaseMetadataLockWaitGuard */
     private $metadataLockWaitGuard;
 
     /** @var 'OBJECT'|'ARRAY_A' Current wpdb result type for queryAndGetResults (ARRAY_A or OBJECT). */
     private $currentResultType = ARRAY_A;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseWpdbResultHarvester $resultHarvester
-     * @param ABJ_404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryPolicy $queryRecoveryPolicy
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseWpdbResultHarvester $resultHarvester
+     * @param ABJ404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
+     * @param ABJ404_Solution_DatabaseQueryRecoveryPolicy $queryRecoveryPolicy
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseCore $core,
         $logger,
-        ABJ_404_Solution_DatabaseWpdbResultHarvester $resultHarvester,
-        ABJ_404_Solution_DatabaseQueryDiagnostics $queryDiagnostics,
-        ABJ_404_Solution_DatabaseQueryRecoveryPolicy $queryRecoveryPolicy
+        ABJ404_Solution_DatabaseWpdbResultHarvester $resultHarvester,
+        ABJ404_Solution_DatabaseQueryDiagnostics $queryDiagnostics,
+        ABJ404_Solution_DatabaseQueryRecoveryPolicy $queryRecoveryPolicy
     ) {
         $this->core = $core;
         $this->logger = $logger;
         $this->resultHarvester = $resultHarvester;
         $this->queryDiagnostics = $queryDiagnostics;
         $this->queryRecoveryPolicy = $queryRecoveryPolicy;
-        $this->metadataLockWaitGuard = new ABJ_404_Solution_DatabaseMetadataLockWaitGuard($logger);
+        $this->metadataLockWaitGuard = new ABJ404_Solution_DatabaseMetadataLockWaitGuard($logger);
         $this->currentResultType = ARRAY_A;
     }
 
@@ -111,7 +116,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
      * @phpstan-param QueryOptions $options
      * @return array<string, mixed>
      */
-    public function queryAndGetResults($query, $options = array()): array {
+    public function queryAndGetResults($query, $options = array(), bool $skipMutationReplay = false): array {
         global $wpdb;
 
         $preflight = $this->queryDiagnostics->beginQueryPreflight(
@@ -157,7 +162,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             $queryParameters = is_array($options['query_params']) ? $options['query_params'] : array();
 
             $query = $preflight->trace(
-                ABJ_404_Solution_DatabaseQueryPreflightTracer::PARAMETER_PREPARATION,
+                ABJ404_Solution_DatabaseQueryPreflightTracer::PARAMETER_PREPARATION,
                 function () use ($query, $queryParameters): string {
                     $replacedQuery = $this->core->doTableNameReplacements($query);
                     return $this->prepareQueryParameters($replacedQuery, $queryParameters);
@@ -166,12 +171,12 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             );
 
             $timeout = $options['timeout'] ?? null;
-            if ($timeout !== null && !$timeout instanceof ABJ_404_Solution_StatementTimeout) {
+            if ($timeout !== null && !$timeout instanceof ABJ404_Solution_StatementTimeout) {
                 throw new InvalidArgumentException('The SQL timeout option requires a StatementTimeout.');
             }
-            $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ_404_Solution_StatementTimeout::DEFAULT_SECONDS;
+            $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ404_Solution_StatementTimeout::DEFAULT_SECONDS;
             $query = $preflight->trace(
-                ABJ_404_Solution_DatabaseQueryPreflightTracer::TIMEOUT_POLICY,
+                ABJ404_Solution_DatabaseQueryPreflightTracer::TIMEOUT_POLICY,
                 function () use ($query, $timeout, $preflight): string {
                     $timedQuery = $this->core->queryTimeoutManager()->applyQueryTimeout(
                         $query,
@@ -184,20 +189,20 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
                 array(
                     'fields' => array('timeout_s' => $timeoutSeconds),
                     'result_fields' => static fn(string $timedQuery): array => array(
-                        'timeout_mode' => ABJ_404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($timedQuery)
+                        'timeout_mode' => ABJ404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($timedQuery)
                             ? 'wrapped' : 'unwrapped',
                     ),
                 )
             );
 
             $preflight->trace(
-                ABJ_404_Solution_DatabaseQueryPreflightTracer::DIAGNOSTIC_LATENCY,
+                ABJ404_Solution_DatabaseQueryPreflightTracer::DIAGNOSTIC_LATENCY,
                 function (): void {
                     $this->queryDiagnostics->applyDiagnosticLatencyIfConfigured();
                 }
             );
             $producesRows = $preflight->trace(
-                ABJ_404_Solution_DatabaseQueryPreflightTracer::RESULT_SHAPE_DETECTION,
+                ABJ404_Solution_DatabaseQueryPreflightTracer::RESULT_SHAPE_DETECTION,
                 fn(): bool => $this->core->queryTimeoutManager()->queryProducesResultRows($query),
                 array(
                     'result_fields' => static fn(bool $rows): array => array(
@@ -220,11 +225,11 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             $timeoutSeconds,
             $preflight->preflightId()
         );
-        $recoveryTracer = ABJ_404_Solution_DatabaseQueryRecoveryTracer::begin(
+        $recoveryTracer = ABJ404_Solution_DatabaseQueryRecoveryTracer::begin(
             $queryIdentity
         );
 
-        $timer = new ABJ_404_Solution_Timer();
+        $timer = new ABJ404_Solution_Timer();
 
         // wpdb::print_error() calls error_log() after recording the driver's
         // last_error. The scope keeps the core printer quiet for this whole
@@ -232,14 +237,18 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
         // unavailable or the caller asked for no error logging, so the plugin
         // harvests and reports the SQL error itself. The finally block hands the
         // connection back with the flag it had even when recovery throws.
-        $printerScope = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, !$options['log_errors']);
+        $printerScope = ABJ404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, !$options['log_errors']);
         $result = array();
         try {
             try {
-                $result = ABJ_404_Solution_DatabaseQueryFilterTracer::trace(
-                    $queryIdentity,
-                    fn(): array => $this->executeWpdbQuery($query, $resultType, $producesRows)
-                );
+                if ($queryIdentity === null) {
+                    $result = $this->executeWpdbQuery($query, $resultType, $producesRows, $skipMutationReplay);
+                } else {
+                    $result = ABJ404_Solution_DatabaseQueryFilterTracer::trace(
+                        $queryIdentity,
+                        fn(): array => $this->executeWpdbQuery($query, $resultType, $producesRows, $skipMutationReplay)
+                    );
+                }
             } catch (Throwable $e) {
                 $this->queryDiagnostics->finishFailureQuery($failureIdentity, array(), true);
                 $recoveryTracer->recordFirstDriverReturn('failed', $e);
@@ -259,7 +268,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             $lastErrorForObservedLog = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
             $retryDecision = $this->queryRecoveryPolicy->classifyRetry($lastErrorForObservedLog);
             if ($lastErrorForObservedLog === ''
-                || $retryDecision['strategy'] === ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_NONE) {
+                || $retryDecision['strategy'] === ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_NONE) {
                 $this->core->sqlErrorReporter()->logObservedSqlError($query, $result, $options, $producesRows);
             }
 
@@ -268,15 +277,11 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             }
 
             $queryForBudget = $query;
-            $producesRows = $this->queryRecoveryPolicy->recoverQueryResult(
-                $query,
-                $result,
-                $options,
-                $resultType,
-                $producesRows,
-                $timeoutSeconds,
-                $recoveryTracer
-            );
+            if (!$skipMutationReplay) {
+                $producesRows = $this->queryRecoveryPolicy->recoverQueryResult(
+                    $query, $result, $options, $resultType, $producesRows, $timeoutSeconds, $recoveryTracer
+                );
+            }
 
             $result['elapsed_time'] = $timer->stop();
             $this->queryDiagnostics->finishFailureQuery($failureIdentity, $result);
@@ -284,7 +289,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
             $this->queryDiagnostics->recordQueryTimelineEnd($elapsedMs);
             $this->queryDiagnostics->recordQueryBudgetIfEnabled($queryForBudget, $elapsedMs, $timeoutSeconds);
         } finally {
-            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printerScope);
+            ABJ404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printerScope);
         }
 
         $this->core->sqlErrorReporter()->handleFinalSqlErrorReporting(
@@ -298,6 +303,14 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
         $recoveryTracer->completeRecovery();
 
         return $result;
+    }
+
+    /** Preserve the first mutation receipt, including an uncertain outcome.
+     * @param array<int, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function queryMutationOnce(string $query, array $params): array {
+        return $this->queryAndGetResults($query, array('query_params' => $params), true);
     }
 
     /**
@@ -328,17 +341,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
      * @return array<int|string, string>
      */
     private function normalizeIgnoreErrorStrings($ignoreErrors): array {
-        if (!is_array($ignoreErrors)) {
-            return array();
-        }
-
-        $ignoreErrorStrings = array();
-        foreach ($ignoreErrors as $key => $value) {
-            if (is_string($value)) {
-                $ignoreErrorStrings[$key] = $value;
-            }
-        }
-        return $ignoreErrorStrings;
+        return is_array($ignoreErrors) ? array_filter($ignoreErrors, 'is_string') : array();
     }
 
     /**
@@ -416,7 +419,7 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
      * @param bool $producesRows
      * @return array<string, mixed>
      */
-    public function executeWpdbQuery(string $query, string $resultType, bool $producesRows): array {
+    public function executeWpdbQuery(string $query, string $resultType, bool $producesRows, bool $captureConnection = false): array {
         global $wpdb;
         if ($this->queryCanWaitForMetadataLock($query)) {
             $operationResult = array();
@@ -424,9 +427,9 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
                 'description' => 'executing a schema or metadata statement through the database query pipeline',
                 'operation' => function () use ($wpdb, $query, $resultType, $producesRows, &$operationResult) {
                     if ($producesRows) {
-                        $driverResult = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $query, $resultType);
+                        $driverResult = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $query, $resultType);
                     } else {
-                        $driverResult = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $query);
+                        $driverResult = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $query);
                     }
                     $operationResult = array(
                         'rows' => $producesRows ? $driverResult : array(),
@@ -454,11 +457,14 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
                 'query_rows_affected' => null,
             );
         } else if ($producesRows) {
-            $driverResult = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $query, $resultType);
+            $driverResult = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $query, $resultType);
             $result = array('rows' => $driverResult);
         } else {
-            $driverResult = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $query);
+            $driverResult = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $query);
             $result = array('rows' => array());
+        }
+        if ($captureConnection) {
+            $result['query_connection'] = $wpdb->dbh ?? $wpdb->pdo ?? null;
         }
         // Snapshot wpdb synchronously before any diagnostic write, hook
         // restoration, or logger can issue a nested query and overwrite its
@@ -486,4 +492,8 @@ class ABJ_404_Solution_DatabaseQueryExecutor {
         ), true);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryExecutor::class);
 }

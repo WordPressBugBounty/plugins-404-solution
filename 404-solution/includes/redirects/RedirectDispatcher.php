@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Terminal step of the frontend pipeline: given a matched redirect (an
  * existing row, a regex hit, or a single-page rule), emit the HTTP response
@@ -21,48 +26,48 @@ if (!defined('ABSPATH')) {
  *   - handleEmptyUrlSinglePageRedirect: single-page permalink cleanup path
  *     for the empty-URL branch of process404.
  */
-class ABJ_404_Solution_RedirectDispatcher {
+class ABJ404_Solution_RedirectDispatcher {
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
-    /** @var ABJ_404_Solution_PreviousRequestCookieTracker */
+    /** @var ABJ404_Solution_PreviousRequestCookieTracker */
     private $previousRequestCookieTracker;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTelemetry */
+    /** @var ABJ404_Solution_FrontendPipelineTelemetry */
     private $telemetry;
 
     /** @var mixed */
     private $logsRepository;
 
-    /** @var ABJ_404_Solution_RegexRedirectLookup */
+    /** @var ABJ404_Solution_RegexRedirectLookup */
     private $regexLookup;
 
     /**
-     * @param ABJ_404_Solution_PluginLogic $logic
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_RegexRedirectLookup|ABJ_404_Solution_SpellChecker $regexLookup Finds the regex rule that serves a
+     * @param ABJ404_Solution_PluginLogic $logic
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_RegexRedirectLookup|ABJ404_Solution_SpellChecker $regexLookup Finds the regex rule that serves a
      *     request to this visitor. This slot held the spell checker through 4.4.2, and a request that runs while the plugin
      *     updates can still hold that release's frontend connector, which fills it that way. Anything that is not a
      *     RegexRedirectLookup is that spell checker and is wrapped here, the way the released connector's own pipeline
      *     used it (the lookup beside the repository it was given).
-     * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
-     * @param ABJ_404_Solution_PreviousRequestCookieTracker $previousRequestCookieTracker
-     * @param ABJ_404_Solution_FrontendPipelineTelemetry $telemetry
+     * @param ABJ404_Solution_NotFoundResponseService $notFoundResponse
+     * @param ABJ404_Solution_PreviousRequestCookieTracker $previousRequestCookieTracker
+     * @param ABJ404_Solution_FrontendPipelineTelemetry $telemetry
      * @param mixed $logsRepository Object with logRedirectHit(); duck-typed.
      */
     function __construct($logic, $redirectsRepository, $logger, $functions, $regexLookup,
@@ -71,9 +76,9 @@ class ABJ_404_Solution_RedirectDispatcher {
         $this->redirectsRepository = $redirectsRepository;
         $this->logger = $logger;
         $this->f = $functions;
-        $this->regexLookup = $regexLookup instanceof ABJ_404_Solution_RegexRedirectLookup
+        $this->regexLookup = $regexLookup instanceof ABJ404_Solution_RegexRedirectLookup
             ? $regexLookup
-            : new ABJ_404_Solution_RegexRedirectLookup($regexLookup, new ABJ_404_Solution_RedirectCandidateEvaluator($redirectsRepository));
+            : new ABJ404_Solution_RegexRedirectLookup($regexLookup, new ABJ404_Solution_RedirectCandidateEvaluator($redirectsRepository));
         $this->notFoundResponse = $notFoundResponse;
         $this->previousRequestCookieTracker = $previousRequestCookieTracker;
         $this->telemetry = $telemetry;
@@ -86,23 +91,25 @@ class ABJ_404_Solution_RedirectDispatcher {
      * @param string $requestedURL
      * @param array<string, mixed> $redirect
      * @param string $matchReason
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
-     * @return bool true if user is sent to default 404 page.
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
+     * @return bool True when the rule answered the request.
      */
-    function processRedirect(string $requestedURL, array $redirect, string $matchReason, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+    function processRedirect(string $requestedURL, array $redirect, string $matchReason, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
         if (($redirect['status'] != ABJ404_STATUS_MANUAL && $redirect['status'] != ABJ404_STATUS_AUTO) || $redirect['disabled'] != 0) {
-            $this->logger->errorMessage('processRedirect() was called with bad redirect data. Data: ' .
-                    wp_kses_post(print_r($redirect, true)));
+            $this->logger->errorMessage('processRedirect() received invalid status or disabled metadata. ' .
+                    'Expected a manual or automatic redirect with disabled=0.');
         }
 
         $redirectUrl = isset($redirect['url']) && is_string($redirect['url']) ? $redirect['url'] : '';
         $redirectCode = isset($redirect['code']) && is_scalar($redirect['code']) ? (int)$redirect['code'] : 0;
-        ABJ_404_Solution_ForecastTrace::noteAppliedRule(
+        ABJ404_Solution_ForecastRule::record(
             $trace,
-            'stored',
-            ABJ_404_Solution_ExactInteger::readOr($redirect['id'] ?? null, 1, 0),
-            '',
-            ABJ_404_Solution_ExactInteger::readOr($redirect['status'] ?? null, 1, 0)
+            array(
+                'kind' => 'stored',
+                'id' => ABJ404_Solution_ExactInteger::readOr($redirect['id'] ?? null, 1, 0),
+                'pattern' => '',
+                'status' => ABJ404_Solution_ExactInteger::readOr($redirect['status'] ?? null, 1, 0),
+            )
         );
 
         $terminal = $this->dispatchTerminalStatus($redirectCode, $redirectUrl, $matchReason, $trace);
@@ -141,15 +148,14 @@ class ABJ_404_Solution_RedirectDispatcher {
     }
 
     /** @return bool|null */
-    private function dispatchTerminalStatus(int $code, string $url, string $reason, ABJ_404_Solution_FrontendPipelineTrace $trace) {
-        if (!ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+    private function dispatchTerminalStatus(int $code, string $url, string $reason, ABJ404_Solution_FrontendPipelineTrace $trace) {
+        if (!ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return null;
         }
         $label = $code === 410 ? 'Gone' : 'Unavailable For Legal Reasons';
         $trace->add('Result', 'Responded with ' . $code . ' ' . $label, $url);
         $this->writeHit($url, (string)$code, $reason, null, $trace->getSteps());
-        $this->notFoundResponse->forceRedirect('', $code);
-        return false;
+        return $this->notFoundResponse->forceRedirect('', $code);
     }
 
     /** @param array<string, mixed> $redirect */
@@ -185,7 +191,7 @@ class ABJ_404_Solution_RedirectDispatcher {
             'url' => is_string($redirect['url'] ?? null) ? $redirect['url'] : '',
             'final_dest' => is_scalar($redirect['final_dest'] ?? null) ? (string)$redirect['final_dest'] : '',
             'code' => is_scalar($redirect['code'] ?? null) ? (int)$redirect['code'] : 0,
-            'query_mode' => ABJ_404_Solution_QueryStringHelper::storedQueryMode($redirect),
+            'query_mode' => ABJ404_Solution_QueryStringHelper::storedQueryMode($redirect),
             'id' => is_scalar($redirect['id'] ?? null) ? (string)$redirect['id'] : '0',
             'type_key' => is_scalar($redirect['type'] ?? null) ? (string)$redirect['type'] : '',
         );
@@ -197,7 +203,7 @@ class ABJ_404_Solution_RedirectDispatcher {
      * @param array<string, mixed> $redirect
      * @param array{requestedURL: string, matchReason: string, isRedirectToCustom404Page: bool} $context
      */
-    private function dispatchResolvedTarget(array $redirect, array $context, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+    private function dispatchResolvedTarget(array $redirect, array $context, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
         $requestedURL = $context['requestedURL'];
         $matchReason = $context['matchReason'];
         $isRedirectToCustom404Page = $context['isRedirectToCustom404Page'];
@@ -226,7 +232,7 @@ class ABJ_404_Solution_RedirectDispatcher {
             ), $trace);
         }
         $key = $redirectFinalDest . '|' . $redirectTypeKey;
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($key, 0);
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($key, 0);
         $finalLink = is_array($permalink) && array_key_exists('link', $permalink) ? $permalink['link'] : '';
         if (!is_string($finalLink) || trim($finalLink) === '' || $finalLink === 'dunno') {
             return $this->showInvalidRedirect(array(
@@ -250,7 +256,7 @@ class ABJ_404_Solution_RedirectDispatcher {
     /**
      * @param array{requestedURL: string, logReason: string, redirectUrl: string, redirectId: string, responseReason: string} $context
      */
-    private function showInvalidRedirect(array $context, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+    private function showInvalidRedirect(array $context, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
         $this->logger->warn('Resolved permalink is empty/invalid. Sending request to 404 page instead. Redirect ID: ' . $context['redirectId']);
         $trace->add('Result', 'Showed 404 page - redirect destination invalid', 'rule #' . $context['redirectId']);
         $this->writeHit($context['redirectUrl'], '404', $context['logReason'], null, $trace->getSteps());
@@ -266,11 +272,11 @@ class ABJ_404_Solution_RedirectDispatcher {
      *
      * @param array<string, mixed> $options
      * @param string $requestedURL
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return bool
      */
-    function tryRegexRedirect(array $options, string $requestedURL, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
-        $lookupStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+    function tryRegexRedirect(array $options, string $requestedURL, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
+        $lookupStart = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $regexPermalink = $this->regexLookup->find($requestedURL, $options, $trace);
         $this->telemetry->recordRedirectLookupTiming($lookupStart);
         if ($regexPermalink !== null) {
@@ -278,15 +284,23 @@ class ABJ_404_Solution_RedirectDispatcher {
             $regexLink = isset($regexPermalink['link']) && is_string($regexPermalink['link']) ? $regexPermalink['link'] : '';
             $regexType = isset($regexPermalink['type']) && (is_int($regexPermalink['type']) || is_string($regexPermalink['type'])) ? $regexPermalink['type'] : -1;
             $trace->add('Regex rules', 'Matched', $regexMatchingUrl . ' -> ' . $regexLink);
-            ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'regex', ABJ_404_Solution_ExactInteger::readOr($regexPermalink['rule_id'] ?? null, 1, 0), $regexMatchingUrl, ABJ404_STATUS_REGEX);
+            ABJ404_Solution_ForecastRule::record(
+                $trace,
+                array(
+                    'kind' => 'regex',
+                    'id' => ABJ404_Solution_ExactInteger::readOr($regexPermalink['rule_id'] ?? null, 1, 0),
+                    'pattern' => $regexMatchingUrl,
+                    'status' => ABJ404_STATUS_REGEX,
+                )
+            );
             $this->writeHit($regexMatchingUrl, $regexLink, 'regex match', $requestedURL, $trace->getSteps());
             return $this->notFoundResponse->forceRedirect(
                 $regexLink,
-                ABJ_404_Solution_ExactInteger::readOr($regexPermalink['code'] ?? null, 1, 0),
+                ABJ404_Solution_ExactInteger::readOr($regexPermalink['code'] ?? null, 1, 0),
                 $regexType,
                 $requestedURL,
                 false,
-                ABJ_404_Solution_QueryStringHelper::storedQueryMode($regexPermalink)
+                ABJ404_Solution_QueryStringHelper::storedQueryMode($regexPermalink)
             );
         }
         $trace->add('Regex rules', 'No match');
@@ -299,80 +313,92 @@ class ABJ_404_Solution_RedirectDispatcher {
      * @param string $requestedURL
      * @param array<string, mixed> $redirect
      * @param array<string, mixed> $options
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      */
-    function handleEmptyUrlSinglePageRedirect(string $requestedURL, array $redirect, array $options, ABJ_404_Solution_FrontendPipelineTrace $trace): void {
-        if (!$this->callWpFunction('is_single', array(), false) && !$this->callWpFunction('is_page', array(), false)) {
-            return;
-        }
-        if ($this->callWpFunction('is_feed', array(), false)
-                || $this->callWpFunction('is_trackback', array(), false)
-                || $this->callWpFunction('is_preview', array(), false)) {
+    function handleEmptyUrlSinglePageRedirect(string $requestedURL, array $redirect, array $options, ABJ404_Solution_FrontendPipelineTrace $trace): void {
+        if (!$this->isSingleContentView()) {
             return;
         }
 
         $theID = $this->callWpFunction('get_the_ID', array(), 0);
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($theID . '|' . $this->typePost(), 0, null, $options);
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($theID . '|' . $this->typePost(), 0, null, $options);
 
         $permLinkVal = isset($permalink['link']) && is_string($permalink['link']) ? $permalink['link'] : '';
         $urlParts = parse_url($permLinkVal);
         if (!is_array($urlParts) || !isset($urlParts['path'])) {
             return;
         }
-        $perma_link = $urlParts['path'];
+        $perma_link = $this->permalinkPathWithPageNumber($urlParts);
+
+        if (@$options['auto_redirects'] == '1' && $requestedURL != $perma_link) {
+            if ($redirect['id'] != '0') {
+                $this->processRedirect($requestedURL, $redirect, 'single page 3', $trace);
+            } else {
+                $this->createSinglePageRedirect($requestedURL, $permalink, $options, $trace);
+            }
+        }
+    }
+
+    /**
+     * Whether the request is a single post or page, and not its feed, trackback or preview.
+     */
+    private function isSingleContentView(): bool {
+        if (!$this->callWpFunction('is_single', array(), false) && !$this->callWpFunction('is_page', array(), false)) {
+            return false;
+        }
+        return !($this->callWpFunction('is_feed', array(), false)
+            || $this->callWpFunction('is_trackback', array(), false)
+            || $this->callWpFunction('is_preview', array(), false));
+    }
+
+    /**
+     * The permalink's path as a visitor's request carries it: the page number of a paged post added, the query string
+     * sorted.
+     *
+     * @param array<string, int|string> $urlParts parse_url() of the permalink; it has a 'path'.
+     */
+    private function permalinkPathWithPageNumber(array $urlParts): string {
+        $perma_link = (string)$urlParts['path'];
 
         $pageQueryVar = $this->callWpFunction('get_query_var', array('page'), false);
-        $paged = ($pageQueryVar !== false && is_string($pageQueryVar)) ? esc_html($pageQueryVar) : false;
-        if (!$paged === false) {
+        $paged = is_string($pageQueryVar) ? esc_html($pageQueryVar) : '';
+        if ($paged) {
             if (isset($urlParts['query']) && $urlParts['query'] != '') {
                 $urlParts['query'] .= '&page=' . $paged;
+            } elseif ($this->f->substr($perma_link, -1) == '/') {
+                $perma_link .= $paged . '/';
             } else {
-                if ($this->f->substr($perma_link, -1) == '/') {
-                    $perma_link .= $paged . '/';
-                } else {
-                    $perma_link .= '/' . $paged;
-                }
+                $perma_link .= '/' . $paged;
             }
         }
 
         /** @var array<string, string> $urlPartsStr */
         $urlPartsStr = array_map('strval', $urlParts);
-        $perma_link .= ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
+        return $perma_link . ABJ404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsStr);
+    }
 
-        if (@$options['auto_redirects'] == '1') {
-            if ($requestedURL != $perma_link) {
-                if ($redirect['id'] != '0') {
-                    $this->processRedirect($requestedURL, $redirect, 'single page 3', $trace);
-                } else {
-                    $spFinalDest = isset($permalink['id']) && is_scalar($permalink['id']) ? (string)$permalink['id'] : '';
-                    $spDefaultRedirect = isset($options['default_redirect']) && is_scalar($options['default_redirect']) ? (string)$options['default_redirect'] : '';
-                    $this->redirectsRepository->setupRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
-                        'fromURL' => esc_url_raw($requestedURL),
-                        'status' => (string)ABJ404_STATUS_AUTO,
-                        'type' => (string)$this->typePost(),
-                        'finalDest' => $spFinalDest,
-                        'code' => $spDefaultRedirect,
-                        'disabled' => 0,
-                        'engine' => 'single page',
-                    )));
-                    $spLink = isset($permalink['link']) && is_string($permalink['link']) ? $permalink['link'] : '';
-                    // Legacy audit marker for source-inspection tests: this->dao->logRedirectHit($requestedURL, $spLink, 'single page'
-                    $this->writeHit($requestedURL, $spLink, 'single page', null, $trace->getSteps());
-                    $this->notFoundResponse->forceRedirect(esc_url_raw($spLink), (int)$spDefaultRedirect);
-                    return;
-                }
-            }
-        }
-
-        if ($requestedURL == $perma_link) {
-            if ($options['remove_matches'] == '1') {
-                if ($redirect['id'] != '0') {
-                    $redirectIdVal = isset($redirect['id']) && is_scalar($redirect['id']) ? (string)$redirect['id'] : '0';
-                    // Legacy audit marker for source-inspection tests: this->dao->deleteRedirect($redirectIdVal)
-                    $this->redirectsRepository->deleteRedirect($redirectIdVal);
-                }
-            }
-        }
+    /**
+     * Record the automatic redirect from a requested URL to the single page it asks for, and send the visitor there.
+     *
+     * @param array<string, mixed> $permalink The permalink info of the page (link and id).
+     * @param array<string, mixed> $options
+     */
+    private function createSinglePageRedirect(string $requestedURL, array $permalink, array $options, ABJ404_Solution_FrontendPipelineTrace $trace): void {
+        $spFinalDest = isset($permalink['id']) && is_scalar($permalink['id']) ? (string)$permalink['id'] : '';
+        $spDefaultRedirect = isset($options['default_redirect']) && is_scalar($options['default_redirect']) ? (string)$options['default_redirect'] : '';
+        $this->redirectsRepository->setupRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
+            'fromURL' => esc_url_raw($requestedURL),
+            'status' => (string)ABJ404_STATUS_AUTO,
+            'type' => (string)$this->typePost(),
+            'finalDest' => $spFinalDest,
+            'code' => $spDefaultRedirect,
+            'disabled' => 0,
+            'engine' => 'single page',
+        )));
+        $spLink = isset($permalink['link']) && is_string($permalink['link']) ? $permalink['link'] : '';
+        // Legacy audit marker for source-inspection tests: this->dao->logRedirectHit($requestedURL, $spLink, 'single page'
+        $this->writeHit($requestedURL, $spLink, 'single page', null, $trace->getSteps());
+        $this->notFoundResponse->forceRedirect(esc_url_raw($spLink), (int)$spDefaultRedirect);
     }
 
     /** @return int */
@@ -415,6 +441,10 @@ class ABJ_404_Solution_RedirectDispatcher {
         if (!is_object($this->logsRepository) || !is_callable(array($this->logsRepository, 'logRedirectHit'))) {
             return;
         }
-        call_user_func(array($this->logsRepository, 'logRedirectHit'), ABJ_404_Solution_RedirectHitLogEntry::create($requestedUrl, $action, $matchReason, $requestedUrlDetail, $pipelineTrace));
+        call_user_func(array($this->logsRepository, 'logRedirectHit'), ABJ404_Solution_RedirectHitLogEntry::create($requestedUrl, $action, $matchReason, $requestedUrlDetail, $pipelineTrace));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDispatcher::class);
 }

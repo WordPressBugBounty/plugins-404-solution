@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Where this request's diagnostic journals live.
  *
@@ -47,7 +52,7 @@ if (!defined('ABSPATH')) {
  * A caller that passes a request-specific context is never cached at all,
  * because the answer is then a function of data this class does not own.
  */
-final class ABJ_404_Solution_DiagnosticDirectoryResolver {
+final class ABJ404_Solution_DiagnosticDirectoryResolver {
 
     /**
      * Points by which every plugin has had its chance to register a directory
@@ -148,4 +153,8 @@ final class ABJ_404_Solution_DiagnosticDirectoryResolver {
         return is_scalar($blogId) ? (string)$blogId : '';
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticDirectoryResolver::class);
 }

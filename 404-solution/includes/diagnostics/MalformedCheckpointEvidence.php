@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Selects bounded malformed fixed-sink lines for support evidence.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * reached, so a small newest-first reserve keeps them without letting one
  * unbounded line consume the support payload.
  */
-final class ABJ_404_Solution_MalformedCheckpointEvidence {
+final class ABJ404_Solution_MalformedCheckpointEvidence {
 
     /** Keep the newest bounded corruption samples outside ordinary ranking. */
     private const MAX_RESERVED_LINES = 4;
@@ -45,4 +50,8 @@ final class ABJ_404_Solution_MalformedCheckpointEvidence {
         }
         return $selected;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MalformedCheckpointEvidence::class);
 }

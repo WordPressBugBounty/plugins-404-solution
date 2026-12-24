@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * Index verification and repair for ABJ_404_Solution_DatabaseUpgradesEtc: for
+ * Index verification and repair for ABJ404_Solution_DatabaseUpgradesEtc: for
  * every create*Table.sql, bring the live table's indexes into agreement with
  * the shipped definition -- adding what is missing, and rebuilding what exists
  * under the right name with the wrong definition.
  *
  * What is missing or drifted, and in what order to repair it, is decided
- * read-only by {@see ABJ_404_Solution_IndexRepairPlanner}; the DDL is issued
- * by {@see ABJ_404_Solution_TableIndexWriter}. This class owns what neither
+ * read-only by {@see ABJ404_Solution_IndexRepairPlanner}; the DDL is issued
+ * by {@see ABJ404_Solution_TableIndexWriter}. This class owns what neither
  * does: the data an index needs before it can be built, the cooldown and the
  * once-a-month rebuild marker, and the order of the steps.
  *
  * Extracted from DatabaseUpgradesEtc.php in 4.1.12. The eager targeted
  * column-add helpers it also carried for a while now live with the components
  * that own those columns' backfills: canonical_url on
- * {@see ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill}, the Step 3a
- * denorm columns on {@see ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill}.
+ * {@see ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill}, the Step 3a
+ * denorm columns on {@see ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill}.
  */
-class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeIndexes extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** Transient name prefix for the per-index rebuild-attempt marker. */
     private const REBUILD_GUARD_PREFIX = 'abj404_index_rebuilt_';
@@ -62,13 +67,13 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
             }
             foreach ($plan['missing'] as $indexName) {
                 $spec = $plan['goal'][$indexName] ?? null;
-                if (!empty($spec) && ABJ_404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $plan['columns']) === array()) {
+                if (!empty($spec) && ABJ404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $plan['columns']) === array()) {
                     return true;
                 }
             }
             foreach ($plan['drifted'] as $indexName) {
                 $spec = $plan['goal'][$indexName] ?? null;
-                if (!empty($spec) && ABJ_404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $plan['columns']) === array()
+                if (!empty($spec) && ABJ404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $plan['columns']) === array()
                         && !$this->rebuildIsBlocked($tableName, $spec)) {
                     return true;
                 }
@@ -157,7 +162,7 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	                    "until the database write cooldown ends.");
 	                continue;
 	            }
-	            $goalSignature = ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
+	            $goalSignature = ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
 	            if ($goalSignature === null) {
 	                // verifyIndexes() already refuses an unreadable goal, so this is
 	                // the belt to that braces: a rebuild whose target definition
@@ -166,16 +171,14 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	                continue;
 	            }
 	            $guardName = $this->rebuildGuardName($tableName, $spec, $goalSignature);
-	            if (function_exists('get_transient') && get_transient($guardName) !== false) {
+	            if (ABJ404_Solution_ExpiringKeyStore::get($guardName) !== null) {
 	                continue;
 	            }
-	            if (function_exists('set_transient')) {
-	                set_transient($guardName, 1, self::REBUILD_GUARD_SECONDS);
-	            }
+	            ABJ404_Solution_ExpiringKeyStore::set($guardName, 1, self::REBUILD_GUARD_SECONDS);
 
 	            $this->logger->infoMessage($this->getUpgradeRuntimeId() . ": On {$tableName} I'm rebuilding " .
 	                "{$spec['name']}: the table has (" .
-	                ABJ_404_Solution_TableIndexDefinitions::describeColumns($liveDefinitions[strtolower($spec['name'])]) .
+	                ABJ404_Solution_TableIndexDefinitions::describeColumns($liveDefinitions[strtolower($spec['name'])]) .
 	                ") but the schema defines " . trim((string)$spec['columns']) . ".");
 
 	            $this->prepareDataForUniqueIndex($tableName, $spec);
@@ -195,14 +198,12 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	        if (empty($driftedPending)) {
 	            return;
 	        }
-	        $after = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
+	        $after = (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($tableName);
 	        foreach ($driftedPending as $spec) {
 	            $rebuilt = is_array($after) ? ($after[strtolower((string)$spec['name'])] ?? null) : null;
 	            if (is_array($rebuilt)
-	                    && ABJ_404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($rebuilt) === $signatures[$spec['name']]) {
-	                if (function_exists('delete_transient')) {
-	                    delete_transient($guards[$spec['name']]);
-	                }
+	                    && ABJ404_Solution_IndexDefinitionComparator::signatureOfLiveDefinition($rebuilt) === $signatures[$spec['name']]) {
+	                ABJ404_Solution_ExpiringKeyStore::delete($guards[$spec['name']]);
 	                continue;
 	            }
 	            $this->logger->warn("After rebuilding {$spec['name']} on {$tableName} the server still describes it " .
@@ -222,7 +223,7 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	     * @return bool
 	     */
     private function indexColumnsAllExist($tableName, array $spec, array $existingColumns): bool {
-        $missingCols = ABJ_404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $existingColumns);
+        $missingCols = ABJ404_Solution_IndexDefinitionComparator::missingIndexColumns($spec, $existingColumns);
         if (empty($missingCols)) {
             return true;
         }
@@ -253,12 +254,11 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
         if ($this->dbCore->noticeState()->shouldSkipNonEssentialDbWrites()) {
             return true;
         }
-        $goalSignature = ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
+        $goalSignature = ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec);
         if ($goalSignature === null) {
             return true;
         }
-        return function_exists('get_transient')
-            && get_transient($this->rebuildGuardName($tableName, $spec, $goalSignature)) !== false;
+        return ABJ404_Solution_ExpiringKeyStore::get($this->rebuildGuardName($tableName, $spec, $goalSignature)) !== null;
     }
 
 	    /**
@@ -299,14 +299,14 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	     */
 	    public function ensureLogsCompositeIndex($logsTable, $createSqlOverride = null) {
 	        $indexName = 'idx_requested_url_timestamp';
-	        $createSql = is_string($createSqlOverride) ? $createSqlOverride : ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../../sql/createLogTable.sql");
-	        $specsByName = ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql($createSql);
+	        $createSql = is_string($createSqlOverride) ? $createSqlOverride : ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../../sql/createLogTable.sql");
+	        $specsByName = ABJ404_Solution_CreateTableIndexParser::fromCreateTableSql($createSql);
 	        $spec = $specsByName[$indexName] ?? null;
 	        if (empty($spec)) {
 	            $this->logger->errorMessage("Failed to add {$indexName} to {$logsTable}: index definition not found in createLogTable.sql");
 	            return;
 	        }
-	        if (ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
+	        if (ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
 	            $this->logger->errorMessage("Failed to add {$indexName} to {$logsTable}: its definition in " .
 	                "createLogTable.sql did not parse into a column list.");
 	            return;
@@ -315,14 +315,14 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	        // Same rule as verifyIndexes(): the NAME being present proves nothing.
 	        // A logsv2 table whose requested_url column was ever dropped carries
 	        // this composite narrowed to (timestamp) alone.
-	        $definitions = new ABJ_404_Solution_TableIndexDefinitions($this->dbCore);
+	        $definitions = new ABJ404_Solution_TableIndexDefinitions($this->dbCore);
 	        $liveDefinitions = $definitions->readLive($logsTable);
 	        if ($liveDefinitions === null) {
 	            return;
 	        }
 	        $live = $liveDefinitions[strtolower($indexName)] ?? null;
 	        if (is_array($live)
-	                && !ABJ_404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
+	                && !ABJ404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
 	            // Present, and no difference from the DDL was established --
 	            // either because it agrees, or because the engine described it in
 	            // a form this version cannot compare. Both mean the same thing to
@@ -370,22 +370,26 @@ class ABJ_404_Solution_DatabaseUpgradeIndexes extends ABJ_404_Solution_DatabaseU
 	     * The engine-facing half of index repair: what statement this server
 	     * takes, and what its answer means. Built per call from the two
 	     * collaborators this component already holds, the same way it builds
-	     * ABJ_404_Solution_TableIndexDefinitions.
+	     * ABJ404_Solution_TableIndexDefinitions.
 	     *
-	     * @return ABJ_404_Solution_TableIndexWriter
+	     * @return ABJ404_Solution_TableIndexWriter
 	     */
-	    private function indexWriter(): ABJ_404_Solution_TableIndexWriter {
-	        return new ABJ_404_Solution_TableIndexWriter($this->dbCore, $this->logger);
+	    private function indexWriter(): ABJ404_Solution_TableIndexWriter {
+	        return new ABJ404_Solution_TableIndexWriter($this->dbCore, $this->logger);
 	    }
 
     /**
      * The read-only half of index repair: what is missing or drifted on a
      * table, in the order to repair it. Built per call, like the writer.
      *
-     * @return ABJ_404_Solution_IndexRepairPlanner
+     * @return ABJ404_Solution_IndexRepairPlanner
      */
-    private function planner(): ABJ_404_Solution_IndexRepairPlanner {
-        return new ABJ_404_Solution_IndexRepairPlanner($this->dbCore, $this->logger);
+    private function planner(): ABJ404_Solution_IndexRepairPlanner {
+        return new ABJ404_Solution_IndexRepairPlanner($this->dbCore, $this->logger);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeIndexes::class);
 }

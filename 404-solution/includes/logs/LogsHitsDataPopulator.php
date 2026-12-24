@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Joins pre-aggregated wp_abj404_logs_hits rollup data (logsid, logshits,
  * last_used) onto a list of result rows by canonical URL.
@@ -20,12 +25,12 @@ if (!defined('ABSPATH')) {
  * the facade (or a DataAccess fake DAO bridge) propagates into this
  * populator's existence-check and missing-table-rebuild-scheduling paths.
  */
-class ABJ_404_Solution_LogsHitsDataPopulator {
+class ABJ404_Solution_LogsHitsDataPopulator {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -34,10 +39,10 @@ class ABJ_404_Solution_LogsHitsDataPopulator {
      * wp_abj404_logs_hits rollup.
      *
      * @param array<int, array<string, mixed>> $rows
-     * @param ABJ_404_Solution_LogsRepositoryInterface $repo Source for logsHitsTableExists / scheduleHitsTableRebuild; passing the facade (rather than the raw rollup) ensures subclass overrides propagate.
+     * @param ABJ404_Solution_LogsRepositoryInterface $repo Source for logsHitsTableExists / scheduleHitsTableRebuild; passing the facade (rather than the raw rollup) ensures subclass overrides propagate.
      * @return array<int, array<string, mixed>>
      */
-    public function populate($rows, ABJ_404_Solution_LogsRepositoryInterface $repo) {
+    public function populate($rows, ABJ404_Solution_LogsRepositoryInterface $repo) {
         if (empty($rows)) {
             return $rows;
         }
@@ -71,7 +76,7 @@ class ABJ_404_Solution_LogsHitsDataPopulator {
         foreach ($urlChunks as $urlChunk) {
             $sql = "SELECT requested_url, logsid, last_used, logshits "
                  . "FROM {$logsHitsTable} "
-                 . "WHERE " . ABJ_404_Solution_StoredValueMatch::isOneOf(
+                 . "WHERE " . ABJ404_Solution_StoredValueMatch::isOneOf(
                      'requested_url', array_fill(0, count($urlChunk), '%s'));
 
             $chunkResult = $this->dbCore->queryAndGetResults($sql, array(
@@ -182,7 +187,7 @@ class ABJ_404_Solution_LogsHitsDataPopulator {
                 $pathVariants[] = $noLeadingPath;
             }
             if ($pathPart !== '/') {
-                $toggleTrailingPath = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($pathPart);
+                $toggleTrailingPath = ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($pathPart);
                 $pathVariants[] = $toggleTrailingPath;
                 $toggleNoLeadingPath = ltrim($toggleTrailingPath, '/');
                 if ($toggleNoLeadingPath !== '') {
@@ -215,4 +220,8 @@ class ABJ_404_Solution_LogsHitsDataPopulator {
             'suffix' => substr($canonicalUrl, $splitPos),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsDataPopulator::class);
 }

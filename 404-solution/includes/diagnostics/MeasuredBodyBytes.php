@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * A body-byte count somebody actually measured, and the name of who measured
  * it.
@@ -12,8 +17,8 @@ if (!defined('ABSPATH')) {
  * both have to agree on one question before they can be compared at all: which
  * reported values are real measurements and which are a refusal to answer. The
  * rule and the vocabulary lived in two classes before this one existed --
- * ABJ_404_Solution_ResponseBodyDeliveryEvidence for the emitted half and
- * ABJ_404_Solution_DeliveredTableResponseSize for the delivered half -- as
+ * ABJ404_Solution_ResponseBodyDeliveryEvidence for the emitted half and
+ * ABJ404_Solution_DeliveredTableResponseSize for the delivered half -- as
  * byte-identical copies, down to the same explanatory sentence. Two copies of
  * the rule that decides whether a comparison is possible is one copy too many:
  * if either had ever been "fixed" alone, the pair would have started comparing
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  * Pure vocabulary and one pure rule. No I/O, no journal knowledge, no
  * formatting.
  */
-final class ABJ_404_Solution_MeasuredBodyBytes {
+final class ABJ404_Solution_MeasuredBodyBytes {
 
     /** Nobody produced a usable count for this half of the comparison. */
     const SOURCE_UNAVAILABLE = 'unavailable';
@@ -59,6 +64,10 @@ final class ABJ_404_Solution_MeasuredBodyBytes {
      * @param mixed $value Whatever the journal record carried.
      */
     public static function disclosed($value): ?int {
-        return ABJ_404_Solution_ExactInteger::read($value, 1);
+        return ABJ404_Solution_ExactInteger::read($value, 1);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MeasuredBodyBytes::class);
 }

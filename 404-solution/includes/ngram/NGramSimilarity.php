@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * N-gram set similarity primitives.
  *
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * NGramOverlapScanner for the large-cache window scan. Algorithm tests
  * exercise these directly.
  */
-class ABJ_404_Solution_NGramSimilarity {
+class ABJ404_Solution_NGramSimilarity {
 
     /**
      * Compute Dice coefficient similarity between two N-gram sets.
@@ -104,4 +109,22 @@ class ABJ_404_Solution_NGramSimilarity {
         $similarity = (2.0 * min($shared, $storedGramCount)) / $denominator;
         return $similarity >= $minSimilarity ? $similarity : null;
     }
+
+    /**
+     * Upgrade-only: 4.4.2's repository, still in memory during an update. Its next call (decodeFilteredRows) discards
+     * the rows, so their order does not matter. Delete with 4.4.2 update support.
+     *
+     * @param array<int, mixed> $below
+     * @param array<int, mixed> $above
+     * @param int $targetNgramCount
+     * @param int $limit
+     * @return array<int, mixed>
+     */
+    public function mergeByProximity($below, $above, $targetNgramCount, $limit): array {
+        return array_slice(array_merge($below, $above), 0, $limit);
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramSimilarity::class);
 }

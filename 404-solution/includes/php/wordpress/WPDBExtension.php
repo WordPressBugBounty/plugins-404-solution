@@ -5,8 +5,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 if (version_compare(PHP_VERSION, '7.0.0', '>=')) {
-    class ABJ_404_Solution_WPDBExtension_PHP7 extends wpdb {
+    class ABJ404_Solution_WPDBExtension_PHP7 extends wpdb {
         /**
          * @param string $query
          * @return string|null
@@ -29,7 +34,7 @@ if (version_compare(PHP_VERSION, '7.0.0', '>=')) {
         }
     }
 } else {
-    class ABJ_404_Solution_WPDBExtension_PHP5 extends wpdb {
+    class ABJ404_Solution_WPDBExtension_PHP5 extends wpdb {
         /**
          * @param string $query
          * @return string|null
@@ -51,4 +56,11 @@ if (version_compare(PHP_VERSION, '7.0.0', '>=')) {
             }
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_WPDBExtension_PHP7::class,
+        ABJ404_Solution_WPDBExtension_PHP5::class
+    );
 }

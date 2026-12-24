@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Shared Google Search Console integration configuration.
  *
  * Keeps storage keys, external endpoint URLs, TTLs, and pure key derivation
  * out of the facade so OAuth and Search Analytics collaborators do not
- * depend back on ABJ_404_Solution_GoogleSearchConsole.
+ * depend back on ABJ404_Solution_GoogleSearchConsole.
  */
-class ABJ_404_Solution_GscConfig {
+class ABJ404_Solution_GscConfig {
 
     const OPTION_KEY        = 'abj404_gsc_settings';
     const TOKEN_OPTION_KEY  = 'abj404_gsc_token';
@@ -49,4 +54,8 @@ class ABJ_404_Solution_GscConfig {
     public static function centralizedCallbackSecretTransientKey(string $nonce): string {
         return self::CENTRALIZED_CALLBACK_SECRET_TRANSIENT_PREFIX . hash('sha256', $nonce);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscConfig::class);
 }

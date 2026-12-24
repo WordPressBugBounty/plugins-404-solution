@@ -6,64 +6,56 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once dirname(__DIR__) . '/core/ExclusiveOptionRow.php';
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Lease;
 
 /**
  * Serializes the permalink-cache hook probe with its WordPress cron write.
  *
  * WordPress de-duplicates scheduled events by hook and arguments. The cache
  * chain changes its arguments on every link, so two callers that both inspect
- * an empty cron store can otherwise both add a link. This claim makes that
+ * an empty cron store can otherwise both add a link. This lease makes that
  * check-and-write critical section exclusive across PHP requests.
  */
-final class ABJ_404_Solution_PermalinkCacheScheduleLock {
+final class ABJ404_Solution_PermalinkCacheScheduleLock {
 
-    private const OPTION_NAME = 'abj404_permalink_cache_schedule_lock';
+    private const LEASE_NAME = 'permalink-cache-schedule';
 
     /** A killed request may delay, but never permanently wedge, the chain. */
     private const TTL_SECONDS = 180;
 
+    /** @var array<string, Lease> Owner token to the lease this instance holds. */
+    private $held = array();
+
     /**
-     * @return string|null Exact owner value, or null while another live caller owns it.
+     * @return string|null The owner token to hand back to release(), or null while another live caller owns it.
      * @phpstan-impure
      */
     public function acquire(): ?string {
-        $lockRow = $this->lockRow();
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
-        $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue(
-            (string)($now + self::TTL_SECONDS)
-        );
-        $claim = array('optionName' => self::OPTION_NAME, 'value' => $claimValue);
-        if ($lockRow->claim($claim)) {
-            return $claimValue;
-        }
-
-        $existing = $lockRow->valueOf(self::OPTION_NAME);
-        $expiryPart = explode(':', $existing, 2)[0];
-        $expiry = ABJ_404_Solution_ExactInteger::read($expiryPart, 0);
-        $existingIsStale = $existing === '' || $expiry === null || $expiry <= $now;
-        if (!$existingIsStale) {
+        // The second record is what 4.4.3 takes for this schedule. Delete with 4.4.3 update support.
+        $lease = ABJ404_Solution_SharedLocks::lease(self::LEASE_NAME, self::TTL_SECONDS,
+            ABJ404_Solution_ReleasedLockRecord::expiringAt('abj404_permalink_cache_schedule_lock', self::TTL_SECONDS));
+        if ($lease === null) {
             return null;
         }
-        if ($existing !== '' && !$lockRow->releaseIfValueIs(array(
-            'optionName' => self::OPTION_NAME,
-            'value' => $existing,
-        ))) {
-            return null;
+        $this->held[$lease->token()] = $lease;
+        return $lease->token();
+    }
+
+    /** Release only the lease this instance acquired under that token. */
+    public function release(string $ownerToken): void {
+        if (!isset($this->held[$ownerToken])) {
+            return;
         }
-
-        return $lockRow->claim($claim) ? $claimValue : null;
+        ABJ404_Solution_SharedLocks::release($this->held[$ownerToken]);
+        unset($this->held[$ownerToken]);
     }
+}
 
-    /** Release only the exact claim this instance acquired. */
-    public function release(string $claimValue): void {
-        $this->lockRow()->releaseIfValueIs(array(
-            'optionName' => self::OPTION_NAME,
-            'value' => $claimValue,
-        ));
-    }
-
-    private function lockRow(): ABJ_404_Solution_ExclusiveOptionRow {
-        return new ABJ_404_Solution_ExclusiveOptionRow();
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PermalinkCacheScheduleLock::class);
 }

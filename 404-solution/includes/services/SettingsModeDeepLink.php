@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
  * land on shows the new state and puts it back in one click. Nothing about
  * the plugin's behaviour changes; Advanced Mode only reveals more fields.
  */
-class ABJ_404_Solution_SettingsModeDeepLink {
+class ABJ404_Solution_SettingsModeDeepLink {
 
     /** Query arg carrying the request. Also referenced literally by AdminInitHandlers. */
     const QUERY_ARG = 'abj404_show_advanced';
@@ -49,7 +54,7 @@ class ABJ_404_Solution_SettingsModeDeepLink {
         if (function_exists('wp_create_nonce')) {
             $args['_wpnonce'] = (string)wp_create_nonce(self::NONCE_ACTION);
         }
-        $url = ABJ_404_Solution_AdminPageUrlBuilder::subpageUrl('abj404_options', $args, $options);
+        $url = ABJ404_Solution_AdminPageUrlBuilder::subpageUrl('abj404_options', $args, $options);
 
         if ($anchorId !== '') {
             $url .= '#' . rawurlencode($anchorId);
@@ -75,7 +80,7 @@ class ABJ_404_Solution_SettingsModeDeepLink {
             return false;
         }
 
-        $policy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
+        $policy = ABJ404_Solution_ServiceLocator::get('admin_access_policy');
         if (!is_object($policy) || !method_exists($policy, 'isPluginAdmin') || !$policy->isPluginAdmin()) {
             return false;
         }
@@ -85,12 +90,12 @@ class ABJ_404_Solution_SettingsModeDeepLink {
             return false;
         }
 
-        $preference = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference');
+        $preference = ABJ404_Solution_ServiceLocator::get('settings_mode_preference');
         if (!is_object($preference) || !method_exists($preference, 'setMode')) {
             return false;
         }
         $writeResult = $preference->setMode(
-            ABJ_404_Solution_SettingsModePreference::MODE_ADVANCED
+            ABJ404_Solution_SettingsModePreference::MODE_ADVANCED
         );
         if ($writeResult === false) {
             self::reportModeWriteFailure();
@@ -101,8 +106,8 @@ class ABJ_404_Solution_SettingsModeDeepLink {
 
     private static function reportModeWriteFailure(): void {
         $message = 'Advanced-settings deep link could not persist the current user mode.';
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator')
-            ? ABJ_404_Solution_ServiceLocator::optional('logging')
+        $logger = class_exists('ABJ404_Solution_ServiceLocator')
+            ? ABJ404_Solution_ServiceLocator::optional('logging')
             : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
@@ -110,4 +115,8 @@ class ABJ_404_Solution_SettingsModeDeepLink {
         }
         abj404_logPhpFallback('settings-mode-deep-link', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsModeDeepLink::class);
 }

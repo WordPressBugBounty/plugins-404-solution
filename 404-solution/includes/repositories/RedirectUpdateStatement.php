@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * SQL and bound values for one atomic redirect update.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * source identity, execution and cache maintenance remain with the writer.
  * // allow-no-test-found: exercised through RestApiMutationEndToEndCharacterizationTest and RedirectWriteServiceUpdateAtomicityTest
  */
-final class ABJ_404_Solution_RedirectUpdateStatement {
+final class ABJ404_Solution_RedirectUpdateStatement {
 
     /** @var string */
     private $sql;
@@ -26,11 +31,12 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
     }
 
     /**
-     * @param array{sourceURL: string, table: string, changes: array<string, string|null>, canonicalUrl?: string|null, hasRegexScope?: bool} $context
+     * @param array{sourceURL: string, table: string, changes: array<string, string|null>, canonicalUrl?: string|null,
+     *   hasRegexScope?: bool, queryOrderKey?: string|null} $context
      *   canonicalUrl is the canonical form of sourceURL (the rollup join key); null or absent when the
      *   live table has no canonical_url column, so the column is only written where it exists.
      */
-    public static function fromUpdate(ABJ_404_Solution_RedirectUpdate $update, array $context): self {
+    public static function fromUpdate(ABJ404_Solution_RedirectUpdate $update, array $context): self {
         $sourceURL = $context['sourceURL'];
         $table = $context['table'];
         $changes = $context['changes'];
@@ -52,7 +58,7 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
             $updateFormats[] = '%s';
         }
         if ($context['hasRegexScope'] ?? false) {
-            $updateData['regex_scope'] = ABJ_404_Solution_RegexScopeKey::classify($sourceURL);
+            $updateData['regex_scope'] = ABJ404_Solution_RegexScopeKey::classify($sourceURL);
             $updateFormats[] = '%s';
         }
         if ($startTs !== null) {
@@ -96,6 +102,15 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
             }
         }
 
+        if (array_key_exists('queryOrderKey', $context)) {
+            if ($context['queryOrderKey'] === null) {
+                $setFragments[] = '`query_order_key` = NULL';
+            } else {
+                $setFragments[] = '`query_order_key` = UNHEX(%s)';
+                $updateData['query_order_key'] = $context['queryOrderKey'];
+            }
+        }
+
         $updateSql = "UPDATE `" . $table . "` SET " . implode(', ', $setFragments) .
             " WHERE `id` = %d";
         $updateParams = array_values($updateData);
@@ -111,4 +126,8 @@ final class ABJ_404_Solution_RedirectUpdateStatement {
     public function params(): array {
         return $this->params;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectUpdateStatement::class);
 }

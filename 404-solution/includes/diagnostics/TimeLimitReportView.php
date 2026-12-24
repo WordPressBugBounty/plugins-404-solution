@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The plugin's own admin presentation of requests PHP's time limit killed
  * inside 404 Solution: the Tools card (a stacked bar of the newest dead
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * that links to it.
  *
  * Presentation only: takes records already read by
- * ABJ_404_Solution_TimeLimitAdminReport, renders external templates from
+ * ABJ404_Solution_TimeLimitAdminReport, renders external templates from
  * includes/html, escapes every dynamic value. Plain HTML and CSS, no chart
  * library, grey shades only (docs/ui-aesthetic/UI_AESTHETIC.md).
  *
@@ -22,11 +27,11 @@ if (!defined('ABSPATH')) {
  * so its seconds are in the component table under the bar rather than drawn
  * as a segment whose position would be invented.
  *
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type CallbackRow from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type CallbackRow from ABJ404_Solution_TimeLimitRecord
  * @phpstan-type Segment array{key: string, label: string, ms: int, cpu_ms: int|null}
  */
-final class ABJ_404_Solution_TimeLimitReportView {
+final class ABJ404_Solution_TimeLimitReportView {
 
     /** Anchor of the Tools card; the notice links here. */
     const ANCHOR = 'abj404-timeLimitReport';
@@ -93,27 +98,27 @@ final class ABJ_404_Solution_TimeLimitReportView {
         $limitMs = $record['limit_s'] !== null ? $record['limit_s'] * 1000 : 0;
         $scale = max(1, $record['total_ms'], $limitMs);
 
-        $segmentTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportSegment.html');
-        $legendTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportLegendItem.html');
+        $segmentTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportSegment.html');
+        $legendTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportLegendItem.html');
         $segmentsHtml = '';
         $legendHtml = '';
         foreach (self::barSegments($record) as $i => $segment) {
             $color = self::SHADES[$i % count(self::SHADES)];
-            $label = $segment['label'] . ': ' . ABJ_404_Solution_TimeLimitReportRenderer::seconds($segment['ms'])
+            $label = $segment['label'] . ': ' . ABJ404_Solution_TimeLimitReportRenderer::seconds($segment['ms'])
                 . ($segment['cpu_ms'] !== null
                     /* translators: %s: CPU seconds */
-                    ? ' ' . sprintf(__('(CPU %s)', '404-solution'), ABJ_404_Solution_TimeLimitReportRenderer::seconds($segment['cpu_ms']))
+                    ? ' ' . sprintf(__('(CPU %s)', '404-solution'), ABJ404_Solution_TimeLimitReportRenderer::seconds($segment['cpu_ms']))
                     : '');
             $segmentsHtml .= strtr($segmentTemplate, array('{title}' => esc_attr($label),
                 '{percent}' => self::percent($segment['ms'], $scale), '{shade}' => $color));
             $legendHtml .= strtr($legendTemplate, array('{label}' => esc_html($label), '{shade}' => $color));
         }
 
-        $rowTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportRow.html');
+        $rowTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportRow.html');
         $rowsHtml = '';
-        foreach (ABJ_404_Solution_TimeLimitReportRenderer::displayRows($record) as $row) {
-            $rowsHtml .= strtr($rowTemplate, array('{label}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::rowLabel($row)),
-                '{seconds}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::seconds($row['ms']))));
+        foreach (ABJ404_Solution_TimeLimitReportRenderer::displayRows($record) as $row) {
+            $rowsHtml .= strtr($rowTemplate, array('{label}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::rowLabel($row)),
+                '{seconds}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::seconds($row['ms']))));
         }
 
         $limitCaption = $record['limit_s'] !== null
@@ -121,7 +126,7 @@ final class ABJ_404_Solution_TimeLimitReportView {
             ? sprintf(__('The dark line marks PHP\'s %d second time limit. Depending on the server, PHP counts either CPU time or wall-clock time against it (Linux counts CPU time, so a request waiting on the network or the database can run longer than the limit in wall-clock time).', '404-solution'), $record['limit_s'])
             : __('PHP did not report its time limit for this request.', '404-solution');
 
-        return strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportCard.html'), array(
+        return strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportCard.html'), array(
             /* translators: 1: date and time, 2: request path */
             '{intro}' => esc_html(sprintf(__('The last request PHP stopped at its time limit while 404 Solution\'s code was running: %1$s, %2$s', '404-solution'),
                 self::when($newest['at']), $newest['path'])),
@@ -134,9 +139,9 @@ final class ABJ_404_Solution_TimeLimitReportView {
             '{componentHeading}' => esc_html__('Component', '404-solution'),
             '{secondsHeading}' => esc_html__('Seconds', '404-solution'),
             '{rows}' => $rowsHtml,
-            '{summary}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::summary($record)),
-            '{details}' => implode('<br>', array_map('esc_html', ABJ_404_Solution_TimeLimitReportRenderer::details($record))),
-            '{method}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::method($record)),
+            '{summary}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::summary($record)),
+            '{details}' => implode('<br>', array_map('esc_html', ABJ404_Solution_TimeLimitReportRenderer::details($record))),
+            '{method}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::method($record)),
             '{slowSection}' => self::slowSection($slowCallbacks),
             '{recentSection}' => self::recentSection($entries),
         ));
@@ -149,7 +154,7 @@ final class ABJ_404_Solution_TimeLimitReportView {
      * @return string
      */
     public static function notice(string $url): string {
-        return strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitAdminNotice.html'), array(
+        return strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitAdminNotice.html'), array(
             '{message}' => esc_html__('404 Solution: PHP stopped a request on this site at its time limit while 404 Solution\'s code was running. 404 Solution recorded which components used that request\'s time.', '404-solution'),
             '{url}' => esc_url($url),
             '{linkText}' => esc_html__('See where the time went', '404-solution'),
@@ -164,13 +169,13 @@ final class ABJ_404_Solution_TimeLimitReportView {
         if ($slowCallbacks === array()) {
             return '';
         }
-        $itemTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportSlowItem.html');
+        $itemTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportSlowItem.html');
         $items = '';
         foreach (array_reverse($slowCallbacks) as $row) {
-            $items .= strtr($itemTemplate, array('{text}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::slowCallbackLine($row)
+            $items .= strtr($itemTemplate, array('{text}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::slowCallbackLine($row)
                 . ($row['at'] !== null ? ', ' . self::when($row['at']) : ''))));
         }
-        return strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportSlowSection.html'), array(
+        return strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportSlowSection.html'), array(
             '{heading}' => esc_html__('Slow callbacks found while 404 Solution timed each callback', '404-solution'),
             '{items}' => $items,
         ));
@@ -181,7 +186,7 @@ final class ABJ_404_Solution_TimeLimitReportView {
      * @return string
      */
     private static function recentSection(array $entries): string {
-        $rowTemplate = ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportRecentRow.html');
+        $rowTemplate = ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportRecentRow.html');
         $rows = '';
         foreach (array_reverse($entries) as $entry) {
             $record = $entry['breakdown'];
@@ -189,12 +194,12 @@ final class ABJ_404_Solution_TimeLimitReportView {
             $rows .= strtr($rowTemplate, array(
                 '{when}' => esc_html(self::when($entry['at'])),
                 '{path}' => esc_html($entry['path']),
-                '{wall}' => esc_html(ABJ_404_Solution_TimeLimitReportRenderer::seconds($record['total_ms'])),
-                '{cpu}' => esc_html($record['cpu_ms'] !== null ? ABJ_404_Solution_TimeLimitReportRenderer::seconds($record['cpu_ms']) : '?'),
-                '{died}' => esc_html(($died['hook'] !== null ? $died['hook'] . ', ' : '') . ABJ_404_Solution_TimeLimitReportRenderer::rowLabel($died)),
+                '{wall}' => esc_html(ABJ404_Solution_TimeLimitReportRenderer::seconds($record['total_ms'])),
+                '{cpu}' => esc_html($record['cpu_ms'] !== null ? ABJ404_Solution_TimeLimitReportRenderer::seconds($record['cpu_ms']) : '?'),
+                '{died}' => esc_html(($died['hook'] !== null ? $died['hook'] . ', ' : '') . ABJ404_Solution_TimeLimitReportRenderer::rowLabel($died)),
             ));
         }
-        return strtr(ABJ_404_Solution_TimeLimitReportRenderer::template('timeLimitReportRecentSection.html'), array(
+        return strtr(ABJ404_Solution_TimeLimitReportRenderer::template('timeLimitReportRecentSection.html'), array(
             '{heading}' => esc_html__('Recent time-limit deaths', '404-solution'),
             '{whenHeading}' => esc_html__('When', '404-solution'),
             '{pathHeading}' => esc_html__('Path', '404-solution'),
@@ -242,4 +247,8 @@ final class ABJ_404_Solution_TimeLimitReportView {
         $formatted = function_exists('wp_date') ? wp_date('Y-m-d H:i', $at) : false;
         return is_string($formatted) ? $formatted : gmdate('Y-m-d H:i', $at) . ' UTC';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitReportView::class);
 }

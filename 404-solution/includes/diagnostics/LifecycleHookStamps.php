@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Feeds WordPress lifecycle hooks into the always-on per-request phase
- * timeline (ABJ_404_Solution_RequestPhaseTimeline), so a request that dies
+ * timeline (ABJ404_Solution_RequestPhaseTimeline), so a request that dies
  * says which window of the WordPress lifecycle spent its time.
  *
  * The timeline itself only knows the plugin's own moments (boot, the census
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  * what stamp names". Storage, the stamp cap and the encoding stay with the
  * timeline. In-memory only; no I/O; never throws.
  */
-final class ABJ_404_Solution_LifecycleHookStamps {
+final class ABJ404_Solution_LifecycleHookStamps {
 
     /**
      * Hooks a non-AJAX request stamps on entry, in the order WordPress fires
@@ -54,10 +59,10 @@ final class ABJ_404_Solution_LifecycleHookStamps {
         // bracket persist nothing; it exists because the diagnostics-wide guard
         // (DecisiveRecordManifestTest) requires every hook mutation here to
         // run inside traceBoundary().
-        (new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'lifecycle_hook_stamps'))->traceBoundary(
-            ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'plugins_loaded', static function (): void {
+        (new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'lifecycle_hook_stamps'))->traceBoundary(
+            ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'plugins_loaded', static function (): void {
                 foreach (self::HOOKS as $hook) {
-                    add_action($hook, array(self::class, 'stampCurrentHook'), PHP_INT_MIN);
+                    ABJ404_Solution_GuardedHooks::addAction($hook, array(self::class, 'stampCurrentHook'), PHP_INT_MIN);
                 }
             });
     }
@@ -76,7 +81,11 @@ final class ABJ_404_Solution_LifecycleHookStamps {
         }
         $hook = end($stack);
         if (is_string($hook)) {
-            ABJ_404_Solution_RequestPhaseTimeline::stamp('wp:' . $hook);
+            ABJ404_Solution_RequestPhaseTimeline::stamp('wp:' . $hook);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LifecycleHookStamps::class);
 }

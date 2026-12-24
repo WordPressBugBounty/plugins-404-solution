@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What the database server's own catalog says about a character set.
  *
@@ -12,11 +17,11 @@ if (!defined('ABSPATH')) {
  * `<charset>_general_ci` for utf8 but `latin1_swedish_ci` for latin1 and `gbk_chinese_ci` for gbk (KD-597).
  *
  * Data access only: whether an answer is usable (belongs to the charset, ignores letter case) is
- * {@see ABJ_404_Solution_PluginTableCollationPolicy}'s decision. The reader reports what the server says.
+ * {@see ABJ404_Solution_PluginTableCollationPolicy}'s decision. The reader reports what the server says.
  *
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_CharacterSetCatalog {
+final class ABJ404_Solution_CharacterSetCatalog {
 
     /** @var callable(string, QueryOptions): array<string,mixed> */
     private $queryRunner;
@@ -34,7 +39,7 @@ final class ABJ_404_Solution_CharacterSetCatalog {
      * The collation the server itself uses for a charset when a table names none.
      *
      * The charset is looked up under both of its spellings
-     * ({@see ABJ_404_Solution_PluginTableCollationPolicy::charsetSpellings()}), because a modern catalog lists
+     * ({@see ABJ404_Solution_PluginTableCollationPolicy::charsetSpellings()}), because a modern catalog lists
      * the three-byte unicode charset as utf8mb3 only while WordPress and every pre-5.5.3 engine call it utf8.
      *
      * @param mixed $charset Raw charset name, typically $wpdb->charset.
@@ -42,7 +47,7 @@ final class ABJ_404_Solution_CharacterSetCatalog {
      *                the catalog, or the catalog could not be read. Never a guess.
      */
     public function defaultCollation($charset): string {
-        $spellings = ABJ_404_Solution_PluginTableCollationPolicy::charsetSpellings($charset);
+        $spellings = ABJ404_Solution_PluginTableCollationPolicy::charsetSpellings($charset);
         if ($spellings === array()) {
             return '';
         }
@@ -58,6 +63,10 @@ final class ABJ_404_Solution_CharacterSetCatalog {
             return '';
         }
         $row = array_change_key_case($rows[0]);
-        return ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($row['default_collate_name'] ?? '');
+        return ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($row['default_collate_name'] ?? '');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CharacterSetCatalog::class);
 }

@@ -3,13 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledLog;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
 use Throwable;
 
 /** Log configuration with lazy path resolution for each site context. */
@@ -28,17 +24,6 @@ final class LogSection
     private function __construct(array $config)
     {
         $this->config = $config;
-    }
-
-    /**
-     * Build the job for Runtime, keeping the disabled scaffold when omitted.
-     *
-     * @return DisabledLog|FileLog
-     */
-    public static function job(RuntimeConfig $config): Job
-    {
-        $section = $config->section('log');
-        return $section === null ? new DisabledLog() : new FileLog(self::fromArray($section), new SystemClock());
     }
 
     /** Validate the section without invoking any of the plugin's callbacks. */

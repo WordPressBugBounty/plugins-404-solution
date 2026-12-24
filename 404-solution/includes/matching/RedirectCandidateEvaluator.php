@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether an already-fetched redirect row is actionable. Three checks:
  *   1. Row well-formed (id != 0, final_dest != 0 unless the type has no destination: HOME, or the
@@ -17,17 +22,17 @@ if (!defined('ABSPATH')) {
  * Records a trace step at each step so the debug interstitial can show why
  * an existing redirect was skipped.
  */
-class ABJ_404_Solution_RedirectCandidateEvaluator {
+class ABJ404_Solution_RedirectCandidateEvaluator {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_RedirectDeadDestinationChecker|null */
+    /** @var ABJ404_Solution_RedirectDeadDestinationChecker|null */
     private $deadDestinationChecker;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_RedirectDeadDestinationChecker|null $deadDestinationChecker The checker to ask;
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_RedirectDeadDestinationChecker|null $deadDestinationChecker The checker to ask;
      *     null asks the site's own ('redirect_dead_destination_checker').
      */
     function __construct($redirectsRepository, $deadDestinationChecker = null) {
@@ -39,10 +44,10 @@ class ABJ_404_Solution_RedirectCandidateEvaluator {
      * @param array<string, mixed>|null $redirect
      * @param string $labelSuffix Appended to trace step labels (e.g. ' (without comments)').
      * @param array<string, mixed> $options
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return array<string, mixed>|null The redirect row if actionable, null otherwise.
      */
-    function evaluate(?array $redirect, string $labelSuffix, array $options, ABJ_404_Solution_FrontendPipelineTrace $trace): ?array {
+    function evaluate(?array $redirect, string $labelSuffix, array $options, ABJ404_Solution_FrontendPipelineTrace $trace): ?array {
         if ($redirect === null) {
             if ($labelSuffix === '') {
                 $trace->add('Redirect lookup', 'No matching redirect');
@@ -76,22 +81,22 @@ class ABJ_404_Solution_RedirectCandidateEvaluator {
      *
      * @param array<string, mixed> $redirect A redirects table row.
      * @param string $labelSuffix Appended to trace step labels; only suffixes the trace-label translator knows may be used.
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return bool
      */
-    function isActionable(array $redirect, string $labelSuffix, ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+    function isActionable(array $redirect, string $labelSuffix, ABJ404_Solution_FrontendPipelineTrace $trace): bool {
         $trace->add('Redirect lookup' . $labelSuffix, 'Found existing redirect',
             'rule #' . (is_scalar($redirect['id'] ?? null) ? (string)$redirect['id'] : '?'));
 
         $redirectId = is_scalar($redirect['id'] ?? null) ? (int) $redirect['id'] : 0;
-        $checker = $this->deadDestinationChecker ?? ABJ_404_Solution_ServiceLocator::get('redirect_dead_destination_checker');
+        $checker = $this->deadDestinationChecker ?? ABJ404_Solution_ServiceLocator::get('redirect_dead_destination_checker');
         $deadIds = $checker->findDeadDestinationIds(array($redirectId));
         if (!empty($deadIds)) {
             $trace->add('Health check' . $labelSuffix, 'Destination unreachable - skipped');
             return false;
         }
 
-        $condEvaluator = new ABJ_404_Solution_RedirectConditionEvaluator($this->redirectsRepository);
+        $condEvaluator = new ABJ404_Solution_RedirectConditionEvaluator($this->redirectsRepository);
         if ($condEvaluator->shouldApplyRedirect($redirectId)) {
             $trace->add('Conditions' . $labelSuffix, 'All conditions met');
             return true;
@@ -114,4 +119,8 @@ class ABJ_404_Solution_RedirectCandidateEvaluator {
         return isset($redirect['status']) && is_scalar($redirect['status']) &&
             (int)$redirect['status'] === (int)ABJ404_STATUS_AUTO;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectCandidateEvaluator::class);
 }

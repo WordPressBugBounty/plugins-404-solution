@@ -4,35 +4,40 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Owns deferred log queue flushing, including batch INSERT construction,
  * schema-column validation, and per-row fallback when a batch fails.
  */
-class ABJ_404_Solution_LogsQueueFlusher {
+class ABJ404_Solution_LogsQueueFlusher {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_LogsEntrySanitizer */
+    /** @var ABJ404_Solution_LogsEntrySanitizer */
     private $entrySanitizer;
 
-    /** @var ABJ_404_Solution_LogsWriteRecoveryPolicy */
+    /** @var ABJ404_Solution_LogsWriteRecoveryPolicy */
     private $recovery;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_LogsEntrySanitizer $entrySanitizer
-     * @param ABJ_404_Solution_LogsWriteRecoveryPolicy $recovery
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_LogsEntrySanitizer $entrySanitizer
+     * @param ABJ404_Solution_LogsWriteRecoveryPolicy $recovery
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $logger,
-        ABJ_404_Solution_LogsEntrySanitizer $entrySanitizer,
-        ABJ_404_Solution_LogsWriteRecoveryPolicy $recovery
+        ABJ404_Solution_LogsEntrySanitizer $entrySanitizer,
+        ABJ404_Solution_LogsWriteRecoveryPolicy $recovery
     ) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
@@ -50,7 +55,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
         $queue[] = $entry;
         if (!$shutdownHookRegistered) {
             $shutdownHookRegistered = true;
-            add_action('shutdown', $flushCallback, 9);
+            ABJ404_Solution_GuardedHooks::addAction('shutdown', $flushCallback, 9);
         }
     }
 
@@ -77,30 +82,36 @@ class ABJ_404_Solution_LogsQueueFlusher {
                 return;
             }
 
-            $columnList = '`' . implode('`, `', $validatedColumns) . '`';
             $sanitizedEntries = [];
             foreach ($queue as $entry) {
-                $entryColumns = array_keys($entry);
-                $missingCols = array_diff($validatedColumns, array_merge($entryColumns, array('url_sort_key')));
-                if (!empty($missingCols)) {
-                    continue;
-                }
                 $sanitized = $this->entrySanitizer->sanitizeLogEntry($entry);
                 if ($sanitized === null) {
                     continue;
                 }
-                $sanitizedEntries[] = $sanitized;
+                $entryColumns = array_keys($sanitized);
+                if (empty($sanitizedEntries)) {
+                    // A key discarded by the sanitizer cannot name a column or disqualify another row.
+                    $validatedColumns = array_values(array_intersect($validatedColumns, $entryColumns));
+                    if (empty($validatedColumns)) {
+                        return;
+                    }
+                }
+                $missingCols = array_diff($validatedColumns, $entryColumns);
+                if (empty($missingCols)) {
+                    $sanitizedEntries[] = $sanitized;
+                }
             }
             if (empty($sanitizedEntries)) {
                 return;
             }
+            $columnList = '`' . implode('`, `', $validatedColumns) . '`';
 
             // Every value is bound as its own cell (boundCell); the statement text is only the validated
             // table and column names plus those bound cells, so no unbound value can reach it.
             $prepared = $this->insertHead($tableName, $columnList) . $this->buildValueRows($sanitizedEntries, $validatedColumns);
             $this->dbCore->connectionManager()->resetForRetry();
             // DAO-bypass-approved: batch log insert must preserve same-handle last_error for recovery classification.
-            $result = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
+            $result = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
             $this->recovery->clearLogsv2FullNoticeAfterWrite([
                 'result' => $result,
                 'rows_affected' => isset($wpdb->rows_affected) ? $wpdb->rows_affected : null,
@@ -193,7 +204,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
 
     /**
      * @param mixed $value A sanitized log value: null, an integer or a string.
-     * @throws ABJ_404_Solution_StatementPreparationException When wpdb refuses to bind the value.
+     * @throws ABJ404_Solution_StatementPreparationException When wpdb refuses to bind the value.
      */
     private function boundCell($value): string {
         global $wpdb;
@@ -203,7 +214,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
         // DAO-bypass-approved: queue flusher binds each log cell through wpdb prepare (read-only string formatting) and executes the batch on the same connection to inspect wpdb last_error.
         $bound = is_int($value) ? $wpdb->prepare('%d', $value) : $wpdb->prepare('%s', $value);
         if (!is_string($bound) || $bound === '') {
-            throw new ABJ_404_Solution_StatementPreparationException('a log entry value');
+            throw new ABJ404_Solution_StatementPreparationException('a log entry value');
         }
         return $bound;
     }
@@ -227,7 +238,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
             if ($trimmed) {
                 if ($this->dbCore->connectionManager()->resetForRetry($batchError)) {
                     // DAO-bypass-approved: table-full recovery retries the already-prepared batch on the same wpdb connection.
-                    $retryResult = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
+                    $retryResult = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
                     $this->recovery->clearLogsv2FullNoticeAfterWrite([
                         'result' => $retryResult,
                         'rows_affected' => isset($wpdb->rows_affected) ? $wpdb->rows_affected : null,
@@ -248,7 +259,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
             ->isCommandsOutOfSyncError($batchError);
         if ($commandsOutOfSync && $this->dbCore->connectionManager()->resetForRetry($batchError)) {
             // DAO-bypass-approved: centralized connection recovery drained error 2014 before this retry.
-            $retryResult = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
+            $retryResult = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $prepared);
             $this->recovery->clearLogsv2FullNoticeAfterWrite([
                 'result' => $retryResult,
                 'rows_affected' => isset($wpdb->rows_affected) ? $wpdb->rows_affected : null,
@@ -287,7 +298,7 @@ class ABJ_404_Solution_LogsQueueFlusher {
             $singleSql = $this->insertHead($tableName, $columnList) . $this->boundRow($entry, $validatedColumns);
             $connectionReady = $this->dbCore->connectionManager()->resetForRetry($batchError);
             // DAO-bypass-approved: row-level retry must preserve same-handle last_error for per-row recovery.
-            $singleResult = $connectionReady ? ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $singleSql) : false;
+            $singleResult = $connectionReady ? ABJ404_Solution_DatabaseDriverCall::query($wpdb, $singleSql) : false;
 
             if ($singleResult === false) {
                 $lastError = !empty($wpdb->last_error)
@@ -329,4 +340,8 @@ class ABJ_404_Solution_LogsQueueFlusher {
             $this->logger->warn("flushLogQueue batch INSERT failed but recovered: all {$successCount} entries inserted individually. | batch_error=" . $batchError);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsQueueFlusher::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Boundary to the full-page cache plugins a site may run in front of us.
  *
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * A failing third-party purge is logged as a warning and never reaches the
  * caller: the redirect write it follows has already succeeded.
  */
-final class ABJ_404_Solution_PageCacheAdapter {
+final class ABJ404_Solution_PageCacheAdapter {
 
     /** Third-party functions this boundary owns. */
     private const OWNED_FUNCTIONS = array(
@@ -35,10 +40,10 @@ final class ABJ_404_Solution_PageCacheAdapter {
         'wp_cache_clear_cache',
     );
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     private $logger;
 
-    /** @param ABJ_404_Solution_Logging|null $logger Defaults to the logging service. */
+    /** @param ABJ404_Solution_Logging|null $logger Defaults to the logging service. */
     public function __construct($logger = null) {
         $this->logger = $logger;
     }
@@ -130,9 +135,13 @@ final class ABJ_404_Solution_PageCacheAdapter {
         try {
             $purge();
         } catch (Throwable $e) {
-            $logger = $this->logger !== null ? $this->logger : ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = $this->logger !== null ? $this->logger : ABJ404_Solution_ServiceLocator::get('logging');
             $logger->warnCaught('Page cache purge via ' . $id . ' failed; the redirect was saved, but '
                 . $id . ' may serve the old response until its cache entry expires.', $e);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PageCacheAdapter::class);
 }

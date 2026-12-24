@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  *
  * @phpstan-type FatalRow array{type: int, message: string, file: string, line: int}
  */
-final class ABJ_404_Solution_SharedCapture {
+final class ABJ404_Solution_SharedCapture {
 
     /**
      * The crash beacon file, prepared while the request is healthy and memory is
@@ -30,11 +35,11 @@ final class ABJ_404_Solution_SharedCapture {
      */
     public static function beaconFile(): ?string {
         unset($GLOBALS['abj404_crash_beacon_path']);
-        $directory = ABJ_404_Solution_UploadsDirectory::path();
-        if (!ABJ_404_Solution_UploadsDirectory::prepare($directory)) {
+        $directory = ABJ404_Solution_UploadsDirectory::path();
+        if (!ABJ404_Solution_UploadsDirectory::prepare($directory)) {
             return null;
         }
-        $file = $directory . ABJ_404_Solution_CrashBeaconStore::FILE_NAME;
+        $file = $directory . ABJ404_Solution_CrashBeaconStore::FILE_NAME;
         $GLOBALS['abj404_crash_beacon_path'] = $file;
         return $file;
     }
@@ -45,7 +50,7 @@ final class ABJ_404_Solution_SharedCapture {
      * @return FatalRow|null
      */
     public static function fatal(): ?array {
-        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        $runtime = ABJ404_Solution_SharedRuntime::get();
         $fatal = $runtime === null ? null : $runtime->capture()->fatal();
         return self::hasFatalRowShape($fatal) ? $fatal : null;
     }
@@ -74,8 +79,8 @@ final class ABJ_404_Solution_SharedCapture {
         $isNotice = $error['type'] === E_NOTICE;
         $isPluginPage = function_exists('wp_get_current_user')
             && function_exists('abj404_current_user_is_plugin_admin')
-            && ABJ_404_Solution_RequestKind::current() === ABJ_404_Solution_RequestKind::KIND_ADMIN_PAGE
-            && ABJ_404_Solution_PluginAdminAccessPolicy::isRequestForPluginAdminPage();
+            && ABJ404_Solution_RequestKind::current() === ABJ404_Solution_RequestKind::KIND_ADMIN_PAGE
+            && ABJ404_Solution_PluginAdminAccessPolicy::isRequestForPluginAdminPage();
         $isDebugHost = ($isNotice || $isPluginPage) && self::isWhitelistedHost();
         if ($isPluginPage && $isDebugHost && abj404_current_user_is_plugin_admin()) {
             PhpRuntime::setIni(array('directive' => 'display_errors', 'value' => '1'));
@@ -84,7 +89,7 @@ final class ABJ_404_Solution_SharedCapture {
         if ($isNotice) {
             return array('level' => $isDebugHost ? 'debug' : 'none', 'send' => false, 'standardHandler' => true);
         }
-        $hostWarning = (new ABJ_404_Solution_ErrorTypeClassifier())->isRecoverableHostWarning($error['type'], $error['message']);
+        $hostWarning = (new ABJ404_Solution_ErrorTypeClassifier())->isRecoverableHostWarning($error['type'], $error['message']);
         return array('level' => $hostWarning ? 'debug' : 'error', 'send' => !$hostWarning, 'standardHandler' => true);
     }
 
@@ -108,12 +113,12 @@ final class ABJ_404_Solution_SharedCapture {
      * @return void
      */
     public static function onFatal(callable $observer): void {
-        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        $runtime = ABJ404_Solution_SharedRuntime::get();
         if ($runtime === null) {
             return;
         }
         $runtime->capture()->onFatal(static function (array $fatal) use ($observer): void {
-            if (ABJ_404_Solution_RuntimePresence::isAvailable() && self::hasFatalRowShape($fatal)) {
+            if (ABJ404_Solution_RuntimePresence::isAvailable() && self::hasFatalRowShape($fatal)) {
                 $observer($fatal);
             }
         });
@@ -127,11 +132,11 @@ final class ABJ_404_Solution_SharedCapture {
      * @return array<string, string|null>
      */
     public static function beaconContext(): array {
-        $kind = ABJ_404_Solution_RequestKind::current();
+        $kind = ABJ404_Solution_RequestKind::current();
         return array(
             'request_kind' => $kind,
-            'request_action' => $kind === ABJ_404_Solution_RequestKind::KIND_ADMIN_AJAX
-                ? ABJ_404_Solution_RequestKind::currentAjaxAction() : null,
+            'request_action' => $kind === ABJ404_Solution_RequestKind::KIND_ADMIN_AJAX
+                ? ABJ404_Solution_RequestKind::currentAjaxAction() : null,
         );
     }
 
@@ -143,10 +148,55 @@ final class ABJ_404_Solution_SharedCapture {
      */
     public static function failureFrame(): ?array {
         // No snapshot can exist before the collector has been loaded.
-        if (!class_exists('ABJ_404_Solution_RequestFailureFrame', false)) {
+        // The released class an update can leave in memory has no snapshot to give.
+        $frame = class_exists('ABJ404_Solution_RequestFailureFrame', false)
+            && method_exists(ABJ404_Solution_RequestFailureFrame::class, 'fatalSnapshot') // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            ? ABJ404_Solution_RequestFailureFrame::fatalSnapshot() : null;
+        $evidence = self::linkEvidence();
+        if ($evidence === null) {
+            return $frame;
+        }
+        $merged = ($frame ?? array()) + array('link_evidence' => $evidence);
+        // The capture job drops a frame over 4096 JSON bytes whole. The class-link evidence
+        // is the part a mixed-version fatal cannot be diagnosed without, so it wins the room.
+        $json = json_encode($merged, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        return is_string($json) && strlen($json) <= 4000 ? $merged : array('link_evidence' => $evidence);
+    }
+
+    /**
+     * Evidence about the fatal that just happened, when it is this plugin's: the
+     * opcache guard outcome, version stamp, opcache limits and the identities of
+     * the failing file and the parent class's file. Reads in-memory values plus one
+     * stat and one hash per named file; never opcache's full script list.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function linkEvidence(): ?array {
+        $fatal = error_get_last();
+        if ($fatal === null) {
             return null;
         }
-        return ABJ_404_Solution_RequestFailureFrame::fatalSnapshot();
+        // An out-of-memory fatal has only the capture job's reserve left, and the observers
+        // that run after this callback need it: it takes no part in a class link.
+        if (strpos($fatal['message'], 'Allowed memory size') === 0) {
+            return null;
+        }
+        $pluginDir = defined('ABJ404_PATH') ? rtrim((string) ABJ404_PATH, '/\\') : dirname(__DIR__, 2);
+        $inPlugin = strpos(str_replace('\\', '/', $fatal['file']), str_replace('\\', '/', $pluginDir) . '/') === 0
+            || strpos($fatal['message'], 'ABJ404_Solution_') !== false;
+        if (!$inPlugin || ABJ404_Solution_ReleaseBoundary::replaced()) {
+            return null;
+        }
+        try {
+            require_once __DIR__ . '/LinkFailureEvidence.php';
+            return ABJ404_Solution_LinkFailureEvidence::collectLive($fatal, $pluginDir);
+        } catch (\Throwable $cause) {
+            if (function_exists('abj404_logPhpFallback')) {
+                abj404_logPhpFallback('crash-beacon', '[LINK_EVIDENCE_FAILED] Class-link evidence could not be collected ('
+                    . get_class($cause) . ' code ' . $cause->getCode() . ').');
+            }
+            return null;
+        }
     }
 
     /**
@@ -158,9 +208,13 @@ final class ABJ_404_Solution_SharedCapture {
      * @return void
      */
     public static function refreshBeaconContext(): void {
-        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        $runtime = ABJ404_Solution_SharedRuntime::get();
         if ($runtime !== null) {
             $runtime->capture()->refreshBeaconContext();
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SharedCapture::class);
 }

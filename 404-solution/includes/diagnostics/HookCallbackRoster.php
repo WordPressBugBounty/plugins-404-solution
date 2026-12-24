@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What is actually registered on one WordPress hook right now, described so a
  * human can act on it.
@@ -26,13 +31,13 @@ if (!defined('ABSPATH')) {
  * request path: {@see forHook} and {@see fingerprint} do no reflection at all,
  * and only {@see describeEntriesWithOrigins} pays for it.
  *
- * ABJ_404_Solution_HookCallbackIdentity answers a different question about the
+ * ABJ404_Solution_HookCallbackIdentity answers a different question about the
  * same subject: it produces PRIVACY-HASHED identities for callbacks the plugin
  * instruments. This class produces NAMED ones for callbacks the plugin reports
  * on, which is what makes a support answer actionable rather than an opaque
  * digest. Neither is a substitute for the other.
  */
-final class ABJ_404_Solution_HookCallbackRoster {
+final class ABJ404_Solution_HookCallbackRoster {
 
     /**
      * One named hook's callbacks, in dispatch order, or null when the registry
@@ -187,7 +192,7 @@ final class ABJ_404_Solution_HookCallbackRoster {
                         . ' with registry key ' . \esc_html((string)$index) . '.'
                     );
                 }
-                $function = $entry['function'];
+                $function = ABJ404_Solution_GuardedCallback::unwrap($entry['function']);
                 $entries[] = array(
                     'priority' => (int)$priority,
                     'index' => (string)$index,
@@ -326,4 +331,8 @@ final class ABJ_404_Solution_HookCallbackRoster {
         }
         return 'unknown';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookCallbackRoster::class);
 }

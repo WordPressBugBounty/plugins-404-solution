@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The three request-ID scopes one AJAX response is emitted under, resolved once
  * and thereafter reachable only by name.
@@ -34,7 +39,7 @@ if (!defined('ABSPATH')) {
  *
  * @since 4.3.5
  */
-final class ABJ_404_Solution_AjaxRequestIdScopes {
+final class ABJ404_Solution_AjaxRequestIdScopes {
 
     /** @var string */
     private $checkpoint;
@@ -67,14 +72,14 @@ final class ABJ_404_Solution_AjaxRequestIdScopes {
         $checkpoint = '';
         $measured = '';
         if (is_array($context)
-                && class_exists('ABJ_404_Solution_AjaxDiagnosticRequestPolicy')) {
+                && class_exists('ABJ404_Solution_AjaxDiagnosticRequestPolicy')) {
             try {
                 // These explicit-context methods existed before this value
                 // object was introduced. During an in-flight plugin update,
                 // PHP may retain the previous release's already-loaded policy
                 // class while loading this current file from disk.
-                $checkpoint = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
-                $measured = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context);
+                $checkpoint = ABJ404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+                $measured = ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context);
             } catch (Throwable $error) {
                 abj404_logPhpFallback(
                     'ajax-request-id-scopes',
@@ -84,7 +89,7 @@ final class ABJ_404_Solution_AjaxRequestIdScopes {
         }
         return new self(array(
             'checkpoint' => $checkpoint,
-            'ledger' => ABJ_404_Solution_AjaxRequestLedger::requestIdFromGlobalContext(),
+            'ledger' => ABJ404_Solution_AjaxRequestLedger::requestIdFromGlobalContext(),
             'measured' => $measured,
         ));
     }
@@ -112,4 +117,8 @@ final class ABJ_404_Solution_AjaxRequestIdScopes {
     public function hasCheckpoints(): bool {
         return $this->checkpoint !== '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxRequestIdScopes::class);
 }

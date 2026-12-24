@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for the `abj404_suggest_<md5(url)>` WP transient.
  *
@@ -12,23 +17,23 @@ if (!defined('ABSPATH')) {
  * consumers:
  *
  *   Producers (writers):
- *     1. ABJ_404_Solution_SuggestionPublisher::openPendingJob
+ *     1. ABJ404_Solution_SuggestionPublisher::openPendingJob
  *        (creates 'pending', started=0, with a fresh token, when the 404
  *         page renders its placeholder)
- *     2. ABJ_404_Solution_SuggestionPublisher::cacheComputedSuggestionsForShortcode
+ *     2. ABJ404_Solution_SuggestionPublisher::cacheComputedSuggestionsForShortcode
  *        (creates 'complete' directly, no token, when synchronous spell-check
  *         beat the async worker)
- *     3. ABJ_404_Solution_SuggestionComputeJob::run, driven by the page's
+ *     3. ABJ404_Solution_SuggestionComputeJob::run, driven by the page's
  *        first poll (transitions 'pending' to 'pending+started' on claim,
  *         then to 'complete' on finish, or to 'error' on shutdown crash)
  *
  *   Consumers (readers):
- *     1. ABJ_404_Solution_Ajax_SuggestionPolling::pollSuggestions
+ *     1. ABJ404_Solution_Ajax_SuggestionPolling::pollSuggestions
  *        (branches on status; runs an unclaimed job; checks the
  *         worker-stuck window)
- *     2. ABJ_404_Solution_ShortCode::shortcodePageSuggestions
+ *     2. ABJ404_Solution_ShortCode::shortcodePageSuggestions
  *        (renders 'complete' results directly, a placeholder for 'pending')
- *     3. ABJ_404_Solution_SuggestionWorkerStateStore (re-reads the
+ *     3. ABJ404_Solution_SuggestionWorkerStateStore (re-reads the
  *        transient inside each claim / publish / crash critical section)
  *
  * Without this normalizer, each consumer reinvented its own inline
@@ -56,7 +61,7 @@ if (!defined('ABSPATH')) {
  * methods return associative arrays ready to feed to set_transient(),
  * so producers and consumers cannot drift on field names or types.
  */
-final class ABJ_404_Solution_SuggestionTransient {
+final class ABJ404_Solution_SuggestionTransient {
 
     public const STATUS_PENDING  = 'pending';
     public const STATUS_COMPLETE = 'complete';
@@ -82,7 +87,7 @@ final class ABJ_404_Solution_SuggestionTransient {
      * Normalize a requested URL once for both storage and key derivation.
      */
     public static function normalizedUrl(string $requestedUrl): string {
-        return ABJ_404_Solution_ServiceLocator::get('url_encoder')->normalizeURLForCacheKey($requestedUrl);
+        return ABJ404_Solution_ServiceLocator::get('url_encoder')->normalizeURLForCacheKey($requestedUrl);
     }
 
     /**
@@ -311,7 +316,7 @@ final class ABJ_404_Solution_SuggestionTransient {
         }
         // JSON may decode a whole number as 1.0. ExactInteger accepts that
         // representation but refuses a genuinely fractional value.
-        return ABJ_404_Solution_ExactInteger::readOr($raw[$key], 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($raw[$key], 0, 0);
     }
 
     /**
@@ -324,4 +329,8 @@ final class ABJ_404_Solution_SuggestionTransient {
         }
         return array_values($raw['suggestions']);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SuggestionTransient::class);
 }

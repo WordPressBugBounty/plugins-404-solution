@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Score-band domain constants for redirect suggestion confidence.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *
  * Value-object class only: no behavior, no state, just constants.
  */
-final class ABJ_404_Solution_ScoreThresholds {
+final class ABJ404_Solution_ScoreThresholds {
 
     /** High-confidence score band lower bound (inclusive). */
     const HIGH = 80;
@@ -38,4 +43,8 @@ final class ABJ_404_Solution_ScoreThresholds {
     const RANGE_HIGH = 'high';
     const RANGE_MEDIUM = 'medium';
     const RANGE_LOW = 'low';
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ScoreThresholds::class);
 }

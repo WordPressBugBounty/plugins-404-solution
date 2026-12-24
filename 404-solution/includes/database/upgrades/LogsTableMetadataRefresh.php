@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Refreshes the optimizer's statistics for the logs table when the server has
  * none for it.
@@ -18,22 +23,22 @@ if (!defined('ABSPATH')) {
  * Every failure is described from the server's own answer (timeout, native
  * error, status rows) and logged as a warning: a refused or slow ANALYZE is a
  * hosting condition the plugin degrades past, never an error report.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_LogsTableMetadataRefresh {
+final class ABJ404_Solution_LogsTableMetadataRefresh {
 
     /** @var callable(string, QueryOptions): array<string,mixed> */
     private $runQuery;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
      * @param callable(string, QueryOptions): array<string,mixed> $runQuery The database
-     *        boundary, normally ABJ_404_Solution_DatabaseCore::queryAndGetResults.
-     * @param ABJ_404_Solution_Logging $logger Receives the warnings.
+     *        boundary, normally ABJ404_Solution_DatabaseCore::queryAndGetResults.
+     * @param ABJ404_Solution_Logging $logger Receives the warnings.
      */
-    public function __construct(callable $runQuery, ABJ_404_Solution_Logging $logger) {
+    public function __construct(callable $runQuery, ABJ404_Solution_Logging $logger) {
         $this->runQuery = $runQuery;
         $this->logger = $logger;
     }
@@ -185,7 +190,7 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
             $sql,
             // The read addresses one table and ANALYZE is one server operation.
             // A failure holds schema insurance without accepting guessed metadata.
-            array('timeout' => ABJ_404_Solution_StatementTimeout::safetyNet(), 'log_errors' => false)
+            array('timeout' => ABJ404_Solution_StatementTimeout::safetyNet(), 'log_errors' => false)
         );
     }
 
@@ -214,4 +219,8 @@ final class ABJ_404_Solution_LogsTableMetadataRefresh {
     private static function reportsError($value): bool {
         return is_scalar($value) ? (string)$value !== '' : $value !== null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsTableMetadataRefresh::class);
 }

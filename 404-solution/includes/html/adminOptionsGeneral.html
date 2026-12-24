@@ -50,15 +50,10 @@
     <BR/>&nbsp;&nbsp;&nbsp;{Removes manually created redirects if they haven't been used for the specified amount of time. Does not affect automatically created redirects.}
 </p>
 <p>
-    <label for="maximum_log_disk_usage">{Maximum log disk usage (MB)}:</label>
+    <label for="maximum_log_disk_usage">{Maximum log table size (MB)}:</label>
     <input type="text" name="maximum_log_disk_usage" id="maximum_log_disk_usage" value="{maximum_log_disk_usage}" style="width: 50px;">
-    <BR/>&nbsp;&nbsp;&nbsp;{Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit.}
-    <BR/>&nbsp;&nbsp;&nbsp;{Current approximate log disk usage}: {logCurrentSizeDiskUsage} {MB} ({logCurrentRowCount} {rows}). {Earliest log date}: {earliestLogDate}. {Cleanup is done daily.}
-</p>
-<p>
-    <label for="remove_matches">{Remove redirect upon matching permalink}:</label>
-    <input type="checkbox" value="1" name="remove_matches" id="remove_matches" {selectedRemoveMatches}>
-    <BR/>&nbsp;&nbsp;&nbsp;{Checks each redirect for a new matching permalink before the user is redirected. If a new page permalink is found matching the redirected URL then the redirect will be deleted.}
+    <BR/>&nbsp;&nbsp;&nbsp;{Keeps the most recent (and deletes the oldest) log records when the log table reaches this size.}
+    <BR/>&nbsp;&nbsp;&nbsp;{Current approximate log table size}: {logCurrentTableSize} {MB} ({logCurrentRowCount} {rows}). {Earliest log date}: {earliestLogDate}. {Cleanup is done daily.} {Space freed by cleanup is reused by the database and is not returned to the operating system.}
 </p>
 <p>
     <label for="menuLocation">{The 404 Solution menu should appear}:</label>

@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What is said, and for how long, when a missing-table repair did not work.
  *
- * {@see ABJ_404_Solution_DatabaseRepairPolicy} decides whether a repair is attempted, creates the table and runs the
+ * {@see ABJ404_Solution_DatabaseRepairPolicy} decides whether a repair is attempted, creates the table and runs the
  * caller's statement again. When that run still fails this class owns the three consequences:
  *   - the WARN line that names the table and whether CREATE TABLE materialized it,
  *   - the 1 hour cooldown that stops the next request from repeating the attempt,
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  * The WARN is deliberately not an ERROR: errorMessage() feeds the daily digest email, and a permanently broken table
  * would send one every cooldown expiry (the email storm in Bruno's and the kstal-site logs).
  */
-class ABJ_404_Solution_MissingTableRepairFailureReporter {
+class ABJ404_Solution_MissingTableRepairFailureReporter {
 
     /** Runtime-flag key of the cooldown that follows a failed repair. */
     public const COOLDOWN_KEY = 'abj404_missing_table_repair_cooldown';
@@ -28,17 +33,17 @@ class ABJ_404_Solution_MissingTableRepairFailureReporter {
      */
     public const COOLDOWN_TTL_SECONDS = 3600;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $logger) {
         $this->core = $core;
         $this->logger = $logger;
     }
@@ -47,11 +52,11 @@ class ABJ_404_Solution_MissingTableRepairFailureReporter {
      * Log the failure, engage the cooldown and raise the admin notice.
      *
      * @param array<string, mixed> $result The failed retry's result; its last_error is the retry error.
-     * @param ABJ_404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
+     * @param ABJ404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
      * @param string $prefixDiag Prefix-mismatch diagnosis appended to the log line and the notice, or ''.
      * @return void
      */
-    public function report(array $result, ABJ_404_Solution_MissingTableRepairTrigger $trigger, string $prefixDiag): void {
+    public function report(array $result, ABJ404_Solution_MissingTableRepairTrigger $trigger, string $prefixDiag): void {
         $missingTable = $trigger->missingTable();
         // Include the specific table that failed plus an explicit post-CREATE
         // existence check so the debug log distinguishes "CREATE didn't materialize
@@ -99,16 +104,16 @@ class ABJ_404_Solution_MissingTableRepairFailureReporter {
      * plugin's own admin screens (gated; never wp-admin-wide, never email).
      *
      * @param array<string, mixed> $result The failed retry's result; its last_error is the error the notice shows.
-     * @param ABJ_404_Solution_MissingTableRepairTrigger $trigger What started the repair: the table the notice names.
+     * @param ABJ404_Solution_MissingTableRepairTrigger $trigger What started the repair: the table the notice names.
      * @param string $prefixDiag Prefix-mismatch diagnosis appended to the notice, or ''.
      * @return void
      */
-    public function setPluginDbNotice(array $result, ABJ_404_Solution_MissingTableRepairTrigger $trigger, string $prefixDiag): void {
+    public function setPluginDbNotice(array $result, ABJ404_Solution_MissingTableRepairTrigger $trigger, string $prefixDiag): void {
         $missingTable = $trigger->missingTable();
         $tableLabel = ($missingTable !== '') ? "'" . $missingTable . "'" : 'a plugin database table';
         $rawError = is_string($result['last_error']) ? $result['last_error'] : '';
         $timestamp = $this->core->clock()->now();
-        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($tableLabel, $rawError, $prefixDiag, $missingTable, $timestamp): void {
+        ABJ404_Solution_DeferredTranslation::whenReady(function () use ($tableLabel, $rawError, $prefixDiag, $missingTable, $timestamp): void {
             $adminMsg = sprintf(
                 /* translators: %s: name of the missing database table. */
                 __('404 Solution cannot function correctly: the database table %s is missing, and the plugin tried to recreate it but the CREATE TABLE statement could not be executed. This almost always means the WordPress database user does not have permission to run CREATE TABLE (and likely ALTER TABLE / CREATE INDEX) on this database. Until this is fixed, the plugin cannot record 404s, serve redirects, or generate suggestions. To fix it: ask your hosting provider or database administrator to grant CREATE, ALTER, and INDEX privileges to the WordPress database user for this site, then reload this page. Alternatively, restore the missing table from a recent database backup.', '404-solution'),
@@ -136,4 +141,8 @@ class ABJ_404_Solution_MissingTableRepairFailureReporter {
         });
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MissingTableRepairFailureReporter::class);
 }

@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through Tools page entry-point tests in tests/ViewToolsPageTest.php
 
 /**
  * Collects the read-only environment diagnostics shown on the Tools page.
  */
-class ABJ_404_Solution_ToolsDiagnostics {
+class ABJ404_Solution_ToolsDiagnostics {
 
     /**
      * Return diagnostics rows for the Tools page.
@@ -26,14 +31,14 @@ class ABJ_404_Solution_ToolsDiagnostics {
         }
         $uploadDirReadable = false;
         if ($uploadDir !== '') {
-            $directoryCheck = ABJ_404_Solution_HostFilesystemCall::isDir($uploadDir);
+            $directoryCheck = ABJ404_Solution_HostFilesystemCall::isDir($uploadDir);
             $this->reportFilesystemWarning('uploads directory check', $uploadDir, $directoryCheck['warning']);
             $uploadDirReadable = ($directoryCheck['warning'] === null && (bool)$directoryCheck['result']);
         }
         // Writability is only asked of a directory the probe above could see.
         $uploadDirWritable = false;
         if ($uploadDirReadable) {
-            $writableCheck = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $writableCheck = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($uploadDir) { return is_writable($uploadDir); }
             );
             $this->reportFilesystemWarning('uploads directory writable check', $uploadDir, $writableCheck['warning']);
@@ -107,9 +112,12 @@ class ABJ_404_Solution_ToolsDiagnostics {
         }
 
         $latencyMs = absint(abj404_get_simulated_db_latency_ms());
-        $valueText = ($latencyMs > 0)
-            ? sprintf(__('ON (%d ms per plugin query)', '404-solution'), $latencyMs)
-            : __('OFF', '404-solution');
+        if ($latencyMs > 0) {
+            /* translators: %d: Simulated query latency in milliseconds. */
+            $valueText = sprintf(__('ON (%d ms per plugin query)', '404-solution'), $latencyMs);
+        } else {
+            $valueText = __('OFF', '404-solution');
+        }
 
         return array(
             'label' => __('Simulated DB Latency', '404-solution'),
@@ -133,4 +141,8 @@ class ABJ_404_Solution_ToolsDiagnostics {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ToolsDiagnostics::class);
 }

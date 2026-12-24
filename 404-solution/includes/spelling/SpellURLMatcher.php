@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * URL-level matching: regex-based matching, slug matching, image detection,
  * permalink lookup, cache retrieval, and URL utility helpers.
@@ -11,17 +16,17 @@ if (!defined('ABSPATH')) {
  * Extracted from SpellCheckerTrait_URLMatching as a standalone class with
  * explicit dependency injection.
  */
-class ABJ_404_Solution_SpellURLMatcher {
+class ABJ404_Solution_SpellURLMatcher {
 
 	private const PREPARED_REGEX_PATTERN_CACHE_MAX_COUNT = 250;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
 	/** @var string|int|null */
@@ -30,16 +35,16 @@ class ABJ_404_Solution_SpellURLMatcher {
 	/** @var array<string, string> */
 	private array $preparedRegexPatternCache = array();
 
-	/** @var ABJ_404_Solution_RegexDestinationSubstitutor */
+	/** @var ABJ404_Solution_RegexDestinationSubstitutor */
 	private $destinationSubstitutor;
 
-	/** @var ABJ_404_Solution_RegexRuleCandidates */
+	/** @var ABJ404_Solution_RegexRuleCandidates */
 	private $regexCandidates;
 
 	/**
-	 * @param ABJ_404_Solution_Functions $functions
-	 * @param ABJ_404_Solution_Logging $logger
-	 * @param ABJ_404_Solution_ContentRepository $contentRepository
+	 * @param ABJ404_Solution_Functions $functions
+	 * @param ABJ404_Solution_Logging $logger
+	 * @param ABJ404_Solution_ContentRepository $contentRepository
 	 * @param mixed $viewReadService
 	 * @param string|int|null $custom404PageID
 	 */
@@ -48,8 +53,8 @@ class ABJ_404_Solution_SpellURLMatcher {
 		$this->logger = $logger;
 		$this->contentRepository = $contentRepository;
 		$this->custom404PageID = $custom404PageID;
-		$this->destinationSubstitutor = new ABJ_404_Solution_RegexDestinationSubstitutor();
-		$this->regexCandidates = new ABJ_404_Solution_RegexRuleCandidates($viewReadService, $functions, $logger);
+		$this->destinationSubstitutor = new ABJ404_Solution_RegexDestinationSubstitutor();
+		$this->regexCandidates = new ABJ404_Solution_RegexRuleCandidates($viewReadService, $functions, $logger);
 	}
 
 	/**
@@ -71,7 +76,7 @@ class ABJ_404_Solution_SpellURLMatcher {
 	function getPermalinkUsingRegEx(string $requestedURL, $options = null, ?callable $isServable = null) {
 		try {
 			if (!is_array($options)) {
-					$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+					$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 			}
 			$isDebug = $this->logger->isDebug();
 
@@ -84,14 +89,14 @@ class ABJ_404_Solution_SpellURLMatcher {
 				$regexURL = $row['url'];
 
 				if ($isDebug) {
-					ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Applying custom regex "' . $regexURL . '" to URL: ' .
+					ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Applying custom regex "' . $regexURL . '" to URL: ' .
 						$requestedURL;
 				}
 				$regexURLStr = is_string($regexURL) ? $regexURL : '';
-				$queryMode = ABJ_404_Solution_QueryStringHelper::storedQueryMode($row);
+				$queryMode = ABJ404_Solution_QueryStringHelper::storedQueryMode($row);
 				$matchURL = $this->subjectMatchedBy($regexURLStr, $queryMode, $requestedURL, $subjectsByMode);
 				if ($isDebug) {
-					ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after regex.';
+					ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after regex.';
 				}
 				if ($matchURL === null || ($isServable !== null && !$isServable($row))) {
 					continue;
@@ -115,7 +120,7 @@ class ABJ_404_Solution_SpellURLMatcher {
 			}
 
 			return null;
-		} catch (ABJ_404_Solution_ViewQueryFailureException $error) {
+		} catch (ABJ404_Solution_ViewQueryFailureException $error) {
 			// The executor already logged the query error. Retain it for callers
 			// that must distinguish an unreadable rule set from a successful miss.
 			return array('last_error' => $error->getMessage());
@@ -138,8 +143,8 @@ class ABJ_404_Solution_SpellURLMatcher {
 		// A stored mode of '' is an unknown value, never the default: keep their keys apart.
 		$modeKey = $queryMode === null ? 'default' : 'mode:' . $queryMode;
 		if (!isset($subjectsByMode[$modeKey])) {
-			$subjectsByMode[$modeKey] = ABJ_404_Solution_RegexRuleSubjects::forRequest(
-				ABJ_404_Solution_ServiceLocator::get('query_string_helper'), $requestedURL, $queryMode);
+			$subjectsByMode[$modeKey] = ABJ404_Solution_RegexRuleSubjects::forRequest(
+				ABJ404_Solution_ServiceLocator::get('query_string_helper'), $requestedURL, $queryMode);
 		}
 		$preparedURL = $this->getPreparedRegexPattern($regexURLStr);
 		foreach ($subjectsByMode[$modeKey] as $subject) {
@@ -159,7 +164,7 @@ class ABJ_404_Solution_SpellURLMatcher {
 	 * @return array<string, mixed>
 	 */
 	private function permalinkForRule(array $row, ?string $queryMode, ?array $options): array {
-		$rowType = ABJ_404_Solution_ExactInteger::readOr($row['type'] ?? null, PHP_INT_MIN, 0);
+		$rowType = ABJ404_Solution_ExactInteger::readOr($row['type'] ?? null, PHP_INT_MIN, 0);
 		$rowDest = isset($row['final_dest']) && is_scalar($row['final_dest']) ? (string)$row['final_dest'] : '';
 		if ($rowType === (int)ABJ404_TYPE_EXTERNAL) {
 			$permalink = array(
@@ -171,13 +176,13 @@ class ABJ_404_Solution_SpellURLMatcher {
 			);
 		} else {
 			$idAndType = $rowDest . '|' . $row['type'];
-			$permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($idAndType, 0,
+			$permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($idAndType, 0,
 				null, $options);
 		}
 		$permalink['query_mode'] = $queryMode;
-		$permalink['rule_id'] = ABJ_404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
+		$permalink['rule_id'] = ABJ404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
 		$permalink['matching_regex'] = $row['url'];
-		$permalink['code'] = ABJ_404_Solution_ExactInteger::readOr($row['code'] ?? null, PHP_INT_MIN, 0);
+		$permalink['code'] = ABJ404_Solution_ExactInteger::readOr($row['code'] ?? null, PHP_INT_MIN, 0);
 		return $permalink;
 	}
 
@@ -204,7 +209,7 @@ class ABJ_404_Solution_SpellURLMatcher {
 
 		$captures = array();
 		@$this->f->regexMatch($regexURLStr, $requestedURL, $captures);
-		$captures = ABJ_404_Solution_RegexRuleSubjects::captures(is_array($captures) ? $captures : array(), $requestedURL);
+		$captures = ABJ404_Solution_RegexRuleSubjects::captures(is_array($captures) ? $captures : array(), $requestedURL);
 
 		$substitutedLink = $this->destinationSubstitutor->substitute($permLinkStr, $captures);
 		if ($substitutedLink === null) {
@@ -326,16 +331,16 @@ class ABJ_404_Solution_SpellURLMatcher {
 	 * would be offered, or a "no match" computed without them would hide a match).
 	 *
 	 * @param string $requestedURL
-	 * @param ABJ_404_Solution_SpellingMatchScope|null $scope Through 4.4.2 this took the URL alone, and a request that runs
+	 * @param ABJ404_Solution_SpellingMatchScope|null $scope Through 4.4.2 this took the URL alone, and a request that runs
 	 *     while the plugin updates can still hold that release's caller. With no scope nothing is known to match, and the
 	 *     caller computes the list itself.
 	 * @return array<int|string, mixed>
 	 */
-	function getFromPermalinkCache(string $requestedURL, ?ABJ_404_Solution_SpellingMatchScope $scope = null): array {
+	function getFromPermalinkCache(string $requestedURL, ?ABJ404_Solution_SpellingMatchScope $scope = null): array {
 		if ($scope === null) {
 			return array();
 		}
-        $ctx = ABJ_404_Solution_ServiceLocator::get('request_context');
+        $ctx = ABJ404_Solution_ServiceLocator::get('request_context');
         if (!empty($ctx->permalinks_found) && $ctx->permalinks_found_scope === $scope->key()) {
 			$permalinks = json_decode($ctx->permalinks_found, true);
 			if (is_array($permalinks)) {
@@ -365,20 +370,20 @@ class ABJ_404_Solution_SpellURLMatcher {
 				$linkResult = get_the_permalink($id);
 				$link = ($linkResult !== false) ? $linkResult : null;
 			}
-			return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($link);
+			return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($link);
 
 		} else if ($rowType == 'tags') {
-			return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(get_tag_link($id));
+			return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(get_tag_link($id));
 
 		} else if ($rowType == 'categories') {
-			return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(get_category_link($id));
+			return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(get_category_link($id));
 
 		} else if ($rowType == 'image') {
 			$src = wp_get_attachment_image_src($id, "attached-image");
 			if ($src == false || !is_array($src)) {
 				return null;
 			}
-			return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($src[0]);
+			return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($src[0]);
 
 		} else {
 			throw new \Exception("Unknown row type ..."); // allow-raw-error: assertion, should never reach user
@@ -406,4 +411,8 @@ class ABJ_404_Solution_SpellURLMatcher {
 		return $lastPart;
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellURLMatcher::class);
 }

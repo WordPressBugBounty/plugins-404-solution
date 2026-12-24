@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability;
 
 /**
  * Capability-safe boundary for the OPcache functions.

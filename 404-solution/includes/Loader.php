@@ -6,6 +6,8 @@ if (!defined('ABSPATH')) {
 }
 
 // Constants
+// The URL, name, status, type and filter constants below are copies of the ones in 404-solution.php, for a request
+// that reaches this file without this release's entry file. ConstantsDefinitionTest keeps the two identical.
 if (!defined('ABJ404_AUTHOR_EMAIL')) { define( 'ABJ404_AUTHOR_EMAIL', 'support@forethought-studio.com' ); }
 /* plugin_dir_url( __FILE__ ) */
 if (!defined('ABJ404_URL')) { define( 'ABJ404_URL', plugin_dir_url(ABJ404_FILE)); } // https://site-url/wp-content/plugins/404-solution/
@@ -72,48 +74,50 @@ require_once(__DIR__ . '/diagnostics/QueryBudgetInstrumentation.php');
 
 // Initialize the service container
 // This sets up dependency injection for all core services
-abj_404_solution_init_services();
+if (function_exists('abj404_init_services')) {
+    abj404_init_services();
+} elseif (function_exists('abj_404_solution_init_services')) {
+    // Bootstrap may already have run before an in-request update.
+    abj_404_solution_init_services();
+} else {
+    throw new LogicException('The plugin bootstrap did not define a service initializer.');
+}
 
 // always include
-ABJ_404_Solution_BootResourceSnapshot::recordAtBoot();
-ABJ_404_Solution_RuntimePresence::register();
-ABJ_404_Solution_SharedCapture::onFatal(array('ABJ_404_Solution_FatalErrorProcessor', 'observe'));
+ABJ404_Solution_BootResourceSnapshot::recordAtBoot();
+ABJ404_Solution_RuntimePresence::register();
+ABJ404_Solution_SharedCapture::onFatal(array('ABJ404_Solution_FatalErrorProcessor', 'observe'));
 
 // SlugChangeHandler registers the save_post hook which must fire whenever a post
 // is saved — including via WP-CLI (wp post update) and REST API, not only in admin.
 // Moving it outside is_admin() ensures auto-redirects are created in all contexts.
-ABJ_404_Solution_SlugChangeHandler::init();
+ABJ404_Solution_SlugChangeHandler::init();
 
 // Snapshot term and hierarchical-page permalinks before WordPress mutates
 // them, then persist ID-based redirects after the corresponding save.
-ABJ_404_Solution_AutoRedirectSnapshotHooks::init();
+ABJ404_Solution_AutoRedirectSnapshotHooks::init();
 
 // Keep the redirects denorm display columns (dest_for_view / published_status)
 // fresh when a targeted post or term changes. Registered in all contexts
 // (admin, WP-CLI, REST) because content changes outside wp-admin too. (Step 3c.)
-ABJ_404_Solution_RedirectsDenormContentHooks::init();
+ABJ404_Solution_RedirectsDenormContentHooks::init();
 
 // System page hooks must fire on both admin and frontend
-ABJ_404_Solution_SystemPage::registerHooks();
+ABJ404_Solution_SystemPage::registerHooks();
 
 // Content and permalink-option changes also originate in REST, CLI and cron.
 // These registrations resolve their services only when a relevant hook fires.
 // init() predates 4.3.2; a registrar already linked from that release has no
 // registerPermalinkCacheHooks() member and cannot be replaced mid-request.
-ABJ_404_Solution_PermalinkCache::init();
-ABJ_404_Solution_SpellChecker::init();
-
-// Gutenberg saves exclusion metadata through REST, whose requests are not
-// admin requests. Register the existing metadata schema only when REST boots.
-add_action('rest_api_init', static function (): void {
-	ABJ_404_Solution_PostEditorIntegration::getInstance()->registerPostMeta();
-});
+ABJ404_Solution_PermalinkCache::init();
+ABJ404_Solution_SpellChecker::init();
 
 if (is_admin()) {
-	ABJ_404_Solution_PostEditorIntegration::init();
-
     // Get services from the container instead of using getInstance()
-    // Keeping the global variables for backward compatibility during migration
-    $abj404view = ABJ_404_Solution_ServiceLocator::get('view');
-    $abj404viewSuggestions = ABJ_404_Solution_ServiceLocator::get('view_suggestions');
+    // Keeping the global variables for backward compatibility during migration.
+    // Assigned through $GLOBALS: the lean boot require_once's this file from inside a
+    // function, where a bare assignment would stay local and every `global $abj404view`
+    // consumer (the main admin page, the settings suggestions panel) would read null.
+    $GLOBALS['abj404view'] = ABJ404_Solution_ServiceLocator::get('view');
+    $GLOBALS['abj404viewSuggestions'] = ABJ404_Solution_ServiceLocator::get('view_suggestions');
 }

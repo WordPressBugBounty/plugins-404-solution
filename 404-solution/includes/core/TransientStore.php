@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The plugin's transient WRITE boundary, and the only place allowed to decide
  * what a refused `set_transient()` means.
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * "recovery" the caller announces for it. That reached production twice: as
  * `[SUGGESTION_CACHE_WRITE_FAILED]` (report 395) and, through the same
  * primitive one layer down, as WordPress's own `could_not_set` cron error
- * (reports 276 / 285 / 292, settled by {@see ABJ_404_Solution_CronWriteOutcome}).
+ * (reports 276 / 285 / 292, settled by {@see ABJ404_Solution_CronWriteOutcome}).
  *
  * So the verdict comes from the durable end state: write, and when the store
  * declines, read back and compare. Only a store that does not hold the
@@ -33,45 +38,47 @@ if (!defined('ABSPATH')) {
  * a full options table and a downed object cache are real and the caller's
  * fallback is real work.
  *
- * Read side deliberately absent. `get_transient()` already answers its own
- * question truthfully and needs no interpretation.
+ * The fixed names still use WordPress transients. Computed keys from a
+ * released caller are written to the same cache table as current callers.
  */
-class ABJ_404_Solution_TransientStore {
+class ABJ404_Solution_TransientStore {
 
     /**
-     * Store a transient and report whether the store holds the requested value
-     * afterwards, which is what every caller actually means by "did the write
-     * succeed".
+     * Store a transient and confirm the requested value. A computed key can
+     * be claimed by a reader before the cache write is confirmed.
      *
      * @param string $key Transient key (already namespaced by the caller).
-     * @param mixed $value Value to store. Serialized by WordPress as needed.
+     * @param mixed $value Value to store. Encoded by the selected store.
      * @param int $ttlSeconds Transient lifetime in seconds.
-     * @return bool True when the store holds $value (whether this call wrote
-     *   it or an identical concurrent write got there first); false only when
-     *   the store genuinely does not hold it.
+     * @return bool True when the selected store confirms $value was stored.
      */
     public static function store(string $key, $value, int $ttlSeconds): bool {
-        if (!function_exists('set_transient')) {
-            return false;
+        // The caller decides whether $value is worth caching.
+        switch ($key) {
+            case 'abj404_broken_links_scan':
+                // allow-cache-empty: a completed scan can find no broken links.
+                $changed = function_exists('set_transient') && set_transient('abj404_broken_links_scan', $value, $ttlSeconds);
+                break;
+            case 'abj404_gsc_data':
+                // allow-cache-empty: a successful Search Console response can contain no results.
+                $changed = function_exists('set_transient') && set_transient('abj404_gsc_data', $value, $ttlSeconds);
+                break;
+            case 'abj404_gsc_fetch_progress':
+                // allow-cache-empty: GscFetchProgress assembles the progress record before calling this adapter.
+                $changed = function_exists('set_transient') && set_transient('abj404_gsc_fetch_progress', $value, $ttlSeconds);
+                break;
+            default:
+                return ABJ404_Solution_ExpiringKeyStore::set($key, $value, $ttlSeconds);
         }
-        // This class only writes what it is handed and reports the end state;
-        // whether $value is worth caching is decided and guarded at the call site.
-        // allow-cache-empty: boundary adapter, the one file the marker is for.
-        if (set_transient($key, $value, $ttlSeconds)) {
-            return true;
-        }
-        return self::holdsValue($key, $value);
+        return $changed || self::holdsValue($key, $value);
     }
 
     /**
      * Whether the store currently holds $value under $key.
      *
-     * Consulted only after a refused write, so a false negative costs nothing
-     * beyond the pre-existing behaviour (the caller reports a failure it would
-     * have reported anyway), while a false positive would silence a real one.
-     * The comparison is biased accordingly: it is strict about shape, and only
-     * loose about the string/int round trip the options table performs on
-     * every scalar it stores.
+     * Consulted after a refused write. A prior value or timeout can still be
+     * cached after another request replaces the transient. Compare the fresh
+     * value, allowing only for the options table's scalar-to-string round trip.
      *
      * @param string $key Transient key.
      * @param mixed $value The value the caller asked to store.
@@ -80,6 +87,10 @@ class ABJ_404_Solution_TransientStore {
     public static function holdsValue(string $key, $value): bool {
         if (!function_exists('get_transient')) {
             return false;
+        }
+        if (!wp_using_ext_object_cache() && !wp_installing()) {
+            ABJ404_Solution_OptionCacheInvalidator::site('_transient_' . $key);
+            ABJ404_Solution_OptionCacheInvalidator::site('_transient_timeout_' . $key);
         }
         $stored = get_transient($key);
         // get_transient() cannot distinguish "absent" from "holds false", so an
@@ -129,4 +140,8 @@ class ABJ_404_Solution_TransientStore {
         }
         return serialize($value);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TransientStore::class);
 }

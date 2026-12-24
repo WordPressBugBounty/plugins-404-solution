@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 final class AfterResponse
 {
@@ -24,13 +24,14 @@ final class AfterResponse
      *
      * A SAPI that cannot detach (mod_php, CGI) keeps the connection until the script ends, but a caller that has read
      * the declared zero bytes is done: that is what releases it there.
+     *
+     * This opens no output buffer, so it closes none: a buffer open here belongs to whichever component opened it,
+     * and its level and handler stay as that component left them. Whatever such a buffer holds follows the declared
+     * empty response, and the caller has already stopped reading by then. fastcgi_finish_request() itself ends every
+     * buffer as PHP does at the end of any request, which no caller of this class can prevent.
      */
     public static function acknowledge(int $status): void
     {
-        // Buffered output would follow a response already declared empty.
-        while (((int) (\ob_get_status()['flags'] ?? 0) & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0) {
-            \ob_end_clean();
-        }
         if (!\headers_sent()) {
             \status_header($status);
             \header('Content-Length: 0');

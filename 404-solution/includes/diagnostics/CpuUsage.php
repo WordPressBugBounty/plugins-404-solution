@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Process CPU time from a getrusage()-shaped array, in whole milliseconds.
  *
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * which made the same request report CPU figures a millisecond apart on
  * different surfaces.
  */
-final class ABJ_404_Solution_CpuUsage {
+final class ABJ404_Solution_CpuUsage {
 
     /**
      * User plus system CPU in whole ms, or null when the reading is absent or
@@ -52,4 +57,8 @@ final class ABJ_404_Solution_CpuUsage {
         }
         return (int)$sec * 1000 + intdiv((int)$usec, 1000);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CpuUsage::class);
 }

@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -33,7 +38,7 @@ if (!defined('ABSPATH')) {
  * requests could not tell it from zero (deliverables/t_260924_131543_554).
  *
  * Per-callback detail ("detailed" mode) interleaves a tick after every
- * callback (ABJ_404_Solution_HookTickLayout). Measured cost: about 1.3 ms
+ * callback (ABJ404_Solution_HookTickLayout). Measured cost: about 1.3 ms
  * per request on an ordinary site (deliverables/t_260924_131543_554), which
  * is why it is never always-on. It switches on:
  * - in the SAME request, at the first action head reached after the request
@@ -54,7 +59,7 @@ if (!defined('ABSPATH')) {
  * filter (in a must-use plugin, since it is read while this plugin loads) to
  * switch the recorder off entirely.
  */
-final class ABJ_404_Solution_RequestTimeRecorder {
+final class ABJ404_Solution_RequestTimeRecorder {
 
     /** Actions timed, in firing order. Front end, admin and login each hit a subset. */
     const TIMED_HOOKS = array(
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_RequestTimeRecorder {
     /**
      * Why a request switched to per-callback timing. Owned here because this
      * class produces the reason and other classes branch on it (see
-     * ABJ_404_Solution_TimeLimitFatalRecorder::onDetailedTiming); the values
+     * ABJ404_Solution_TimeLimitFatalRecorder::onDetailedTiming); the values
      * are persisted evidence, so they never change.
      */
     const REASON_SAMPLED = 'sampled';
@@ -149,19 +154,19 @@ final class ABJ_404_Solution_RequestTimeRecorder {
         self::$onDetailed = $onDetailed;
         // One boundary for the whole batch: a boundary per add_action would
         // multiply its cost on every request for no extra evidence.
-        self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+        self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'plugin_loaded', static function (): void {
-                add_action('plugin_loaded', array(self::class, 'onPluginLoaded'), PHP_INT_MIN, 1);
+                ABJ404_Solution_GuardedHooks::addAction('plugin_loaded', array(self::class, 'onPluginLoaded'), PHP_INT_MIN, 1);
                 foreach (self::TIMED_HOOKS as $hook) {
-                    add_action($hook, array(self::class, 'onHookStart'), PHP_INT_MIN, 0);
-                    add_action($hook, array(self::class, 'onHookEnd'), PHP_INT_MAX, 0);
+                    ABJ404_Solution_GuardedHooks::addAction($hook, array(self::class, 'onHookStart'), PHP_INT_MIN, 0);
+                    ABJ404_Solution_GuardedHooks::addAction($hook, array(self::class, 'onHookEnd'), PHP_INT_MAX, 0);
                 }
             });
-        $window = ABJ_404_Solution_TimeLimitFatalStore::armedWindow(
+        $window = ABJ404_Solution_TimeLimitFatalStore::armedWindow(
             (int)(RequestInput::server()->float('REQUEST_TIME') ?? 0));
-        if ($window['state'] === ABJ_404_Solution_TimeLimitFatalStore::WINDOW_EXPIRED) {
+        if ($window['state'] === ABJ404_Solution_TimeLimitFatalStore::WINDOW_EXPIRED) {
             self::scheduleDisarm();
-        } elseif ($window['state'] === ABJ_404_Solution_TimeLimitFatalStore::WINDOW_OPEN && intdiv(self::nowNs(), 1024) % $window['one_in'] === 0) {
+        } elseif ($window['state'] === ABJ404_Solution_TimeLimitFatalStore::WINDOW_OPEN && intdiv(self::nowNs(), 1024) % $window['one_in'] === 0) {
             // The sample is drawn from the monotonic clock's low bits.
             self::switchToDetailed(self::REASON_SAMPLED);
         }
@@ -228,7 +233,7 @@ final class ABJ_404_Solution_RequestTimeRecorder {
         self::$ticks[$hook] = array($now);
         self::$open[$hook] = true;
         if (self::$detailed) {
-            ABJ_404_Solution_HookTickLayout::interleave(self::registry($hook), self::HEAD_ID, self::$tickEntry);
+            ABJ404_Solution_HookTickLayout::interleave(self::registry($hook), self::HEAD_ID, self::$tickEntry);
         }
     }
 
@@ -323,7 +328,7 @@ final class ABJ_404_Solution_RequestTimeRecorder {
         if ($ticks === null || !is_object($registry) || !isset($registry->callbacks) || !is_array($registry->callbacks)) {
             return null;
         }
-        $groups = ABJ_404_Solution_HookTickLayout::groupsBetweenTicks($registry->callbacks, self::HEAD_ID,
+        $groups = ABJ404_Solution_HookTickLayout::groupsBetweenTicks($registry->callbacks, self::HEAD_ID,
             self::TAIL_ID, (bool)(self::$hooks[$hook]['detailed'] ?? false));
         if ($groups === null || count($ticks) > count($groups)) {
             return null;
@@ -402,10 +407,10 @@ final class ABJ_404_Solution_RequestTimeRecorder {
      * hook mutation in this directory to run inside traceBoundary(); it costs
      * one hash per registration batch and writes nothing.
      *
-     * @return ABJ_404_Solution_HookInstrumentationLifecycleTracer
+     * @return ABJ404_Solution_HookInstrumentationLifecycleTracer
      */
-    private static function lifecycle(): ABJ_404_Solution_HookInstrumentationLifecycleTracer {
-        return new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'request_time_recorder');
+    private static function lifecycle(): ABJ404_Solution_HookInstrumentationLifecycleTracer {
+        return new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'request_time_recorder');
     }
 
     /**
@@ -439,9 +444,9 @@ final class ABJ_404_Solution_RequestTimeRecorder {
      * @return void
      */
     private static function scheduleDisarm(): void {
-        self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+        self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'shutdown', static function (): void {
-                add_action('shutdown', array('ABJ_404_Solution_TimeLimitFatalStore', 'disarmIfExpired'));
+                ABJ404_Solution_GuardedHooks::addAction('shutdown', array('ABJ404_Solution_TimeLimitFatalStore', 'disarmIfExpired'));
             });
     }
 
@@ -456,8 +461,8 @@ final class ABJ_404_Solution_RequestTimeRecorder {
     private static function computeEscalateAtNs(): int {
         $limit = (int)ini_get('max_execution_time');
         $start = RequestInput::server()->float('REQUEST_TIME_FLOAT');
-        $bootWall = class_exists('ABJ_404_Solution_BootResourceSnapshot', false)
-            ? ABJ_404_Solution_BootResourceSnapshot::read()['wall'] : null;
+        $bootWall = class_exists('ABJ404_Solution_BootResourceSnapshot', false)
+            ? ABJ404_Solution_BootResourceSnapshot::read()['wall'] : null;
         if ($limit <= 0 || $start === null || $bootWall === null) {
             return PHP_INT_MAX;
         }
@@ -474,6 +479,10 @@ final class ABJ_404_Solution_RequestTimeRecorder {
      * @return int|null
      */
     private static function cpuMs(): ?int {
-        return ABJ_404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage());
+        return ABJ404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestTimeRecorder::class);
 }

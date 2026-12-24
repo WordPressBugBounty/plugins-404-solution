@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * ViewTrait_Shared methods.
  */
-class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Shared extends ABJ404_Solution_ViewComponent {
 
 	/** @var array<string,string> Latest table data signatures by subpage. */
 	protected $tableDataSignatures = array();
@@ -43,32 +48,22 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	}
 
 	/**
-	 * The id of the redirect an edit screen shows, from the query string or else the form post; 0 when there is none.
-	 * It only decides whose conditions the screen pre-populates.
+	 * The id of the redirect an edit screen shows; 0 when there is none. Only a 4.4.3 caller asks here; current code asks
+	 * ABJ404_Solution_EditScreenRequest. Delete with 4.4.3 update support.
 	 *
 	 * @return int
 	 */
 	public function viewRequestedRedirectId(): int {
-		$id = RequestInput::query()->int('id');
-		if ($id === null) {
-			$posted = RequestInput::observe('id');
-			$id = ($posted !== null && ctype_digit($posted)) ? (int)$posted : 0;
-		}
-		return max(0, $id);
+		return ABJ404_Solution_EditScreenRequest::redirectId();
 	}
 
 	/**
-	 * Whether the request names a redirect to edit by `id` or `idnum`, in the query string or a form post.
+	 * Whether the request names a redirect to edit. Only a 4.4.3 caller asks here. Delete with 4.4.3 update support.
 	 *
 	 * @return bool
 	 */
 	public function viewRequestNamesRedirect(): bool {
-		foreach (array('id', 'idnum') as $name) {
-			if (RequestInput::query()->has($name) || RequestInput::observe($name) !== null) {
-				return true;
-			}
-		}
-		return false;
+		return ABJ404_Solution_EditScreenRequest::namesRedirect();
 	}
 
 	/**
@@ -252,8 +247,8 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	 * the column is not sort-key-backed, or no readiness service was supplied.
 	 *
 	 * Single source of truth for the pending-sort message, shared by both header
-	 * renderers (ABJ_404_Solution_AdminTableColumnHeaders for the Page Redirects
-	 * tab and ABJ_404_Solution_View_CapturedURLsTable for the captured tab) so the
+	 * renderers (ABJ404_Solution_AdminTableColumnHeaders for the Page Redirects
+	 * tab and ABJ404_Solution_View_CapturedURLsTable for the captured tab) so the
 	 * two cannot drift. Each renderer still decides WHICH tabs the gate applies to
 	 * (the Logs tab sorts a different table) and how to render the non-sortable
 	 * cell; this only owns the readiness + percentage + message string. Readiness
@@ -261,15 +256,15 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	 * (RedirectsDenormSchemaReadiness::sortKeyReadyForColumn via the read service).
 	 *
 	 * @param string $orderby UI orderby alias (url, dest, final_dest, ...).
-	 * @param ABJ_404_Solution_ViewReadServiceInterface|null $viewReadService
+	 * @param ABJ404_Solution_ViewReadServiceInterface|null $viewReadService
 	 * @return string
 	 */
 	public function pendingSortTooltipText(string $orderby, $viewReadService): string {
-		$reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-		if ($orderby !== '' && $reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
+		$reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+		if ($orderby !== '' && $reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
 			return __('Showing a limited set of matching records while sorting and search are being prepared. The full list returns automatically.', '404-solution');
 		}
-		if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->sortIsPending($orderby)) {
+		if ($reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->sortIsPending($orderby)) {
 			return __('Sorting by this column is being prepared. It becomes available automatically.', '404-solution');
 		}
 		if ($viewReadService === null) {
@@ -281,12 +276,12 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 		$status = method_exists($viewReadService, 'sortReadinessStatusForOrderby')
 			? $viewReadService->sortReadinessStatusForOrderby($orderby)
 			: ($viewReadService->isSortReadyForOrderby($orderby)
-				? ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY
-				: ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING);
-		if ($status === ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY) {
+				? ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY
+				: ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING);
+		if ($status === ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY) {
 			return '';
 		}
-		if ($status === ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_SCHEMA_UNAVAILABLE) {
+		if ($status === ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_SCHEMA_UNAVAILABLE) {
 			return __('Sorting by this column is unavailable on this site. The list shows newest first.', '404-solution');
 		}
 		$percent = $viewReadService->sortBackfillPercentForOrderby($orderby);
@@ -352,7 +347,7 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 		$result['trashlink'] = "?page=" . ABJ404_PP . "&id=" . $id . "&subpage=" . $sub;
 		$result['deletelink'] = "?page=" . ABJ404_PP . "&remove=1&id=" . $id . "&subpage=" . $sub;
 		$ajaxId = $isCapturedPage ? absint(is_scalar($rawId) ? $rawId : 0) : $id;
-		$result['ajaxTrashLink'] = "admin-ajax.php?action=trashLink&id=" . $ajaxId . "&subpage=" . $sub;
+		$result['ajaxTrashLink'] = "admin-ajax.php?action=abj404_trash_link&id=" . $ajaxId . "&subpage=" . $sub;
 		return $result;
 	}
 
@@ -474,4 +469,8 @@ class ABJ_404_Solution_View_Shared extends ABJ_404_Solution_ViewComponent {
 	}
 
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Shared::class);
 }

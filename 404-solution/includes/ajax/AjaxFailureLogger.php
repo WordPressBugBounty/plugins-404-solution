@@ -4,10 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX failure-logging utilities used by the AJAX handler classes.
  */
-class ABJ_404_Solution_AjaxFailureLogger {
+class ABJ404_Solution_AjaxFailureLogger {
+
+    /**
+     * A comment (captured, kept) or a quoted value, read left to right so that a
+     * quote inside one never opens the other. A value cut off before its closing
+     * quote runs to the end. Possessive throughout: a repetition that can
+     * backtrack runs out of PCRE stack on a long value.
+     */
+    private const SQL_COMMENT_OR_VALUE = '~(/\\*.*?\\*/|(?:--(?=\\s)|#)[^\\n]*+)'
+        . '|\'[^\'\\\\]*+(?:(?:\\\\.|\'\')[^\'\\\\]*+)*+(?:\'|\\\\?\\z)'
+        . '|"[^"\\\\]*+(?:(?:\\\\.|"")[^"\\\\]*+)*+(?:"|\\\\?\\z)~s';
 
     /** @var object|null */
     private $logger;
@@ -38,6 +53,10 @@ class ABJ_404_Solution_AjaxFailureLogger {
     }
 
     /**
+     * The statement with every value replaced by `?`, safe to log and to report.
+     * `$wpdb->last_query` is a final SQL string, so its values can be anything a
+     * visitor sent. A pass PCRE cannot finish keeps none of the statement.
+     *
      * @param mixed $sql
      * @return string
      */
@@ -46,27 +65,31 @@ class ABJ_404_Solution_AjaxFailureLogger {
             return '';
         }
 
-        $out = $sql;
+        $out = preg_replace_callback(self::SQL_COMMENT_OR_VALUE, static function (array $match): string {
+            return ($match[1] ?? '') !== '' ? $match[1] : '?';
+        }, $sql);
 
-        // Replace quoted strings (single and double quotes) with placeholders.
-        // Note: $wpdb->last_query is a final SQL string and may contain user input values.
-        $out = preg_replace("~'(?:\\\\'|''|[^'])*'~", "?", $out) ?? $out;
-        $out = preg_replace('~"(?:\\\\"|""|[^"])*"~', "?", $out) ?? $out;
-
-        // Replace hex literals and numbers.
-        $out = preg_replace('~\\b0x[0-9A-Fa-f]+\\b~', '?', $out) ?? $out;
-        $out = preg_replace('~\\b\\d+(?:\\.\\d+)?\\b~', '?', $out) ?? $out;
-
-        // Collapse long IN (...) / value lists to a single placeholder.
-        $out = preg_replace('~\\(\\s*\\?\\s*(?:,\\s*\\?\\s*)+\\)~', '(?)', $out) ?? $out;
-        $out = preg_replace('~\\bIN\\s*\\(\\?\\)\\b~i', 'IN (?)', $out) ?? $out;
-
-        // Normalize whitespace and cap length (shape only).
-        $out = preg_replace('~\\s+~', ' ', trim($out)) ?? $out;
-        if (strlen($out) > 4000) {
-            $out = substr($out, 0, 4000) . '...';
+        $passes = array(
+            // Hex literals and numbers.
+            '~\\b0x[0-9A-Fa-f]+\\b~' => '?',
+            '~\\b\\d+(?:\\.\\d+)?\\b~' => '?',
+            // Long IN (...) / value lists become one placeholder.
+            '~\\(\\s*+\\?\\s*+(?:,\\s*+\\?\\s*+)++\\)~' => '(?)',
+            '~\\bIN\\s*\\(\\?\\)\\b~i' => 'IN (?)',
+            '~\\s+~' => ' ',
+        );
+        foreach ($passes as $pattern => $replacement) {
+            if ($out === null) {
+                break;
+            }
+            $out = preg_replace($pattern, $replacement, trim($out));
         }
-        return $out;
+        if ($out === null) {
+            return '[SQL omitted: shaping failed (pcre.' . preg_last_error() . ')]';
+        }
+
+        // Shape only, so cap the length.
+        return strlen($out) > 4000 ? substr($out, 0, 4000) . '...' : $out;
     }
 
     /**
@@ -93,7 +116,7 @@ class ABJ_404_Solution_AjaxFailureLogger {
     public function safeLogAjaxFailure($summary, $details = null, $throwable = null) {
         $line = $this->traceOperation(
             'line_construction',
-            static fn() => date('c', ABJ_404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): ' . $summary
+            static fn() => date('c', ABJ404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): ' . $summary
         );
         if ($details !== null) {
             $encodedDetails = $this->traceOperation(
@@ -148,8 +171,8 @@ class ABJ_404_Solution_AjaxFailureLogger {
         $this->traceOperation(
             'fallback_write_flush_return',
             function () use ($line, $cause): void {
-                if (is_callable(array(ABJ_404_Solution_Logging::class, 'recordEmergencyLine'))) {
-                    ABJ_404_Solution_Logging::recordEmergencyLine((string)$line, $cause);
+                if (is_callable(array(ABJ404_Solution_Logging::class, 'recordEmergencyLine'))) {
+                    ABJ404_Solution_Logging::recordEmergencyLine((string)$line, $cause);
                     return;
                 }
                 $this->reportFailure($cause . ' (logger loaded before update): ' . $line);
@@ -158,7 +181,7 @@ class ABJ_404_Solution_AjaxFailureLogger {
     }
 
     /**
-     * If the captured throwable is an ABJ_404_Solution_ViewQueryFailureException
+     * If the captured throwable is an ABJ404_Solution_ViewQueryFailureException
      * (or a wrapped version of one), return its diagnostics payload. Otherwise
      * return null.
      *
@@ -169,7 +192,7 @@ class ABJ_404_Solution_AjaxFailureLogger {
         $current = $throwable;
         $depth = 0;
         while ($current !== null && $depth < 5) {
-            if ($current instanceof ABJ_404_Solution_ViewQueryFailureException) {
+            if ($current instanceof ABJ404_Solution_ViewQueryFailureException) {
                 return $current->getDiagnostics();
             }
             $current = $current->getPrevious();
@@ -183,8 +206,8 @@ class ABJ_404_Solution_AjaxFailureLogger {
         if (is_object($this->logger)) {
             return $this->logger;
         }
-        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-            $resolved = ABJ_404_Solution_ServiceLocator::optional('logging');
+        if (class_exists('ABJ404_Solution_ServiceLocator')) {
+            $resolved = ABJ404_Solution_ServiceLocator::optional('logging');
             return is_object($resolved) ? $resolved : null;
         }
         return null;
@@ -208,4 +231,8 @@ class ABJ_404_Solution_AjaxFailureLogger {
         }
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxFailureLogger::class);
 }

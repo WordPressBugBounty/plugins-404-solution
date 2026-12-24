@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormBackfillIntegrationTest (the sort-key drains run its per-chunk SQL)
 
 /**
@@ -20,8 +25,8 @@ if (!defined('ABSPATH')) {
  *     explicit chunk of ids.
  *
  * Stateless static helper, exactly like its sibling
- * {@see ABJ_404_Solution_RedirectsDenormChunkResolver}: the orchestrating drain
- * ({@see ABJ_404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill}) passes the
+ * {@see ABJ404_Solution_RedirectsDenormChunkResolver}: the orchestrating drain
+ * ({@see ABJ404_Solution_DatabaseUpgradeRedirectsSortKeyBackfill}) passes the
  * DatabaseCore + logger per call and keeps the cursor / time-budget / latch
  * bookkeeping. Centralizing the chunk SQL here keeps the drain a pure
  * orchestration layer (cursor walk, deadline, latch) and this a pure data-access
@@ -34,14 +39,14 @@ if (!defined('ABSPATH')) {
  * disk-full host is logged there as a warning and the chunk simply stops
  * (returns null / false) rather than throwing or emailing.
  */
-class ABJ_404_Solution_RedirectsSortKeyChunkStore {
+class ABJ404_Solution_RedirectsSortKeyChunkStore {
 
     /**
      * Read the next chunk of redirect ids whose narrow sort key still needs
      * populating (NULL target, source present per the guard), after $afterId.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore         The DAO used for the read.
-     * @param ABJ_404_Solution_Logging      $logger         Warns on a stopping read error.
+     * @param ABJ404_Solution_DatabaseCore $dbCore         The DAO used for the read.
+     * @param ABJ404_Solution_Logging      $logger         Warns on a stopping read error.
      * @param string                        $redirectsTable Fully-qualified redirects table name.
      * @param string                        $targetColumn   Class-internal literal column name.
      * @param string                        $sourceGuard    Pre-built " AND <source> IS NOT NULL" or ''.
@@ -50,8 +55,8 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
      * @return array<int, int>|null List of ids (possibly empty), or null on a query error.
      */
     public static function queryChunkIds(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
         string $redirectsTable,
         string $targetColumn,
         string $sourceGuard,
@@ -74,7 +79,7 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
         $ids = array();
         foreach ($rows as $row) {
             $id = is_array($row)
-                ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1)
+                ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1)
                 : null;
             if ($id === null) {
                 return null;
@@ -87,11 +92,11 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
     /**
      * Populate <target> = LEFT(<source>, 191) for an explicit chunk of ids.
      * Mirrors the sort-key statements {@see
-     * ABJ_404_Solution_RedirectsDenormColumnSql::buildDestPublishedStatements}
+     * ABJ404_Solution_RedirectsDenormColumnSql::buildDestPublishedStatements}
      * appends, so the one-time drain and the per-chunk write stay in lockstep.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore         The DAO used for the write.
-     * @param ABJ_404_Solution_Logging      $logger         Warns on a stopping write error.
+     * @param ABJ404_Solution_DatabaseCore $dbCore         The DAO used for the write.
+     * @param ABJ404_Solution_Logging      $logger         Warns on a stopping write error.
      * @param string                        $redirectsTable
      * @param string                        $targetColumn Class-internal literal column name.
      * @param string                        $sourceColumn Class-internal literal column name.
@@ -100,8 +105,8 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
      * @return bool True if the chunk wrote cleanly, false if the write errored.
      */
     public static function populateForIds(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
         string $redirectsTable,
         string $targetColumn,
         string $sourceColumn,
@@ -111,7 +116,7 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
         if (empty($ids)) {
             return true;
         }
-        $idClause = ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses($ids)['bare'];
+        $idClause = ABJ404_Solution_RedirectsDenormColumnSql::buildIdClauses($ids)['bare'];
         $result = $dbCore->queryAndGetResults(
             "UPDATE " . $redirectsTable .
             " SET " . $targetColumn . " = LEFT(" . $sourceColumn . ", 191)" .
@@ -126,4 +131,8 @@ class ABJ_404_Solution_RedirectsSortKeyChunkStore {
         }
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsSortKeyChunkStore::class);
 }

@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Request-scoped queue of page-cache purges owed by redirect mutations.
  *
  * Every write path that changes what a source URL returns (insert, edit,
  * trash, restore, status change, delete, condition save, cron cleanup) queues
  * the affected rows here. One flush at the end of the request hands the
- * de-duplicated URLs to ABJ_404_Solution_PageCacheAdapter, so a bulk action
+ * de-duplicated URLs to ABJ404_Solution_PageCacheAdapter, so a bulk action
  * over 500 rows costs one purge round, not 500, and the purge runs after the
  * write it follows has committed.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  * URLs are made absolute when queued, against the blog that owns the row; the
  * flush switches to each queued blog on multisite.
  */
-final class ABJ_404_Solution_RedirectPageCachePurge {
+final class ABJ404_Solution_RedirectPageCachePurge {
 
     /**
      * Above this many URLs one site-wide purge is cheaper than per-URL purges,
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_RedirectPageCachePurge {
             if (!is_array($row) || !isset($row['url'], $row['status']) || !is_scalar($row['url'])) {
                 continue;
             }
-            $status = ABJ_404_Solution_ExactInteger::read($row['status'], PHP_INT_MIN);
+            $status = ABJ404_Solution_ExactInteger::read($row['status'], PHP_INT_MIN);
             if ($status === ABJ404_STATUS_REGEX) {
                 self::queueSiteWide();
             } elseif (self::answersVisitors($status)) {
@@ -117,7 +122,7 @@ final class ABJ_404_Solution_RedirectPageCachePurge {
      */
     public static function queueStatuses(array $statuses): void {
         foreach ($statuses as $status) {
-            if (self::answersVisitors(ABJ_404_Solution_ExactInteger::read($status, PHP_INT_MIN))) {
+            if (self::answersVisitors(ABJ404_Solution_ExactInteger::read($status, PHP_INT_MIN))) {
                 self::queueSiteWide();
                 return;
             }
@@ -144,7 +149,7 @@ final class ABJ_404_Solution_RedirectPageCachePurge {
         $pending = self::$pending;
         self::$pending = array();
         self::$scheduled = false;
-        $adapter = new ABJ_404_Solution_PageCacheAdapter();
+        $adapter = new ABJ404_Solution_PageCacheAdapter();
         foreach ($pending as $blogId => $entry) {
             $urls = array_keys($entry['urls']);
             $siteWide = $entry['siteWide'];
@@ -185,7 +190,7 @@ final class ABJ_404_Solution_RedirectPageCachePurge {
         // A write made by another shutdown callback, after the early flush has
         // already run, still needs a flush later in the same action.
         $priority = (function_exists('doing_action') && doing_action('shutdown')) ? PHP_INT_MAX : self::SHUTDOWN_PRIORITY;
-        add_action('shutdown', array(self::class, 'flush'), $priority);
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', array(self::class, 'flush'), $priority);
     }
 
     /** Whether rows of this status change what a visitor's request returns. */
@@ -196,4 +201,8 @@ final class ABJ_404_Solution_RedirectPageCachePurge {
     private static function currentBlogId(): int {
         return function_exists('get_current_blog_id') ? (int)get_current_blog_id() : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectPageCachePurge::class);
 }

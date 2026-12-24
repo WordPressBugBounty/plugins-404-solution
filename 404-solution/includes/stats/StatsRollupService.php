@@ -1,49 +1,54 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded incremental statistics producer on the logs-hits lease/budget/watchdog.
  *
- * @phpstan-type State array{version:2,kind:'stats_rollup',generation:string,data_generation:string,data_created_at:int,created_at:int,updated_at:int,phase:string,step:int,cursor:int,high_water:int,min_id:int,oldest:int,oldest_count:int,audit_after:int,chunk_size:int,window_end:int,window_seconds?:float,thresholds:array<string,int>,timezone:string,redirect_scan?:array{cursor:int,chunk_size:int,sums:array<string,int>},data:array{periods:array<string,array<string,int>>,redirects?:array<string,int>,captured?:array<string,int>,confidence?:mixed}}
+ * @phpstan-type State array{version:2,kind:'stats_rollup',generation:string,data_generation:string,legacy_digest?:bool,data_created_at:int,created_at:int,updated_at:int,phase:string,step:int,cursor:int,high_water:int,min_id:int,oldest:int,oldest_count:int,audit_after:int,chunk_size:int,window_end:int,window_seconds?:float,thresholds:array<string,int>,timezone:string,redirect_scan?:array{cursor:int,chunk_size:int,sums:array<string,int>},data:array{periods:array<string,array<string,int>>,redirects?:array<string,int>,captured?:array<string,int>,confidence?:mixed}}
  *
  * Publications cover IDs through high_water. Later appends wait for the next
  * generation. Window audits detect cardinality loss; same-count SQL updates
  * to old rows converge on daily shadow recertification while the pipeline runs.
  */
-class ABJ_404_Solution_StatsRollupService {
-    /** @var ABJ_404_Solution_DatabaseCore */
+class ABJ404_Solution_StatsRollupService {
+    /** @var ABJ404_Solution_DatabaseCore */
     private $db;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
-    /** @var ABJ_404_Solution_StatsRollupRepository */
+    /** @var ABJ404_Solution_StatsRollupRepository */
     private $storage;
-    /** @var ABJ_404_Solution_StatsDashboardSnapshotCache */
+    /** @var ABJ404_Solution_StatsDashboardSnapshotCache */
     private $snapshots;
-    /** @var ABJ_404_Solution_StatsReadRepository */
+    /** @var ABJ404_Solution_StatsReadRepository */
     private $reads;
-    /** @var ABJ_404_Solution_LogsHitsRebuildLock */
+    /** @var ABJ404_Solution_LogsHitsRebuildLock */
     private $lease;
-    /** @var ABJ_404_Solution_LogsHitsRebuildProgress */
+    /** @var ABJ404_Solution_LogsHitsRebuildProgress */
     private $progress;
-    /** @var ABJ_404_Solution_LogsHitsRollupStallWatchdog */
+    /** @var ABJ404_Solution_LogsHitsRollupStallWatchdog */
     private $watchdog;
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $db,
-            ABJ_404_Solution_StatsDashboardSnapshotCache $snapshots,
-            ABJ_404_Solution_StatsReadRepository $reads, ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $db,
+            ABJ404_Solution_StatsDashboardSnapshotCache $snapshots,
+            ABJ404_Solution_StatsReadRepository $reads, ABJ404_Solution_Logging $logger) {
         $this->db = $db;
         $this->snapshots = $snapshots;
         $this->reads = $reads;
         $this->logger = $logger;
-        $this->storage = new ABJ_404_Solution_StatsRollupRepository($db);
-        $this->lease = new ABJ_404_Solution_LogsHitsRebuildLock($db);
+        $this->storage = new ABJ404_Solution_StatsRollupRepository($db);
+        $this->lease = new ABJ404_Solution_LogsHitsRebuildLock($db);
         $this->progress = $this->checkpointStore();
-        $this->watchdog = new ABJ_404_Solution_LogsHitsRollupStallWatchdog($db->noticeState(),
+        $this->watchdog = new ABJ404_Solution_LogsHitsRollupStallWatchdog($db->noticeState(),
             function (): bool { return $this->continueRefresh(); }, array('logger' => $logger,
                 'hasPendingRebuild' => function (): bool { return $this->hasOutstandingWork(); },
                 'flagNamespace' => '_stats'));
@@ -51,8 +56,8 @@ class ABJ_404_Solution_StatsRollupService {
 
     /** Schedule only; the shared watchdog detaches admin-render continuations. */
     public function schedule(): void {
-        if (!ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE, 5)) {
-            $this->logger->warn('Could not schedule statistics continuation: ' . ABJ_404_Solution_ServiceLocator::cronScheduler()->lastFailureDetail());
+        if (!ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE, 5)) {
+            $this->logger->warn('Could not schedule statistics continuation: ' . ABJ404_Solution_ServiceLocator::cronScheduler()->lastFailureDetail());
         }
         $this->watchdog->armDeferredRebuildIfCronIsNotExecuting();
     }
@@ -60,7 +65,7 @@ class ABJ_404_Solution_StatsRollupService {
     /** Run at most the existing slice/unit/request budgets; AJAX only arms its shutdown callback. */
     public function continueRefresh(): bool {
         if (!$this->hasOutstandingWork() || $this->db->noticeState()->shouldSkipNonEssentialDbWrites()) { return false; }
-        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock(), array(
+        $budget = new ABJ404_Solution_LogsHitsRebuildBudget(ABJ404_Solution_ServiceLocator::clock(), array(
             'request_started_at' => PHP_SAPI === 'cli' ? null : RequestInput::server()->float('REQUEST_TIME_FLOAT')));
         if (!$this->lease->acquire()) { return false; }
         $state = null;
@@ -70,25 +75,26 @@ class ABJ_404_Solution_StatsRollupService {
             $record = $this->progress->readRecord();
             if ($record !== null && !array_key_exists('oldest_count', $record)) { $record['oldest_count'] = -1; }
             $state = $record !== null && $this->validState($record) ? $record : null;
+            $state = $this->checkpointWithCurrentDigest($state);
             if ($state === null || $state['phase'] === 'complete') { $state = $this->start($state, $budget); }
             while ($budget->canStart()) {
                 $this->renew();
-                $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+                $started = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
                 $state = $this->advance($state, $budget);
                 $this->renew();
-                $state['updated_at'] = max($state['created_at'], ABJ_404_Solution_ServiceLocator::clock()->now());
+                $state['updated_at'] = max($state['created_at'], ABJ404_Solution_ServiceLocator::clock()->now());
                 $this->progress->writeRecord($state);
                 $budget->completeUnit();
                 if (function_exists('do_action')) {
                     // Integrations can observe unit timing and cursor progress without log insert work.
-                    do_action('abj404_stats_rollup_unit_completed', $state, (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started) * 1000);
+                    do_action('abj404_stats_rollup_unit_completed', $state, (ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $started) * 1000);
                 }
                 if ($state['phase'] === 'complete') {
                     if ($this->snapshots->pending() !== null) { $this->schedule(); }
                     return true;
                 }
             }
-        } catch (ABJ_404_Solution_LogsHitsRebuildYield $e) {
+        } catch (ABJ404_Solution_LogsHitsRebuildYield $e) {
             $this->logger->infoMessage('Statistics rollup yielded: ' . $e->getMessage());
         } catch (Throwable $e) {
             $this->logger->warnCaught('Statistics generation remains pending; prior publication retained.', $e);
@@ -99,14 +105,31 @@ class ABJ_404_Solution_StatsRollupService {
     }
 
     /**
-     * Arm one bounded post-response continuation for the authenticated stats
-     * refresh endpoint, without opening the path to other AJAX actions.
-     *
-     * @return void
+     * @param State|null $state
+     * @return State|null
      */
+    private function checkpointWithCurrentDigest(?array $state): ?array {
+        if ($state === null || $state['phase'] === 'complete' || $state['phase'] === 'cleanup'
+            || ($state['legacy_digest'] ?? false) === $this->usesLegacyDigest()) {
+            return $state;
+        }
+        // A worker can stop after publication and before recording cleanup.
+        // Use both IDs to distinguish that case from an unfinished rebuild.
+        $published = $this->snapshots->published();
+        if (($published['generation'] ?? null) !== $state['generation']
+            || ($published['data_generation'] ?? null) !== $state['data_generation']) {
+            return null;
+        }
+        $state['phase'] = 'cleanup';
+        $state['step'] = 0;
+        return $state;
+    }
+
+    /** Arm one bounded post-response continuation for the authenticated stats refresh. */
     public function armAuthenticatedAjaxContinuation(): void {
-        if (ABJ_404_Solution_RequestKind::currentAjaxAction() !== 'ajaxRefreshStatsDashboard'
-            || !ABJ_404_Solution_RequestKind::isAjax() || !$this->hasOutstandingWork()) {
+        if (!in_array(ABJ404_Solution_RequestKind::currentAjaxAction(),
+                array('abj404_refresh_stats_dashboard', 'ajaxRefreshStatsDashboard'), true)
+            || !ABJ404_Solution_RequestKind::isAjax() || !$this->hasOutstandingWork()) {
             return;
         }
         $this->watchdog->armDeferredRebuildIfCronIsNotExecuting(true);
@@ -132,26 +155,29 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State|null $previous
      * @return State
      */
-    private function start(?array $previous, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function start(?array $previous, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $request = $this->snapshots->pending();
         if ($request === null) { throw new RuntimeException('Statistics request disappeared before admission.', 409); }
         $bounds = $this->storage->sourceBounds($budget);
-        $reuse = $previous !== null && $previous['cursor'] <= $bounds['max_id']
-            && ABJ_404_Solution_ServiceLocator::clock()->now() - $previous['data_created_at'] < 86400;
+        $legacyDigest = $this->usesLegacyDigest();
+        $reuse = $previous !== null && ($previous['legacy_digest'] ?? false) === $legacyDigest
+            && $previous['cursor'] <= $bounds['max_id']
+            && ABJ404_Solution_ServiceLocator::clock()->now() - $previous['data_created_at'] < 86400;
         $generation = $request['generation'];
         $state = array('version' => 2, 'kind' => 'stats_rollup', 'generation' => $generation,
             'data_generation' => $reuse ? $previous['data_generation'] : substr(hash('sha256',
-                ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('stats')), 0, 16),
-            'data_created_at' => $reuse ? $previous['data_created_at'] : ABJ_404_Solution_ServiceLocator::clock()->now(),
-            'created_at' => ABJ_404_Solution_ServiceLocator::clock()->now(), 'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+                ABJ404_Solution_ExclusiveOptionRow::uniqueClaimValue('stats')), 0, 16),
+            'data_created_at' => $reuse ? $previous['data_created_at'] : ABJ404_Solution_ServiceLocator::clock()->now(),
+            'created_at' => ABJ404_Solution_ServiceLocator::clock()->now(), 'updated_at' => ABJ404_Solution_ServiceLocator::clock()->now(),
             'phase' => $reuse ? 'prune' : 'append', 'step' => 0,
             'cursor' => $reuse ? $previous['cursor'] : 0, 'high_water' => $bounds['max_id'],
             'min_id' => $bounds['min_id'], 'oldest' => $bounds['oldest'],
             'oldest_count' => $reuse ? $previous['oldest_count'] : $bounds['oldest_count'],
             'audit_after' => 0,
-            'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE,
-            'window_end' => 0, 'thresholds' => $this->reads->computePeriodicThresholds(ABJ_404_Solution_ServiceLocator::clock()->now()),
-            'timezone' => ABJ_404_Solution_SiteTimezone::resolve()->getName(), 'data' => array('periods' => array()));
+            'chunk_size' => ABJ404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE,
+            'window_end' => 0, 'thresholds' => $this->reads->computePeriodicThresholds(ABJ404_Solution_ServiceLocator::clock()->now()),
+            'timezone' => ABJ404_Solution_SiteTimezone::resolve()->getName(), 'data' => array('periods' => array()));
+        if ($legacyDigest) { $state['legacy_digest'] = true; }
         foreach ($request['extra_thresholds'] ?? array() as $threshold) {
             if (is_int($threshold) && $threshold >= 0) { $state['thresholds']['since_' . $threshold] = $threshold; }
         }
@@ -161,12 +187,17 @@ class ABJ_404_Solution_StatsRollupService {
         return $state;
     }
 
+    private function usesLegacyDigest(): bool {
+        global $wpdb;
+        return !ABJ404_Solution_DatabaseEngineProfile::forConnection($wpdb ?? null)->hasSha2();
+    }
+
     /**
      * Phase registry keeps each unit replay-safe and its checkpoint after SQL.
      * @param State $state
      * @return State
      */
-    private function advance(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function advance(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $handlers = array('prune' => 'prune', 'audit' => 'audit', 'append' => 'append',
             'count' => 'counts', 'redirects' => 'redirects', 'publish' => 'publish', 'cleanup' => 'cleanup');
         return $this->{$handlers[$state['phase']]}($state, $budget);
@@ -176,7 +207,7 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function prune(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function prune(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         if ($this->storage->pruneUnit($state, $budget) && ++$state['step'] === 8) {
             $state['phase'] = 'audit'; $state['step'] = 0;
         }
@@ -187,7 +218,7 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function audit(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function audit(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $audit = $this->storage->auditWindow($state, $budget);
         if ($audit === null) { $state['phase'] = 'append'; }
         elseif ($audit['above_changed']) {
@@ -201,8 +232,8 @@ class ABJ_404_Solution_StatsRollupService {
                 return $state;
             }
             // Only a publication option switches readers; the old payload survives the shadow rebuild.
-            $state['data_generation'] = substr(hash('sha256', ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('shadow')), 0, 16);
-            $state['data_created_at'] = ABJ_404_Solution_ServiceLocator::clock()->now();
+            $state['data_generation'] = substr(hash('sha256', ABJ404_Solution_ExclusiveOptionRow::uniqueClaimValue('shadow')), 0, 16);
+            $state['data_created_at'] = ABJ404_Solution_ServiceLocator::clock()->now();
             $state['cursor'] = 0; $state['phase'] = 'append';
             $state['window_end'] = min($state['high_water'], $state['chunk_size']);
         } else {
@@ -216,9 +247,9 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function append(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function append(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         if ($state['cursor'] >= $state['high_water']) { $state['phase'] = 'count'; $state['step'] = 0; return $state; }
-        $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $started = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $this->storage->appendUnit($state, $budget);
         if (++$state['step'] === 6) {
             $state['cursor'] = $state['window_end']; $state['step'] = 0;
@@ -226,7 +257,7 @@ class ABJ_404_Solution_StatsRollupService {
             $state['window_seconds'] = 0.0;
             $state['window_end'] = min($state['high_water'], $state['cursor'] + $state['chunk_size']);
         } else {
-            $state['window_seconds'] = max($state['window_seconds'] ?? 0.0, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
+            $state['window_seconds'] = max($state['window_seconds'] ?? 0.0, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $started);
         }
         return $state;
     }
@@ -235,7 +266,7 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function counts(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function counts(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $period = array_keys($state['thresholds'])[(int)floor($state['step'] / 7)];
         $state['data']['periods'][$period] = array_replace($state['data']['periods'][$period], $this->storage->countUnit($state, $budget));
         if (++$state['step'] === count($state['thresholds']) * 7) { $state['phase'] = 'redirects'; $state['step'] = 0; }
@@ -251,14 +282,14 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function redirects(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function redirects(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $scan = $this->redirectScan($state);
-        $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
-        $window = $this->readRedirectWindow($scan, ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget));
+        $started = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
+        $window = $this->readRedirectWindow($scan, ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget));
         foreach ($window['sums'] as $key => $sum) { $scan['sums'][$key] = ($scan['sums'][$key] ?? 0) + $sum; }
         if ($window['rows'] >= $scan['chunk_size']) {
             $scan['cursor'] = $window['last_id'];
-            $scan['chunk_size'] = $budget->nextLogChunkSize($scan['chunk_size'], ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
+            $scan['chunk_size'] = $budget->nextLogChunkSize($scan['chunk_size'], ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $started);
             $state['redirect_scan'] = $scan;
             return $state;
         }
@@ -285,7 +316,7 @@ class ABJ_404_Solution_StatsRollupService {
      * @param array{cursor:int,chunk_size:int,sums:array<string,int>} $scan
      * @return array{sums:array<string,int>,rows:int,last_id:int}
      */
-    private function readRedirectWindow(array $scan, ABJ_404_Solution_StatementTimeout $timeout): array {
+    private function readRedirectWindow(array $scan, ABJ404_Solution_StatementTimeout $timeout): array {
         $table = $this->db->doTableNameReplacements('{wp_abj404_redirects}');
         $releasedReads = (new ReflectionMethod($this->reads, 'readDashboardRedirectAggregate'))->getNumberOfParameters() > 1;
         if (!$releasedReads) {
@@ -306,14 +337,14 @@ class ABJ_404_Solution_StatsRollupService {
      */
     private function redirectScan(array $state): array {
         return $state['redirect_scan'] ?? array('cursor' => 0, 'sums' => array(),
-            'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE);
+            'chunk_size' => ABJ404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE);
     }
 
     /**
      * @param State $state
      * @return State
      */
-    private function publish(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function publish(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         foreach (($this->snapshots->pending()['extra_thresholds'] ?? array()) as $threshold) {
             if (is_int($threshold) && $threshold >= 0 && !isset($state['thresholds']['since_' . $threshold])) {
                 $state['thresholds']['since_' . $threshold] = $threshold;
@@ -342,7 +373,7 @@ class ABJ_404_Solution_StatsRollupService {
      * @param State $state
      * @return State
      */
-    private function cleanup(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    private function cleanup(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         if ($this->storage->cleanupUnit($state['data_generation'], $state['step'], $budget) && ++$state['step'] === 2) { $state['phase'] = 'complete'; }
         return $state;
     }
@@ -351,8 +382,8 @@ class ABJ_404_Solution_StatsRollupService {
         if (!$this->lease->checkAndRenew()) { throw new RuntimeException('Statistics worker lost the logs-hits lease.', 409); }
     }
 
-    private function checkpointStore(): ABJ_404_Solution_LogsHitsRebuildProgress {
-        return new ABJ_404_Solution_LogsHitsRebuildProgress($this->logger, array(
+    private function checkpointStore(): ABJ404_Solution_LogsHitsRebuildProgress {
+        return new ABJ404_Solution_LogsHitsRebuildProgress($this->logger, array(
             'option_name' => $this->snapshots->requestKey() . '_progress', 'validator' => array($this, 'validState')));
     }
 
@@ -390,7 +421,8 @@ class ABJ_404_Solution_StatsRollupService {
         foreach (array('generation', 'data_generation') as $key) {
             if (!is_string($state[$key] ?? null) || !preg_match('/^[a-f0-9]{16}$/D', $state[$key])) { return false; }
         }
-        return is_string($state['timezone'] ?? null) && is_string($state['phase'] ?? null);
+        return (!array_key_exists('legacy_digest', $state) || is_bool($state['legacy_digest']))
+            && is_string($state['timezone'] ?? null) && is_string($state['phase'] ?? null);
     }
 
     /** @param array<string,mixed> $state */
@@ -459,4 +491,8 @@ class ABJ_404_Solution_StatsRollupService {
         return array_fill_keys(array('disp404', 'distinct404', 'visitors404', 'refer404',
             'redirected', 'distinctredirected', 'distinctvisitors', 'distinctrefer'), 0);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatsRollupService::class);
 }

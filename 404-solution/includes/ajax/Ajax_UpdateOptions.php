@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/AjaxRequestContractValidator.php';
@@ -11,16 +16,16 @@ require_once __DIR__ . '/AjaxRequestContractValidator.php';
 /**
  * AJAX adapter for saving plugin settings.
  */
-class ABJ_404_Solution_Ajax_UpdateOptions {
+class ABJ404_Solution_Ajax_UpdateOptions {
 
     /** @return object */
     private static function getQueryStringHelperService() {
-        $service = ABJ_404_Solution_Ajax_ServiceResolver::optional('query_string_helper');
+        $service = ABJ404_Solution_Ajax_ServiceResolver::optional('query_string_helper');
         if (is_object($service) && is_callable(array($service, 'decodeComplicatedData'))) {
             return $service;
         }
 
-        $fallback = ABJ_404_Solution_ServiceLocator::get('query_string_helper');
+        $fallback = ABJ404_Solution_ServiceLocator::get('query_string_helper');
         if (is_object($fallback) && is_callable(array($fallback, 'decodeComplicatedData'))) {
             return $fallback;
         }
@@ -86,13 +91,13 @@ class ABJ_404_Solution_Ajax_UpdateOptions {
 
     /** @return void */
     public static function updateOptions() {
-        /** @var ABJ_404_Solution_PluginLogic $abj404logic */
-        $abj404logic = ABJ_404_Solution_Ajax_ServiceResolver::required('plugin_logic');
+        /** @var ABJ404_Solution_PluginLogic $abj404logic */
+        $abj404logic = ABJ404_Solution_Ajax_ServiceResolver::required('plugin_logic');
 
         // The nonce travels inside the encoded payload, so the gate asks this reader for it. The payload is read
         // and decoded once, by that reader, and used only after the nonce and the capability verified.
         $postData = null;
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(
             'abj404UpdateOptions',
             'nonce',
             array('nonce_from' => function (RequestSource $unverified) use (&$postData) {
@@ -105,12 +110,21 @@ class ABJ_404_Solution_Ajax_UpdateOptions {
         }
 
         if ($postData === null) {
-            ABJ_404_Solution_AjaxRequestContractValidator::requireValidPayload('ajax-update-options', array());
+            ABJ404_Solution_AjaxRequestContractValidator::requireValidPayload('ajax-update-options', array());
             return;
         }
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidLivePayload('ajax-update-options', $postData)) {
+        if (!ABJ404_Solution_AjaxRequestContractValidator::requireValidLivePayload('ajax-update-options', $postData)) {
             return;
         }
+
+        // JSON can carry escaped control characters past the envelope reader. Keep tabs and line breaks in
+        // the decoded text, normalize the line endings, and leave punctuation for the field policies.
+        array_walk_recursive($postData, static function (&$value): void {
+            if (is_string($value)) {
+                $value = str_replace(array("\r\n", "\r"), "\n", $value);
+                $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $value) ?? $value;
+            }
+        });
 
         $settingsUpdate = $abj404logic->settingsUpdate();
         if (!method_exists($settingsUpdate, 'updateOptionsFromPayload')) {
@@ -136,4 +150,8 @@ class ABJ_404_Solution_Ajax_UpdateOptions {
         $data = array_key_exists('data', $result) ? $result['data'] : array();
         wp_send_json_success($data, 200);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_UpdateOptions::class);
 }

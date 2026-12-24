@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Stores a small bounded list of permalink structures that were active before
  * a WordPress permalink settings change.
  */
-class ABJ_404_Solution_OldPermalinkStructureStore {
+class ABJ404_Solution_OldPermalinkStructureStore {
 
     public const OPTION_NAME = 'abj404_previous_permalink_structures';
     public const MAX_ITEMS = 5;
@@ -18,7 +23,7 @@ class ABJ_404_Solution_OldPermalinkStructureStore {
      * @return array<int, array{structure: string, captured_at: int, source: string}>
      */
     public function getObservedStructures(): array {
-        $stored = function_exists('get_option') ? ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_NAME, array()) : array();
+        $stored = function_exists('get_option') ? ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION_NAME, array()) : array();
         return $this->normalizeStoredOption($stored)['items'];
     }
 
@@ -78,7 +83,7 @@ class ABJ_404_Solution_OldPermalinkStructureStore {
             }
             $seen[$structure] = true;
             $source = isset($rawItem['source']) && $rawItem['source'] === 'observed' ? 'observed' : 'observed';
-            $capturedAt = ABJ_404_Solution_ExactInteger::readOr(
+            $capturedAt = ABJ404_Solution_ExactInteger::readOr(
                 $rawItem['captured_at'] ?? null,
                 0,
                 0
@@ -119,6 +124,10 @@ class ABJ_404_Solution_OldPermalinkStructureStore {
 
     /** @return int */
     private function now(): int {
-        return ABJ_404_Solution_ServiceLocator::clock()->now();
+        return ABJ404_Solution_ServiceLocator::clock()->now();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OldPermalinkStructureStore::class);
 }

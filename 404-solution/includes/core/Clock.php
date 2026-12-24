@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Clock interface — the seam every time-dependent class talks to instead
  * of `time()` / `microtime(true)` / `current_time('timestamp')` directly.
  *
- * Production code resolves a `ABJ_404_Solution_SystemClock` from the
- * service container; tests bind a `ABJ_404_Solution_FrozenClock` so they
+ * Production code resolves a `ABJ404_Solution_SystemClock` from the
+ * service container; tests bind a `ABJ404_Solution_FrozenClock` so they
  * can advance virtual time deterministically (no `usleep()`, no global
  * Brain\Monkey stubs of `time()`). See `docs/clock-injection-audit.md`.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * site in `includes/`. Adding new methods here is a project-wide change —
  * prefer to keep call sites within this surface.
  */
-interface ABJ_404_Solution_Clock {
+interface ABJ404_Solution_Clock {
     /**
      * Current Unix epoch in seconds (whole integer). Replaces direct calls
      * to `time()`. Use for cooldown windows, rate-limit windows, and any
@@ -62,10 +67,15 @@ interface ABJ_404_Solution_Clock {
  *
  * Resolved by `bootstrap.php` for the `'clock'` container service.
  */
-final class ABJ_404_Solution_SystemClock implements ABJ_404_Solution_Clock {
+final class ABJ404_Solution_SystemClock implements ABJ404_Solution_Clock {
+
+    /** Read the epoch when the service container is not available yet. */
+    public static function epochSeconds(): int {
+        return time();
+    }
 
     public function now(): int {
-        return time();
+        return self::epochSeconds();
     }
 
     public function nowFloat(): float {
@@ -75,12 +85,12 @@ final class ABJ_404_Solution_SystemClock implements ABJ_404_Solution_Clock {
     public function wpNow(): int {
         if (function_exists('current_time')) {
             $value = current_time('timestamp');
-            $timestamp = ABJ_404_Solution_ExactInteger::read($value, 0);
+            $timestamp = ABJ404_Solution_ExactInteger::read($value, 0);
             if ($timestamp !== null) {
                 return $timestamp;
             }
         }
-        return time();
+        return self::epochSeconds();
     }
 
     public function wpNowMysql(): string {
@@ -104,11 +114,11 @@ final class ABJ_404_Solution_SystemClock implements ABJ_404_Solution_Clock {
  * cooldown windows / rate-limit windows / cron windows without sleeping.
  *
  * Not registered in the container by default. Tests bind it explicitly:
- *     $clock = new ABJ_404_Solution_FrozenClock();
- *     ABJ_404_Solution_ServiceContainer::getInstance()->set('clock',
+ *     $clock = new ABJ404_Solution_FrozenClock();
+ *     ABJ404_Solution_ServiceContainer::getInstance()->set('clock',
  *         function() use ($clock) { return $clock; });
  */
-final class ABJ_404_Solution_FrozenClock implements ABJ_404_Solution_Clock {
+final class ABJ404_Solution_FrozenClock implements ABJ404_Solution_Clock {
 
     /** @var float Virtual epoch seconds (microsecond precision). */
     private $t;
@@ -157,4 +167,12 @@ final class ABJ_404_Solution_FrozenClock implements ABJ_404_Solution_Clock {
     public function set(float $epoch): void {
         $this->t = $epoch;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_Clock::class,
+        ABJ404_Solution_SystemClock::class,
+        ABJ404_Solution_FrozenClock::class
+    );
 }

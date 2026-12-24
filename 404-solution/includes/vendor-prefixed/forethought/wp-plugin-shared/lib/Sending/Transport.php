@@ -3,11 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Http;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\AttemptResult;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Http;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** @internal Only the outbox delivery workflow calls this transport. */
 final class Transport

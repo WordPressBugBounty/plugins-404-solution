@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves the minimum match score an automatic redirect has to clear
  * (the `auto_score` option), in the one form every user-facing surface
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  *
  * The owner of the global bar for every reader, not only the screens: the
  * matching engines read it through
- * {@see ABJ_404_Solution_MatchRequest::getMinScore()} (which additionally
+ * {@see ABJ404_Solution_MatchRequest::getMinScore()} (which additionally
  * applies the per-engine overrides), the spelling lookup reads it directly,
  * and the Advanced settings field falls back to it. A reader that did its own
  * fallback once disagreed with the screens (0 in the engines, "accept
@@ -31,7 +36,7 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by SimpleModeMatchScoreHelpTextTest and MinimumAutoRedirectScoreSourceTest
  */
-class ABJ_404_Solution_MinimumAutoRedirectScore {
+class ABJ404_Solution_MinimumAutoRedirectScore {
 
     /**
      * The configured minimum auto-redirect score, as a display string.
@@ -76,10 +81,14 @@ class ABJ_404_Solution_MinimumAutoRedirectScore {
      * @return string
      */
     private static function shippedDefault(): string {
-        $defaults = ABJ_404_Solution_PluginLogicDefaults::defaults();
+        $defaults = ABJ404_Solution_PluginLogicDefaults::defaults();
         if (isset($defaults['auto_score']) && is_scalar($defaults['auto_score'])) {
             return (string)$defaults['auto_score'];
         }
         return '90';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MinimumAutoRedirectScore::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The regex rules to try for one 404 request, in the order they are tried.
  *
@@ -21,21 +26,21 @@ if (!defined('ABSPATH')) {
  * Which stored rows may be offered at all (the Active From / Active Until window) is decided
  * where the rows are read, in the regex queries of ViewQueryBuilder, not here.
  */
-class ABJ_404_Solution_RegexRuleCandidates {
+class ABJ404_Solution_RegexRuleCandidates {
 
     /** @var mixed The view-read service: an object with getRedirectsWithRegEx() and getManualRedirectsWithRegexMetachars(). */
     private $viewReadService;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
      * @param mixed $viewReadService
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($viewReadService, $functions, $logger) {
         $this->viewReadService = $viewReadService;
@@ -66,8 +71,8 @@ class ABJ_404_Solution_RegexRuleCandidates {
             return array();
         }
         $regexHelper = $this->f->getRegexHelper();
-        $canFilter = $regexHelper instanceof ABJ_404_Solution_RegexHelperPreg
-            || ($regexHelper instanceof ABJ_404_Solution_RegexHelperMb
+        $canFilter = $regexHelper instanceof ABJ404_Solution_RegexHelperPreg
+            || ($regexHelper instanceof ABJ404_Solution_RegexHelperMb
                 && is_callable(array($regexHelper, 'usesDefaultMatchingMode'))
                 && $regexHelper->usesDefaultMatchingMode());
         if (!$canFilter) {
@@ -99,12 +104,12 @@ class ABJ_404_Solution_RegexRuleCandidates {
      */
     private function excludeRedirectRows(iterable $rows, array $context): iterable {
         $excludedRaw = $context['excluded_redirect_id'] ?? null;
-        $excludedID = ABJ_404_Solution_ExactInteger::readOr($excludedRaw, 1, 0);
+        $excludedID = ABJ404_Solution_ExactInteger::readOr($excludedRaw, 1, 0);
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
-            $rowID = ABJ_404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
+            $rowID = ABJ404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
             if ($excludedID > 0 && $rowID === $excludedID) {
                 continue;
             }
@@ -121,9 +126,9 @@ class ABJ_404_Solution_RegexRuleCandidates {
     private function projectPendingRegex(iterable $rows, array $context): iterable {
         $pending = isset($context['pending_regex']) && is_array($context['pending_regex'])
             ? $context['pending_regex'] : null;
-        $position = ABJ_404_Solution_ExactInteger::readOr($context['excluded_redirect_id'] ?? null, 1, PHP_INT_MAX);
+        $position = ABJ404_Solution_ExactInteger::readOr($context['excluded_redirect_id'] ?? null, 1, PHP_INT_MAX);
         foreach ($rows as $row) {
-            $rowID = ABJ_404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
+            $rowID = ABJ404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
             if ($pending !== null && $rowID > $position) {
                 yield $pending;
                 $pending = null;
@@ -150,10 +155,10 @@ class ABJ_404_Solution_RegexRuleCandidates {
                 continue;
             }
             $manualUrl = isset($manualRow['url']) && is_string($manualRow['url']) ? $manualRow['url'] : '';
-            if (!ABJ_404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($manualUrl)) {
+            if (!ABJ404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($manualUrl)) {
                 continue;
             }
-            $glob = ABJ_404_Solution_RegexAutoPromote::applyGlobFixup($manualUrl);
+            $glob = ABJ404_Solution_RegexAutoPromote::applyGlobFixup($manualUrl);
             $manualRow['url'] = $glob['url'];
             if (!$logged) {
                 // The line is not gated on isDebug(): debugMessage() already
@@ -170,4 +175,8 @@ class ABJ_404_Solution_RegexRuleCandidates {
             yield $manualRow;
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexRuleCandidates::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/NGramPostCacheReconciler.php';
 require_once __DIR__ . '/NGramTermCacheReconciler.php';
 
@@ -32,47 +37,47 @@ require_once __DIR__ . '/NGramTermCacheReconciler.php';
  * because it only deletes by primary key on rows the source no
  * longer references.
  */
-class ABJ_404_Solution_NGramCacheReconciler {
+class ABJ404_Solution_NGramCacheReconciler {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    private ABJ_404_Solution_NGramPostCacheReconciler $postReconciler;
+    private ABJ404_Solution_NGramPostCacheReconciler $postReconciler;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramTermCacheReconciler */
+    /** @var ABJ404_Solution_NGramTermCacheReconciler */
     private $termReconciler;
 
     /** The one owner of n-gram row writes, shared with both reconcilers. */
-    private ABJ_404_Solution_NGramCacheRepository $repo;
+    private ABJ404_Solution_NGramCacheRepository $repo;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param mixed $rebuilder Object exposing updateNGramsForPages().
      * @param mixed $extractor Object exposing extractNGrams().
      * @param mixed $repo The n-gram cache repository. The upgrade resolver may hand over a legacy facade that only
      *     stores n-grams; a real repository bound to the same coverage policy then takes its place.
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches().
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepo
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $rebuilder, $extractor, $repo, $coveragePolicy, $contentRepo, $f, $logger) {
         $this->dbCore = $dbCore;
-        $this->repo = $repo instanceof ABJ_404_Solution_NGramCacheRepository ? $repo
-            : new ABJ_404_Solution_NGramCacheRepository($dbCore, $logger, static function () use ($coveragePolicy) {
+        $this->repo = $repo instanceof ABJ404_Solution_NGramCacheRepository ? $repo
+            : new ABJ404_Solution_NGramCacheRepository($dbCore, $logger, static function () use ($coveragePolicy) {
                 return $coveragePolicy;
             });
-        $this->postReconciler = new ABJ_404_Solution_NGramPostCacheReconciler(
+        $this->postReconciler = new ABJ404_Solution_NGramPostCacheReconciler(
             $dbCore, $rebuilder, $this->repo, $coveragePolicy, $logger);
         $this->contentRepo = $contentRepo;
         $this->logger = $logger;
-        $this->termReconciler = new ABJ_404_Solution_NGramTermCacheReconciler(
+        $this->termReconciler = new ABJ404_Solution_NGramTermCacheReconciler(
             $dbCore, $extractor, $this->repo, $coveragePolicy, $f, $logger);
     }
 
@@ -84,7 +89,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
      * real-time post-save hooks. A gap this call cannot finish by its next
      * run is a BACKLOG that belongs to the bulk rebuild path instead, and is
      * reported as such through the 'posts_backlogged' key so the caller can
-     * hand it off (see ABJ_404_Solution_DatabaseUpgradeNGram::syncMissingNGrams).
+     * hand it off (see ABJ404_Solution_DatabaseUpgradeNGram::syncMissingNGrams).
      *
      * @param int $batchSize maximum number of missing posts to add
      *                       per call (categories are processed in full
@@ -139,7 +144,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
      */
     public function syncMaintenance(float $deadline, array $cursor): array {
         $ngram = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
-        if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+        if (ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
             return ['complete' => false, 'progressed' => false, 'ngram_term_cursor' => $cursor];
         }
         $progressed = false;
@@ -164,7 +169,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
                 if ($terms['processed'] > 0) { $progressed = true; $cursor['after_id'] = $terms['after_id']; }
             }
         }
-        if ($termWork && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+        if ($termWork && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
             return ['complete' => false, 'progressed' => $progressed, 'ngram_term_cursor' => $cursor];
         }
         $posts = $this->postReconciler->syncMaintenance($deadline);
@@ -183,18 +188,24 @@ class ABJ_404_Solution_NGramCacheReconciler {
      * @return array{posts_deleted:int, categories_deleted:int, tags_deleted:int, errors:int}|array<string, mixed>
      */
     public function cleanupOrphaned() {
+        $stats = ['posts_deleted' => 0, 'categories_deleted' => 0, 'tags_deleted' => 0, 'errors' => 0];
+        // A request spanning an update can still hold the released repository class, without the orphan-delete API.
+        if (!is_callable([$this->repo, 'deleteOrphans'])) {
+            $error = 'N-gram orphan cleanup deferred: the loaded cache repository lacks deleteOrphans().';
+            $this->logger->warn($error);
+            return array_merge($stats, ['error' => $error]);
+        }
+
         $ngramTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
 
         $this->logger->debugMessage("Checking for orphaned ngram entries...");
 
-        $stats = ['posts_deleted' => 0, 'categories_deleted' => 0, 'tags_deleted' => 0, 'errors' => 0];
-
         $postsResult = $this->postReconciler->cleanupOrphaned();
+        $stats['posts_deleted'] = $postsResult['deleted'];
+        $stats['errors'] += $postsResult['errors'];
         if (isset($postsResult['error'])) {
             return array_merge($stats, ['error' => $postsResult['error']]);
         }
-        $stats['posts_deleted'] = $postsResult['deleted'];
-        $stats['errors'] += $postsResult['errors'];
 
         $categories = $this->contentRepo->getPublishedCategories();
         if (!method_exists($this->contentRepo, 'lastTermReadSucceeded') || $this->contentRepo->lastTermReadSucceeded() !== true) {
@@ -221,12 +232,17 @@ class ABJ_404_Solution_NGramCacheReconciler {
      * @return array{complete:bool,progressed:bool,failure?:string}
      */
     public function cleanupMaintenance(float $deadline): array {
-        if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        if (ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return ['complete' => false, 'progressed' => false]; }
+        if (!is_callable([$this->repo, 'deleteEntry'])) {
+            return ['complete' => false, 'progressed' => false,
+                'failure' => 'N-gram orphan cleanup deferred: the loaded cache repository lacks deleteEntry().'];
+        }
+
         $deleted = 0;
         $examined = 0;
         try {
             foreach (['post', 'category', 'tag'] as $type) {
-                if (($examined > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) || $examined >= 50) {
+                if (($examined > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) || $examined >= 50) {
                     return ['complete' => false, 'progressed' => $deleted > 0];
                 }
                 $limit = 50 - $examined;
@@ -235,7 +251,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
                     return ['complete' => false, 'progressed' => false, 'failure' => 'Ngram orphan source read failed'];
                 }
                 foreach ($page as $id) {
-                    if ($examined > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                    if ($examined > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                         return ['complete' => false, 'progressed' => $deleted > 0];
                     }
                     $examined++;
@@ -267,7 +283,7 @@ class ABJ_404_Solution_NGramCacheReconciler {
         if (($page['state'] ?? null) !== 'read') { return null; }
         $ids = [];
         foreach ($page['rows'] as $row) {
-            $id = is_object($row) ? ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
+            $id = is_object($row) ? ABJ404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
             if ($id === null) { return null; }
             $ids[] = $id;
         }
@@ -280,4 +296,8 @@ class ABJ_404_Solution_NGramCacheReconciler {
         $affected = $outcome['rows_affected'];
         return $outcome['error'] !== '' || $affected === null || $affected > 1 ? null : $affected;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheReconciler::class);
 }

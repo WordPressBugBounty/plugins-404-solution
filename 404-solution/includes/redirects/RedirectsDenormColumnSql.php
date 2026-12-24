@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormSortKeyGatingTest and RedirectsDenormHitsRollupSourceTest
 
 /**
@@ -16,14 +21,14 @@ if (!defined('ABSPATH')) {
  * places that run it as bulk SQL:
  *
  *   - the one-time post-upgrade backfill
- *     ({@see ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill}, Step 3a), and
+ *     ({@see ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill}, Step 3a), and
  *   - the real-time recompute on redirect create/edit and on post/term change
- *     ({@see ABJ_404_Solution_RedirectsDenormMaintenanceService}, Step 3c).
+ *     ({@see ABJ404_Solution_RedirectsDenormMaintenanceService}, Step 3c).
  *
  * Keeping the mapping here means the two paths can never drift: a new redirect
  * type or a changed publish rule is edited once and both the backfill and the
  * live maintenance pick it up. (The view's row-by-row PHP resolver,
- * {@see ABJ_404_Solution_RedirectsViewLiveResolver}, mirrors the same mapping in
+ * {@see ABJ404_Solution_RedirectsViewLiveResolver}, mirrors the same mapping in
  * a different execution model for the visible page only.)
  *
  * The builder emits literal-id-scoped statements (ids are cast to int before
@@ -31,15 +36,15 @@ if (!defined('ABSPATH')) {
  * database, holds no state, and resolves the WordPress core table names from
  * $wpdb the same way the backfill component did.
  */
-class ABJ_404_Solution_RedirectsDenormColumnSql {
+class ABJ404_Solution_RedirectsDenormColumnSql {
 
     /**
      * wp_options latch names recording that the one-time legacy-row backfill of a
      * narrow sort-key column has fully converged (no row still carries a NULL
      * key). The chunked drain
-     * ({@see ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill}) sets the
+     * ({@see ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill}) sets the
      * latch; the admin read path
-     * ({@see ABJ_404_Solution_AdminViewReadCoordinator}) consults it before
+     * ({@see ABJ404_Solution_AdminViewReadCoordinator}) consults it before
      * ordering by the sort key. A freshly-upgraded table has the column added but
      * its legacy rows not yet drained (NULL keys), so ordering by the key would
      * bucket every legacy row as equal and fall to id order -- the wrong order.
@@ -99,7 +104,7 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
      * The wp_options name recording how far the chunked legacy-row drain of a
      * narrow sort-key column has progressed: the highest redirect id drained so
      * far. The drain
-     * ({@see ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill}) advances
+     * ({@see ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill}) advances
      * this as it walks the id space and resets it to 0 once the column converges
      * (it sets the latch instead). Reading cursor / MAX(id) gives the admin
      * "building the index" tooltip a cheap progress fraction WITHOUT a per-load
@@ -217,9 +222,9 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
     }
 
     private static function resolvedDestinationExpression(string $optionsTable, string $postsTable, string $termsTable, string $safeFinalDestId): string {
-        $collation = ABJ_404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
-        $convert = static function (string $expression) use ($collation): string {
-            return "CONVERT(" . $expression . " USING utf8mb4) COLLATE " . $collation;
+        $pair = ABJ404_Solution_DatabaseComparisonCollation::comparisonPair('');
+        $convert = static function (string $expression) use ($pair): string {
+            return "CONVERT(" . $expression . " USING " . $pair['charset'] . ") COLLATE " . $pair['collation'];
         };
         $postTitle = "COALESCE((SELECT p.post_title FROM " . $postsTable . " p WHERE p.ID = " . $safeFinalDestId . " LIMIT 1), '')";
         $termName = "COALESCE((SELECT term.name FROM " . $termsTable . " term WHERE term.term_id = " . $safeFinalDestId . " LIMIT 1), '')";
@@ -292,8 +297,8 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
      *
      * The single source of truth for the rollup SQL the Step 3a backfill, the
      * Step 3d nightly reconcile (both via
-     * {@see ABJ_404_Solution_RedirectsDenormChunkResolver}), and the real-time
-     * Step 3c write-back ({@see ABJ_404_Solution_RedirectsDenormMaintenanceService})
+     * {@see ABJ404_Solution_RedirectsDenormChunkResolver}), and the real-time
+     * Step 3c write-back ({@see ABJ404_Solution_RedirectsDenormMaintenanceService})
      * all run.
      *
      * It reads logs_hits, NOT raw logsv2 (report.md Finding 2): logs_hits is the
@@ -346,4 +351,8 @@ class ABJ_404_Solution_RedirectsDenormColumnSql {
         $prefix = (isset($wpdb->prefix) && is_scalar($wpdb->prefix)) ? (string)$wpdb->prefix : 'wp_';
         return $prefix . $bareName;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsDenormColumnSql::class);
 }

@@ -1,13 +1,18 @@
 <?php
 /** Adapt shared log records to 404 Solution's feedback text conventions. */
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_LegacyLogLine {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_LegacyLogLine {
 
     /** Existing wire budget shared by the recent tail and anchored evidence. */
     const REPORT_EVIDENCE_MAX_BYTES = 262144;
@@ -18,23 +23,9 @@ final class ABJ_404_Solution_LegacyLogLine {
     /** Marker retained when a reportable entry reaches its byte budget. */
     const TRUNCATION_MARKER = "\n[404 Solution] debug-log entry truncated.";
 
-    /** Render the old report line, preserving the bytes of older records. */
+    /** Render a log record in the legacy report format. */
     public static function legacyLine(LogEntry $entry): string {
-        if ($entry->legacy || $entry->ts === null || $entry->ts === '' || $entry->level === null) {
-            return $entry->raw;
-        }
-        if (self::isLegacyImport($entry)) {
-            return $entry->event;
-        }
-        try {
-            $timestamp = (new DateTimeImmutable($entry->ts))->getTimestamp();
-        } catch (Exception $cause) {
-            abj404_logPhpFallback('logger-internal', '[SHARED_LOG_TIMESTAMP_INVALID] Could not project log timestamp ('
-                . get_class($cause) . ' code ' . $cause->getCode() . ').');
-            return $entry->raw;
-        }
-        $stamp = (new ABJ_404_Solution_LogTimestampFormatter())->format($timestamp);
-        return $stamp . ' (' . strtoupper($entry->level) . '): ' . $entry->event;
+        return ABJ404_Solution_LegacyLogProjection::legacyLine($entry);
     }
 
     /**
@@ -49,18 +40,18 @@ final class ABJ_404_Solution_LegacyLogLine {
         if ($entry->level !== 'error' && $entry->level !== 'warn') {
             return null;
         }
-        $event = $entry->event;
+        $event = $entry->level === 'warn' ? (ABJ404_Solution_LegacyLogProjection::boundedGscWarning($entry->event) ?? $entry->event) : $entry->event;
         $firstLine = substr($event, 0, strcspn($event, "\r\n"));
-        if ($entry->legacy || self::isLegacyImport($entry)) {
+        if ($entry->legacy || ABJ404_Solution_LegacyLogProjection::isLegacyImport($entry)) {
             // The shared decoder preserves the original line and recognizes
             // its level, but leaves the legacy timestamp unset.
-            if (preg_match(ABJ_404_Solution_LegacyLogHeader::PATTERN, $firstLine, $parts) !== 1
+            if (preg_match(ABJ404_Solution_LegacyLogHeader::PATTERN, $firstLine, $parts) !== 1
                 || !in_array($parts[2], ['ERROR', 'WARN'], true)) {
                 return null;
             }
             return [
                 'level' => $parts[2],
-                'timestamp' => (new DateTimeImmutable($parts[1], ABJ_404_Solution_SiteTimezone::resolve()))
+                'timestamp' => (new DateTimeImmutable($parts[1], ABJ404_Solution_SiteTimezone::resolve()))
                     ->getTimestamp(),
                 'message' => trim(substr($firstLine, strlen($parts[0]))),
             ];
@@ -73,11 +64,6 @@ final class ABJ_404_Solution_LegacyLogLine {
             'timestamp' => (new DateTimeImmutable($entry->ts))->getTimestamp(),
             'message' => trim($firstLine),
         ];
-    }
-
-    /** Imported and preformatted records carry their original display line as the event. */
-    private static function isLegacyImport(LogEntry $entry): bool {
-        return !$entry->legacy && ($entry->context['legacy_import'] ?? false) === true;
     }
 
     /**
@@ -138,4 +124,8 @@ final class ABJ_404_Solution_LegacyLogLine {
         $keepExisting = max(0, self::ERROR_EXCERPT_MAX_BYTES - $markerBytes);
         $entry = substr($entry, 0, $keepExisting) . self::TRUNCATION_MARKER;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyLogLine::class);
 }

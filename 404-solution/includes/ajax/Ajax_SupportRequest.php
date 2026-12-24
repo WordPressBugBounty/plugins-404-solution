@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * This class owns the endpoint: authentication, the cooldown, input
  * validation, dispatch, and the answer the browser gets. WHAT the report
  * carries as evidence, and the byte contract that evidence lives under, is
- * ABJ_404_Solution_SupportEvidenceExcerpt's -- a separate job with entirely
+ * ABJ404_Solution_SupportEvidenceExcerpt's -- a separate job with entirely
  * different failure modes, and the one the beta.1 evidence losses all
  * happened in.
  *
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
  * includes/ajax/SupportRequest.js. The UI buttons that call it are added in
  * follow-up tasks B (reusable button) and C (wire button into error sites).
  */
-class ABJ_404_Solution_Ajax_SupportRequest {
+class ABJ404_Solution_Ajax_SupportRequest {
 
     /** Per-site cooldown between support requests (seconds). */
     const COOLDOWN_SECONDS = 300;
@@ -86,7 +91,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      */
     public static function init(): void {
         $me = self::getInstance();
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_support_request'),
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_support_request'),
             array($me, 'handleRequest'));
     }
 
@@ -99,14 +104,14 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      */
     public function handleRequest(): void {
         // Preserve the plugin-admin policy, including delegated administrators.
-        $gate = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate');
+        $gate = ABJ404_Solution_ServiceLocator::get('ajax_security_gate');
         $auth = $gate->authorizeAdminWithNonce(self::NONCE_ACTION);
         $post = $auth['post'];
         if (!$auth['ok'] || $post === null) {
             wp_send_json_error(array('message' => $auth['message']), $auth['status']);
             return; // @phpstan-ignore deadCode.unreachable
         }
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request', $post)) {
+        if (!ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request', $post)) {
             return;
         }
 
@@ -115,7 +120,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         // prevention, not abuse from random users.
         $cooldownStartedAt = get_transient(self::COOLDOWN_TRANSIENT);
         if (is_scalar($cooldownStartedAt) && (int)$cooldownStartedAt > 0) {
-            $remaining = self::COOLDOWN_SECONDS - (ABJ_404_Solution_ServiceLocator::clock()->now() - (int)$cooldownStartedAt);
+            $remaining = self::COOLDOWN_SECONDS - (ABJ404_Solution_ServiceLocator::clock()->now() - (int)$cooldownStartedAt);
             if ($remaining > 0) {
                 wp_send_json_error(array(
                     'message' => __('Please wait before sending another support request.', '404-solution'),
@@ -151,10 +156,10 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         // The evidence the report carries. Best-effort by construction:
         // unavailable diagnostics are reported inside the excerpt, never by
         // blocking the support request the admin is waiting on.
-        $debugLogExcerpt = ABJ_404_Solution_SupportEvidenceExcerpt::assemble(array(
+        $debugLogExcerpt = ABJ404_Solution_SupportEvidenceExcerpt::assemble(array(
             'telemetry' => self::readClientTelemetry($post),
             'session_id' => self::readClientSessionId($post),
-            'reported_attempt_id' => ABJ_404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', ''),
+            'reported_attempt_id' => ABJ404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', ''),
         ));
 
         $extras = array(
@@ -165,11 +170,11 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         );
 
         try {
-            $report = ABJ_404_Solution_FeedbackSubmitter::submitSupport($extras);
+            $report = ABJ404_Solution_FeedbackSubmitter::submitSupport($extras);
         } catch (\Throwable $e) {
             $code = $e->getCode();
             $code = is_string($code) && $code !== '' ? $code : 'report_prepare_failed';
-            $detail = $e instanceof ABJ_404_Solution_FeedbackReportError ? $e->getMessage() : get_class($e);
+            $detail = $e instanceof ABJ404_Solution_FeedbackReportError ? $e->getMessage() : get_class($e);
             wp_send_json_error(array(
                 /* translators: %s = the underlying error code and detail. */
                 'message' => sprintf(__('Could not prepare the report (%s).', '404-solution'), $code . ': ' . $detail),
@@ -181,37 +186,45 @@ class ABJ_404_Solution_Ajax_SupportRequest {
         // can't be exploited to bypass the rate limit by a user mashing
         // the button while the request is in flight.
         // allow-cache-empty: timestamp marker starts a support-request cooldown; not a cached fetch result.
-        set_transient(self::COOLDOWN_TRANSIENT, ABJ_404_Solution_ServiceLocator::clock()->now(), self::COOLDOWN_SECONDS);
+        set_transient(self::COOLDOWN_TRANSIENT, ABJ404_Solution_ServiceLocator::clock()->now(), self::COOLDOWN_SECONDS);
 
         $this->dispatch($gate, $report);
     }
 
     /** Report the result of the one synchronous support dispatch. */
     private function dispatch(
-        ABJ_404_Solution_AjaxSecurityGate $gate,
-        \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report $report
+        ABJ404_Solution_AjaxSecurityGate $gate,
+        \ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report $report
     ): void {
+        // The released gate an update can leave in memory cannot prove a report. Nothing is sent, so the
+        // cooldown is released for the retry that runs on the new files.
+        if (!method_exists($gate, 'proveReportAct')) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            delete_transient(self::COOLDOWN_TRANSIENT);
+            ABJ404_Solution_AjaxUpdateWindow::refuse('ajax-support-request');
+            return; // @phpstan-ignore deadCode.unreachable
+        }
+
         $receipt = null;
         $failure = null;
         try {
             // The stronger plugin-admin gate already ran. WordPress's base
             // capability here accommodates delegated plugin administrators.
             $act = $gate->proveReportAct(self::NONCE_ACTION, 'exist');
-            $outbox = ABJ_404_Solution_FeedbackSubmitter::outbox();
-            ABJ_404_Solution_FeedbackDeliveryOutcome::watch($report->id);
+            $outbox = ABJ404_Solution_FeedbackSubmitter::outbox();
+            ABJ404_Solution_FeedbackDeliveryOutcome::watch($report->id);
             $receipt = $outbox->sendNow($report, $act);
         } catch (\Throwable $cause) {
             $failure = $cause;
         } finally {
-            $email = ABJ_404_Solution_FeedbackDeliveryOutcome::take();
+            $email = ABJ404_Solution_FeedbackDeliveryOutcome::take();
         }
-        $diag = ABJ_404_Solution_FeedbackReceiptDiagnostics::read($receipt, $failure) + array(
+        $diag = ABJ404_Solution_FeedbackReceiptDiagnostics::read($receipt, $failure) + array(
             'fallback_used' => $email !== null,
             'email_attempted' => $email !== null,
             'email_ok' => $email,
         );
         if (($receipt === null || $receipt->status !== 'sent') && $email !== true) {
-            wp_send_json_error(array('message' => self::buildFailureMessage($diag)) + $diag, 502);
+            wp_send_json_error(array('message' => self::buildFailureMessage($diag)) + $diag, 503);
             return; // @phpstan-ignore deadCode.unreachable
         }
 
@@ -297,7 +310,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * with every "<" written as "\u003c".
      *
      * The request boundary stays here rather than inside
-     * ABJ_404_Solution_SupportEvidenceExcerpt: reading it once and passing it
+     * ABJ404_Solution_SupportEvidenceExcerpt: reading it once and passing it
      * in is what lets the same assembly run from a context that has no $_POST
      * at all, and it guarantees the attempt ids the manifest reconciles are the
      * ids in the buffer the payload actually carries.
@@ -314,7 +327,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * workload scope, so two admin tabs write independent A/B sequences into
      * one file and only the clicking tab's own matched pairs are evidence.
      *
-     * Bounded to the same 64 characters ABJ_404_Solution_AjaxRequestLedger's
+     * Bounded to the same 64 characters ABJ404_Solution_AjaxRequestLedger's
      * own readFields() gives the field on every other request, so a session id
      * joins across channels rather than matching itself only here. The value is
      * never echoed, never queried with, and only ever hashed into a session
@@ -340,7 +353,7 @@ class ABJ_404_Solution_Ajax_SupportRequest {
      * @return string
      */
     private static function generateReferenceId(): string {
-        $timestamp = gmdate('Y-m-d-H-i-s', ABJ_404_Solution_ServiceLocator::clock()->now());
+        $timestamp = gmdate('Y-m-d-H-i-s', ABJ404_Solution_ServiceLocator::clock()->now());
         try {
             $suffix = substr(bin2hex(random_bytes(4)), 0, 7);
             return $timestamp . '-' . $suffix;
@@ -350,4 +363,8 @@ class ABJ_404_Solution_Ajax_SupportRequest {
             return $timestamp . '-' . $suffix;
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_SupportRequest::class);
 }

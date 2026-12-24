@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Per-call accumulator that ranks candidate page IDs by approximate edit
  * distance for the spell-checking subsystem.
  *
- * One instance is created for each {@see ABJ_404_Solution_SpellLevenshteinEngine::getLikelyMatchIDs()}
+ * One instance is created for each {@see ABJ404_Solution_SpellLevenshteinEngine::getLikelyMatchIDs()}
  * call. The engine feeds it one candidate at a time via {@see score()}; the
  * ranker files each candidate into min/max edit-distance buckets. Once the
  * batch is exhausted the engine calls {@see prioritize()} to harvest the
@@ -20,29 +25,29 @@ if (!defined('ABSPATH')) {
  * reference) keeps the scoring logic independently testable and the engine's
  * orchestration loop allocation-clean.
  */
-// allow-no-test-found: behavior-identical extraction from ABJ_404_Solution_SpellLevenshteinEngine::getLikelyMatchIDs; exercised end-to-end through that path in SpellCheckerMatchingTest, SpellCheckerAlgorithmTest, SpellCheckerPrefilteringTest and the @group integration SpellCheckerLargeScaleTest. Same integration-coverage strategy as the sibling spell collaborators (SpellNGramPrefilter, SpellCandidatePermalinkLookup).
-class ABJ_404_Solution_SpellCandidateDistanceRanker {
+// allow-no-test-found: behavior-identical extraction from ABJ404_Solution_SpellLevenshteinEngine::getLikelyMatchIDs; exercised end-to-end through that path in SpellCheckerMatchingTest, SpellCheckerAlgorithmTest, SpellCheckerPrefilteringTest and the @group integration SpellCheckerLargeScaleTest. Same integration-coverage strategy as the sibling spell collaborators (SpellNGramPrefilter, SpellCandidatePermalinkLookup).
+class ABJ404_Solution_SpellCandidateDistanceRanker {
 
 	const MAX_DIST = 2083;
 
 	const MAX_LIKELY_DISTANCE = 300;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
 	/** @var array<int, string> */
 	private array $separatingCharacters;
 
-	/** @var ABJ_404_Solution_SpellNGramPrefilter */
+	/** @var ABJ404_Solution_SpellNGramPrefilter */
 	private $ngramPrefilter;
 
 	/** @var array<int, array<int, mixed>> candidate IDs keyed by minimum possible edit distance */
@@ -55,11 +60,11 @@ class ABJ_404_Solution_SpellCandidateDistanceRanker {
 	private array $idsWithWordsInCommon = array();
 
 	/**
-	 * @param ABJ_404_Solution_SpellLevenshteinEngineDependencies $deps shared collaborator bundle
-	 * @param ABJ_404_Solution_SpellNGramPrefilter $ngramPrefilter the engine's prefilter, reused for the secondary filter
+	 * @param ABJ404_Solution_SpellLevenshteinEngineDependencies $deps shared collaborator bundle
+	 * @param ABJ404_Solution_SpellNGramPrefilter $ngramPrefilter the engine's prefilter, reused for the secondary filter
 	 */
-	public function __construct(ABJ_404_Solution_SpellLevenshteinEngineDependencies $deps,
-			ABJ_404_Solution_SpellNGramPrefilter $ngramPrefilter) {
+	public function __construct(ABJ404_Solution_SpellLevenshteinEngineDependencies $deps,
+			ABJ404_Solution_SpellNGramPrefilter $ngramPrefilter) {
 		$this->f = $deps->functions;
 		$this->logic = $deps->logic;
 		$this->logger = $deps->logger;
@@ -225,4 +230,8 @@ class ABJ_404_Solution_SpellCandidateDistanceRanker {
 		}
 		return $normalized;
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellCandidateDistanceRanker::class);
 }

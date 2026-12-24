@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads and shapes REST API list/stat/test data without owning route wiring.
  */
-final class ABJ_404_Solution_RestApiReadService {
+final class ABJ404_Solution_RestApiReadService {
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewRead;
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ404_Solution_LogsRepositoryInterface */
     private $logsRepo;
-    private ABJ_404_Solution_StatsRepositoryInterface $statsRepo;
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    private ABJ404_Solution_StatsRepositoryInterface $statsRepo;
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
-    private ABJ_404_Solution_RestApiResponsePresenter $presenter;
+    private ABJ404_Solution_RestApiResponsePresenter $presenter;
 
     /**
      * Built with these five arguments, or with the seven the previous release's RestApiController passes (view reads,
@@ -26,17 +31,17 @@ final class ABJ_404_Solution_RestApiReadService {
      * apart: here it is a presenter, in the released shape it is the database core. A released call is checked one
      * collaborator at a time and refused by name when one is not what its place needs.
      *
-     * @param ABJ_404_Solution_ViewReadServiceInterface $viewRead
-     * @param ABJ_404_Solution_LogsRepositoryInterface $logsRepo The released shape's redirects repository, which is not read.
-     * @param ABJ_404_Solution_StatsRepositoryInterface $statsRepo The released shape's logs repository.
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore The released shape's stats repository.
-     * @param ABJ_404_Solution_RestApiResponsePresenter|ABJ_404_Solution_DatabaseQueryInterface $presenter The released shape's database core.
+     * @param ABJ404_Solution_ViewReadServiceInterface $viewRead
+     * @param ABJ404_Solution_LogsRepositoryInterface $logsRepo The released shape's redirects repository, which is not read.
+     * @param ABJ404_Solution_StatsRepositoryInterface $statsRepo The released shape's logs repository.
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore The released shape's stats repository.
+     * @param ABJ404_Solution_RestApiResponsePresenter|ABJ404_Solution_DatabaseQueryInterface $presenter The released shape's database core.
      * @param mixed ...$releasedTail The released shape's plugin logic (not read) and presenter; empty from the current shape.
      * @throws InvalidArgumentException When a released-shape collaborator is not what its place needs.
      */
     public function __construct($viewRead, $logsRepo, $statsRepo, $dbCore, $presenter, ...$releasedTail) {
         $this->viewRead = $viewRead;
-        if ($presenter instanceof ABJ_404_Solution_RestApiResponsePresenter) {
+        if ($presenter instanceof ABJ404_Solution_RestApiResponsePresenter) {
             $this->logsRepo = $logsRepo;
             $this->statsRepo = $statsRepo;
             $this->dbCore = $dbCore;
@@ -45,10 +50,10 @@ final class ABJ_404_Solution_RestApiReadService {
         }
 
         $releasedPresenter = $releasedTail[1] ?? null;
-        if (!$statsRepo instanceof ABJ_404_Solution_LogsRepositoryInterface
-                || !$dbCore instanceof ABJ_404_Solution_StatsRepositoryInterface
-                || !$presenter instanceof ABJ_404_Solution_DatabaseQueryInterface
-                || !$releasedPresenter instanceof ABJ_404_Solution_RestApiResponsePresenter) {
+        if (!$statsRepo instanceof ABJ404_Solution_LogsRepositoryInterface
+                || !$dbCore instanceof ABJ404_Solution_StatsRepositoryInterface
+                || !$presenter instanceof ABJ404_Solution_DatabaseQueryInterface
+                || !$releasedPresenter instanceof ABJ404_Solution_RestApiResponsePresenter) {
             throw new InvalidArgumentException(
                 'RestApiReadService needs a RestApiResponsePresenter as its fifth argument, or the previous release\'s '
                 . 'seven arguments (view reads, redirects repository, logs repository, stats repository, database core, '
@@ -139,7 +144,7 @@ final class ABJ_404_Solution_RestApiReadService {
         try {
             $rows = $this->logsRepo->getLogRecords($tableOptions);
             $total = $this->viewRead->getLogsCount(0, $tableOptions);
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
             return new \WP_Error('logs_read_failed', $failure->getMessage(), array(
                 'status' => 500,
                 'diagnostics' => $failure->getDiagnostics(),
@@ -150,17 +155,22 @@ final class ABJ_404_Solution_RestApiReadService {
     }
 
     /**
-     * What a visit to the address would get, as the front end would answer it ({@see ABJ_404_Solution_RedirectForecast}).
+     * What a visit to the address would get, as the front end would answer it ({@see ABJ404_Solution_RedirectForecast}).
      *
      * @param array{url: string} $input
      * @return \WP_REST_Response
      */
     public function testRedirect(array $input): \WP_REST_Response {
-        $forecast = ABJ_404_Solution_ServiceLocator::get('redirect_forecast');
-        if (!$forecast->canAnswerInThisRequest() || $this->holdsTheReleasedPresenter()) {
+        // Asked before the forecast is built: nothing of it may load in a request that holds the released presenter.
+        if ($this->holdsTheReleasedPresenter()) {
+            return $this->pluginUpdatedRefusal();
+        }
+        $forecast = ABJ404_Solution_ServiceLocator::get('redirect_forecast');
+        if (!$forecast->canAnswerInThisRequest()) {
             return $this->pluginUpdatedRefusal();
         }
 
+        // abj404-update-window-unreachable: holdsTheReleasedPresenter() above returned before this line for a presenter without it
         return $this->presenter->testForecast($input['url'], $forecast->forUrl($input['url']));
     }
 
@@ -185,4 +195,8 @@ final class ABJ_404_Solution_RestApiReadService {
     private function pluginUpdatedRefusal(): \WP_REST_Response {
         return new \WP_REST_Response(array('state' => 'unavailable', 'reason' => 'plugin_updated'), 503);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RestApiReadService::class);
 }

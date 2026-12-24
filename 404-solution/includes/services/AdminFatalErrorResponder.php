@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Detects plugin-admin fatal requests, stores the fatal state, and renders the fallback page.
  */
-class ABJ_404_Solution_AdminFatalErrorResponder {
+class ABJ404_Solution_AdminFatalErrorResponder {
 
     /**
      * Prevent duplicate shutdown fallback output when multiple handlers run.
@@ -22,7 +27,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
     private $entryOutputBufferLevel;
 
     public function __construct() {
-        $this->entryOutputBufferLevel = ABJ_404_Solution_OutputBufferDrain::currentLevel();
+        $this->entryOutputBufferLevel = ABJ404_Solution_OutputBufferDrain::currentLevel();
     }
 
     /**
@@ -97,7 +102,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
         }
 
         // One pass (KD-596): the fatal error text in {details} is never re-scanned for {settings_url}.
-        ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+        ABJ404_Solution_TemplateOutput::emit(strtr($templateContent, array(
             '{settings_url}' => htmlspecialchars($settingsUrl, ENT_QUOTES, 'UTF-8'),
             '{details}' => $canShowDetails ? $this->renderDetails($message, $file, $line) : '',
         )));
@@ -106,7 +111,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
     /** @return bool */
     private function canShowDetails(): bool {
         try {
-            return ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
+            return ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
         } catch (Throwable $e) {
             abj404_logPhpFallback(
                 'fatal-handler-fallback',
@@ -129,7 +134,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
         // Bounded and ownership-scoped: discard only output created after this
         // responder took control. WordPress, PHP, and other-plugin buffers
         // below the captured entry level are inherited and must survive.
-        ABJ_404_Solution_OutputBufferDrain::drainTo($this->entryOutputBufferLevel, static function () {
+        ABJ404_Solution_OutputBufferDrain::drainTo($this->entryOutputBufferLevel, static function () {
             @ob_end_clean();
         });
     }
@@ -186,8 +191,8 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
 
     /** @return int */
     private function currentTime(): int {
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $clock = ABJ_404_Solution_ServiceContainer::safeGet('clock');
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $clock = ABJ404_Solution_ServiceContainer::safeGet('clock');
             if (is_object($clock) && method_exists($clock, 'now')) {
                 try {
                     return (int)$clock->now();
@@ -200,7 +205,7 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
             }
         }
 
-        return ABJ_404_Solution_ServiceLocator::clock()->now();
+        return ABJ404_Solution_ServiceLocator::clock()->now();
     }
 
     /** @return bool */
@@ -216,4 +221,8 @@ class ABJ_404_Solution_AdminFatalErrorResponder {
             : false;
         return !$allowAdminFatalDetection;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminFatalErrorResponder::class);
 }

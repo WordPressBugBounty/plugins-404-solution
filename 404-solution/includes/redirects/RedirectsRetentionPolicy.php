@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Normalizes retention-window settings and purge-type selection for redirect maintenance.
- * @phpstan-type LogRetentionPlan array{cap_raw:mixed,bytes_per_row:float|int,target_keep:int,source_rows:int,source_bytes:int}
+ * @phpstan-import-type LogRetentionPlan from ABJ404_Solution_MaintenancePass
  */
-class ABJ_404_Solution_RedirectsRetentionPolicy {
+class ABJ404_Solution_RedirectsRetentionPolicy {
 
     private const SECONDS_PER_DAY = 86400;
 
@@ -19,7 +24,7 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
      */
     public function daysFromOptions(array $options, string $optionKey): int {
         $rawDays = $options[$optionKey] ?? 0;
-        return ABJ_404_Solution_ExactInteger::readOr($rawDays, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($rawDays, 0, 0);
     }
 
     /**
@@ -70,7 +75,6 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
             }
         }
         if ($average === null) {
-            if ($bytes <= $maximum) { return null; }
             $count = $previous === null ? $countRows() : $count;
             if ($count <= 0) { return null; }
             $average = $bytes / $count;
@@ -111,34 +115,17 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
 
     /** @param array<string,mixed> $options @return int|null Invalid settings disable destructive size work. */
     public function logCapBytes(array $options): ?int {
-        $cap = ABJ_404_Solution_ExactInteger::read($options['maximum_log_disk_usage'] ?? 100, 1);
+        $cap = ABJ404_Solution_ExactInteger::read($options['maximum_log_disk_usage'] ?? 100, 1);
         return $cap === null || $cap > intdiv(PHP_INT_MAX, 1024 * 1000) ? null : $cap * 1024 * 1000;
     }
 
     /**
-     * Reject incomplete or inconsistent destructive state before any phase runs.
+     * Keep the released entry point for callers validating an existing estimate.
      * @param mixed $plan
      * @phpstan-assert-if-true =LogRetentionPlan|null $plan
      */
     public static function storedSizePlanIsValid($plan): bool {
-        if ($plan === null) { return true; }
-        if (!is_array($plan) || !self::validSizePlanSource($plan)) { return false; }
-        $cap = ABJ_404_Solution_ExactInteger::read($plan['cap_raw'], 1);
-        return $cap !== null && $cap <= intdiv(PHP_INT_MAX, 1024 * 1000)
-            && ceil($cap * 1024 * 1000 / $plan['bytes_per_row']) === (float)$plan['target_keep'];
-    }
-
-    /**
-     * @param array<array-key,mixed> $plan
-     * @phpstan-assert-if-true =LogRetentionPlan $plan
-     */
-    private static function validSizePlanSource(array $plan): bool {
-        return array_key_exists('cap_raw', $plan)
-            && (is_int($plan['bytes_per_row'] ?? null) || is_float($plan['bytes_per_row'] ?? null))
-            && is_finite((float)$plan['bytes_per_row']) && (float)$plan['bytes_per_row'] > 0
-            && is_int($plan['target_keep'] ?? null) && $plan['target_keep'] >= 1
-            && is_int($plan['source_rows'] ?? null) && $plan['source_rows'] >= 1
-            && is_int($plan['source_bytes'] ?? null) && $plan['source_bytes'] >= 1;
+        return ABJ404_Solution_MaintenancePass::storedSizePlanIsValid($plan);
     }
 
     /**
@@ -189,7 +176,7 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
 
         $redirectTypes = array();
         foreach ($types as $aType) {
-            $status = ABJ_404_Solution_ExactInteger::read($aType, 0);
+            $status = ABJ404_Solution_ExactInteger::read($aType, 0);
             // Compare the text as well: read() accepts '+1' and '01', which are not what the form posts.
             if ($status === null || (string)$status !== (string)$aType
                     || !in_array($status, self::purgeableStatuses(), true)) {
@@ -213,4 +200,8 @@ class ABJ_404_Solution_RedirectsRetentionPolicy {
 
         return $result;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsRetentionPolicy::class);
 }

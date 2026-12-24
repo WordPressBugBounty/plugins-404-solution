@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable, privacy-safe operation protocol for foreground status-count work.
  *
@@ -11,8 +16,8 @@ if (!defined('ABSPATH')) {
  * error redaction, and the post-cap active-operation fallback. Runtime hook
  * and cache installation belongs to StatusCountsForegroundTracer.
  */
-final class ABJ_404_Solution_StatusCountOperationJournal
-    implements ABJ_404_Solution_CacheOperationTraceSink {
+final class ABJ404_Solution_StatusCountOperationJournal
+    implements ABJ404_Solution_CacheOperationTraceSink {
 
     const MAX_OPERATION_RECORDS = 96;
 
@@ -120,7 +125,7 @@ final class ABJ_404_Solution_StatusCountOperationJournal
             'hook' => self::safeHookName($hook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
         ));
         if (is_array($token)) {
             $token['started_at'] = self::nowFloat();
@@ -154,8 +159,8 @@ final class ABJ_404_Solution_StatusCountOperationJournal
      */
     private function beginOperation(string $operation, array $fields): ?array {
         if (!$this->active || $this->suspended || $this->recording
-                || (class_exists('ABJ_404_Solution_AjaxCheckpointLogger')
-                    && ABJ_404_Solution_AjaxCheckpointLogger::isRecording())) {
+                || (class_exists('ABJ404_Solution_AjaxCheckpointLogger')
+                    && ABJ404_Solution_AjaxCheckpointLogger::isRecording())) {
             return null;
         }
         $identity = $this->identity($operation, $fields);
@@ -166,7 +171,7 @@ final class ABJ_404_Solution_StatusCountOperationJournal
         $this->operationStack[] = $identity['operation_id'];
         if ($this->recordCount + 2 > self::MAX_OPERATION_RECORDS) {
             $this->recordCappedOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'status_count_operation',
                 'active',
@@ -197,7 +202,7 @@ final class ABJ_404_Solution_StatusCountOperationJournal
             return;
         }
         if (($token['mode'] ?? '') === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'status_count_operation',
                 'complete',
@@ -335,7 +340,7 @@ final class ABJ_404_Solution_StatusCountOperationJournal
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 $event,
                 $fields
@@ -364,17 +369,17 @@ final class ABJ_404_Solution_StatusCountOperationJournal
 
     private static function safeHookName(string $hook): string {
         $families = array(
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_REDIRECT_STATUS =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_REDIRECT_STATUS =>
                 'redirect_current',
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN =>
                 'redirect_last_known',
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_CAPTURED_STATUS =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_CAPTURED_STATUS =>
                 'captured_current',
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN =>
                 'captured_last_known',
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_HIGH_IMPACT_CAPTURED =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_HIGH_IMPACT_CAPTURED =>
                 'high_impact_current',
-            ABJ_404_Solution_StatusCountsRepository::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN =>
+            ABJ404_Solution_StatusCountsRepository::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN =>
                 'high_impact_last_known',
         );
         foreach ($families as $key => $family) {
@@ -382,15 +387,15 @@ final class ABJ_404_Solution_StatusCountOperationJournal
                 $hook = str_replace($key, 'status_count_' . $family, $hook);
             }
         }
-        return ABJ_404_Solution_HookCallbackIdentity::hookName($hook);
+        return ABJ404_Solution_HookCallbackIdentity::hookName($hook);
     }
 
     private static function nowFloat(): float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        return class_exists('ABJ_404_Solution_SystemClock')
-            ? (new ABJ_404_Solution_SystemClock())->nowFloat()
+        return class_exists('ABJ404_Solution_SystemClock')
+            ? (new ABJ404_Solution_SystemClock())->nowFloat()
             : 0.0;
     }
 
@@ -410,4 +415,8 @@ final class ABJ_404_Solution_StatusCountOperationJournal
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('status-count-operation-journal', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountOperationJournal::class);
 }

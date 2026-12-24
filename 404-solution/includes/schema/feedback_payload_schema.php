@@ -59,7 +59,7 @@ if (!defined('ABSPATH')) {
  *
  * Returns array<string, array<string, array<string, mixed>>> keyed by
  * report type. Each value is a flat FieldSpec map ready to feed to
- * ABJ_404_Solution_PayloadSchema::validate().
+ * ABJ404_Solution_PayloadSchema::validate().
  */
 
 return (function (): array {
@@ -260,7 +260,7 @@ return (function (): array {
     // a drift in either direction (PHP adds a surface the schema doesn't
     // list, or JS posts a value PHP did not accept) fails the wire-schema
     // validator before the server endpoint sees it. Keep this list in
-    // sync with ABJ_404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES.
+    // sync with ABJ404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES.
     $supportRequestExtras = [
         'user_message'      => ['type' => 'string', 'human_typed' => 'message', 'description' => 'Free-text message from the requester (sanitize_textarea_field, capped at MAX_USER_MESSAGE_LENGTH source-side). Empty string allowed.'],
         'reply_email'       => ['type' => 'string', 'human_typed' => 'contact', 'description' => 'Optional reply address (sanitize_email). Empty string = anonymous request.'],
@@ -275,7 +275,7 @@ return (function (): array {
             ],
             'description' => 'Which admin surface launched the request. Pinned enum; mirror of Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES.',
         ],
-        'debug_log_excerpt' => ['type' => 'string', 'description' => 'Best-effort sanitized debug-log tail, plus bounded PII-safe AJAX stage-trace JSONL AND AJAX request-checkpoint JSONL AND the detach A/B verdict AND receipt-reconstructed canary interpretation for the sending session, all assembled by SupportEvidenceExcerpt::assemble(), plus the browser transport-attempt buffer drained by SupportRequest.js (timings, byte counts, readyState, protocol; no URL, user text, or identifiers, except a bounded first-200/last-80-character text excerpt retained ONLY when a response body failed to parse as JSON, redacted through PiiRedactor at both ingest boundaries). Empty string when no source is available.'],
+        'debug_log_excerpt' => ['type' => 'string', 'description' => 'Best-effort sanitized debug-log tail, plus bounded PII-safe AJAX stage-trace JSONL AND AJAX request-checkpoint JSONL AND the detach A/B verdict AND receipt-reconstructed canary interpretation for the sending session, all assembled by SupportEvidenceExcerpt::assemble(), plus the browser transport-attempt buffer drained by SupportRequest.js (timings, byte counts, readyState, protocol; no URL, user text, or identifiers, except a bounded first-200/last-80-character text excerpt retained ONLY when a response body failed to parse as JSON, redacted by the shared log redactor at both ingest boundaries). Empty string when no source is available.'],
     ];
 
     return [

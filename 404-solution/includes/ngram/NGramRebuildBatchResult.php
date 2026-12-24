@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Validates and normalizes the counts and optional keyset cursor returned by
  * one n-gram rebuild batch.
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * Count-only legacy collaborators remain supported; when last_id is present,
  * it must describe progress from the requested cursor.
  */
-final class ABJ_404_Solution_NGramRebuildBatchResult {
+final class ABJ404_Solution_NGramRebuildBatchResult {
 
     /**
      * Normalize one collaborator result using the requested batch bounds.
@@ -58,7 +63,7 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
                 . '; refusing to read an unreadable batch as a clean one.'
             );
         }
-        $success = ABJ_404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0);
+        $success = ABJ404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0);
         $failed = (int)$stats['failed'];
         if ($failed < 0 || $failed > $processed) {
             throw new RuntimeException('N-gram rebuilder returned an invalid failed count; refusing to advance.');
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
             'failed' => max(0, min($failed, $processed)),
         ];
         if (array_key_exists('last_id', $stats)) {
-            $lastId = ABJ_404_Solution_ExactInteger::read($stats['last_id'], 0);
+            $lastId = ABJ404_Solution_ExactInteger::read($stats['last_id'], 0);
             if ($lastId === null || ($processed > 0 && $lastId <= $afterId)
                 || ($processed === 0 && $lastId !== $afterId)) {
                 throw new RuntimeException('N-gram rebuilder returned an invalid last ID; refusing to advance.');
@@ -81,4 +86,8 @@ final class ABJ_404_Solution_NGramRebuildBatchResult {
         }
         return $result;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildBatchResult::class);
 }

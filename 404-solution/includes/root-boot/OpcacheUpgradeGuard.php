@@ -1,7 +1,7 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -22,8 +22,8 @@ if (!defined('ABSPATH')) {
  * Observed in production (westcoato.kinsta.cloud, 2026-07-18, PHP 8.4/8.5,
  * upgrade 4.2.0 -> 4.3.1):
  *
- *   Declaration of ABJ_404_Solution_FunctionsPreg::substr(...) must be
- *   compatible with ABJ_404_Solution_Functions::substr(...)
+ *   Declaration of ABJ404_Solution_FunctionsPreg::substr(...) must be
+ *   compatible with ABJ404_Solution_Functions::substr(...)
  *
  * `includes/core/Functions.php` is a path that only exists in 4.3.0+, so it
  * compiled fresh; `includes/php/FunctionsPreg.php` kept its path across the
@@ -53,6 +53,15 @@ if (!defined('ABSPATH')) {
  * plugin; code that is not running cannot invalidate itself.
  */
 // allow-no-test-found: boot-time global functions executed from 404-solution.php before the autoloader exists; there is no class seam to name a same-named unit file after. Behavior is covered end-to-end by OpcacheInvalidateOnUpgradeTest (boot-order probe, derived-set coverage, gate, restrict_api guard, truncation).
+
+/**
+ * Name of the option holding the head (see abj404_opcache_head_id()) that last
+ * wrote the version stamp. The stamp is per site or network but opcache is per
+ * head, so a fatal on a head other than this one is the stamp-scope failure.
+ */
+if (!defined('ABJ404_OPCACHE_STAMP_HEAD_OPTION')) {
+    define('ABJ404_OPCACHE_STAMP_HEAD_OPTION', 'abj404_opcache_stamp_head');
+}
 
 /**
  * Name of the option holding the plugin version whose files were last flushed
@@ -99,19 +108,18 @@ if (!function_exists('abj404_opcache_api_is_restricted')) {
     }
 }
 
-if (!function_exists('abj404_opcache_read_version_stamp')) {
+if (!function_exists('abj404_opcache_read_text_option')) {
     /**
-     * Read the plugin version whose files were last flushed from opcache.
+     * Read one of this file's own string options, at network scope where there is one.
      *
-     * @return string|null Null when the options API is not available yet, which
-     *                     means the change cannot be gated and must be skipped.
+     * @param string $name
+     * @return string|null '' when nothing usable is stored; null when the options API is not available yet.
      */
-    function abj404_opcache_read_version_stamp() {
+    function abj404_opcache_read_text_option($name) {
         $network = function_exists('get_site_option');
         if (!$network && !function_exists('get_option')) {
             return null;
         }
-        $name = ABJ404_OPCACHE_VERSION_OPTION;
         $stamp = $network ? get_site_option($name, '') : get_option($name, '');
         if (!is_string($stamp) && function_exists('wp_cache_delete')) {
             // A persistent object cache answered with a value this file never
@@ -136,6 +144,100 @@ if (!function_exists('abj404_opcache_read_version_stamp')) {
     }
 }
 
+if (!function_exists('abj404_opcache_read_version_stamp')) {
+    /**
+     * Read the plugin version whose files were last flushed from opcache.
+     *
+     * @return string|null Null when the options API is not available yet, which
+     *                     means the change cannot be gated and must be skipped.
+     */
+    function abj404_opcache_read_version_stamp() {
+        return abj404_opcache_read_text_option(ABJ404_OPCACHE_VERSION_OPTION);
+    }
+}
+
+if (!function_exists('abj404_opcache_head_id_from')) {
+    /**
+     * A short, non-reversible identity for the PHP head (the process group that
+     * owns one opcode cache): a hash of the host name, the moment the cache was
+     * started and the SAPI. A restarted cache is a new head because it holds no
+     * stale bytecode. The host name is hashed, never reported.
+     *
+     * @param string $host
+     * @param int    $cacheStartTime
+     * @param string $sapi
+     * @return string 12 hex characters
+     */
+    function abj404_opcache_head_id_from($host, $cacheStartTime, $sapi) {
+        return substr(hash('sha256', 'abj404-head|' . $host . '|' . (int) $cacheStartTime . '|' . $sapi), 0, 12);
+    }
+}
+
+if (!function_exists('abj404_opcache_head_id')) {
+    /**
+     * Identity of the head running this request, or null when opcache does not
+     * report when its cache started (no opcache, or its API is restricted).
+     * opcache_get_status(false) is cheap: it omits the per-script list.
+     *
+     * @return string|null
+     */
+    function abj404_opcache_head_id() {
+        if (!class_exists(Opcache::class, false)) {
+            // Reachable before either autoloader exists (the guard) and after it (a fatal handler).
+            $opcacheFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/Opcache.php';
+            if (!is_file($opcacheFile)) {
+                return null;
+            }
+            require_once $opcacheFile;
+        }
+        if (abj404_opcache_api_is_restricted(ini_get('opcache.restrict_api'), __FILE__)) {
+            return null;
+        }
+        $status = Opcache::status(false);
+        $start = is_array($status) && is_array($status['opcache_statistics'] ?? null)
+            ? ($status['opcache_statistics']['start_time'] ?? null) : null;
+        if (!is_int($start)) {
+            return null;
+        }
+        return abj404_opcache_head_id_from(function_exists('php_uname') ? php_uname('n') : '', $start, PHP_SAPI);
+    }
+}
+
+if (!function_exists('abj404_opcache_guard_result')) {
+    /**
+     * Keep the guard's outcome for the rest of the request so a crash beacon can
+     * report it. Pass the result to store it; call with no argument to read it.
+     * Null means the guard never ran in this request (a stale entry point).
+     *
+     * @param array<string, mixed>|null $result
+     * @return array<string, mixed>|null
+     */
+    function abj404_opcache_guard_result($result = null) {
+        static $kept = null;
+        if (is_array($result)) {
+            $kept = $result;
+        }
+        $unchanged = $GLOBALS['abj404_opcache_boot_stamp'] ?? null;
+        if ($kept === null && is_string($unchanged)) {
+            return abj404_opcache_refresh_after_upgrade($unchanged);
+        }
+        return $kept;
+    }
+}
+
+if (!function_exists('abj404_opcache_read_stamp_head')) {
+    /**
+     * The head that wrote the version stamp, read at the same scope as the stamp.
+     * Read lazily by the crash beacon, never on the healthy request path.
+     *
+     * @return string|null
+     */
+    function abj404_opcache_read_stamp_head() {
+        $head = abj404_opcache_read_text_option(ABJ404_OPCACHE_STAMP_HEAD_OPTION);
+        return $head !== '' ? $head : null;
+    }
+}
+
 if (!function_exists('abj404_opcache_write_version_stamp')) {
     /**
      * Record the plugin version whose files have now been flushed.
@@ -154,6 +256,92 @@ if (!function_exists('abj404_opcache_write_version_stamp')) {
             return (bool) update_option(ABJ404_OPCACHE_VERSION_OPTION, $version);
         }
         return false;
+    }
+}
+
+if (!function_exists('abj404_opcache_write_stamp_head')) {
+    /**
+     * Record which head claimed the stamp. An empty string means the head could
+     * not be identified, which also clears a previous head's claim.
+     *
+     * @param string $head
+     * @return bool
+     */
+    function abj404_opcache_write_stamp_head($head) {
+        if (function_exists('update_site_option')) {
+            return (bool) update_site_option(ABJ404_OPCACHE_STAMP_HEAD_OPTION, $head);
+        }
+        if (function_exists('update_option')) {
+            return (bool) update_option(ABJ404_OPCACHE_STAMP_HEAD_OPTION, $head);
+        }
+        return false;
+    }
+}
+
+if (!function_exists('abj404_opcache_load_flush_tools')) {
+    /**
+     * Load the dependency-free wrappers and the flush-target derivation, and say whether this file may invalidate.
+     * Only called once a flush is due, and before either autoloader is available.
+     *
+     * @return string '' when invalidation can proceed, else why it cannot.
+     */
+    function abj404_opcache_load_flush_tools() {
+        $runtimeFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/PhpRuntime.php';
+        $opcacheFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/Opcache.php';
+        $targetsFile = __DIR__ . '/OpcacheFlushTargets.php';
+        // A partial bundle cannot refresh OPcache.
+        if (!is_file($runtimeFile) || !is_file($opcacheFile) || !is_file($targetsFile)) {
+            return 'opcache-unavailable';
+        }
+        require_once $runtimeFile;
+        require_once $opcacheFile;
+        require_once $targetsFile;
+        if (!PhpRuntime::isFunctionAvailable('opcache_invalidate')) {
+            return 'opcache-unavailable';
+        }
+        if (abj404_opcache_api_is_restricted(ini_get('opcache.restrict_api'), __FILE__)) {
+            return 'opcache-api-restricted';
+        }
+        return '';
+    }
+}
+
+if (!function_exists('abj404_opcache_flush_stale_entry')) {
+    /**
+     * Drop this PHP process group's cached copies of the plugin, because the entry file it is running is from another
+     * release than the files on disk. The entry goes last, and only after every other file was dropped: while the old
+     * entry stays cached, requests keep skipping the plugin instead of linking an old class to a new one.
+     *
+     * The database stamp cannot decide this: it is shared by every server and PHP instance, and each one has its own
+     * opcode cache.
+     *
+     * Cross-release contract: a cached entry from an earlier release calls this in a newer copy of this file, so the
+     * name and the empty signature must stay.
+     */
+    function abj404_opcache_flush_stale_entry(): void {
+        $reason = abj404_opcache_load_flush_tools();
+        if ($reason === '') {
+            // The directory walk, not the cached-script list: opcache_get_status(true) costs time in proportion to
+            // every script on the host, and this can run on many requests.
+            $collected = abj404_opcache_collect_plugin_php_files(ABJ404_PATH);
+            $entry = str_replace('\\', '/', ABJ404_FILE);
+            $reason = $collected['truncated'] ? 'plugin-directory-walk-truncated' : '';
+            foreach ($collected['files'] as $file) {
+                if (str_replace('\\', '/', $file) !== $entry && !Opcache::invalidate($file, true)) {
+                    $reason = 'invalidate-refused';
+                }
+            }
+            if ($reason === '' && !Opcache::invalidate(ABJ404_FILE, true)) {
+                $reason = 'invalidate-refused';
+            }
+        }
+        if ($reason === '') {
+            return;
+        }
+
+        require_once dirname(__DIR__) . '/core/PhpErrorLogFallback.php';
+        abj404_logPhpFallback('early-boot', 'Skipped for this request: PHP is running a cached plugin file from before '
+            . 'the last update and could not drop it (' . $reason . '). If this message continues, restart PHP.');
     }
 }
 
@@ -176,9 +364,10 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
      * load balancer, which is a larger and more fragile problem than the
      * seconds-wide window it would close.
      *
-     * @return array{ran: bool, reason: string, invalidated: string[], scanned: int, truncated: bool, source: string}
+     * @param string|null $observedStamp String already read at entry; null also covers a cache value of the wrong shape.
+     * @return array{ran: bool, reason: string, invalidated: string[], scanned: int, truncated: bool, source: string, stamp_before: string|null, target: string|null}
      */
-    function abj404_opcache_refresh_after_upgrade() {
+    function abj404_opcache_refresh_after_upgrade(?string $observedStamp = null) {
         $result = array(
             'ran' => false,
             'reason' => '',
@@ -186,6 +375,8 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
             'scanned' => 0,
             'truncated' => false,
             'source' => '',
+            'stamp_before' => null,
+            'target' => defined('ABJ404_VERSION') ? (string) ABJ404_VERSION : null,
         );
 
         if (!defined('ABJ404_PATH') || !defined('ABJ404_VERSION')) {
@@ -193,7 +384,7 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
             return $result;
         }
 
-        $stamp = abj404_opcache_read_version_stamp();
+        $stamp = $observedStamp ?? abj404_opcache_read_version_stamp();
         if ($stamp === null) {
             // Without a persistent stamp there is no way to make this one-time,
             // and flushing the plugin's whole bytecode set on every single
@@ -202,6 +393,7 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
             $result['reason'] = 'options-api-unavailable';
             return $result;
         }
+        $result['stamp_before'] = $stamp;
         if ($stamp === (string) ABJ404_VERSION) {
             $result['reason'] = 'version-unchanged';
             return $result;
@@ -232,26 +424,11 @@ if (!function_exists('abj404_opcache_refresh_after_upgrade')) {
                 : 'stamp-write-failed';
             return $result;
         }
+        abj404_opcache_write_stamp_head((string) abj404_opcache_head_id());
 
-        // Load the dependency-free wrappers and the flush-target derivation after
-        // the version gate, before either autoloader is available. A partial
-        // bundle cannot refresh OPcache.
-        $runtimeFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/PhpRuntime.php';
-        $opcacheFile = dirname(__DIR__) . '/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/Opcache.php';
-        $targetsFile = __DIR__ . '/OpcacheFlushTargets.php';
-        if (!is_file($runtimeFile) || !is_file($opcacheFile) || !is_file($targetsFile)) {
-            $result['reason'] = 'opcache-unavailable';
-            return $result;
-        }
-        require_once $runtimeFile;
-        require_once $opcacheFile;
-        require_once $targetsFile;
-        if (!PhpRuntime::isFunctionAvailable('opcache_invalidate')) {
-            $result['reason'] = 'opcache-unavailable';
-            return $result;
-        }
-        if (abj404_opcache_api_is_restricted(ini_get('opcache.restrict_api'), __FILE__)) {
-            $result['reason'] = 'opcache-api-restricted';
+        $unavailable = abj404_opcache_load_flush_tools();
+        if ($unavailable !== '') {
+            $result['reason'] = $unavailable;
             return $result;
         }
 

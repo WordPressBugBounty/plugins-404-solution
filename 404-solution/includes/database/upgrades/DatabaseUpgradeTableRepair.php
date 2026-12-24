@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../DatabaseNoticeRecoveryPolicy.php';
 
 /**
- * Pre/post-upgrade table-correctness work for ABJ_404_Solution_DatabaseUpgradesEtc.
+ * Pre/post-upgrade table-correctness work for ABJ404_Solution_DatabaseUpgradesEtc.
  *
  * Originally inlined in DatabaseUpgradesEtc.php; extracted in 4.1.8 alongside
  * the new repairStrippedViewCacheTable() hardening and the _logs_hits recovery
@@ -18,7 +23,7 @@ require_once __DIR__ . '/../DatabaseNoticeRecoveryPolicy.php';
  * drop them for clean recreation, or recreate them empty when the cache-style
  * table can be rebuilt by a later cron tick.
  */
-class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeTableRepair extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** The spelling-cache rows an interrupted worker left without match data. */
     const UNPOPULATED_MATCH_DATA = "(matchdata is null or matchdata = '')";
@@ -94,7 +99,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 	$deprecatedWatermarkTableName = $prefix . 'abj404_mutation_watermark';
 	// @utf8-audit: opt-out - system-controlled table name composed from $wpdb->prefix plus the fixed-literal "abj404_mutation_watermark", cannot contain invalid UTF-8 bytes.
 	// DAO-bypass-approved: idempotent DROP TABLE IF EXISTS on a deprecated table; DAO error logging would surface a benign "table did not exist" line on every upgrade.
-	ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "DROP TABLE IF EXISTS `" . esc_sql($deprecatedWatermarkTableName) . "`");
+	ABJ404_Solution_DatabaseDriverCall::query($wpdb, "DROP TABLE IF EXISTS `" . esc_sql($deprecatedWatermarkTableName) . "`");
 
 	// Also drop the orphaned wp_options keys from the removed watermark /
 	// admin-mutation gate system. These options were used by the staged-build
@@ -206,7 +211,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
     private function ddlDeclaresIdColumn(string $ddl): bool {
 	return in_array(
 		'id',
-		ABJ_404_Solution_CreateTableColumnParser::columnNames($ddl),
+		ABJ404_Solution_CreateTableColumnParser::columnNames($ddl),
 		true
 	);
     }
@@ -232,7 +237,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 		return;
 	}
 
-	$tempDdl = ABJ_404_Solution_FileSystemService::readFileContents(
+	$tempDdl = ABJ404_Solution_FileSystemService::readFileContents(
 		__DIR__ . '/../../sql/createLogsHitsTempTable.sql');
 	if (!is_string($tempDdl) || trim($tempDdl) === '') {
 		return;
@@ -261,7 +266,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 	if (($result['query_succeeded'] ?? false) === true
 		&& ($result['last_error'] ?? null) === ''
 		&& $this->dbCore->tableNameResolver()->getCreateTableDDL($tableName) !== '') {
-		$noticeRecovery = new ABJ_404_Solution_DatabaseNoticeRecoveryPolicy(
+		$noticeRecovery = new ABJ404_Solution_DatabaseNoticeRecoveryPolicy(
 			$this->dbCore->noticeState(), $this->dbCore->queryTimeoutManager(),
 			fn(): bool => $this->dbCore->errorClassifier()->isQuotaCooldownActive()
 		);
@@ -283,7 +288,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
      *
      * The remnants of a large site can be many, and one DELETE over all of them holds its locks until it finishes and
      * can be killed half way by a host's statement limit (KD-510), so the delete is repeated in LIMIT-bounded batches
-     * paced by ABJ_404_Solution_BoundedWriteSweep. A pass that spends its budget is not a failure: the table is the
+     * paced by ABJ404_Solution_BoundedWriteSweep. A pass that spends its budget is not a failure: the table is the
      * sweep's only state (a row either still has no match data or it does not), so the next upgrade pass continues
      * with whatever is left. A real failure is logged and ends the pass; the upgrade goes on.
      *
@@ -298,7 +303,7 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 	if (empty($found['rows'])) {
 		return;
 	}
-	$sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore, $options);
+	$sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore, $options);
 	$drained = $sweep->drain(
 		"delete from {wp_abj404_spelling_cache} where " . self::UNPOPULATED_MATCH_DATA . " limit %d",
 		array(),
@@ -309,4 +314,8 @@ class ABJ_404_Solution_DatabaseUpgradeTableRepair extends ABJ_404_Solution_Datab
 	}
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeTableRepair::class);
 }

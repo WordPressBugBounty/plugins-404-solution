@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Classifies the outcome of an admin view row read (getRedirectsForView).
  *
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * pure stale-empty heuristic so the decision lives in one independently
  * testable place rather than spread across the read coordinator.
  */
-class ABJ_404_Solution_ViewReadOutcome {
+class ABJ404_Solution_ViewReadOutcome {
 
     /** A read outcome has not been recorded yet this request. */
     const STATUS_UNKNOWN = 'unknown';
@@ -91,12 +96,12 @@ class ABJ_404_Solution_ViewReadOutcome {
         if ($liveCount <= 0) {
             return false;
         }
-        $perpage = ABJ_404_Solution_ExactInteger::readOr(
+        $perpage = ABJ404_Solution_ExactInteger::readOr(
             $tableOptions['perpage'] ?? null,
             1,
             25
         );
-        $paged = ABJ_404_Solution_ExactInteger::readOr($tableOptions['paged'] ?? null, 1, 1);
+        $paged = ABJ404_Solution_ExactInteger::readOr($tableOptions['paged'] ?? null, 1, 1);
         return $liveCount > ($paged - 1) * $perpage;
     }
 
@@ -118,4 +123,8 @@ class ABJ_404_Solution_ViewReadOutcome {
     public function status(): string {
         return $this->status;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewReadOutcome::class);
 }

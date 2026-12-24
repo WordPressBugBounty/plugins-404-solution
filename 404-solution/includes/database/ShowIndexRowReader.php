@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What one SHOW INDEX row actually said, field by field.
  *
@@ -22,10 +27,10 @@ if (!defined('ABSPATH')) {
  * or truncated toward one, spends a table rewrite on metadata nobody actually
  * read. Refusing costs a skipped comparison; guessing costs the table.
  *
- * Split out of {@see ABJ_404_Solution_TableIndexDefinitions}, which owns the
+ * Split out of {@see ABJ404_Solution_TableIndexDefinitions}, which owns the
  * other half: what an index IS, once its rows can be read.
  */
-class ABJ_404_Solution_ShowIndexRowReader {
+class ABJ404_Solution_ShowIndexRowReader {
 
     /**
      * A metadata row under the keys this reader looks fields up by.
@@ -222,6 +227,10 @@ class ABJ_404_Solution_ShowIndexRowReader {
         // and not about whole numbers in general. A JSON journal this plugin
         // wrote itself has no such excuse, and padding there means something
         // else rewrote the field.
-        return ABJ_404_Solution_ExactInteger::read(trim((string)$value), $minimum);
+        return ABJ404_Solution_ExactInteger::read(trim((string)$value), $minimum);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShowIndexRowReader::class);
 }

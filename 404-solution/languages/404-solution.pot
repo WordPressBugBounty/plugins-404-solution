@@ -1162,7 +1162,7 @@ msgid "404 Solution logs 404 hits and redirects to help you diagnose broken link
 msgstr ""
 
 #: includes/Privacy.php:39
-msgid "Log entries may include requested URLs, referrers, timestamps, and an IP address. By default, IP addresses are anonymized; you can enable raw IP logging in the plugin settings."
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
 msgstr ""
 
 #: includes/Privacy.php:44
@@ -1437,6 +1437,27 @@ msgstr ""
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Email Feedback & Deactivate"
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr ""
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr ""
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
 msgstr ""
 
 #: includes/uninstall/DeactivationSurveyCopy.php
@@ -3577,16 +3598,16 @@ msgstr ""
 msgid "Delete my data"
 msgstr ""
 
-msgid "Nothing currently stored."
+msgid "No diagnostic reports remain in the active database."
 msgstr ""
 
 msgid "Delete your diagnostic data?"
 msgstr ""
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
 msgstr ""
 
-msgid "Yes, delete permanently"
+msgid "Delete reports"
 msgstr ""
 
 msgid "Diagnostic identity is not registered yet."
@@ -3595,10 +3616,10 @@ msgstr ""
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr ""
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
 msgstr ""
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
 msgstr ""
 
 #: includes/html/addManualRedirectTop.html
@@ -3793,6 +3814,10 @@ msgstr[1] ""
 
 #: includes/view/RedirectEditFormPresenter.php:158
 msgid "No redirect was selected to edit."
+msgstr ""
+
+#: includes/admin/actions/AdminFormVerificationNotice.php:20
+msgid "The form could not be verified. Reload the page and submit the form again."
 msgstr ""
 
 #: includes/view/RedirectEditFormPresenter.php:205
@@ -4398,7 +4423,7 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr ""
 
 #: includes/policies/SettingsRetentionPolicy.php:37
-msgid "Error: Maximum log disk usage must be a number greater than zero"
+msgid "Error: Maximum log table size must be a number greater than zero"
 msgstr ""
 
 #: includes/logs/LogsWriteRecoveryPolicy.php:70
@@ -4539,4 +4564,35 @@ msgstr ""
 
 #: includes/admin/actions/PurgeRedirectsHandler.php:135
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
+msgstr ""
+
+#: includes/core/GuardedHooks.php:263
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr ""
+
+#: includes/admin/actions/EditRedirectHandler.php:467
+#, php-format
+msgid "Note: %1$s condition was not saved. A redirect may have at most %2$s conditions."
+msgid_plural "Note: %1$s conditions were not saved. A redirect may have at most %2$s conditions."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/admin/actions/LegacyImportActionHandler.php:171
+#, php-format
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/feedback/FeedbackSiteTokenStore.php:105
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr ""
+
+#: includes/feedback/FeedbackSiteTokenStore.php:101
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr ""
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
 msgstr ""

@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable, privacy-safe attribution for ordinary logging reached during an
  * instrumented table request outside the authorization and failure scopes.
  */
-final class ABJ_404_Solution_RoutineLogTracer {
+final class ABJ404_Solution_RoutineLogTracer {
 
     /** @var array<int,string> */
     private static $operationStack = array();
@@ -25,9 +30,9 @@ final class ABJ_404_Solution_RoutineLogTracer {
      */
     public static function trace(string $operation, array $fields, callable $work) {
         if (self::$recording
-                || ABJ_404_Solution_AjaxCheckpointLogger::isRecording()
-                || ABJ_404_Solution_AuthorizationLogTracer::isActive()
-                || ABJ_404_Solution_PostAuthorizationFailureTracer::isActive()) {
+                || ABJ404_Solution_AjaxCheckpointLogger::isRecording()
+                || ABJ404_Solution_AuthorizationLogTracer::isActive()
+                || ABJ404_Solution_PostAuthorizationFailureTracer::isActive()) {
             return $work();
         }
         $requestId = self::requestId();
@@ -77,7 +82,7 @@ final class ABJ_404_Solution_RoutineLogTracer {
     private static function recordStart(string $requestId, array $fields): void {
         self::$recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'routine_log_operation_start',
                 $fields
@@ -91,7 +96,7 @@ final class ABJ_404_Solution_RoutineLogTracer {
     private static function recordEnd(string $requestId, array $fields): void {
         self::$recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'routine_log_operation_end',
                 $fields
@@ -102,8 +107,8 @@ final class ABJ_404_Solution_RoutineLogTracer {
     }
 
     private static function requestId(): string {
-        return class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+        return class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
             : '';
     }
 
@@ -136,7 +141,7 @@ final class ABJ_404_Solution_RoutineLogTracer {
     }
 
     private static function nowFloat(): ?float {
-        return class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
+        return class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null;
     }
 
     private static function elapsedMilliseconds(?float $startedAt): ?int {
@@ -146,4 +151,8 @@ final class ABJ_404_Solution_RoutineLogTracer {
         $finishedAt = self::nowFloat();
         return $finishedAt === null ? null : max(0, (int)round(($finishedAt - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RoutineLogTracer::class);
 }

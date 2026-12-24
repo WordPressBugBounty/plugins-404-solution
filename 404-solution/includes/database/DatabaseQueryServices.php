@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseQueryTimeoutManager.php';
 require_once __DIR__ . '/DatabaseWpdbResultHarvester.php';
 require_once __DIR__ . '/DatabaseQueryDiagnostics.php';
@@ -32,79 +37,83 @@ require_once __DIR__ . '/DatabaseTransactionExecutor.php';
  * transactionExecutor()); those accessors now delegate here. The public
  * contract from DatabaseQueryInterface is unchanged.
  */
-class ABJ_404_Solution_DatabaseQueryServices {
+class ABJ404_Solution_DatabaseQueryServices {
 
-    /** @var ABJ_404_Solution_DatabaseQueryTimeoutManager */
+    /** @var ABJ404_Solution_DatabaseQueryTimeoutManager */
     private $queryTimeoutManager;
 
-    /** @var ABJ_404_Solution_DatabaseWpdbResultHarvester */
+    /** @var ABJ404_Solution_DatabaseWpdbResultHarvester */
     private $resultHarvester;
 
-    /** @var ABJ_404_Solution_DatabaseQueryDiagnostics */
+    /** @var ABJ404_Solution_DatabaseQueryDiagnostics */
     private $queryDiagnostics;
 
-    /** @var ABJ_404_Solution_DatabaseQueryRecoveryPolicy */
+    /** @var ABJ404_Solution_DatabaseQueryRecoveryPolicy */
     private $queryRecoveryPolicy;
 
-    /** @var ABJ_404_Solution_DatabaseQueryExecutor */
+    /** @var ABJ404_Solution_DatabaseQueryExecutor */
     private $queryExecutor;
 
-    /** @var ABJ_404_Solution_DatabaseTransactionExecutor */
+    /** @var ABJ404_Solution_DatabaseTransactionExecutor */
     private $transactionExecutor;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseCore $core,
         $logger
     ) {
-        $this->queryTimeoutManager = new ABJ_404_Solution_DatabaseQueryTimeoutManager($core, $logger);
-        $this->resultHarvester = new ABJ_404_Solution_DatabaseWpdbResultHarvester();
-        $this->queryDiagnostics = new ABJ_404_Solution_DatabaseQueryDiagnostics($logger);
-        $this->queryRecoveryPolicy = new ABJ_404_Solution_DatabaseQueryRecoveryPolicy(
+        $this->queryTimeoutManager = new ABJ404_Solution_DatabaseQueryTimeoutManager($core, $logger);
+        $this->resultHarvester = new ABJ404_Solution_DatabaseWpdbResultHarvester();
+        $this->queryDiagnostics = new ABJ404_Solution_DatabaseQueryDiagnostics($logger);
+        $this->queryRecoveryPolicy = new ABJ404_Solution_DatabaseQueryRecoveryPolicy(
             $core,
             $logger,
             $this->queryDiagnostics
         );
-        $this->queryExecutor = new ABJ_404_Solution_DatabaseQueryExecutor(
+        $this->queryExecutor = new ABJ404_Solution_DatabaseQueryExecutor(
             $core,
             $logger,
             $this->resultHarvester,
             $this->queryDiagnostics,
             $this->queryRecoveryPolicy
         );
-        $this->transactionExecutor = new ABJ_404_Solution_DatabaseTransactionExecutor($core, $logger);
+        $this->transactionExecutor = new ABJ404_Solution_DatabaseTransactionExecutor($core, $logger);
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryTimeoutManager */
-    public function queryTimeoutManager(): ABJ_404_Solution_DatabaseQueryTimeoutManager {
+    /** @return ABJ404_Solution_DatabaseQueryTimeoutManager */
+    public function queryTimeoutManager(): ABJ404_Solution_DatabaseQueryTimeoutManager {
         return $this->queryTimeoutManager;
     }
 
-    /** @return ABJ_404_Solution_DatabaseWpdbResultHarvester */
-    public function resultHarvester(): ABJ_404_Solution_DatabaseWpdbResultHarvester {
+    /** @return ABJ404_Solution_DatabaseWpdbResultHarvester */
+    public function resultHarvester(): ABJ404_Solution_DatabaseWpdbResultHarvester {
         return $this->resultHarvester;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryDiagnostics */
-    public function queryDiagnostics(): ABJ_404_Solution_DatabaseQueryDiagnostics {
+    /** @return ABJ404_Solution_DatabaseQueryDiagnostics */
+    public function queryDiagnostics(): ABJ404_Solution_DatabaseQueryDiagnostics {
         return $this->queryDiagnostics;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryRecoveryPolicy */
-    public function queryRecoveryPolicy(): ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
+    /** @return ABJ404_Solution_DatabaseQueryRecoveryPolicy */
+    public function queryRecoveryPolicy(): ABJ404_Solution_DatabaseQueryRecoveryPolicy {
         return $this->queryRecoveryPolicy;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryExecutor */
-    public function queryExecutor(): ABJ_404_Solution_DatabaseQueryExecutor {
+    /** @return ABJ404_Solution_DatabaseQueryExecutor */
+    public function queryExecutor(): ABJ404_Solution_DatabaseQueryExecutor {
         return $this->queryExecutor;
     }
 
-    /** @return ABJ_404_Solution_DatabaseTransactionExecutor */
-    public function transactionExecutor(): ABJ_404_Solution_DatabaseTransactionExecutor {
+    /** @return ABJ404_Solution_DatabaseTransactionExecutor */
+    public function transactionExecutor(): ABJ404_Solution_DatabaseTransactionExecutor {
         return $this->transactionExecutor;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryServices::class);
 }

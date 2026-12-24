@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The support-payload section carrying the detach A/B experiment's verdict for
  * the session that clicked "send".
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * The experiment's two halves are produced in different places and never in the
  * same record: the server chose each table request's detach mode, and the
  * browser later said whether that request completed. Joining them is
- * ABJ_404_Solution_DetachAbEvidence's job, and until support assembly called it
+ * ABJ404_Solution_DetachAbEvidence's job, and until support assembly called it
  * the only trigger was the canary ladder -- which runs ONLY after a foreground
  * table failure. That covers a session where the OFF attempt hung and leaves the
  * primary question uncovered: when a beta session goes WELL, nothing fails, no
@@ -19,11 +24,11 @@ if (!defined('ABSPATH')) {
  * hand. Support-request assembly is the one moment that happens in healthy and
  * failing sessions alike.
  *
- * ABJ_404_Solution_DetachAbEvidence owns deciding the verdict; this class owns
+ * ABJ404_Solution_DetachAbEvidence owns deciding the verdict; this class owns
  * only the payload job of asking for it and rendering the answer inside a byte
  * budget, which is the same contract every other *SupportSection here honours.
  */
-final class ABJ_404_Solution_DetachAbVerdictSupportSection {
+final class ABJ404_Solution_DetachAbVerdictSupportSection {
 
     /**
      * Hard cap on the rendered block. It is a decision plus the bounded list of
@@ -32,7 +37,7 @@ final class ABJ_404_Solution_DetachAbVerdictSupportSection {
      * journal, and render() sheds the attempt list to fit rather than being cut
      * mid-record. Reclaimed from the checkpoint excerpt budget so the section sum
      * stays inside the report contract -- see
-     * ABJ_404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
+     * ABJ404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
      * SupportExcerptBudgetContractTest.
      */
     const MAX_DETACH_AB_VERDICT_BYTES = 2048;
@@ -50,12 +55,12 @@ final class ABJ_404_Solution_DetachAbVerdictSupportSection {
      * fatal in the request the admin is waiting on.
      */
     public static function compose(string $sessionId): string {
-        if (!class_exists('ABJ_404_Solution_DetachAbEvidence')) {
-            return 'Detach A/B verdict unavailable: ABJ_404_Solution_DetachAbEvidence could not be'
+        if (!class_exists('ABJ404_Solution_DetachAbEvidence')) {
+            return 'Detach A/B verdict unavailable: ABJ404_Solution_DetachAbEvidence could not be'
                 . ' loaded on this install, so the experiment could not be decided here.';
         }
         try {
-            return self::render(ABJ_404_Solution_DetachAbEvidence::verdictForSession($sessionId));
+            return self::render(ABJ404_Solution_DetachAbEvidence::verdictForSession($sessionId));
         } catch (Throwable $e) {
             return 'Detach A/B verdict could not be computed: ' . substr($e->getMessage(), 0, 200);
         }
@@ -70,7 +75,7 @@ final class ABJ_404_Solution_DetachAbVerdictSupportSection {
      * human, which is the same failure the drained client buffer already taught
      * the composer (see SupportEvidenceExcerpt::appendClientTransportTelemetry).
      *
-     * @param array<string, mixed> $record ABJ_404_Solution_DetachAbEvidence::verdictForSession().
+     * @param array<string, mixed> $record ABJ404_Solution_DetachAbEvidence::verdictForSession().
      */
     private static function render(array $record): string {
         $header = 'Detach A/B verdict -- ' . self::summary($record) . " (JSON):\n";
@@ -108,7 +113,7 @@ final class ABJ_404_Solution_DetachAbVerdictSupportSection {
         // meant the renderer carried its own copy of the precedence order and
         // would have disagreed with the rule if either side gained an outcome.
         $named = isset($verdict['verdict']) && is_string($verdict['verdict']) && $verdict['verdict'] !== ''
-            ? $verdict['verdict'] : ABJ_404_Solution_DetachAbVerdict::VERDICT_INCONCLUSIVE;
+            ? $verdict['verdict'] : ABJ404_Solution_DetachAbVerdict::VERDICT_INCONCLUSIVE;
         return self::textOf($record, 'status') . ': ' . $named . '; '
             . self::countOf($record, 'attempts_with_mode') . ' attempt(s) with a mode, '
             . self::countOf($record, 'attempts_resolved') . ' resolved by the browser, '
@@ -134,4 +139,8 @@ final class ABJ_404_Solution_DetachAbVerdictSupportSection {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (int)$value : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbVerdictSupportSection::class);
 }

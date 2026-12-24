@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides what a WordPress cron write's reported result actually means, and
  * says so.
  *
- * The write-side twin of {@see ABJ_404_Solution_ScheduledEventInspector}, and
+ * The write-side twin of {@see ABJ404_Solution_ScheduledEventInspector}, and
  * it exists for the same reason: WordPress's cron primitives report failure for
  * outcomes that are not failures. Three of them have reached production:
  *
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  * This class owns no cron writes and no scheduling policy; it is given what a
  * primitive returned and answers for it.
  */
-class ABJ_404_Solution_CronWriteOutcome {
+class ABJ404_Solution_CronWriteOutcome {
 
     /**
      * WordPress's code for "I did not write this because I already hold an
@@ -41,10 +46,10 @@ class ABJ_404_Solution_CronWriteOutcome {
     const SATISFIED_BY_CONCURRENT_WRITE =
         'the cron store already holds the requested state (a concurrent request wrote it first)';
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     private $logger;
 
-    /** @var ABJ_404_Solution_ScheduledEventInspector Read side of the cron store. */
+    /** @var ABJ404_Solution_ScheduledEventInspector Read side of the cron store. */
     private $inspector;
 
     /** @var string */
@@ -54,10 +59,10 @@ class ABJ_404_Solution_CronWriteOutcome {
     private $lastScheduleDatabaseError = null;
 
     /**
-     * @param ABJ_404_Solution_Logging|null $logger
-     * @param ABJ_404_Solution_ScheduledEventInspector $inspector
+     * @param ABJ404_Solution_Logging|null $logger
+     * @param ABJ404_Solution_ScheduledEventInspector $inspector
      */
-    public function __construct($logger, ABJ_404_Solution_ScheduledEventInspector $inspector) {
+    public function __construct($logger, ABJ404_Solution_ScheduledEventInspector $inspector) {
         $this->logger = $logger;
         $this->inspector = $inspector;
     }
@@ -151,52 +156,11 @@ class ABJ_404_Solution_CronWriteOutcome {
     }
 
     /**
-     * Settle a refused wp_schedule_event() write. wp_schedule_event() has no
-     * duplicate check of its own, so only the store can answer here.
+     * Upgrade-only: a 4.4.x scheduler asks this about a refused recurring write after an update swapped the files.
      *
-     * @param array{writeResult: mixed, hook: string, recurrence: string, args: array<int, mixed>, timestamp: int, now: int} $request
+     * @param array<string, mixed> $request
      */
     public function resolveRecurringWrite(array $request): bool {
-        $writeResult = $request['writeResult'];
-        $hook = $request['hook'];
-        $recurrence = $request['recurrence'];
-        $args = $request['args'];
-        $timestamp = $request['timestamp'];
-        $now = $request['now'];
-
-        $dbError = $this->scheduleWriteDatabaseError();
-        $inspectionFailure = '';
-        try {
-            $this->inspector->refreshCronStoreReads();
-            $stored = $this->inspector->requestedEventIsStored(array(
-                'hook' => $hook,
-                'args' => $args,
-                'timestamp' => $timestamp,
-                'recurrence' => $recurrence,
-                'now' => $now,
-            ));
-        } catch (Throwable $e) {
-            $stored = false;
-            $inspectionFailure = $this->inspectionFailureDetail($e);
-        }
-        if ($stored) {
-            return $this->reportAlreadySatisfied(array(
-                'type' => 'recurring',
-                'hook' => $hook,
-                'timestamp' => $timestamp,
-                'reason' => self::SATISFIED_BY_CONCURRENT_WRITE,
-            ));
-        }
-        $this->reportScheduleFailure(array(
-            'hook' => $hook,
-            'recurrence' => $recurrence,
-            'timestamp' => $timestamp,
-            'args' => $args,
-            'errorCode' => $this->wpErrorCode($writeResult) ?: 'cron_write_returned_false',
-            'detail' => $this->writeFailureDetail($writeResult, 'wp_schedule_event') . $inspectionFailure,
-            'dbError' => $dbError,
-            'now' => $now,
-        ));
         return false;
     }
 
@@ -205,7 +169,8 @@ class ABJ_404_Solution_CronWriteOutcome {
      * warning level rather than error: the plugin keeps working with a stale
      * event scheduled, so this is not something to mail anyone about.
      *
-     * @param array{writeResult: mixed, hook: string, args: array<int, mixed>, timestamp: int} $request
+     * @param array{writeResult: mixed, hook: string, args: array<int, mixed>, timestamp: int, refusal?: string} $request
+     *   refusal names our own write guard's condition; the platform only says the write failed.
      */
     public function resolveRemoval(array $request): bool {
         $writeResult = $request['writeResult'];
@@ -234,7 +199,9 @@ class ABJ_404_Solution_CronWriteOutcome {
             ));
         }
         $errorCode = $this->wpErrorCode($writeResult) ?: 'cron_removal_returned_false';
+        $refusal = $request['refusal'] ?? '';
         $this->lastFailureDetail = $this->writeFailureDetail($writeResult, 'wp_unschedule_event')
+            . ($refusal !== '' ? ' (guarded cron write refused: ' . $refusal . ')' : '')
             . $inspectionFailure;
         $this->warn('Failed to unschedule cron hook ' . $hook . ' at timestamp ' . $timestamp
             . '. Error code: ' . $errorCode . '. Detail: ' . $this->lastFailureDetail
@@ -360,7 +327,7 @@ class ABJ_404_Solution_CronWriteOutcome {
         $this->lastScheduleDatabaseError = $failure['dbError'] ?? null;
         $argsJson = json_encode($args);
         $argsText = is_string($argsJson) ? $argsJson : 'unencodable';
-        $this->error(sprintf(
+        $message = sprintf(
             'Failed to schedule %s cron hook %s. Recurrence: %s, timestamp: %d, current: %d, args: %s, '
                 . 'WP-Cron disabled: %s, DB error: %s, error code: %s, detail: %s. '
                 . 'Recovery: inspect the named WP-Cron and database errors, then retry the schedule.',
@@ -374,7 +341,15 @@ class ABJ_404_Solution_CronWriteOutcome {
             $this->lastScheduleDatabaseError ?? 'none',
             $errorCode,
             $detail
-        ));
+        );
+        if ($errorCode === 'could_not_set' && $this->lastScheduleDatabaseError !== null) {
+            $hostState = new ABJ404_Solution_DatabaseHostStateErrorTaxonomy(ABJ404_Solution_ServiceLocator::get('functions'));
+            if ($hostState->isReadOnlyError($this->lastScheduleDatabaseError)) {
+                $this->warn($message);
+                return;
+            }
+        }
+        $this->error($message);
     }
 
     /**
@@ -430,7 +405,8 @@ class ABJ_404_Solution_CronWriteOutcome {
     /** @param mixed $writeResult */
     private function writeFailureDetail($writeResult, string $primitive): string {
         $message = $this->wpErrorMessage($writeResult);
-        return $message !== '' ? $message : $primitive . ' returned false without a WP_Error message';
+        $refused = ABJ404_Solution_CronRefusalAttribution::describe($this->wpErrorCode($writeResult));
+        return trim(($message !== '' ? $message : $primitive . ' returned false without a WP_Error message') . ' ' . $refused);
     }
 
     private function error(string $message): void {
@@ -454,4 +430,8 @@ class ABJ_404_Solution_CronWriteOutcome {
         }
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CronWriteOutcome::class);
 }

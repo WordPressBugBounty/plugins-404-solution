@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Gathers the old-permalink-structure candidates to evaluate for a request:
  * previously observed structures from the structure store, a small built-in
@@ -11,27 +16,27 @@ if (!defined('ABSPATH')) {
  * filter adds or replaces them with. Normalizes, deduplicates, and caps the
  * result so a single request never evaluates an unbounded candidate list.
  *
- * Extracted from ABJ_404_Solution_OldPermalinkStructureResolver because
+ * Extracted from ABJ404_Solution_OldPermalinkStructureResolver because
  * assembling the candidate list is a distinct concern from compiling a
  * structure into a regex or resolving a match to a post.
  */
-class ABJ_404_Solution_OldPermalinkCandidateStructureProvider {
+class ABJ404_Solution_OldPermalinkCandidateStructureProvider {
 
     private const MAX_EVALUATED_STRUCTURES = 10;
 
-    /** @var ABJ_404_Solution_OldPermalinkStructureStore */
+    /** @var ABJ404_Solution_OldPermalinkStructureStore */
     private $structureStore;
 
-    /** @var ABJ_404_Solution_PermalinkStructureCompiler */
+    /** @var ABJ404_Solution_PermalinkStructureCompiler */
     private $compiler;
 
     /**
-     * @param ABJ_404_Solution_OldPermalinkStructureStore $structureStore
-     * @param ABJ_404_Solution_PermalinkStructureCompiler $compiler
+     * @param ABJ404_Solution_OldPermalinkStructureStore $structureStore
+     * @param ABJ404_Solution_PermalinkStructureCompiler $compiler
      */
     public function __construct(
-        ABJ_404_Solution_OldPermalinkStructureStore $structureStore,
-        ABJ_404_Solution_PermalinkStructureCompiler $compiler
+        ABJ404_Solution_OldPermalinkStructureStore $structureStore,
+        ABJ404_Solution_PermalinkStructureCompiler $compiler
     ) {
         $this->structureStore = $structureStore;
         $this->compiler = $compiler;
@@ -120,4 +125,8 @@ class ABJ_404_Solution_OldPermalinkCandidateStructureProvider {
             'post_types' => array_values(array_unique($postTypes)),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OldPermalinkCandidateStructureProvider::class);
 }

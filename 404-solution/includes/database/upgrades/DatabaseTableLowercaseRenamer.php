@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Lowercase-rename maintenance operation for plugin tables.
  *
@@ -23,22 +28,22 @@ if (!defined('ABSPATH')) {
  * and reaches into information_schema directly rather than the plugin's own
  * tables.
  *
- * Collaborator of ABJ_404_Solution_DatabaseUpgradeBootstrap, which constructs
+ * Collaborator of ABJ404_Solution_DatabaseUpgradeBootstrap, which constructs
  * it fresh on every call (never cached) with the upgrade coordinator, the
  * current DB core / logger, and a pre-computed active-blog-prefix set, so it
  * always observes whichever dependencies are current at call time (dbCore /
  * logger can be swapped at runtime via replaceDatabaseUpgradeDependencies()
  * on the owning component).
  */
-class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
+class ABJ404_Solution_DatabaseTableLowercaseRenamer {
 
-    /** @var ABJ_404_Solution_DatabaseUpgradeCoordinator */
+    /** @var ABJ404_Solution_DatabaseUpgradeCoordinator */
     private $coordinator;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var array<int, string> */
@@ -48,16 +53,16 @@ class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
     private $foreignWordPressOptionsPrefixResolver;
 
     /**
-     * @param ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator
-     * @param ABJ_404_Solution_DatabaseCore $dbCore Deliberately untyped at the
-     *   PHP level (matching ABJ_404_Solution_DatabaseUpgradeComponent::$dbCore):
+     * @param ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator
+     * @param ABJ404_Solution_DatabaseCore $dbCore Deliberately untyped at the
+     *   PHP level (matching ABJ404_Solution_DatabaseUpgradeComponent::$dbCore):
      *   this collaborator needs methods from both DatabaseCoreInterface
      *   (tableNameResolver) and DatabaseQueryInterface (queryAndGetResults),
      *   and PHP 7.4 (the plugin's floor version) has no intersection types.
      *   Test doubles (e.g. Abj404NullDatabaseCore) implement those interfaces
      *   without extending the concrete class, so a native type hint here would
      *   break them.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      * @param array<int, string> $activeBlogPrefixesLowercase Lowercased table
      *   prefixes of every active site on the network (or just the current
      *   prefix on single-site), computed once by the caller before
@@ -65,8 +70,8 @@ class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
      * @param callable|null $foreignWordPressOptionsPrefixResolver Existing
      *   tenant-boundary reader supplied by the owning component.
      */
-    public function __construct(ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator,
-            $dbCore, ABJ_404_Solution_Logging $logger,
+    public function __construct(ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator,
+            $dbCore, ABJ404_Solution_Logging $logger,
             array $activeBlogPrefixesLowercase, ?callable $foreignWordPressOptionsPrefixResolver = null) {
         $this->coordinator = $coordinator;
         $this->dbCore = $dbCore;
@@ -87,7 +92,7 @@ class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
         // are already treated as lowercase internally. Renaming is pointless and
         // can cause issues on some hosting setups.
         // DAO-bypass-approved: Schema-bootstrap inside renameAbj404TablesToLowerCase(). Runs before plugin DAO is fully wired during DB upgrades.
-        $lctnResult = ABJ_404_Solution_DatabaseDriverCall::getRow($wpdb, "SHOW VARIABLES LIKE 'lower_case_table_names'", ARRAY_A);
+        $lctnResult = ABJ404_Solution_DatabaseDriverCall::getRow($wpdb, "SHOW VARIABLES LIKE 'lower_case_table_names'", ARRAY_A);
         if (is_array($lctnResult)) {
             $lctnValue = null;
             foreach ($lctnResult as $key => $value) {
@@ -156,7 +161,8 @@ class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
                 if (strtolower((string)$key) === 'table_name' && is_scalar($value)) { $name = (string)$value; break; }
             }
             if ($name === null || $name === '') {
-                $this->logger->warn("I didn't find a table name in the results of this row: " . print_r($row, true));
+                $this->logger->warn('Skipping information_schema.tables row during lowercase rename: ' .
+                    'missing or invalid table_name (field count ' . count($row) . ').');
                 continue;
             }
             $names[] = $name;
@@ -227,4 +233,8 @@ class ABJ_404_Solution_DatabaseTableLowercaseRenamer {
         $prefix = substr($lowercaseTableName, 0, $pos);
         return is_string($prefix) ? $prefix : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableLowercaseRenamer::class);
 }

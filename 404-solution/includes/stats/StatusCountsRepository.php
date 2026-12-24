@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Aggregate "redirects grouped by status" tallies with transient caching.
  *
@@ -17,46 +22,51 @@ if (!defined('ABSPATH')) {
  * key names are reused verbatim from ViewReadRuntimeState so existing
  * invalidation paths continue to delete the same keys.
  */
-class ABJ_404_Solution_StatusCountsRepository {
+class ABJ404_Solution_StatusCountsRepository {
 
-    const CACHE_KEY_REDIRECT_STATUS = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS;
-    const CACHE_KEY_CAPTURED_STATUS = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS;
-    const CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN;
-    const CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN;
-    const CACHE_KEY_HIGH_IMPACT_CAPTURED = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED;
-    const CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN;
-    const STATUS_CACHE_TTL = ABJ_404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL;
-    const STATUS_LAST_KNOWN_CACHE_TTL = ABJ_404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL;
+    const CACHE_KEY_REDIRECT_STATUS = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS;
+    const CACHE_KEY_CAPTURED_STATUS = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS;
+    const CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN;
+    const CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN;
+    const CACHE_KEY_HIGH_IMPACT_CAPTURED = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED;
+    const CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN;
+    const STATUS_CACHE_TTL = ABJ404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL;
+    const STATUS_LAST_KNOWN_CACHE_TTL = ABJ404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL;
+
+    // Upgrade-only: 4.4.2's refresh coordinator, still in memory during an update, passes these to its cron event as the
+    // query budget in seconds. Nothing in this release reads them. Delete with 4.4.2 update support.
+    const STATUS_QUERY_TIMEOUT_SECONDS = 20;
+    const HIGH_IMPACT_QUERY_TIMEOUT_SECONDS = 60;
 
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $operationTracer = null;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
     /** @var string See lastRecomputeFailure(). */
     private $lastRecomputeFailure = '';
 
-    /** @var ABJ_404_Solution_LogsRepository */
+    /** @var ABJ404_Solution_LogsRepository */
     private $logsRepo;
 
-    /** @var ABJ_404_Solution_ViewQueryBuilder */
+    /** @var ABJ404_Solution_ViewQueryBuilder */
     private $queryBuilder;
 
-    /** @var ABJ_404_Solution_TableReadinessGate */
+    /** @var ABJ404_Solution_TableReadinessGate */
     private $readiness;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_LogsRepository $logsRepo
-     * @param ABJ_404_Solution_ViewQueryBuilder $queryBuilder
-     * @param ABJ_404_Solution_TableReadinessGate $readiness
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_LogsRepository $logsRepo
+     * @param ABJ404_Solution_ViewQueryBuilder $queryBuilder
+     * @param ABJ404_Solution_TableReadinessGate $readiness
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseQueryInterface $dbCore,
-        ABJ_404_Solution_LogsRepository $logsRepo,
-        ABJ_404_Solution_ViewQueryBuilder $queryBuilder,
-        ABJ_404_Solution_TableReadinessGate $readiness
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        ABJ404_Solution_LogsRepository $logsRepo,
+        ABJ404_Solution_ViewQueryBuilder $queryBuilder,
+        ABJ404_Solution_TableReadinessGate $readiness
     ) {
         $this->dbCore = $dbCore;
         $this->logsRepo = $logsRepo;
@@ -121,13 +131,11 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute redirect counts. Called from the cron listener and from the
      * coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeRedirectStatusCounts(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
+    public function recomputeRedirectStatusCounts(?ABJ404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         return $this->recomputeScope(
-            ABJ_404_Solution_StatusCountBuckets::SCOPE_REDIRECTS,
-            self::CACHE_KEY_REDIRECT_STATUS,
-            self::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN,
+            ABJ404_Solution_StatusCountBuckets::SCOPE_REDIRECTS,
             array('timeout' => $timeout, 'deadline' => $deadline)
         );
     }
@@ -156,13 +164,11 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute captured counts. Called from the cron listener and from the
      * coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeCapturedStatusCounts(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
+    public function recomputeCapturedStatusCounts(?ABJ404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         return $this->recomputeScope(
-            ABJ_404_Solution_StatusCountBuckets::SCOPE_CAPTURED,
-            self::CACHE_KEY_CAPTURED_STATUS,
-            self::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN,
+            ABJ404_Solution_StatusCountBuckets::SCOPE_CAPTURED,
             array('timeout' => $timeout, 'deadline' => $deadline)
         );
     }
@@ -173,21 +179,17 @@ class ABJ_404_Solution_StatusCountsRepository {
      * The redirect and captured scopes differ only in which statuses they
      * cover and what the per-status buckets are called, so both the SELECT
      * list and the result mapping are generated from
-     * ABJ_404_Solution_StatusCountBuckets. That is deliberate rather than
+     * ABJ404_Solution_StatusCountBuckets. That is deliberate rather than
      * merely tidy: the incremental delta path applied at mutation time reads
      * the same definition, and a second hand-written copy of the bucket rules
      * here could disagree with it without any test noticing (the aggregate
      * would just quietly overwrite the delta on the next cron tick).
      *
      * @param string $scope One of the StatusCountBuckets SCOPE_* constants.
-     * @param string $cacheKey
-     * @param string $lastKnownKey
-     * @param array{timeout:ABJ_404_Solution_StatementTimeout|null,deadline:float|null} $policy
+     * @param array{timeout:ABJ404_Solution_StatementTimeout|null,deadline:float|null} $policy
      */
     private function recomputeScope(
         string $scope,
-        string $cacheKey,
-        string $lastKnownKey,
         array $policy
     ): bool {
         if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
@@ -196,7 +198,7 @@ class ABJ_404_Solution_StatusCountsRepository {
 
         $windowed = $policy['timeout'] === null || $policy['deadline'] !== null;
         $query = $this->dbCore->doTableNameReplacements(self::buildScopeAggregateQuery($scope, $windowed));
-        $budget = $policy['timeout'] ?? ABJ_404_Solution_StatementTimeout::safetyNet();
+        $budget = $policy['timeout'] ?? ABJ404_Solution_StatementTimeout::safetyNet();
         $result = $this->readAggregate($query, $policy['timeout'], $policy['deadline']);
         $hadError = !array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true
             || !empty($result['last_error']) || !empty($result['timed_out']);
@@ -205,7 +207,7 @@ class ABJ_404_Solution_StatusCountsRepository {
         }
 
         $rows = is_array($result['rows']) ? $result['rows'] : array();
-        $counts = ABJ_404_Solution_StatusCountBuckets::zeroCounts($scope);
+        $counts = ABJ404_Solution_StatusCountBuckets::zeroCounts($scope);
         if (!empty($rows)) {
             $row = is_array($rows[0] ?? null) ? $rows[0] : array();
             foreach (array_keys($counts) as $bucket) {
@@ -213,8 +215,13 @@ class ABJ_404_Solution_StatusCountsRepository {
             }
         }
 
-        set_transient($cacheKey, $counts, self::STATUS_CACHE_TTL);
-        set_transient($lastKnownKey, $counts, self::STATUS_LAST_KNOWN_CACHE_TTL);
+        if ($scope === ABJ404_Solution_StatusCountBuckets::SCOPE_REDIRECTS) {
+            set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS, $counts, self::STATUS_CACHE_TTL);
+            set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN, $counts, self::STATUS_LAST_KNOWN_CACHE_TTL);
+        } else {
+            set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS, $counts, self::STATUS_CACHE_TTL);
+            set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN, $counts, self::STATUS_LAST_KNOWN_CACHE_TTL);
+        }
         $this->lastRecomputeFailure = '';
         return true;
     }
@@ -226,20 +233,20 @@ class ABJ_404_Solution_StatusCountsRepository {
      * @param string $scope One of the StatusCountBuckets SCOPE_* constants.
      */
     private static function buildScopeAggregateQuery(string $scope, bool $windowed): string {
-        $statusBuckets = ABJ_404_Solution_StatusCountBuckets::bucketsByStatus($scope);
+        $statusBuckets = ABJ404_Solution_StatusCountBuckets::bucketsByStatus($scope);
         $statuses = implode(', ', array_map('intval', array_keys($statusBuckets)));
         $statusInScope = 'status IN (' . $statuses . ')';
         $withinScope = $windowed ? ' AND ' . $statusInScope : '';
         $selects = array(
             "SUM(CASE WHEN disabled = 0" . $withinScope . " THEN 1 ELSE 0 END) as `"
-                . ABJ_404_Solution_StatusCountBuckets::BUCKET_ALL . "`",
+                . ABJ404_Solution_StatusCountBuckets::BUCKET_ALL . "`",
         );
         foreach ($statusBuckets as $status => $bucket) {
             $selects[] = "SUM(CASE WHEN disabled = 0 AND status = " . intval($status)
                 . " THEN 1 ELSE 0 END) as `" . $bucket . "`";
         }
         $selects[] = "SUM(CASE WHEN disabled = 1" . $withinScope . " THEN 1 ELSE 0 END) as `"
-            . ABJ_404_Solution_StatusCountBuckets::BUCKET_TRASH . "`";
+            . ABJ404_Solution_StatusCountBuckets::BUCKET_TRASH . "`";
 
         $source = '{wp_abj404_redirects} WHERE ' . $statusInScope;
         if ($windowed) {
@@ -300,7 +307,7 @@ class ABJ_404_Solution_StatusCountsRepository {
                     array('family' => 'high_impact_current', 'expected' => 'numeric'),
                     static fn() => get_transient(self::CACHE_KEY_HIGH_IMPACT_CAPTURED)
                 );
-                $currentCount = ABJ_404_Solution_ExactInteger::read($current, 0);
+                $currentCount = ABJ404_Solution_ExactInteger::read($current, 0);
                 if ($currentCount !== null) {
                     return array('count' => $currentCount, 'needs_refresh' => false);
                 }
@@ -310,7 +317,7 @@ class ABJ_404_Solution_StatusCountsRepository {
                     array('family' => 'high_impact_last_known', 'expected' => 'numeric'),
                     static fn() => get_transient(self::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN)
                 );
-                $lastKnownCount = ABJ_404_Solution_ExactInteger::read($lastKnown, 0);
+                $lastKnownCount = ABJ404_Solution_ExactInteger::read($lastKnown, 0);
                 if ($lastKnownCount !== null) {
                     return array('count' => $lastKnownCount, 'needs_refresh' => true);
                 }
@@ -324,9 +331,9 @@ class ABJ_404_Solution_StatusCountsRepository {
      * Recompute the high-impact count. Called from the cron listener and from
      * the coordinator's shutdown backstop, which passes a smaller query budget.
      *
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout The connected page fallback supplies its own policy.
      */
-    public function recomputeHighImpactCapturedCount(?ABJ_404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
+    public function recomputeHighImpactCapturedCount(?ABJ404_Solution_StatementTimeout $timeout = null, ?float $deadline = null): bool {
         if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
             return $this->failRecompute('redirects table not present');
         }
@@ -337,7 +344,7 @@ class ABJ_404_Solution_StatusCountsRepository {
 
         $query = $this->queryBuilder->buildHighImpactCapturedCountQuery($timeout === null || $deadline !== null);
 
-        $budget = $timeout ?? ABJ_404_Solution_StatementTimeout::safetyNet();
+        $budget = $timeout ?? ABJ404_Solution_StatementTimeout::safetyNet();
         $result = $this->readAggregate($query, $timeout, $deadline);
         $timedOut = !empty($result['timed_out']);
         $hadError = !array_key_exists('query_succeeded', $result) || $result['query_succeeded'] !== true
@@ -360,8 +367,8 @@ class ABJ_404_Solution_StatusCountsRepository {
             return $this->failRecompute('logs_hits table empty; rebuild scheduled');
         }
 
-        set_transient(self::CACHE_KEY_HIGH_IMPACT_CAPTURED, $count, self::STATUS_CACHE_TTL);
-        set_transient(self::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN, $count, self::STATUS_LAST_KNOWN_CACHE_TTL);
+        set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED, $count, self::STATUS_CACHE_TTL);
+        set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN, $count, self::STATUS_LAST_KNOWN_CACHE_TTL);
 
         $this->lastRecomputeFailure = '';
         return true;
@@ -386,11 +393,11 @@ class ABJ_404_Solution_StatusCountsRepository {
     }
 
     /** @return array<string,mixed> */
-    private function readAggregate(string $sql, ?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): array {
+    private function readAggregate(string $sql, ?ABJ404_Solution_StatementTimeout $timeout, ?float $deadline): array {
         if ($timeout !== null && $deadline === null) {
             return $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout));
         }
-        $reader = new ABJ_404_Solution_StatusCountWindowReader($this->dbCore);
+        $reader = new ABJ404_Solution_StatusCountWindowReader($this->dbCore);
         return $reader->read($sql, $deadline);
     }
 
@@ -414,4 +421,8 @@ class ABJ_404_Solution_StatusCountsRepository {
         }
         return (self::$operationTracer)($operation, $fields, $work);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountsRepository::class);
 }

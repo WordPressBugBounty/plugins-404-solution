@@ -3,14 +3,20 @@
 
 declare(strict_types=1);
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_FeedbackReceiptDiagnostics {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_FeedbackReceiptDiagnostics {
 
     /** @return array{http_status: int|null, http_reason: string, http_detail: string} */
     public static function read(?Receipt $receipt, ?Throwable $failure): array {
@@ -44,15 +50,10 @@ final class ABJ_404_Solution_FeedbackReceiptDiagnostics {
             return '';
         }
         try {
-            $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
-            if (!$redactor instanceof ABJ_404_Solution_PiiRedactor) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn',
-                    'abj404_transport: server detail redactor unavailable (server_detail_redactor_unavailable)');
-                return '';
-            }
-            $text = $redactor->redact($text);
+            $text = (new Redactor())->redact($text);
         } catch (Throwable $cause) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'abj404_transport: server detail redaction failed (server_detail_redaction_failed)');
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'abj404_transport: server detail redaction failed ('
+                . ($cause instanceof PackageError ? $cause->getCode() : get_class($cause)) . ')');
             return '';
         }
         $text = trim(preg_replace('/[\x00-\x1f\x7f]/', ' ', wp_check_invalid_utf8($text, true)) ?? '');
@@ -62,4 +63,8 @@ final class ABJ_404_Solution_FeedbackReceiptDiagnostics {
         }
         return $bounded;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackReceiptDiagnostics::class);
 }

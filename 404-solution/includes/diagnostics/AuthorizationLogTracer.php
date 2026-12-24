@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable attribution for the synchronous successful-authorization log call.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * clear an outer call's context, and unrelated logging is a pure pass-through.
  * Paths and messages never enter the checkpoint records.
  */
-final class ABJ_404_Solution_AuthorizationLogTracer {
+final class ABJ404_Solution_AuthorizationLogTracer {
 
     /** @var array<int, array{request_id: string, operation_id: string}> */
     private static $contexts = array();
@@ -44,7 +49,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
             'operation_id' => $operationId,
             'operation' => 'authorize_admin_with_nonce',
         );
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $requestId,
             'auth_log_start',
             $fields
@@ -59,7 +64,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
             $result = $work();
         } catch (Throwable $error) {
             array_pop(self::$contexts);
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'auth_log_end',
                 array_merge($fields, array(
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
         }
 
         array_pop(self::$contexts);
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $requestId,
             'auth_log_end',
             array_merge($fields, array(
@@ -94,9 +99,9 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
     public static function aroundOperation(string $operation, callable $work) {
         $context = self::activeContext();
         if ($context === null) {
-            if (class_exists('ABJ_404_Solution_PostAuthorizationFailureTracer')
-                    && ABJ_404_Solution_PostAuthorizationFailureTracer::isActive()) {
-                return ABJ_404_Solution_PostAuthorizationFailureTracer::aroundNativeOperation(
+            if (class_exists('ABJ404_Solution_PostAuthorizationFailureTracer')
+                    && ABJ404_Solution_PostAuthorizationFailureTracer::isActive()) {
+                return ABJ404_Solution_PostAuthorizationFailureTracer::aroundNativeOperation(
                     $operation,
                     $work
                 );
@@ -110,7 +115,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
             'parent_operation_id' => $context['operation_id'],
             'operation' => $operation,
         );
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $context['request_id'],
             'auth_log_operation_start',
             $fields
@@ -119,7 +124,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
         try {
             $result = $work();
         } catch (Throwable $error) {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $context['request_id'],
                 'auth_log_operation_end',
                 array_merge($fields, array(
@@ -131,7 +136,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
             throw $error;
         }
 
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $context['request_id'],
             'auth_log_operation_end',
             array_merge($fields, array(
@@ -155,7 +160,7 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
     ) {
         return self::aroundOperation(
             $authorizationOperation,
-            static fn() => ABJ_404_Solution_RoutineLoggingBridge::trace(
+            static fn() => ABJ404_Solution_RoutineLoggingBridge::trace(
                 $routineOperation,
                 array(),
                 $work
@@ -174,10 +179,10 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
     }
 
     private static function requestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
     }
 
     private static function operationId(string $requestId, string $operation): string {
@@ -219,11 +224,11 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -237,4 +242,8 @@ final class ABJ_404_Solution_AuthorizationLogTracer {
             ? null
             : max(0, (int)round(($finishedAt - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AuthorizationLogTracer::class);
 }

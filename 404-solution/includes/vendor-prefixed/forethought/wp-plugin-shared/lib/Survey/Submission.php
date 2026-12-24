@@ -3,20 +3,20 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Clock;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\SendingSection;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Clock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\SendingSection;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
 use Throwable;
 
 /** Validate a local choice and submit feedback through the existing outbox. */
@@ -43,16 +43,11 @@ final class Submission
     {
         try {
             $result = $this->process();
-        } catch (PackageError $error) {
-            \wp_send_json_error(['code' => $error->getCode()]);
-            return;
         } catch (Throwable $cause) {
-            $error = new PackageError(
-                'SURVEY_SUBMISSION_FAILED', 'survey', 'The survey submission failed.',
-                'Check the configured callbacks and the outbox diagnostic.', $cause
-            );
-            Diagnostic::write($error);
-            \wp_send_json_error(['code' => $error->getCode()]);
+            $result = ['code' => self::errorCode($cause)];
+        }
+        if (isset($result['code'])) {
+            \wp_send_json_error($result);
             return;
         }
         \wp_send_json_success($result);
@@ -86,15 +81,42 @@ final class Submission
             throw self::invalid('SURVEY_REASON_INVALID', 'reason', 'Choose one of the configured reasons.');
         }
         $this->saveExtras($post, $intent, $screen);
-        $report = $this->report($post, $reasonId, $reason);
-        $receipt = $this->outbox->sendNow($report, $act, $this->section->deferAttempt());
-        if ($receipt->status !== 'sent' && $receipt->status !== 'queued') {
-            throw new PackageError(
-                'SURVEY_DELIVERY_FAILED', 'survey.sendNow', 'The outbox did not accept the survey for delivery.',
-                'Check the outbox attempt diagnostic.'
-            );
+        return $this->sendFeedback($post, $reasonId, $reason, $act);
+    }
+
+    /** A feedback-only failure may still leave through Core once the extras callback has confirmed the choice. */
+    private function sendFeedback(RequestSource $post, string $reasonId, array $reason, UserInitiated $act): array
+    {
+        try {
+            $report = $this->report($post, $reasonId, $reason);
+            $receipt = $this->outbox->sendNow($report, $act, $this->section->deferAttempt());
+        } catch (Throwable $cause) {
+            return ['code' => self::errorCode($cause), 'choices_confirmed' => true];
         }
-        return ['status' => $receipt->status, 'request_id' => $receipt->id];
+        if ($receipt->status === 'sent' || $receipt->status === 'queued') {
+            return ['status' => $receipt->status, 'request_id' => $receipt->id];
+        }
+        $failure = ['code' => 'SURVEY_DELIVERY_FAILED', 'choices_confirmed' => true];
+        $attempt = $receipt->result;
+        if ($attempt !== null && $attempt->status > 0) {
+            $failure['delivery_code'] = 'HTTP_' . $attempt->status;
+        } elseif ($attempt !== null && $attempt->reason !== '') {
+            $failure['delivery_code'] = $attempt->reason;
+        }
+        return $failure;
+    }
+
+    private static function errorCode(Throwable $cause): string
+    {
+        if ($cause instanceof PackageError) {
+            return $cause->getCode();
+        }
+        $error = new PackageError(
+            'SURVEY_SUBMISSION_FAILED', 'survey', 'The survey submission failed.',
+            'Check the configured callbacks and the outbox diagnostic.', $cause
+        );
+        Diagnostic::write($error);
+        return $error->getCode();
     }
 
     private function saveExtras(RequestSource $post, string $intent, string $screen): void
@@ -110,7 +132,7 @@ final class Submission
                 $values[$id] = self::clip($posted, 200);
             }
         }
-        \do_action(str_replace('-', '_', $this->config->slug()) . '_survey_extras', $values, $intent, $screen);
+        $this->section->callback('onExtras')($values, $intent, $screen);
     }
 
     private function report(RequestSource $post, string $reasonId, array $reason): Report

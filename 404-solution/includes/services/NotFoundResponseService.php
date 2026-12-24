@@ -1,57 +1,59 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Dispatches unresolved frontend requests to the configured 404 response path.
  */
-class ABJ_404_Solution_NotFoundResponseService {
+class ABJ404_Solution_NotFoundResponseService {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogWriteInterface */
+    /** @var ABJ404_Solution_LogWriteInterface */
     private $logsRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_PluginLogicOptionsResolver */
+    /** @var ABJ404_Solution_PluginLogicOptionsResolver */
     private $optionsRepository;
 
-    /** @var ABJ_404_Solution_PreviousRequestCookieTracker */
+    /** @var ABJ404_Solution_PreviousRequestCookieTracker */
     private $previousRequestCookieTracker;
 
-    /** @var ABJ_404_Solution_RedirectLoopGuard */
+    /** @var ABJ404_Solution_RedirectLoopGuard */
     protected $loopGuard;
 
-    /** @var ABJ_404_Solution_NearMissRecorder */
+    /** @var ABJ404_Solution_NearMissRecorder */
     private $nearMissRecorder;
 
     /**
-     * @param ABJ_404_Solution_NotFoundResponseDependencies|null $deps
+     * @param ABJ404_Solution_NotFoundResponseDependencies|null $deps
      */
-    function __construct(?ABJ_404_Solution_NotFoundResponseDependencies $deps = null) {
-        $deps = $deps ?? new ABJ_404_Solution_NotFoundResponseDependencies();
-        $this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : ABJ_404_Solution_ServiceLocator::get('logs_repository');
-        $this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->optionsRepository = $deps->optionsRepository !== null ? $deps->optionsRepository : ABJ_404_Solution_ServiceLocator::get('options_repository');
-        $this->previousRequestCookieTracker = $deps->previousRequestCookieTracker !== null
-            ? $deps->previousRequestCookieTracker
-            : ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
-        $this->nearMissRecorder = $deps->nearMissRecorder !== null
-            ? $deps->nearMissRecorder
-            : ABJ_404_Solution_ServiceLocator::get('near_miss_recorder');
-        $this->loopGuard = new ABJ_404_Solution_RedirectLoopGuard(
+    function __construct(?ABJ404_Solution_NotFoundResponseDependencies $deps = null) {
+        $deps = $deps ?? new ABJ404_Solution_NotFoundResponseDependencies();
+        $this->f = $deps->functions !== null ? $deps->functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : ABJ404_Solution_ServiceLocator::get('redirects_repository');
+        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : ABJ404_Solution_ServiceLocator::get('logs_repository');
+        $this->logger = $deps->logging !== null ? $deps->logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->optionsRepository = $deps->optionsRepository !== null ? $deps->optionsRepository : ABJ404_Solution_ServiceLocator::get('options_repository');
+        $this->previousRequestCookieTracker = $deps->previousRequestCookieTracker
+            ?? ABJ404_Solution_ServiceLocator::get('previous_request_cookie_tracker');
+        $this->nearMissRecorder = $deps->nearMissRecorder ?? ABJ404_Solution_ServiceLocator::get('near_miss_recorder');
+        $this->loopGuard = new ABJ404_Solution_RedirectLoopGuard(
             $this->f, $this->logger, $this->previousRequestCookieTracker
         );
     }
@@ -77,7 +79,7 @@ class ABJ_404_Solution_NotFoundResponseService {
             return array('options' => $options, 'target' => null);
         }
 
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
         if (!in_array($permalink['status'], array('publish', 'published'))) {
             $msg = __("The user specified 404 page wasn't found. Please update the user-specified 404 page on the Options page.",
                     '404-solution');
@@ -104,7 +106,7 @@ class ABJ_404_Solution_NotFoundResponseService {
         if (($options['dest404_behavior'] ?? '') !== 'suggest') {
             return $options;
         }
-        $systemPage = ABJ_404_Solution_SystemPage::getInstance();
+        $systemPage = ABJ404_Solution_SystemPage::getInstance();
         if ($systemPage->systemPageExists()) {
             return $options;
         }
@@ -133,7 +135,7 @@ class ABJ_404_Solution_NotFoundResponseService {
                 'code' => $target['code'],
             ));
 
-            $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($requestedURL, $pLink, 'user specified 404 page. ' . $reason));
+            $this->logsRepo->logRedirectHit(ABJ404_Solution_RedirectHitLogEntry::create($requestedURL, $pLink, 'user specified 404 page. ' . $reason));
 
             // A request that runs while the plugin updates can still hold the previous release's tracker, which sets this
             // cookie where the caller stood (through 4.4.2) and has no method for it. That one visitor's custom 404 page
@@ -147,7 +149,7 @@ class ABJ_404_Solution_NotFoundResponseService {
                 // is sent and the theme shows its own 404. The row written above says the visitor was
                 // redirected, and the log keeps one row per visit (the last hit wins), so it is replaced
                 // by the one that describes the response the visitor got.
-                $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($requestedURL, '404', trim('gave up. ' . $reason)));
+                $this->logsRepo->logRedirectHit(ABJ404_Solution_RedirectHitLogEntry::create($requestedURL, '404', trim('gave up. ' . $reason)));
             }
             return;
         }
@@ -185,7 +187,7 @@ class ABJ_404_Solution_NotFoundResponseService {
         }
 
         $redirect = $this->redirectsRepo->getExistingRedirectForURL(
-            ABJ_404_Solution_ServiceLocator::get('query_string_helper')->routingKey($fields['requestedURL']));
+            ABJ404_Solution_ServiceLocator::get('query_string_helper')->routingKey($fields['requestedURL']));
         if (!isset($redirect['id']) || $redirect['id'] == 0) {
             $this->redirectsRepo->setupRedirectIfSourceAbsent($this->capturedRedirectSpec($fields));
         }
@@ -205,12 +207,12 @@ class ABJ_404_Solution_NotFoundResponseService {
      * answer and what the Score column's no-score branch renders.
      *
      * @param array{requestedURL: string, type: string, finalDest: string, code: string} $fields
-     * @return ABJ_404_Solution_RedirectSpec
+     * @return ABJ404_Solution_RedirectSpec
      */
-    private function capturedRedirectSpec(array $fields): ABJ_404_Solution_RedirectSpec {
+    private function capturedRedirectSpec(array $fields): ABJ404_Solution_RedirectSpec {
         $nearMiss = $this->nearMissRecorder->getBestFor($fields['requestedURL']);
 
-        return ABJ_404_Solution_RedirectSpec::fromArray(array(
+        return ABJ404_Solution_RedirectSpec::fromArray(array(
             'fromURL' => $fields['requestedURL'],
             'status' => (string)ABJ404_STATUS_CAPTURED,
             'type' => $fields['type'],
@@ -224,12 +226,9 @@ class ABJ_404_Solution_NotFoundResponseService {
 
     /** @param string|null $dest404page @return bool */
     function thereIsAUserSpecified404Page($dest404page): bool {
-        if ($dest404page == null) {
-            return false;
-        }
-        $check1 = ($dest404page !== (ABJ404_TYPE_404_DISPLAYED . '|' . ABJ404_TYPE_404_DISPLAYED));
-        $check2 = ($dest404page !== (string)ABJ404_TYPE_404_DISPLAYED);
-        return $check1 && $check2;
+        return $dest404page != null
+            && $dest404page !== (ABJ404_TYPE_404_DISPLAYED . '|' . ABJ404_TYPE_404_DISPLAYED)
+            && $dest404page !== (string)ABJ404_TYPE_404_DISPLAYED;
     }
 
     /** @return string */
@@ -241,12 +240,12 @@ class ABJ_404_Solution_NotFoundResponseService {
             return '';
         }
 
-        $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+        $userRequest = ABJ404_Solution_UserRequest::getInstance();
         if ($userRequest === null) {
             return '';
         }
         $queryString = $userRequest->getQueryString();
-        $queryParts = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->removePageIDFromQueryString(is_string($queryString) ? $queryString : '');
+        $queryParts = ABJ404_Solution_ServiceLocator::get('query_string_helper')->removePageIDFromQueryString(is_string($queryString) ? $queryString : '');
         $queryParts = ($queryParts == '') ? '' : '?' . $queryParts;
         $commentPart = $userRequest->getCommentPagePart();
         return (is_string($commentPart) ? $commentPart : '') . $queryParts;
@@ -279,25 +278,24 @@ class ABJ_404_Solution_NotFoundResponseService {
             );
         }
 
-        $pluginLogic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $pluginLogic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
         if ($status === 0) {
             $finalDestination = $location;
         } else if (is_object($pluginLogic) && method_exists($pluginLogic, 'pageOrdering')) {
             $finalDestination = $pluginLogic->pageOrdering()
                 ->buildFinalRedirectDestination($location, $requestedURL, $isCustom404, $queryMode);
         } else {
-            $finalDestination = ABJ_404_Solution_DestinationUrlSuffix::appendRequestSuffix(
+            $finalDestination = ABJ404_Solution_DestinationUrlSuffix::appendRequestSuffix(
                 (string)$location,
                 $this->getCommentPartAndQueryPartOfRequest(),
                 $queryMode
             );
         }
 
-        $terminatingDestination = $this->terminatingDestination($finalDestination, $location, $status);
-        if ($terminatingDestination === false) {
+        $finalDestination = $this->terminatingDestination($finalDestination, $location, $status);
+        if ($finalDestination === false) {
             return false;
         }
-        $finalDestination = $terminatingDestination;
 
         if ($status === 0 && $finalDestination !== '') {
             return $this->sendMetaRefreshResponse($finalDestination);
@@ -319,7 +317,7 @@ class ABJ_404_Solution_NotFoundResponseService {
     }
 
     /**
-     * Emit the canonical pagination 301 ({@see ABJ_404_Solution_CanonicalPaginationRedirect}), not through
+     * Emit the canonical pagination 301 ({@see ABJ404_Solution_CanonicalPaginationRedirect}), not through
      * forceRedirect(), which would re-attach the `?page=1` it exists to remove. True when the Location was accepted.
      */
     public function sendCanonicalRedirect(string $canonicalUrl): bool {
@@ -338,7 +336,7 @@ class ABJ_404_Solution_NotFoundResponseService {
 
     /** The loop guard's verdict on the canonical destination, with the notice a visit queues on a refusal. */
     protected function permitsCanonicalDestination(string $canonicalUrl): bool {
-        return ABJ_404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl);
+        return ABJ404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl);
     }
 
     /** The write of the canonical 301, a method of its own so the forecast of a visit records it instead. */
@@ -385,7 +383,7 @@ class ABJ_404_Solution_NotFoundResponseService {
             $templateContent = file_get_contents($templatePath);
             if (is_string($templateContent)) {
                 // One pass (KD-596): a site name holding another token is shown as typed.
-                ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+                ABJ404_Solution_TemplateOutput::emit(strtr($templateContent, array(
                     '{site_name}' => esc_html($siteName),
                     '{site_url}' => esc_url($siteUrl),
                     '{heading}' => $heading,
@@ -401,17 +399,15 @@ class ABJ_404_Solution_NotFoundResponseService {
     protected function sendMetaRefreshResponse(string $location): bool {
         status_header(200);
         $templatePath = dirname(__DIR__) . '/html/metaRefresh.html';
-        if (file_exists($templatePath)) {
-            $templateContent = file_get_contents($templatePath);
-            if (is_string($templateContent)) {
-                // One pass (KD-596): the redirect destination in {url} is never re-scanned for {title} or {message}.
-                ABJ_404_Solution_TemplateOutput::emit(strtr($templateContent, array(
-                    '{url}' => esc_url($location),
-                    '{delay}' => '0',
-                    '{title}' => esc_html__('Redirecting...', '404-solution'),
-                    '{message}' => esc_html__('You are being redirected. Click the link if not redirected automatically.', '404-solution'),
-                )));
-            }
+        $templateContent = file_exists($templatePath) ? file_get_contents($templatePath) : false;
+        if (is_string($templateContent)) {
+            // One pass (KD-596): the redirect destination in {url} is never re-scanned for {title} or {message}.
+            ABJ404_Solution_TemplateOutput::emit(strtr($templateContent, array(
+                '{url}' => esc_url($location),
+                '{delay}' => '0',
+                '{title}' => esc_html__('Redirecting...', '404-solution'),
+                '{message}' => esc_html__('You are being redirected. Click the link if not redirected automatically.', '404-solution'),
+            )));
         }
         exit;
     }
@@ -457,7 +453,7 @@ class ABJ_404_Solution_NotFoundResponseService {
             $normalizedHosts[] = strtolower($destHost);
             return array_values(array_unique($normalizedHosts));
         };
-        add_filter('allowed_redirect_hosts', $allowedRedirectHostFilter, 10, 1);
+        ABJ404_Solution_GuardedHooks::addFilter('allowed_redirect_hosts', $allowedRedirectHostFilter, 10, 1);
 
         return $allowedRedirectHostFilter;
     }
@@ -466,14 +462,14 @@ class ABJ_404_Solution_NotFoundResponseService {
         if (function_exists('abj404_benchmark_emit_headers')) {
             abj404_benchmark_emit_headers();
         }
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
+        $template = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/notFoundRedirectFallback.html',
             false
         );
-        ABJ_404_Solution_TemplateOutput::emit($this->f->str_replace(
+        ABJ404_Solution_TemplateOutput::emit($this->f->str_replace(
             array('{destination_json}', '{destination_url}', '{destination_label}'),
             array(
-                (string)wp_json_encode($finalDestination, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS),
+                (string)wp_json_encode($finalDestination, ABJ404_Solution_TemplateOutput::JSON_HEX_FLAGS),
                 esc_url($finalDestination),
                 esc_html($finalDestination),
             ),
@@ -495,4 +491,8 @@ class ABJ_404_Solution_NotFoundResponseService {
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NotFoundResponseService::class);
 }

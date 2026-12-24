@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * query callback can issue nested SQL and recursively dispatch the callback
  * being measured.
  */
-final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
+final class ABJ404_Solution_AjaxFrequentCheckpointWriter {
 
     /** @var string */
     private static $resolvedRequestId = '';
@@ -69,8 +74,8 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
     ): void {
         if ($checkpointId === '') {
             $checkpointId = self::checkpointId();
-            ABJ_404_Solution_CheckpointIntentStore::append(
-                ABJ_404_Solution_CheckpointRecordFactory::intent(array(
+            ABJ404_Solution_CheckpointIntentStore::append(
+                ABJ404_Solution_CheckpointRecordFactory::intent(array(
                     'request_id' => $requestId,
                     'event' => $event,
                     'checkpoint_id' => $checkpointId,
@@ -83,17 +88,17 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
             return;
         }
         if (!$directoryWasResolved
-                && (!class_exists('ABJ_404_Solution_FileSystemService')
-                    || !ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory))) {
+                && (!class_exists('ABJ404_Solution_FileSystemService')
+                    || !ABJ404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory))) {
             return;
         }
         $intentSkipped = $GLOBALS['abj404_checkpoint_intent_skipped'] ?? 0;
         if (is_int($intentSkipped) && $intentSkipped > 0) {
             $fields['intent_skipped'] = $intentSkipped;
         }
-        ABJ_404_Solution_CheckpointJournalWriter::append($directory, array_merge(
+        ABJ404_Solution_CheckpointJournalWriter::append($directory, array_merge(
             $fields,
-            ABJ_404_Solution_CheckpointRecordFactory::frequent(array(
+            ABJ404_Solution_CheckpointRecordFactory::frequent(array(
                 'ts' => self::nowFloat(),
                 'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
                 'request_id' => $requestId,
@@ -108,7 +113,7 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
         self::$checkpointSequence++;
         $startedNs = function_exists('hrtime') ? (int)hrtime(true) : 0;
         return self::alphabeticHex(
-            ABJ_404_Solution_ProcessIdentity::processNumericToken()
+            ABJ404_Solution_ProcessIdentity::processNumericToken()
         ) . '-'
             . self::alphabeticHex($startedNs) . '-f'
             . self::alphabeticHex(self::$checkpointSequence);
@@ -119,12 +124,16 @@ final class ABJ_404_Solution_AjaxFrequentCheckpointWriter {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxFrequentCheckpointWriter::class);
 }

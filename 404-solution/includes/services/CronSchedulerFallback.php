@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * KD-565: the calls the current N-gram rebuild code makes to CronScheduler members that release 4.4.2 did not have, for the
  * length of a plugin update.
@@ -28,15 +33,15 @@ if (!defined('ABSPATH')) {
  * again.
  */
 // allow-no-test-found: update-window fallback, covered by tests/PluginUpdateReleasedCronSchedulerTest.php through child processes whose cron scheduler in memory is the frozen 4.4.2 file.
-final class ABJ_404_Solution_CronSchedulerFallback {
+final class ABJ404_Solution_CronSchedulerFallback {
 
     /**
      * The database error that contributed to the scheduler's last refused write.
      *
-     * @param ABJ_404_Solution_CronScheduler $scheduler The scheduler the caller holds, which can be 4.4.2's.
+     * @param ABJ404_Solution_CronScheduler $scheduler The scheduler the caller holds, which can be 4.4.2's.
      * @return string|null Null when there is none.
      */
-    public static function lastScheduleDatabaseError(ABJ_404_Solution_CronScheduler $scheduler): ?string {
+    public static function lastScheduleDatabaseError(ABJ404_Solution_CronScheduler $scheduler): ?string {
         if (method_exists($scheduler, 'lastScheduleDatabaseError')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
             return $scheduler->lastScheduleDatabaseError();
         }
@@ -44,4 +49,8 @@ final class ABJ_404_Solution_CronSchedulerFallback {
         $dbError = is_object($wpdb) ? ($wpdb->last_error ?? null) : null;
         return is_string($dbError) && $dbError !== '' ? $dbError : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CronSchedulerFallback::class);
 }

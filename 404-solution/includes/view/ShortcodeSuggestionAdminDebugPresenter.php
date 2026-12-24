@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents admin-only debug data for frontend shortcode suggestions.
  */
-class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
+class ABJ404_Solution_ShortcodeSuggestionAdminDebugPresenter {
 
     /**
      * @param float $score
@@ -27,11 +32,11 @@ class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
     public function renderScript(array $adminDebugData): string {
         // A post title or URL is placed in a script: hex-encode angle brackets, ampersands and quotes so it cannot
         // close the script, open a comment in it, or be rewritten by the final wp_kses pass.
-        $allSuggestionsJson = wp_json_encode($adminDebugData, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS);
+        $allSuggestionsJson = wp_json_encode($adminDebugData, ABJ404_Solution_TemplateOutput::JSON_HEX_FLAGS);
         if ($allSuggestionsJson === false) {
             $allSuggestionsJson = '[]';
         }
-        $jsContent = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/js/suggestion-debug-modal.js');
+        $jsContent = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/js/suggestion-debug-modal.js');
         return $this->fillTemplate('shortcodeAdminDebugScript.html', array(
             'json' => $allSuggestionsJson,
             'modal_script' => $jsContent,
@@ -115,7 +120,7 @@ class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
      * @return string
      */
     private function fillTemplate(string $name, array $vars): string {
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $template = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         $slots = [];
         foreach ($vars as $key => $value) {
             $slots['{' . $key . '}'] = $value;
@@ -123,4 +128,8 @@ class ABJ_404_Solution_ShortcodeSuggestionAdminDebugPresenter {
         // One pass (KD-596): a value (a post title, a URL) is never re-scanned for the other placeholders.
         return $slots === [] ? $template : strtr($template, $slots);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShortcodeSuggestionAdminDebugPresenter::class);
 }

@@ -4,19 +4,33 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * Performs normalized redirect row lookups against the redirects table.
- */
-class ABJ_404_Solution_RedirectLookupRepository {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+/** Performs normalized redirect row lookups against the redirects table. */
+class ABJ404_Solution_RedirectLookupRepository {
+
+    private const SCHEDULED_COLUMNS_STATUS_TRANSIENT = 'abj404_redirects_scheduled_cols_status';
+
+    /** Rows of one query-order key held at a time. */
+    private const QUERY_ORDER_PAGE_ROWS = 100;
+
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /** @var array<int, string>|null Request-local schema snapshot. */
     private $columns = null;
+
+    /** @var string|null Resolved site table for the request-local schema snapshot. */
+    private $columnsTable = null;
+
+    /** @var bool|null Whether this table's whole-column query-order index can serve a probe. */
+    private $queryOrderIndex = null;
 
     /** @var string Error from the most recent schema read; never cache a failure. */
     private $columnsError = '';
@@ -25,11 +39,11 @@ class ABJ_404_Solution_RedirectLookupRepository {
     private $lookupContext;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions $functions
      * @param array<string, int> $lookupContext
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $functions, array $lookupContext = array()) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $functions, array $lookupContext = array()) {
         $this->dbCore = $dbCore;
         $this->f = $functions;
         $excludedID = isset($lookupContext['excluded_redirect_id']) ? (int)$lookupContext['excluded_redirect_id'] : 0;
@@ -49,14 +63,9 @@ class ABJ_404_Solution_RedirectLookupRepository {
      */
     public function getActiveRedirectForNormalizedUrl($url, $degradedMode = false, string $scope = 'exact'): array {
         $url1 = $url;
-        $url2 = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url);
+        $url2 = ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($url);
 
-        $query = $this->expandLookupMarkers(
-            ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURLSamePage.sql"));
-
-        if ($degradedMode && $this->redirectsTableMissingScheduledColumns()) {
-            $query = $this->stripScheduledRedirectPredicates($query);
-        }
+        $query = $this->activeLookupSql((bool)$degradedMode);
         if ($degradedMode && $this->columnsError !== '') {
             return array('id' => 0, 'last_error' => $this->columnsError);
         }
@@ -77,13 +86,103 @@ class ABJ_404_Solution_RedirectLookupRepository {
             }
         }
 
-        $excludedID = isset($this->lookupContext['excluded_redirect_id'])
-            ? (int)$this->lookupContext['excluded_redirect_id'] : 0;
+        return $this->firstRedirectRow($this->readActiveRows($query, array('url1' => $url1, 'url2' => $url2)));
+    }
+
+    /**
+     * Find a saved manual full query after all literal spellings miss.
+     * @param array<int, string> $candidates Existing normalized spellings in lookup order.
+     * @return array<string, mixed>
+     */
+    public function getActiveRedirectForQueryOrder(array $candidates, bool $degradedMode): array {
+        $urls = array();
+        foreach ($candidates as $candidate) {
+            if (ABJ404_Solution_RedirectQueryIdentity::hasMultipleGroups($candidate)) {
+                $urls[] = $candidate;
+                $urls[] = ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($candidate);
+            }
+        }
+        if ($urls === array() || !$this->queryOrderIndexIsUsable()) {
+            return array('id' => 0);
+        }
+
+        $projected = ABJ404_Solution_RedirectQueryKeyStore::projectUrls($this->dbCore, $urls);
+        if ($projected['last_error'] !== '') {
+            return array('id' => 0, 'last_error' => $projected['last_error']);
+        }
+        $identities = $projected['identities'];
+        $probes = array();
+        $params = array();
+        foreach ($identities as $position => $identity) {
+            if ($identity === null || in_array($identity['key'], $params, true)) {
+                continue;
+            }
+            $parameter = 'query_key_' . $position;
+            $probes[] = 'UNHEX({' . $parameter . '})';
+            $params[$parameter] = $identity['key'];
+        }
+        if ($probes === array()) {
+            return array('id' => 0);
+        }
+
+        $query = $this->activeLookupSql($degradedMode);
+        if ($degradedMode && $this->columnsError !== '') {
+            return array('id' => 0, 'last_error' => $this->columnsError);
+        }
+        $source = 'where r.query_order_key in (' . implode(', ', $probes) . ') and r.status = {ABJ404_STATUS_MANUAL}';
+        if (in_array('query_mode', array_map('strtolower', $this->columns ?? array()), true)) {
+            $source .= " and (r.query_mode IS NULL or " . ABJ404_Solution_StoredValueMatch::equals('r.query_mode', "'exact'") . ')';
+        }
+        // Share destination, status, schedule and trash predicates with the
+        // literal read. Rank these rows by their current URL instead of SQL's
+        // literal URL ordering. The index supplies only the candidate bucket.
+        $query = str_replace(
+            array('select r.*', 'from {wp_abj404_redirects} r'),
+            array('select r.*, ' . ABJ404_Solution_RedirectQueryKeyStore::projectionColumns('r.url'),
+                'from {wp_abj404_redirects} r FORCE INDEX (idx_query_order_key)'),
+            $query
+        );
+        $query = preg_replace('~/\* begin literal source \*/.*?/\* end literal source \*/~s', $source, $query) ?? $query;
+        // Every saved order of the same parameters shares one key, so this set has
+        // no size limit. Read it a page at a time and keep only the winner so
+        // far. The id makes the order total, so pages neither skip nor repeat
+        // rows saved in the same second.
+        $query = explode('/* literal rank */', $query, 2)[0] . 'order by r.timestamp desc, r.id';
+        $best = array('id' => 0);
+        $offset = 0;
+        do {
+            $read = $this->readActiveRows($query . ' limit ' . $offset . ', ' . self::QUERY_ORDER_PAGE_ROWS, $params);
+            if ($read['last_error'] !== '') {
+                return array('id' => 0, 'last_error' => $read['last_error']);
+            }
+            // The kept winner goes first: it is newer than everything on this page.
+            $best = ABJ404_Solution_RedirectQueryKeyStore::bestMatchingRow($identities,
+                array_merge(array($best), $read['rows']));
+            $offset += self::QUERY_ORDER_PAGE_ROWS;
+        } while (count($read['rows']) === self::QUERY_ORDER_PAGE_ROWS);
+        unset($best['query_source'], $best['query_source_folded'], $best['query_order_key']);
+        return $best;
+    }
+
+    private function activeLookupSql(bool $degradedMode): string {
+        $query = $this->expandLookupMarkers(
+            ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPermalinkFromURLSamePage.sql"));
+        return $degradedMode && $this->redirectsTableMissingScheduledColumns()
+            ? (preg_replace('/^[^\n]*\br\.(?:start_ts|end_ts)\b[^\n]*\R?/m', '', $query) ?? $query) : $query;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array{rows: array<int, array<array-key, mixed>>, last_error: string}
+     */
+    private function readActiveRows(string $query, array $params): array {
+        $excludedID = $this->lookupContext['excluded_redirect_id'] ?? 0;
         if ($excludedID > 0) {
             $orderPos = stripos($query, 'order by');
             if ($orderPos !== false) {
                 $query = substr($query, 0, $orderPos) . "and r.id <> {excluded_redirect_id}\n" . substr($query, $orderPos);
             }
+            $params['excluded_redirect_id'] = $excludedID;
         }
 
         // The visitor's URL is bound LAST. Table names and constants are expanded on the
@@ -94,17 +193,11 @@ class ABJ_404_Solution_RedirectLookupRepository {
         // quoted literal.
         $query = $this->dbCore->doTableNameReplacements($query);
         $query = $this->f->replaceKnownConstants($query);
-        $queryData = array("url1" => $url1, "url2" => $url2);
-        if ($excludedID > 0) {
-            $queryData['excluded_redirect_id'] = $excludedID;
-        }
-        list($preparedQuery, $orderedValues) = $this->prepare_query($query, $queryData);
-        $results = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
+        list($preparedQuery, $orderedValues) = $this->prepare_query($query, $params);
+        return ABJ404_Solution_DatabaseReadResultValidator::confirm(
             $this->dbCore->queryAndGetResults($preparedQuery, array('query_params' => $orderedValues)),
             'active redirect lookup'
         );
-
-        return $this->firstRedirectRow($results);
     }
 
     /**
@@ -140,15 +233,14 @@ class ABJ_404_Solution_RedirectLookupRepository {
         // The two-spelling IN list is the sargable url(190) lookup, as in the visitor's lookup; the
         // StoredValueMatch refinement keeps the rows that differ from either spelling at most in letter case.
         // allow-unbounded-select: equality lookup on the two spellings of one URL on a hot capture path; returns the few rows matching one page
-        $query = $this->dbCore->doTableNameReplacements('select * from {wp_abj404_redirects} where url in ({url1}, {url2}) and (' .
-            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url1}') . ' or ' .
-            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url2}') . ') and disabled = 0 ' .
-            'order by (case when ' . ABJ_404_Solution_StoredValueMatch::equals('url', '{url1}') . ' then 1 ' .
-            'when ' . ABJ_404_Solution_StoredValueMatch::equals('url', '{url2}') . ' then 2 else 3 end), id');
-        list($preparedQuery, $orderedValues) = $this->prepare_query($query, array(
-            'url1' => $url, 'url2' => ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($url),
+        $query = 'select * from {wp_abj404_redirects} where url in ({url1}, {url2}) and (' .
+            ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url1}') . ' or ' .
+            ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url2}') . ') and disabled = 0 ' .
+            'order by (case when ' . ABJ404_Solution_StoredValueMatch::equals('url', '{url1}') . ' then 1 ' .
+            'when ' . ABJ404_Solution_StoredValueMatch::equals('url', '{url2}') . ' then 2 else 3 end), id';
+        return $this->readLiveRows($query, array(
+            'url1' => $url, 'url2' => ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($url),
         ));
-        return $this->readLiveRows($preparedQuery, $orderedValues);
     }
 
     /** All live rows of one stored source, including legacy duplicates.
@@ -170,32 +262,24 @@ class ABJ_404_Solution_RedirectLookupRepository {
         // allow-unbounded-select: single-URL equality lookup on a hot capture path; returns the few rows matching one URL
         // Table names are expanded on the template and the URL is bound last, as a positional
         // query parameter (see getActiveRedirectForNormalizedUrl).
-        $query = $this->dbCore->doTableNameReplacements('select * from {wp_abj404_redirects} where url = {url} and ' .
-            ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url}') .
-            " and disabled = 0 AND id <> {excluded_id} ");
-        list($preparedQuery, $orderedValues) = $this->prepare_query($query, array("url" => $url, 'excluded_id' => $excludedId));
-        return $this->readLiveRows($preparedQuery, $orderedValues);
+        $query = 'select * from {wp_abj404_redirects} where url = {url} and ' .
+            ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('url', '{url}') .
+            " and disabled = 0 AND id <> {excluded_id} ";
+        return $this->readLiveRows($query, array("url" => $url, 'excluded_id' => $excludedId));
     }
 
     /**
      * Run one prepared live-row lookup and keep the executor's error with the rows.
      *
-     * @param string $preparedQuery
-     * @param array<int, mixed> $orderedValues
+     * @param array<string, mixed> $params
      * @return array{rows: array<int, array<string, mixed>>, last_error: string}
      */
-    private function readLiveRows(string $preparedQuery, array $orderedValues): array {
-        $results = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
+    private function readLiveRows(string $query, array $params): array {
+        list($preparedQuery, $orderedValues) = $this->prepare_query($this->dbCore->doTableNameReplacements($query), $params);
+        return $this->confirmedRedirectRows(
             $this->dbCore->queryAndGetResults($preparedQuery, array('query_params' => $orderedValues)),
             'live redirect lookup'
         );
-
-        $rawRows = isset($results['rows']) && is_array($results['rows']) ? $results['rows'] : array();
-        $rows = array();
-        foreach ($rawRows as $row) {
-            if (is_array($row)) { $rows[] = array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY); }
-        }
-        return array('rows' => $rows, 'last_error' => isset($results['last_error']) && is_string($results['last_error']) ? $results['last_error'] : '');
     }
 
     /**
@@ -230,59 +314,62 @@ class ABJ_404_Solution_RedirectLookupRepository {
         // allow-unbounded-select: caller-supplied id keyset (where id IN an absint-filtered list); bounded by the explicit id list
         $query = "select * from {wp_abj404_redirects} " .
                 "where id in (" . $multipleIds . ")";
-        $result = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
-            $this->dbCore->queryAndGetResults($query),
-            'redirect ID lookup'
-        );
-        $rawRows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : array();
-
-        $rows = array();
-        foreach ($rawRows as $row) {
-            if (is_array($row)) {
-                $rows[] = array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
-            }
-        }
-        return array(
-            'rows' => $rows,
-            'last_error' => isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '',
-        );
+        return $this->confirmedRedirectRows($this->dbCore->queryAndGetResults($query), 'redirect ID lookup');
     }
 
     /**
-     * @param array<string, mixed> $results
-     * @return array<string, mixed>
+     * @param mixed $result
+     * @return array{rows: array<int, array<string, mixed>>, last_error: string}
+     */
+    private function confirmedRedirectRows($result, string $operation): array {
+        $confirmed = ABJ404_Solution_DatabaseReadResultValidator::confirm($result, $operation);
+        $rows = array();
+        foreach ($confirmed['rows'] as $row) {
+            $rows[] = array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
+        }
+        return array('rows' => $rows, 'last_error' => $confirmed['last_error']);
+    }
+
+    /**
+     * @param array{rows: array<int, array<array-key, mixed>>, last_error: string} $results
+     * @return array<array-key, mixed>
      */
     private function firstRedirectRow(array $results): array {
         // Empty rows prove absence only after a successful query. Keep the
         // executor's error so safety-sensitive consumers can refuse a write.
-        if (isset($results['last_error']) && is_string($results['last_error']) && $results['last_error'] !== '') {
+        if ($results['last_error'] !== '') {
             return array('id' => 0, 'last_error' => $results['last_error']);
         }
-        $redirect = array();
-        $rows = isset($results['rows']) && is_array($results['rows']) ? $results['rows'] : array();
-
-        if (empty($rows) || !is_array($rows[0])) {
-            return array('id' => 0);
-        }
-
-        foreach ($rows[0] as $key => $value) {
-            $redirect[$key] = $value;
-        }
-
-        if (!isset($redirect['id'])) {
-            $redirect['id'] = 0;
-        }
-
+        $redirect = $results['rows'][0] ?? array();
+        unset($redirect['query_order_key']);
+        $redirect['id'] ??= 0;
         return $redirect;
+    }
+
+    private function queryOrderIndexIsUsable(): bool {
+        $columns = $this->getRedirectsTableColumns();
+        if (!in_array('query_order_key', array_map('strtolower', $columns), true)) {
+            return false;
+        }
+        if ($this->queryOrderIndex === null && $this->columnsTable !== null) {
+            $indexes = (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($this->columnsTable);
+            $index = $indexes['idx_query_order_key'] ?? null;
+            $this->queryOrderIndex = $index !== null
+                && ABJ404_Solution_TableIndexDefinitions::isDescribable($index)
+                && ABJ404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
+                && count($index['columns']) === 1
+                && strtolower($index['columns'][0]['column']) === 'query_order_key'
+                && $index['columns'][0]['prefix'] === null;
+        }
+        return $this->queryOrderIndex === true;
     }
 
     /**
      * @return bool
      */
     private function redirectsTableMissingScheduledColumns(): bool {
-        $cacheKey = 'abj404_redirects_scheduled_cols_status';
         if (function_exists('get_transient')) {
-            $cached = get_transient($cacheKey);
+            $cached = get_transient(self::SCHEDULED_COLUMNS_STATUS_TRANSIENT);
             if ($cached === 'missing') { return true; }
             if ($cached === 'present') { return false; }
         }
@@ -301,7 +388,7 @@ class ABJ_404_Solution_RedirectLookupRepository {
             $hour = defined('HOUR_IN_SECONDS') ? (int) HOUR_IN_SECONDS : 3600;
             // allow-cache-empty: value is always 'missing' or 'present' (non-empty string literal)
             set_transient(
-                $cacheKey,
+                self::SCHEDULED_COLUMNS_STATUS_TRANSIENT,
                 $missing ? 'missing' : 'present',
                 $missing ? 5 * 60 : 24 * $hour
             );
@@ -315,33 +402,34 @@ class ABJ_404_Solution_RedirectLookupRepository {
      */
     private function getRedirectsTableColumns(): array {
         $this->columnsError = '';
-        if ($this->columns !== null) { return $this->columns; }
         global $wpdb;
         if (!isset($wpdb)) {
             $this->columnsError = 'Redirect schema lookup unavailable: wpdb is not initialized';
             return [];
         }
+        $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+        if ($table !== $this->columnsTable) {
+            $this->columnsTable = $table;
+            $this->columns = null;
+            $this->queryOrderIndex = null;
+        }
+        if ($this->columns !== null) { return $this->columns; }
         // The redirects table is named by the executor's own token; nothing is
         // spliced into the statement text ahead of its `{wp_...}` pass.
-        $result = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
+        $result = ABJ404_Solution_DatabaseReadResultValidator::confirm(
             $this->dbCore->queryAndGetResults(
                 "SHOW COLUMNS FROM `{wp_abj404_redirects}`",
                 array('log_errors' => false)
             ),
             'redirect schema lookup'
         );
-        $rows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : [];
-        $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
-        if ($lastError !== '') {
-            $this->columnsError = $lastError;
+        if ($result['last_error'] !== '') {
+            $this->columnsError = $result['last_error'];
             return [];
         }
 
         $columns = [];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
+        foreach ($result['rows'] as $row) {
             // Case-insensitive: MySQL drivers return SHOW COLUMNS metadata
             // key casing inconsistently (Field vs field).
             $row = array_change_key_case($row, CASE_LOWER);
@@ -366,25 +454,12 @@ class ABJ_404_Solution_RedirectLookupRepository {
      */
     private function expandLookupMarkers(string $template): string {
         return strtr($template, array(
-            '{terminal_codes}' => implode(', ', array_map('intval', ABJ_404_Solution_RedirectCodePolicy::terminalCodes())),
-            '{url1_is_exact}' => ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url1}'"),
-            '{url2_is_exact}' => ABJ_404_Solution_StoredValueMatch::equals('r.url', "'{url2}'"),
-            '{url1_is_same_page}' => ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url1}'"),
-            '{url2_is_same_page}' => ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url2}'"),
+            '{terminal_codes}' => implode(', ', array_map('intval', ABJ404_Solution_RedirectCodePolicy::terminalCodes())),
+            '{url1_is_exact}' => ABJ404_Solution_StoredValueMatch::equals('r.url', "'{url1}'"),
+            '{url2_is_exact}' => ABJ404_Solution_StoredValueMatch::equals('r.url', "'{url2}'"),
+            '{url1_is_same_page}' => ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url1}'"),
+            '{url2_is_same_page}' => ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('r.url', "'{url2}'"),
         ));
-    }
-
-    /**
-     * @param string $sql
-     * @return string
-     */
-    private function stripScheduledRedirectPredicates(string $sql): string {
-        $stripped = preg_replace(
-            '/^[^\n]*\br\.(?:start_ts|end_ts)\b[^\n]*\R?/m',
-            '',
-            $sql
-        );
-        return is_string($stripped) ? $stripped : $sql;
     }
 
     /**
@@ -407,4 +482,8 @@ class ABJ_404_Solution_RedirectLookupRepository {
 
         return [$prepared_query !== null ? $prepared_query : $query, $ordered_values];
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectLookupRepository::class);
 }

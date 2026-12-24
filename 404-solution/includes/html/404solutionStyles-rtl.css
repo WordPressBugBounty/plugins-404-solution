@@ -269,12 +269,6 @@ body.rtl .wp-list-table,
     direction: rtl;
 }
 
-/* ===== Chips Navigation ===== */
-body.rtl .abj404-chips-nav,
-[dir="rtl"] .abj404-chips-nav {
-    direction: rtl;
-}
-
 /* ===== Cards ===== */
 body.rtl .abj404-card,
 [dir="rtl"] .abj404-card {

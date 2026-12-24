@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -27,12 +32,12 @@ if (!defined('ABSPATH')) {
  * from View.php's admin-page render and from PluginLogicAdminActions's
  * thin compat shims (used by tests).
  */
-class ABJ_404_Solution_EditRedirectHandler {
+class ABJ404_Solution_EditRedirectHandler {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    /** @var ABJ_404_Solution_RedirectFormResolver */
+    /** @var ABJ404_Solution_RedirectFormResolver */
     private $resolver;
 
     /**
@@ -41,11 +46,11 @@ class ABJ_404_Solution_EditRedirectHandler {
      * same value (EditRedirectConditionsCapTest reads it here) so the two can
      * never disagree.
      */
-    const MAX_REDIRECT_CONDITIONS = ABJ_404_Solution_SubmittedRedirectConditions::MAX_CONDITIONS;
+    const MAX_REDIRECT_CONDITIONS = ABJ404_Solution_SubmittedRedirectConditions::MAX_CONDITIONS;
 
     public function __construct(
-        ABJ_404_Solution_PluginLogicAdminActions $parent,
-        ABJ_404_Solution_RedirectFormResolver $resolver
+        ABJ404_Solution_PluginLogicAdminActions $parent,
+        ABJ404_Solution_RedirectFormResolver $resolver
     ) {
         $this->parent = $parent;
         $this->resolver = $resolver;
@@ -53,11 +58,11 @@ class ABJ_404_Solution_EditRedirectHandler {
 
     /**
      * Process the editRedirect POST. Returns a human-readable message and
-     * rewrites $sub/$action by reference on success (defense-in-depth route
-     * when wp_safe_redirect() can no longer fire).
+     * rewrites $sub/$action by reference to show a list after success or a
+     * refused form submission.
      *
      * @param string $sub admin subpage tab key (by ref)
-     * @param string $action admin action verb (by ref), as the admin page routed it; cleared on success
+     * @param string $action admin action verb (by ref), as the admin page routed it
      * @return string
      */
     public function handle(&$sub, &$action): string {
@@ -69,8 +74,14 @@ class ABJ_404_Solution_EditRedirectHandler {
         }
         // The form's fields are read only through the source of the request whose nonce verified, and only a
         // request that submits this form is checked against its nonce.
-        $post = ABJ_404_Solution_AdminActionNonce::verifiedFormPost('editRedirect', 'abj404editRedirect');
+        $submitted = false;
+        $post = ABJ404_Solution_AdminActionNonce::verifiedFormPost('editRedirect', 'abj404editRedirect', '_wpnonce', $submitted);
         if ($post === null) {
+            if ($submitted) {
+                ABJ404_Solution_AdminFormVerificationNotice::queue();
+                $sub = ABJ404_Solution_RedirectEditRequest::DEFAULT_SUBPAGE;
+                $action = '';
+            }
             return '';
         }
 
@@ -83,8 +94,8 @@ class ABJ_404_Solution_EditRedirectHandler {
 
         if (!headers_sent()) {
             $destination = admin_url($this->getMenuParentScript() . $redirect['redirect_url']);
-            if (!is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-                || ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
+            if (!is_callable(array('ABJ404_Solution_RedirectLoopGuard', 'permitsDestination'))
+                || ABJ404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
                 wp_safe_redirect($destination);
             }
         }
@@ -101,10 +112,15 @@ class ABJ_404_Solution_EditRedirectHandler {
      * Public so the legacy PluginLogicAdminActions::updateRedirectData()
      * shim and existing tests can call it directly.
      *
-     * @param RequestSource $post The POST source of the request whose nonce verified.
+     * @param RequestSource|null $post The POST source of the request whose nonce verified. Null only from 4.4.2's
+     *     facade, still in memory during an update; the form's own nonce is then checked here.
      * @return string
      */
-    public function updateRedirectData(RequestSource $post): string {
+    public function updateRedirectData(?RequestSource $post = null): string {
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedFormPost('editRedirect', 'abj404editRedirect');
+        if ($post === null) {
+            return ABJ404_Solution_AdminFormVerificationNotice::message();
+        }
         try {
             $queryModeFields = $this->queryModeFields($post);
         } catch (InvalidArgumentException $e) {
@@ -184,7 +200,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         if (!$post->has('query_mode')) {
             return array();
         }
-        return array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode($post->line('query_mode') ?? array()));
+        return array('query_mode' => ABJ404_Solution_QueryStringHelper::queryMode($post->line('query_mode') ?? array()));
     }
 
     /**
@@ -202,16 +218,16 @@ class ABJ_404_Solution_EditRedirectHandler {
 
         if ($url === '' && ($rawIds !== '' || $idsMalformed)) {
             $requestedCount = substr_count($rawIds, ',') + 1;
-            if ($requestedCount > ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS) {
+            if ($requestedCount > ABJ404_Solution_RedirectEditRequest::MAX_SELECTED_IDS) {
                 $message .= sprintf(
                     /* translators: 1: number of redirects selected. 2: maximum allowed. */
                     __('You selected %1$s redirects. At most %2$s can be edited at once, so nothing was changed. Please select fewer and try again.', '404-solution'),
                     number_format_i18n($requestedCount),
-                    number_format_i18n(ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS)
+                    number_format_i18n(ABJ404_Solution_RedirectEditRequest::MAX_SELECTED_IDS)
                 ) . "<BR/>";
             } else {
                 $idsMultiple = array_values(array_filter(array_map(
-                    static fn(string $value): int => ABJ_404_Solution_ExactInteger::readOr($value, 1, 0),
+                    static fn(string $value): int => ABJ404_Solution_ExactInteger::readOr($value, 1, 0),
                     explode(',', $rawIds)
                 ), static fn(int $value): bool => $value > 0));
             }
@@ -240,8 +256,8 @@ class ABJ_404_Solution_EditRedirectHandler {
 
         $startDateRaw = trim($post->line('redirect_start_date') ?? '');
         $endDateRaw = trim($post->line('redirect_end_date') ?? '');
-        $startTs = ABJ_404_Solution_RedirectScheduleTimezone::toEpoch($startDateRaw, '00:00:00');
-        $endTs = ABJ_404_Solution_RedirectScheduleTimezone::toEpoch($endDateRaw, '23:59:59');
+        $startTs = ABJ404_Solution_RedirectScheduleTimezone::toEpoch($startDateRaw, '00:00:00');
+        $endTs = ABJ404_Solution_RedirectScheduleTimezone::toEpoch($endDateRaw, '23:59:59');
 
         return array(
             'tdTypeRaw' => $tdTypeRaw,
@@ -258,7 +274,7 @@ class ABJ_404_Solution_EditRedirectHandler {
      * @param array{tdTypeRaw: string, tdType: int, tdDest: string, code: string, statusType: int, startTs: int|null, endTs: int|null} $context
      */
     private function contextHasDestination(array $context): bool {
-        $isGoneCode = ABJ_404_Solution_RedirectCodePolicy::isTerminal($context['code']);
+        $isGoneCode = ABJ404_Solution_RedirectCodePolicy::isTerminal($context['code']);
         return $context['tdTypeRaw'] !== '' && ($context['tdDest'] !== "" || $isGoneCode);
     }
 
@@ -274,11 +290,11 @@ class ABJ_404_Solution_EditRedirectHandler {
         string $originalFromURL
     ): string {
         $redirectsRepo = $this->parent->getRedirectsRepo();
-        $id = ABJ_404_Solution_ExactInteger::readOr($post->line('id'), 1, 0);
+        $id = ABJ404_Solution_ExactInteger::readOr($post->line('id'), 1, 0);
         if ($id === 0) {
             return __('Error: Data not formatted properly.', '404-solution') . "<BR/>";
         }
-        $updateError = $redirectsRepo->updateRedirect(ABJ_404_Solution_RedirectUpdate::fromArray($context['queryModeFields'] + array(
+        $updateError = $redirectsRepo->updateRedirect(ABJ404_Solution_RedirectUpdate::fromArray($context['queryModeFields'] + array(
             'id' => $id,
             'type' => $context['tdType'],
             'fromUrl' => (string)$fromURL,
@@ -302,7 +318,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         }
 
         if ($id > 0) {
-            $submitted = ABJ_404_Solution_SubmittedRedirectConditions::fromRequest($post);
+            $submitted = ABJ404_Solution_SubmittedRedirectConditions::fromRequest($post);
             $conditionsError = $redirectsRepo->saveRedirectConditions($id, $submitted->conditions());
             if ($conditionsError !== '') {
                 return $this->formatSaveConditionsError($conditionsError) . "<BR/>";
@@ -354,7 +370,7 @@ class ABJ_404_Solution_EditRedirectHandler {
         foreach ($redirectsMultiple as $redirect) {
             $redirectId = is_scalar($redirect['id']) ? (int)$redirect['id'] : 0;
             $updateError = $redirectsRepo->updateRedirectFromStoredRow($redirectId, function (array $row) use ($context, $redirectId) {
-                return ABJ_404_Solution_RedirectUpdate::fromArray(array(
+                return ABJ404_Solution_RedirectUpdate::fromArray(array(
                     'id' => $redirectId,
                     'type' => $context['tdType'],
                     'fromUrl' => isset($row['url']) && is_string($row['url']) ? $row['url'] : '',
@@ -410,8 +426,8 @@ class ABJ_404_Solution_EditRedirectHandler {
         // side answers the same question for the back link and the hidden
         // inputs, and two lists of "which subpage is valid" drift apart.
         $source_page = $this->postedOrQueried($post, 'source_page');
-        if (!ABJ_404_Solution_RedirectEditRequest::isListSubpage($source_page)) {
-            $source_page = ABJ_404_Solution_RedirectEditRequest::DEFAULT_SUBPAGE;
+        if (!ABJ404_Solution_RedirectEditRequest::isListSubpage($source_page)) {
+            $source_page = ABJ404_Solution_RedirectEditRequest::DEFAULT_SUBPAGE;
         }
 
         $redirect_url = "?page=" . ABJ404_PP . "&subpage=" . $source_page . "&updated=1";
@@ -452,8 +468,8 @@ class ABJ_404_Solution_EditRedirectHandler {
      * @return string
      */
     private function getMenuParentScript(): string {
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
-        return ABJ_404_Solution_AdminPageUrlBuilder::pageFile(is_array($options) ? $options : array());
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        return ABJ404_Solution_AdminPageUrlBuilder::pageFile(is_array($options) ? $options : array());
     }
 
     /**
@@ -473,4 +489,8 @@ class ABJ_404_Solution_EditRedirectHandler {
             number_format_i18n(self::MAX_REDIRECT_CONDITIONS)
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EditRedirectHandler::class);
 }

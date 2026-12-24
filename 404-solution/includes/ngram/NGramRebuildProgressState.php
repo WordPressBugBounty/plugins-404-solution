@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The n-gram cache rebuild's progress record: where the rebuild has got to,
  * whether it finished, and how many consecutive ticks have failed.
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  * network-activated install the store routes to site options, so the whole
  * network shares one progress record.
  */
-class ABJ_404_Solution_NGramRebuildProgressState {
+class ABJ404_Solution_NGramRebuildProgressState {
 
     /**
      * Coordination keys. Public so the readers listed above can stop spelling
@@ -53,7 +58,7 @@ class ABJ_404_Solution_NGramRebuildProgressState {
      */
     const MAX_CONSECUTIVE_FAILURES = 5;
 
-    /** @var ABJ_404_Solution_NGramNetworkOptionStore */
+    /** @var ABJ404_Solution_NGramNetworkOptionStore */
     private $optionStore;
 
     /**
@@ -66,7 +71,7 @@ class ABJ_404_Solution_NGramRebuildProgressState {
     private $networkMode = false;
 
     /**
-     * @param ABJ_404_Solution_NGramNetworkOptionStore $optionStore
+     * @param ABJ404_Solution_NGramNetworkOptionStore $optionStore
      */
     public function __construct($optionStore) {
         $this->optionStore = $optionStore;
@@ -387,7 +392,7 @@ class ABJ_404_Solution_NGramRebuildProgressState {
      * Failing ticks in a row, 0 on a healthy chain.
      *
      * Exposed as a reader because the retry cadence is a function of it:
-     * {@see ABJ_404_Solution_NGramRebuildRetryPolicy} answers "how long until
+     * {@see ABJ404_Solution_NGramRebuildRetryPolicy} answers "how long until
      * the next attempt" from this number, so the count and the delay cannot
      * disagree about how far into an outage the chain is.
      *
@@ -406,4 +411,8 @@ class ABJ_404_Solution_NGramRebuildProgressState {
     public function hasExhaustedRetries(): bool {
         return $this->readInt(self::OPTION_CONSECUTIVE_FAILURES) >= self::MAX_CONSECUTIVE_FAILURES;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildProgressState::class);
 }

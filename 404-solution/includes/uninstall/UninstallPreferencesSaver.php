@@ -14,22 +14,27 @@
 
 declare(strict_types=1);
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey\SurveySection;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\UserActRequired;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey\SurveySection;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\UserActRequired;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_UninstallPreferencesSaver {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_UninstallPreferencesSaver {
 
     /** The action the survey job fires: the slug with dashes as underscores, then "_survey_extras". */
     public const EXTRAS_ACTION = '404_solution_survey_extras';
 
     /** Listen for the dialog's keep-data choices. */
     public static function init(): void {
-        add_action(self::EXTRAS_ACTION, array(self::class, 'save'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction(self::EXTRAS_ACTION, array(self::class, 'save'), 10, 3);
     }
 
     /**
@@ -54,8 +59,8 @@ final class ABJ_404_Solution_UninstallPreferencesSaver {
             );
         }
 
-        $option = ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES;
-        $preferences = ABJ_404_Solution_StorageOptionContracts::prepareForWrite($option, array(
+        $option = ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES;
+        $preferences = ABJ404_Solution_StorageOptionContracts::prepareForWrite($option, array(
             'delete_redirects' => ($values['keep_redirects'] ?? '1') === '0',
             'delete_logs' => ($values['keep_logs'] ?? '1') === '0',
             'delete_cache' => true, // Cache tables can always be rebuilt.
@@ -65,7 +70,7 @@ final class ABJ_404_Solution_UninstallPreferencesSaver {
         // Breadcrumb without the survey's answers or contact fields. Not gated on WP_DEBUG:
         // debugMessage() writes at once in debug mode and otherwise buffers the line for the
         // next error, and a failed save below is logged unconditionally.
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
         if (is_object($logger) && method_exists($logger, 'debugMessage')) {
             $logger->debugMessage('Uninstall preferences received: intent=' . $intent
                 . ', delete_redirects=' . ($preferences['delete_redirects'] ? 'true' : 'false')
@@ -73,15 +78,22 @@ final class ABJ_404_Solution_UninstallPreferencesSaver {
         }
 
         $written = $networkWide
-            ? update_site_option($option, $preferences)
-            : update_option($option, $preferences, false);
+            ? update_site_option(ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES, $preferences)
+            : update_option(ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES, $preferences, false);
 
-        // false means "unchanged" as often as "failed": only a stored value that
-        // differs from the choices is a real failure.
+        // A concurrent save can leave this request's cache stale after a false write.
+        // Refresh the affected scope before deciding whether the choices were stored.
         if ($written === false) {
+            if ($networkWide && is_multisite()) {
+                $networkId = get_current_network_id();
+                wp_cache_delete($networkId . ':' . $option, 'site-options');
+                wp_cache_delete($networkId . ':notoptions', 'site-options');
+            } else {
+                ABJ404_Solution_OptionCacheInvalidator::site($option);
+            }
             $stored = $networkWide
-                ? ABJ_404_Solution_OptionShapeRead::networkArrayValue($option)
-                : ABJ_404_Solution_OptionShapeRead::arrayValue($option);
+                ? ABJ404_Solution_OptionShapeRead::networkArrayValue($option)
+                : ABJ404_Solution_OptionShapeRead::arrayValue($option);
             if ($stored !== $preferences) {
                 if (is_object($logger) && method_exists($logger, 'warn')) {
                     $logger->warn('Deactivation preferences were not stored: option ' . $option
@@ -95,4 +107,8 @@ final class ABJ_404_Solution_UninstallPreferencesSaver {
             }
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UninstallPreferencesSaver::class);
 }

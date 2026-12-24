@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/MysqlServerStateProbe.php';
 require_once __DIR__ . '/PluginSchemaMetadataProbe.php';
 require_once __DIR__ . '/RollupFreshnessProbe.php';
@@ -54,44 +59,44 @@ require_once dirname(__DIR__) . '/services/PostResponseWorkerBudget.php';
  * marker key `<probe>_error` with a short slug so the server side can
  * tell "no data" from "probe failed."
  *
- * Used by ABJ_404_Solution_FeedbackTransport via composition:
- *   $extras = (new ABJ_404_Solution_FeedbackEnvironmentExtras())->collect();
+ * Used by ABJ404_Solution_FeedbackTransport via composition:
+ *   $extras = (new ABJ404_Solution_FeedbackEnvironmentExtras())->collect();
  *
  * The probe set is documented in detail in
  * docs/bruno-failure-modes-2026-05-13.md (server-side correlation
  * targets) and pinned by tests/FeedbackTransportEnvironmentExtrasTest.
  */
-class ABJ_404_Solution_FeedbackEnvironmentExtras {
+class ABJ404_Solution_FeedbackEnvironmentExtras {
 
-    /** @var ABJ_404_Solution_MysqlServerStateProbe */
+    /** @var ABJ404_Solution_MysqlServerStateProbe */
     private $server;
 
-    /** @var ABJ_404_Solution_PluginSchemaMetadataProbe */
+    /** @var ABJ404_Solution_PluginSchemaMetadataProbe */
     private $schema;
 
-    /** @var ABJ_404_Solution_RollupFreshnessProbe */
+    /** @var ABJ404_Solution_RollupFreshnessProbe */
     private $rollup;
 
-    /** @var ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes */
+    /** @var ABJ404_Solution_FeedbackEnvironmentExtras_HostProbes */
     private $host;
 
-    /** @var ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint */
+    /** @var ABJ404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint */
     private $platform;
 
-    /** @var ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint */
+    /** @var ABJ404_Solution_FeedbackEnvironmentExtras_CacheFingerprint */
     private $cache;
 
-    /** @var ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures */
+    /** @var ABJ404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures */
     private $debugLog;
 
     public function __construct() {
-        $this->server = new ABJ_404_Solution_MysqlServerStateProbe();
-        $this->schema = new ABJ_404_Solution_PluginSchemaMetadataProbe();
-        $this->rollup = new ABJ_404_Solution_RollupFreshnessProbe();
-        $this->host = new ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes();
-        $this->platform = new ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint();
-        $this->cache = new ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint();
-        $this->debugLog = new ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures();
+        $this->server = new ABJ404_Solution_MysqlServerStateProbe();
+        $this->schema = new ABJ404_Solution_PluginSchemaMetadataProbe();
+        $this->rollup = new ABJ404_Solution_RollupFreshnessProbe();
+        $this->host = new ABJ404_Solution_FeedbackEnvironmentExtras_HostProbes();
+        $this->platform = new ABJ404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint();
+        $this->cache = new ABJ404_Solution_FeedbackEnvironmentExtras_CacheFingerprint();
+        $this->debugLog = new ABJ404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures();
     }
 
     /**
@@ -120,7 +125,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
         $platform = $this->platform;
         $cache = $this->cache;
         $debugLog = $this->debugLog;
-        $siteSummary = new ABJ_404_Solution_FeedbackSiteSummary();
+        $siteSummary = new ABJ404_Solution_FeedbackSiteSummary();
 
         // MySQL global variables: the binding constraints for slow
         // JOIN / GROUP BY on Bruno-class sites. SHOW GLOBAL VARIABLES
@@ -167,7 +172,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
         // loads" reports.
         $this->recordProbe($extras, 'view_build_state', function () use ($rollup) { return $rollup->collectRollupFreshness(); }, array());
         $this->recordProbe($extras, 'maintenance_state', static function (): array {
-            return (new ABJ_404_Solution_MaintenanceStatusProbe())->collect();
+            return (new ABJ404_Solution_MaintenanceStatusProbe())->collect();
         }, null);
 
         // SHOW PROCESSLIST row count. Indicator of shared-host MySQL
@@ -262,7 +267,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
         // cached bytecode from the prior version.
         $this->recordProbe($extras, 'opcache_settings', function () use ($host) { return $host->probeOpcacheSettings(); }, array());
 
-        // open_basedir restriction string (or null when not set).
+        // Masked open_basedir restriction list (or null when not set).
         // Hardened shared hosts use this to box file access;
         // explains "permission denied" failures on paths the
         // plugin can otherwise write.
@@ -291,7 +296,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
 
         $this->recordProbe($extras, 'site_summary', function () use ($siteSummary) {
             return $siteSummary->collect();
-        }, ABJ_404_Solution_FeedbackSiteSummary::unavailable('probe_unavailable'));
+        }, ABJ404_Solution_FeedbackSiteSummary::unavailable('probe_unavailable'));
 
         if (function_exists('apply_filters')) {
             $filtered = apply_filters('abj404_environment_extras', $extras);
@@ -338,7 +343,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
             $extras[$key] = $default;
             $reason = $this->classifyProbeError($e);
             $extras[$key . '_error'] = $reason;
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackEnvironmentExtras probe "' . $key . '" failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackEnvironmentExtras probe "' . $key . '" failed: ' . $e->getMessage());
             return array('value' => $default, 'error' => $reason);
         }
         $extras[$key] = $value;
@@ -396,4 +401,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras {
         $shortClass = (new \ReflectionClass($e))->getShortName();
         return 'exception:' . $shortClass;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEnvironmentExtras::class);
 }

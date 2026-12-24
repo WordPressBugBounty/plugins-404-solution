@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Collects the support-request view of a debug log while the reader streams it.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * keeps the most recent reportable ERROR and WARN entries as line lists,
  * and the last few display lines as context.
  */
-final class ABJ_404_Solution_DebugLogSupportExcerpt {
+final class ABJ404_Solution_DebugLogSupportExcerpt {
 
     /** @var array<int, array<int, string>> */
     private $errorEntries = array();
@@ -42,8 +47,13 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
      *
      * @param int $physicalLine 1-based number of the physical line this chunk is part of.
      */
-    public function feed(string $line, int $physicalLine, bool $reportable, bool $continuesEntry): void {
+    public function feed(string $line, int $physicalLine, bool $reportable, ?bool $continuesEntry = null): void {
         $this->rememberRecentLine($line);
+        if ($continuesEntry === null) {
+            // Upgrade-only: 4.4.2's reader, still in memory during an update, passes "first chunk of a line" third
+            // and nothing fourth, so it cannot say which lines are errors. It gets the recent lines only.
+            return;
+        }
 
         if ($reportable
             && $this->lastReportablePhysicalLine !== $physicalLine
@@ -53,7 +63,7 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
             }
             $this->currentEntryTruncated = false;
             $this->currentEntry = array(
-                ABJ_404_Solution_LegacyLogLine::boundedLine($line, $this->currentEntryTruncated)
+                ABJ404_Solution_LegacyLogLine::boundedLine($line, $this->currentEntryTruncated)
             );
             $this->currentEntryBytes = strlen($this->currentEntry[0]);
             $this->collectingEntry = true;
@@ -97,10 +107,10 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
 
     private function rememberRecentLine(string $line): void {
         $truncated = false;
-        $bounded = ABJ_404_Solution_LegacyLogLine::boundedLine($line, $truncated);
+        $bounded = ABJ404_Solution_LegacyLogLine::boundedLine($line, $truncated);
         $this->recentLines[] = $bounded;
         $this->recentBytes += strlen($bounded);
-        while ($this->recentBytes > ABJ_404_Solution_LegacyLogLine::REPORT_EVIDENCE_MAX_BYTES
+        while ($this->recentBytes > ABJ404_Solution_LegacyLogLine::REPORT_EVIDENCE_MAX_BYTES
             || count($this->recentLines) > 20
         ) {
             $removed = array_shift($this->recentLines);
@@ -139,11 +149,11 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
         if ($truncated) {
             return;
         }
-        if ($entryBytes >= ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES) {
+        if ($entryBytes >= ABJ404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES) {
             self::markLinesTruncated($entry, $entryBytes, $truncated);
             return;
         }
-        $available = ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - $entryBytes;
+        $available = ABJ404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - $entryBytes;
         if (strlen($line) <= $available) {
             $entry[] = $line;
             $entryBytes += strlen($line);
@@ -157,7 +167,7 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
         if ($truncated) {
             return;
         }
-        $targetBytes = max(0, ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - strlen(ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER));
+        $targetBytes = max(0, ABJ404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES - strlen(ABJ404_Solution_LegacyLogLine::TRUNCATION_MARKER));
         $excessBytes = max(0, $entryBytes - $targetBytes);
         while ($excessBytes > 0 && $entry !== array()) {
             $lastKey = array_key_last($entry);
@@ -175,12 +185,16 @@ final class ABJ_404_Solution_DebugLogSupportExcerpt {
             $excessBytes = 0;
         }
         if ($entry === array()) {
-            $entry[] = ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER;
+            $entry[] = ABJ404_Solution_LegacyLogLine::TRUNCATION_MARKER;
         } else {
             $lastKey = array_key_last($entry);
-            $entry[$lastKey] .= ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER;
+            $entry[$lastKey] .= ABJ404_Solution_LegacyLogLine::TRUNCATION_MARKER;
         }
-        $entryBytes += strlen(ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER);
+        $entryBytes += strlen(ABJ404_Solution_LegacyLogLine::TRUNCATION_MARKER);
         $truncated = true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DebugLogSupportExcerpt::class);
 }

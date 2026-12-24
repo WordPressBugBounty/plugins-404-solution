@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Matching engine that finds posts by keyword overlap between URL slug and post titles.
  *
@@ -12,9 +17,9 @@ if (!defined('ABSPATH')) {
  * via DataAccess::getPublishedPagesAndPostsIDs() with a LIKE-based WHERE clause,
  * then scores candidates by keyword overlap ratio.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingEngine {
+class ABJ404_Solution_TitleMatchingEngine implements ABJ404_Solution_MatchingEngine {
 
     /** Minimum number of keywords required to run (single keyword too ambiguous). */
     const MIN_KEYWORDS = 2;
@@ -47,24 +52,24 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
         'our', 'own', 'who', 'you',
     ];
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepo
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_ContentRepositoryInterface $contentRepo,
-        ABJ_404_Solution_Functions $f,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_ContentRepositoryInterface $contentRepo,
+        ABJ404_Solution_Functions $f,
+        ABJ404_Solution_Logging $logger
     ) {
         $this->contentRepo = $contentRepo;
         $this->f = $f;
@@ -76,8 +81,8 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
         return __('title keywords', '404-solution');
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function shouldRun(ABJ_404_Solution_MatchRequest $request): bool {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function shouldRun(ABJ404_Solution_MatchRequest $request): bool {
         $slug = $request->getUrlSlugOnly();
 
         if ($slug === '') {
@@ -94,8 +99,8 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
         return count($keywords) >= self::MIN_KEYWORDS;
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function match(ABJ404_Solution_MatchRequest $request): ?ABJ404_Solution_MatchResult {
         $keywords = $this->extractKeywords($request->getUrlSlugOnly());
 
         if (count($keywords) < self::MIN_KEYWORDS) {
@@ -144,7 +149,7 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
             // the best candidate lost only on the threshold, and that score is
             // what tells the admin why the URL was captured instead of
             // redirected. Record it before the reject branch discards it.
-            ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
+            ABJ404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
                 'requestedURL' => $request->getRequestedURL(), 'score' => (float)$bestScore,
                 'engineName' => $this->getName()));
             return null;
@@ -155,7 +160,7 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
         $link = isset($bestRow->url) && is_string($bestRow->url) ? $bestRow->url : '';
         $type = (string)ABJ404_TYPE_POST;
 
-        return new ABJ_404_Solution_MatchResult($id, $type, $link, $title, $bestScore, $this->getName());
+        return new ABJ404_Solution_MatchResult($id, $type, $link, $title, $bestScore, $this->getName());
     }
 
     /**
@@ -227,7 +232,7 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
             $needles[] = $this->f->sanitizeInvalidUTF8($this->f->strtolower($kw));
         }
 
-        return ABJ_404_Solution_SqlFragmentTemplate::anyLike('lower(wp_posts.post_title)', $needles);
+        return ABJ404_Solution_SqlFragmentTemplate::anyLike('lower(wp_posts.post_title)', $needles);
     }
 
     /**
@@ -300,4 +305,8 @@ class ABJ_404_Solution_TitleMatchingEngine implements ABJ_404_Solution_MatchingE
 
         return 0.0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TitleMatchingEngine::class);
 }

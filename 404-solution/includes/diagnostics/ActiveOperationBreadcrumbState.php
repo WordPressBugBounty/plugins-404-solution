@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Pure record-domain operations for the active-operation breadcrumb journal.
  *
  * File access, locking, caching, and recovery remain owned by
- * ABJ_404_Solution_ActiveOperationBreadcrumbs. This class only validates the
+ * ABJ404_Solution_ActiveOperationBreadcrumbs. This class only validates the
  * bounded record representation and folds already-read lines.
  *
  * @phpstan-type EncodedRecord array{record: array<string, mixed>, line: string}
  */
-final class ABJ_404_Solution_ActiveOperationBreadcrumbState {
+final class ABJ404_Solution_ActiveOperationBreadcrumbState {
 
     public const MAX_RECORDS = 32;
     public const MAX_RECORD_BYTES = 2048;
@@ -60,7 +65,7 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbState {
                 || !is_string($requestId)
                 || preg_match('/^[A-Za-z0-9]{8,64}$/', $requestId) !== 1
                 || !is_string($boundary)
-                || !ABJ_404_Solution_ActiveOperationBoundaryManifest::hasBoundary($boundary)
+                || !ABJ404_Solution_ActiveOperationBoundaryManifest::hasBoundary($boundary)
                 || !in_array($state, array('active', 'complete'), true)) {
             return '';
         }
@@ -103,4 +108,8 @@ final class ABJ_404_Solution_ActiveOperationBreadcrumbState {
             ARRAY_FILTER_USE_BOTH
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ActiveOperationBreadcrumbState::class);
 }

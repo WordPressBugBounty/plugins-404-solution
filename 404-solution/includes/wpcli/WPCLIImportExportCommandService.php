@@ -4,31 +4,36 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through public WP-CLI command entry points in tests/WPCLICommandsTest.php
 
 /**
  * Application service for WP-CLI import and export file workflows.
  */
-class ABJ_404_Solution_WPCLIImportExportCommandService {
+class ABJ404_Solution_WPCLIImportExportCommandService {
 
-    /** @var ABJ_404_Solution_DataAccess|null Injected aggregate root; null => resolve via the service locator. */
+    /** @var ABJ404_Solution_DataAccess|null Injected aggregate root; null => resolve via the service locator. */
     private $dataAccess;
 
-    /** @var ABJ_404_Solution_Logging|null Injected logger; null => resolve via the service locator. */
+    /** @var ABJ404_Solution_Logging|null Injected logger; null => resolve via the service locator. */
     private $logging;
 
     /**
-     * @param ABJ_404_Solution_DataAccess|null $dataAccess Data-access aggregate root. When provided, the
+     * @param ABJ404_Solution_DataAccess|null $dataAccess Data-access aggregate root. When provided, the
      *     import/export collaborators (redirects + content repositories, view read service) are taken
      *     from it instead of the global service locator. Defaults to
-     *     ABJ_404_Solution_ServiceLocator::get('data_access') so production wiring is unchanged. This injection seam exists so
+     *     ABJ404_Solution_ServiceLocator::get('data_access') so production wiring is unchanged. This injection seam exists so
      *     callers (WP-CLI, tests) can run the import/export workflow against an explicit DataAccess
      *     without mutating global container state.
-     * @param ABJ_404_Solution_Logging|null $logging Logger. Defaults to ABJ_404_Solution_ServiceLocator::get('logging').
+     * @param ABJ404_Solution_Logging|null $logging Logger. Defaults to ABJ404_Solution_ServiceLocator::get('logging').
      */
     public function __construct($dataAccess = null, $logging = null) {
-        $this->dataAccess = $dataAccess instanceof ABJ_404_Solution_DataAccess ? $dataAccess : null;
-        $this->logging = $logging instanceof ABJ_404_Solution_Logging ? $logging : null;
+        $this->dataAccess = $dataAccess instanceof ABJ404_Solution_DataAccess ? $dataAccess : null;
+        $this->logging = $logging instanceof ABJ404_Solution_Logging ? $logging : null;
     }
 
     /**
@@ -37,55 +42,55 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
      * individual collaborator rather than the whole DataAccess aggregate is deliberate: building
      * the full aggregate would also construct unrelated sub-services (retention/cleanup) that this
      * workflow never uses, changing construction-time behavior.
-     * @return ABJ_404_Solution_RedirectsRepository
+     * @return ABJ404_Solution_RedirectsRepository
      */
     private function redirectsRepository() {
-        if ($this->dataAccess instanceof ABJ_404_Solution_DataAccess) {
+        if ($this->dataAccess instanceof ABJ404_Solution_DataAccess) {
             return $this->dataAccess->getRedirectsRepo();
         }
-        /** @var ABJ_404_Solution_RedirectsRepository $repo */
-        $repo = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        /** @var ABJ404_Solution_RedirectsRepository $repo */
+        $repo = ABJ404_Solution_ServiceLocator::get('redirects_repository');
         return $repo;
     }
 
     /**
      * Resolve the content repository: from the injected DataAccess when present, else the
      * service-locator singleton.
-     * @return ABJ_404_Solution_ContentRepository
+     * @return ABJ404_Solution_ContentRepository
      */
     private function contentRepository() {
-        if ($this->dataAccess instanceof ABJ_404_Solution_DataAccess) {
+        if ($this->dataAccess instanceof ABJ404_Solution_DataAccess) {
             return $this->dataAccess->getContentRepo();
         }
-        /** @var ABJ_404_Solution_ContentRepository $repo */
-        $repo = ABJ_404_Solution_ServiceLocator::get('content_repository');
+        /** @var ABJ404_Solution_ContentRepository $repo */
+        $repo = ABJ404_Solution_ServiceLocator::get('content_repository');
         return $repo;
     }
 
     /**
      * Resolve the view read service: from the injected DataAccess when present, else the
      * service-locator singleton.
-     * @return ABJ_404_Solution_ViewReadService
+     * @return ABJ404_Solution_ViewReadService
      */
     private function viewReadService() {
-        if ($this->dataAccess instanceof ABJ_404_Solution_DataAccess) {
+        if ($this->dataAccess instanceof ABJ404_Solution_DataAccess) {
             return $this->dataAccess->getViewReadService();
         }
-        /** @var ABJ_404_Solution_ViewReadService $svc */
-        $svc = ABJ_404_Solution_ServiceLocator::get('view_read_service');
+        /** @var ABJ404_Solution_ViewReadService $svc */
+        $svc = ABJ404_Solution_ServiceLocator::get('view_read_service');
         return $svc;
     }
 
     /**
      * Resolve the logger: the injected instance when present, else the service-locator singleton.
-     * @return ABJ_404_Solution_Logging
+     * @return ABJ404_Solution_Logging
      */
     private function loggingService() {
-        if ($this->logging instanceof ABJ_404_Solution_Logging) {
+        if ($this->logging instanceof ABJ404_Solution_Logging) {
             return $this->logging;
         }
-        /** @var ABJ_404_Solution_Logging $logging */
-        $logging = ABJ_404_Solution_ServiceLocator::get('logging');
+        /** @var ABJ404_Solution_Logging $logging */
+        $logging = ABJ404_Solution_ServiceLocator::get('logging');
         return $logging;
     }
 
@@ -102,12 +107,14 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->error("File not found: {$filePath}");
         }
 
-        $fileHandle = fopen($filePath, 'r');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($filePath, 'r');
+        $fileHandle = $opened['result'];
         if ($fileHandle === false) {
-            return $this->error("Could not open file: {$filePath}");
+            return $this->error("Could not open file: {$filePath}" .
+                ($opened['warning'] !== null ? ' ' . $opened['warning'] : ''));
         }
 
-        $svc = new ABJ_404_Solution_ImportService(
+        $svc = new ABJ404_Solution_ImportService(
             $this->redirectsRepository(),
             $this->contentRepository(),
             $this->loggingService()
@@ -119,7 +126,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
         // See includes/import/ImportService.php::doImportFile() for the
         // reference fix of this same resource-lifecycle shape.
         try {
-            $parser = new ABJ_404_Solution_ImportCsvParser();
+            $parser = new ABJ404_Solution_ImportCsvParser();
             $delimiter = $parser->detectCsvDelimiterFromFile($fileHandle);
             rewind($fileHandle);
 
@@ -129,7 +136,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
                     'processedRows' => 0,
                     'validRows' => 0,
                     'invalidRows' => 0,
-                    'issueSummary' => new ABJ_404_Solution_ImportIssueSummary(),
+                    'issueSummary' => new ABJ404_Solution_ImportIssueSummary(),
                     'error' => null,
                 );
 
@@ -190,13 +197,19 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
      * @return array<string, mixed>
      */
     public function exportRedirects(string $format, string $output): array {
-        $svc = new ABJ_404_Solution_ExportService(
+        $svc = new ABJ404_Solution_ExportService(
             $this->viewReadService(),
             $this->loggingService(),
             $this->redirectsRepository()
         );
 
+        // abj404-update-window-unreachable: a WP-CLI process runs one command on the files present at its boot and never swaps the plugin directory under it
         $rules = $svc->serverFormatContent($format);
+        if ($rules instanceof WP_Error) {
+            $message = 'Export failed (' . $rules->get_error_code() . '): ' . $rules->get_error_message();
+            $this->loggingService()->warn($message);
+            return $this->error($message);
+        }
         if ($rules !== null) {
             // A redirect the format cannot write is not in the file; the export still succeeds, with a warning.
             $warnings = $this->leftOutWarnings($format, $rules['left_out']);
@@ -209,7 +222,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
             return $this->exportContent($rules['body'], $warnings);
         }
 
-        $workspace = ABJ_404_Solution_RedirectExportWorkspace::create();
+        $workspace = ABJ404_Solution_RedirectExportWorkspace::create();
         if ($workspace instanceof WP_Error) {
             $message = 'Export failed (' . $workspace->get_error_code() . '): ' . $workspace->get_error_message();
             $this->loggingService()->warn($message);
@@ -266,7 +279,7 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
      */
     private function leftOutWarnings(string $format, int $leftOut): array {
         return $leftOut > 0
-            ? array(ABJ_404_Solution_ServerRedirectRuleFormats::leftOutMessage($format, $leftOut))
+            ? array(ABJ404_Solution_ServerRedirectRuleFormats::leftOutMessage($format, $leftOut))
             : array();
     }
 
@@ -306,4 +319,8 @@ class ABJ_404_Solution_WPCLIImportExportCommandService {
     private function success(string $message, array $warnings = array()): array {
         return array('type' => 'success', 'message' => $message, 'warnings' => $warnings);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPCLIImportExportCommandService::class);
 }

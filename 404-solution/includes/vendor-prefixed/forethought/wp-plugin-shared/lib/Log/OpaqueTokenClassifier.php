@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 /**
  * Decides whether a long run of token characters is generated key material or

@@ -1,34 +1,39 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX adapter for redirect destination autocomplete.
  */
-class ABJ_404_Solution_Ajax_RedirectDestinationAutocomplete {
+class ABJ404_Solution_Ajax_RedirectDestinationAutocomplete {
 
     /** @return void */
     public static function echoRedirectToPages() {
-        /** @var ABJ_404_Solution_PluginLogic $abj404logic */
-        $abj404logic = ABJ_404_Solution_Ajax_ServiceResolver::required('plugin_logic');
-        /** @var ABJ_404_Solution_ContentRepository $contentRepository */
-        $contentRepository = ABJ_404_Solution_Ajax_ServiceResolver::required('content_repository');
-        /** @var ABJ_404_Solution_Functions $f */
-        $f = ABJ_404_Solution_Ajax_ServiceResolver::required('functions');
-        $feedback = new ABJ_404_Solution_Ajax_SearchFeedback();
+        /** @var ABJ404_Solution_PluginLogic $abj404logic */
+        $abj404logic = ABJ404_Solution_Ajax_ServiceResolver::required('plugin_logic');
+        /** @var ABJ404_Solution_ContentRepository $contentRepository */
+        $contentRepository = ABJ404_Solution_Ajax_ServiceResolver::required('content_repository');
+        /** @var ABJ404_Solution_Functions $f */
+        $f = ABJ404_Solution_Ajax_ServiceResolver::required('functions');
+        $feedback = new ABJ404_Solution_Ajax_SearchFeedback();
 
-        $authResult = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
+        $authResult = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->authorizeAdminWithNonce('abj404_ajax');
         if (!$authResult['ok']) {
-            self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
+            self::sendJson(ABJ404_Solution_Ajax_SearchFeedback::autocompleteErrorItem($authResult['message']), 200);
             return;
         }
 
-        if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('redirect_pages', 100, 60)) {
-            self::sendJson(ABJ_404_Solution_Ajax_SearchFeedback::autocompleteErrorItem(__('Rate limit exceeded. Please try again later.', '404-solution')), 200);
+        if (ABJ404_Solution_Ajax_Php::consumeRateLimit('redirect_pages', 100, 60)) {
+            self::sendJson(ABJ404_Solution_Ajax_SearchFeedback::autocompleteErrorItem(__('Rate limit exceeded. Please try again later.', '404-solution')), 200);
             return;
         }
 
@@ -196,6 +201,10 @@ class ABJ_404_Solution_Ajax_RedirectDestinationAutocomplete {
      * @return void
      */
     private static function sendJson($payload, $status = 200) {
-        ABJ_404_Solution_Ajax_Php::sendJson($payload, $status);
+        ABJ404_Solution_Ajax_Php::sendJson($payload, $status);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_RedirectDestinationAutocomplete::class);
 }

@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Identity and dispatch order for the adaptive AJAX canary ladder.
  *
  * The static-asset probe is a receipt-only browser step. Every other value
  * appears in DISPATCHED in the exact order accepted by the server endpoint.
  */
-final class ABJ_404_Solution_CanaryLadderStep {
+final class ABJ404_Solution_CanaryLadderStep {
 
     /** Browser-only probe that is legal on receipts but never dispatched. */
     const STATIC_ASSET = 'static_asset';
@@ -44,4 +49,8 @@ final class ABJ_404_Solution_CanaryLadderStep {
         $candidate = is_scalar($raw) ? (string)$raw : '';
         return in_array($candidate, self::DISPATCHED, true) ? $candidate : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanaryLadderStep::class);
 }

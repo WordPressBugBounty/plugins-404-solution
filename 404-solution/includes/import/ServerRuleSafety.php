@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a stored redirect can be written into a server rule file without
  * changing what that file means, and normalizes the destination so it is inert.
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * substitute environment or request data into the Location header. This class is the one place that
  * rule is kept, so adding a format means adding its source check here and nowhere else.
  *
- * What it guarantees for a rule it admits (ABJ_404_Solution_ServerRedirectRuleFormats renders only
+ * What it guarantees for a rule it admits (ABJ404_Solution_ServerRedirectRuleFormats renders only
  * admitted rules):
  *   - the source and destination are valid UTF-8 and the destination has no control character;
  *   - the destination is an absolute http or https URL with a plain authority, or a site-relative
@@ -28,48 +33,59 @@ if (!defined('ABSPATH')) {
  *     format whose server expands it (htaccess, nginx); anywhere else it is encoded, so a
  *     destination cannot name a server variable;
  *   - the source cannot end its token or its line in the format that carries it (see the per-format
- *     checks below).
+ *     checks below);
+ *   - a regex rule is admitted only in a format that runs its source as a regex (htaccess, nginx), never
+ *     written as a plain path in one that cannot.
  *
  * A rule that fails is not rendered. A 410 or 451 rule never sends the visitor anywhere, so it
  * loses an unusable destination instead of being dropped.
  *
- * Does NOT render any format (ABJ_404_Solution_ServerRedirectRuleFormats does) and does NOT read
+ * Does NOT render any format (ABJ404_Solution_ServerRedirectRuleFormats does) and does NOT read
  * redirects. Syntax that belongs to one format, such as Apache's "\%" and NE flag or nginx's double
  * quotes around a regex that holds braces, is added by that format's renderer; the checks here admit
  * a value only when the renderer can write it that way.
  */
-final class ABJ_404_Solution_ServerRuleSafety {
+final class ABJ404_Solution_ServerRuleSafety {
 
     /**
-     * The per-format source check, one entry per server format. A format missing from this map is
+     * What each server format needs to admit a rule, one entry per format. A format missing from this map is
      * refused rather than written unchecked.
      *
-     * @return array<string, string> format key => name of the private check
+     * `check` names the private source check. `regex` says whether the format can run a regex rule's source as the
+     * pattern it is: Apache and nginx can. Netlify's splat and placeholder syntax, Vercel's path-to-regexp and the
+     * Cloudflare worker's exact-match map cannot reproduce the plugin's regex matching (a case-sensitive PCRE over
+     * the request's subjects, with query modes and an origin guard on the captured destination), so a regex rule
+     * written there as a path would never match or would match other URLs. Such a rule is refused for that format.
+     *
+     * @return array<string, array{check: string, regex: bool}> format key => its source check and regex support
      */
-    private static function sourceChecks(): array {
+    private static function formats(): array {
         return array(
-            'htaccess'   => 'htaccessSourceFits',
-            'nginx'      => 'nginxSourceFits',
-            'netlify'    => 'netlifySourceFits',
-            'cloudflare' => 'jsonSourceFits',
-            'vercel'     => 'jsonSourceFits',
+            'htaccess'   => array('check' => 'htaccessSourceFits', 'regex' => true),
+            'nginx'      => array('check' => 'nginxSourceFits',    'regex' => true),
+            'netlify'    => array('check' => 'netlifySourceFits',  'regex' => false),
+            'cloudflare' => array('check' => 'jsonSourceFits',     'regex' => false),
+            'vercel'     => array('check' => 'jsonSourceFits',     'regex' => false),
         );
     }
 
     /**
      * The rule with values that are safe to write in $format, or null when it cannot be written
-     * safely there.
+     * safely there (or, for a regex rule, when the format cannot match it).
      *
      * @param string $format One of the server format keys.
      * @param array{source: string, dest: string, code: int, is_regex: bool} $rule
      * @return array{source: string, dest: string, code: int, is_regex: bool}|null
      */
     public static function admit(string $format, array $rule): ?array {
-        $checks = self::sourceChecks();
-        if (!array_key_exists($format, $checks)) {
+        $formats = self::formats();
+        if (!array_key_exists($format, $formats)) {
             return null;
         }
-        $check = $checks[$format];
+        if ($rule['is_regex'] && !$formats[$format]['regex']) {
+            return null;
+        }
+        $check = $formats[$format]['check'];
         $source = $rule['source'];
         if ($source === '' || preg_match('//u', $source) !== 1 || !self::$check($source, $rule['is_regex'])) {
             return null;
@@ -77,7 +93,7 @@ final class ABJ_404_Solution_ServerRuleSafety {
 
         $dest = self::destination($format, $rule['dest'], $rule['is_regex']);
         if ($dest === null) {
-            if (!ABJ_404_Solution_RedirectCodePolicy::isTerminal($rule['code'])) {
+            if (!ABJ404_Solution_RedirectCodePolicy::isTerminal($rule['code'])) {
                 return null;
             }
             $dest = '';
@@ -203,4 +219,8 @@ final class ABJ_404_Solution_ServerRuleSafety {
     private static function hasSpaceOrControl(string $value): bool {
         return preg_match('/[\x00-\x20\x7F]/', $value) === 1;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ServerRuleSafety::class);
 }

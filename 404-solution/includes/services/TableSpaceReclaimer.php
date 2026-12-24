@@ -2,14 +2,19 @@
 
 if (!defined('ABSPATH')) { exit; }
 
-/** Reclaims materially wasted allocation, at most once per table per day. */
-final class ABJ_404_Solution_TableSpaceReclaimer {
-    private ABJ_404_Solution_TableStorageRepository $storage;
-    private ABJ_404_Solution_Logging $logger;
-    private ABJ_404_Solution_Clock $clock;
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    public function __construct(ABJ_404_Solution_TableStorageRepository $storage,
-        ABJ_404_Solution_Logging $logger, ABJ_404_Solution_Clock $clock) {
+/** Reclaims materially wasted allocation, at most once per table per day. */
+final class ABJ404_Solution_TableSpaceReclaimer {
+    private ABJ404_Solution_TableStorageRepository $storage;
+    private ABJ404_Solution_Logging $logger;
+    private ABJ404_Solution_Clock $clock;
+
+    public function __construct(ABJ404_Solution_TableStorageRepository $storage,
+        ABJ404_Solution_Logging $logger, ABJ404_Solution_Clock $clock) {
         $this->storage = $storage;
         $this->logger = $logger;
         $this->clock = $clock;
@@ -96,4 +101,8 @@ final class ABJ_404_Solution_TableSpaceReclaimer {
                 . get_class($failure) . ' code=' . $failure->getCode() . ' message=' . $failure->getMessage());
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableSpaceReclaimer::class);
 }

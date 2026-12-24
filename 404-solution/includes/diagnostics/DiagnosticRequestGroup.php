@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Everything one request left behind in a diagnostic journal, and what those
  * records say about how it ended.
@@ -16,10 +21,10 @@ if (!defined('ABSPATH')) {
  * failure, and which attempt was it retrying).
  *
  * It holds no ordering and no budget policy; that is
- * ABJ_404_Solution_DiagnosticEvidencePriority's. It reads no files; that is
- * ABJ_404_Solution_DiagnosticJournalExcerpt's.
+ * ABJ404_Solution_DiagnosticEvidencePriority's. It reads no files; that is
+ * ABJ404_Solution_DiagnosticJournalExcerpt's.
  */
-final class ABJ_404_Solution_DiagnosticRequestGroup {
+final class ABJ404_Solution_DiagnosticRequestGroup {
 
     /** @var string */
     private $requestId;
@@ -179,10 +184,10 @@ final class ABJ_404_Solution_DiagnosticRequestGroup {
      */
     public function applyRecord(array $record): void {
         $event = isset($record['event']) && is_scalar($record['event']) ? (string)$record['event'] : '';
-        if (in_array($event, ABJ_404_Solution_DiagnosticEvidencePriority::TERMINAL_EVENTS, true)) {
+        if (in_array($event, ABJ404_Solution_DiagnosticEvidencePriority::TERMINAL_EVENTS, true)) {
             $this->terminal = true;
         }
-        if (in_array($event, ABJ_404_Solution_DiagnosticEvidencePriority::FAILURE_EVENTS, true)) {
+        if (in_array($event, ABJ404_Solution_DiagnosticEvidencePriority::FAILURE_EVENTS, true)) {
             $this->markFailed();
         }
         // Any status other than 'complete' -- 'error', a truncated status
@@ -242,4 +247,8 @@ final class ABJ_404_Solution_DiagnosticRequestGroup {
     public function markFailed(): void {
         $this->failure = true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticRequestGroup::class);
 }

@@ -4,28 +4,33 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by ViewTableRenderingTest
 
 /**
  * Renders the header cells for the Captured 404 URLs admin table.
  */
-class ABJ_404_Solution_CapturedTableHeaderRenderer {
+class ABJ404_Solution_CapturedTableHeaderRenderer {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewReadService;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_View_Shared $shared
-     * @param ABJ_404_Solution_ViewReadServiceInterface $viewReadService
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_View_Shared $shared
+     * @param ABJ404_Solution_ViewReadServiceInterface $viewReadService
      */
-    public function __construct($functions, ABJ_404_Solution_View_Shared $shared, $viewReadService) {
+    public function __construct($functions, ABJ404_Solution_View_Shared $shared, $viewReadService) {
         $this->f = $functions;
         $this->shared = $shared;
         $this->viewReadService = $viewReadService;
@@ -135,8 +140,8 @@ class ABJ_404_Solution_CapturedTableHeaderRenderer {
     }
 
     private function tagPendingSortTooltip(string $tooltipHtml, string $orderby): string {
-        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-        if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
+        $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+        if ($reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
             return $tooltipHtml;
         }
         return str_replace(
@@ -147,7 +152,7 @@ class ABJ_404_Solution_CapturedTableHeaderRenderer {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -162,4 +167,8 @@ class ABJ_404_Solution_CapturedTableHeaderRenderer {
         $value = $sortState[$key] ?? '';
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CapturedTableHeaderRenderer::class);
 }

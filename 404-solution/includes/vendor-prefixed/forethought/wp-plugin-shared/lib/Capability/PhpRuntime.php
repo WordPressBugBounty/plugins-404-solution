@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability;
 
 /**
  * Capability-safe boundary for PHP functions a hosting provider can remove.
@@ -137,12 +137,14 @@ final class PhpRuntime
     public static function setIni(array $setting)
     {
         return self::isFunctionAvailable('ini_set')
+            // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- no WordPress API sets an arbitrary ini directive for one request, and the host's disable_functions list is honored before the call
             ? @\ini_set($setting['directive'], $setting['value']) : false;
     }
 
     /** Write the final PHP-log fallback, or return false when no sink exists. */
     public static function writeErrorLog(string $message): bool
     {
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- the last-resort sink when the plugin log itself cannot be written, so PHP's error log is the only place left to report that
         return self::isFunctionAvailable('error_log') && @\error_log($message);
     }
 
@@ -190,6 +192,7 @@ final class PhpRuntime
         if (!self::isFunctionAvailable('curl_init') || !self::isFunctionAvailable('curl_exec')) {
             return false;
         }
+        // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_exec,WordPress.WP.AlternativeFunctions.curl_curl_init,WordPress.WP.AlternativeFunctions.curl_curl_setopt -- reads a local file:// path through cURL when file_get_contents is refused, and wp_remote_get supports only http and https URLs
         $handle = \curl_init();
         if ($handle === false) {
             return false;
@@ -203,6 +206,7 @@ final class PhpRuntime
         }
         // The native handle stays local, so PHP releases either representation on return or exception.
         return \curl_exec($handle);
+        // phpcs:enable WordPress.WP.AlternativeFunctions.curl_curl_exec,WordPress.WP.AlternativeFunctions.curl_curl_init,WordPress.WP.AlternativeFunctions.curl_curl_setopt
     }
 
     /** Wait for the requested seconds when the host provides sleep(). */

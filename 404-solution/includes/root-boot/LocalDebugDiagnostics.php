@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
 if (!function_exists('abj404_get_simulated_db_latency_ms')) {
 	/** @return bool */
 	function abj404_is_local_debug_host() {
-		if (ABJ_404_Solution_SharedRuntime::get() === null) {
+		if (ABJ404_Solution_SharedRuntime::get() === null) {
 			return false;
 		}
 		$server = RequestInput::server();
@@ -56,7 +56,7 @@ if (!function_exists('abj404_get_simulated_db_latency_ms')) {
 			return max(0, min(5000, absint(ABJ404_SIMULATED_DB_LATENCY_MS)));
 		}
 		$value = function_exists('abj404_option_shape_read_available') && abj404_option_shape_read_available()
-			? ABJ_404_Solution_OptionShapeRead::scalar('abj404_simulated_db_latency_ms', 0) : 0;
+			? ABJ404_Solution_OptionShapeRead::scalar('abj404_simulated_db_latency_ms', 0) : 0;
 		return max(0, min(5000, absint(is_scalar($value) ? $value : 0)));
 	}
 }
@@ -86,7 +86,7 @@ if (!function_exists('abj404_show_diagnostic_latency_notice')) {
 		if (!is_admin() || !abj404_current_user_is_plugin_admin()) {
 			return;
 		}
-		if (ABJ_404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
+		if (ABJ404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
 			return;
 		}
 		if (!abj404_is_local_debug_host()) {

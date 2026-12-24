@@ -4,27 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Authoritative service-name contract for container registration.
  *
  * Production bootstrap and test bootstrap both implement this contract so
- * required `ABJ_404_Solution_ServiceLocator::get()` lookups stay visible as one list instead of
+ * required `ABJ404_Solution_ServiceLocator::get()` lookups stay visible as one list instead of
  * drifting between runtime factories and PHPUnit defaults.
  */
-interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
+interface ABJ404_Solution_Abj404ServiceRegistrationContract {
 
     public const CORE_SERVICE_NAMES = array(
         'mb_string_adapter',
         'regex_helper',
         'functions',
-        'pii_redactor',
         'url_encoder',
         'sanitizer',
         'query_string_helper',
         'logging',
         'clock',
         'cron_scheduler',
-        'cron_recurrence_migration',
         'rebuild_health',
     );
 
@@ -100,14 +103,12 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
         'mb_string_adapter',
         'regex_helper',
         'functions',
-        'pii_redactor',
         'url_encoder',
         'sanitizer',
         'query_string_helper',
         'logging',
         'clock',
         'cron_scheduler',
-        'cron_recurrence_migration',
         'rebuild_health',
         'db_core',
         'content_repository',
@@ -171,4 +172,8 @@ interface ABJ_404_Solution_Abj404ServiceRegistrationContract {
      * @return string[]
      */
     public static function serviceNames(): array;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Abj404ServiceRegistrationContract::class);
 }

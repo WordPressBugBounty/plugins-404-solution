@@ -4,24 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered by tests/ContentRepositoryDecompositionTest.php through ContentRepository facade entry points.
 
 /**
  * Owns reads and writes for spelling cache rows.
  */
-class ABJ_404_Solution_SpellingCacheRepository {
+class ABJ404_Solution_SpellingCacheRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions $functions
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $functions) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $functions) {
         $this->dbCore = $dbCore;
         $this->f = $functions;
     }
@@ -32,17 +37,17 @@ class ABJ_404_Solution_SpellingCacheRepository {
      *
      * @param string $requestedURLRaw
      * @param mixed $returnValue
-     * @param ABJ_404_Solution_SpellingMatchScope|null $scope The kinds of content the match looked at. Through 4.4.2 a row
+     * @param ABJ404_Solution_SpellingMatchScope|null $scope The kinds of content the match looked at. Through 4.4.2 a row
      *     had no scope, and a request that runs while the plugin updates can still hold that release's caller, which
      *     passes none. A result with no scope would answer a reader of any scope, so nothing is stored for it.
      * @return void
      */
     public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue,
-            ?ABJ_404_Solution_SpellingMatchScope $scope = null): void {
+            ?ABJ404_Solution_SpellingMatchScope $scope = null): void {
         if ($scope === null) {
             return;
         }
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/insertSpellingCacheForScope.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/insertSpellingCacheForScope.sql");
 
         $cleanURL = $this->f->sanitizeInvalidUTF8($requestedURLRaw);
         $jsonEncoded = json_encode($returnValue);
@@ -62,11 +67,11 @@ class ABJ_404_Solution_SpellingCacheRepository {
      * from spelling_cache rows.
      *
      * @param string $requestedURLRaw
-     * @param ABJ_404_Solution_SpellingMatchScope|null $scope Only the row stored for this scope is returned. A caller
+     * @param ABJ404_Solution_SpellingMatchScope|null $scope Only the row stored for this scope is returned. A caller
      *     that names none (the previous release's, in a request that runs while the plugin updates) is given a miss.
      * @return mixed
      */
-    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ?ABJ_404_Solution_SpellingMatchScope $scope = null) {
+    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ?ABJ404_Solution_SpellingMatchScope $scope = null) {
         if ($scope === null) {
             return array();
         }
@@ -100,9 +105,13 @@ class ABJ_404_Solution_SpellingCacheRepository {
     public function deleteSpellingCache(): string {
         // @cache-write-audit: opt-out - spelling cache table is itself the cache being invalidated.
         $query = "truncate table {wp_abj404_spelling_cache}";
-        return ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+        return ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
             $this->dbCore->queryAndGetResults($query),
             'The spelling cache truncate did not confirm success.'
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellingCacheRepository::class);
 }

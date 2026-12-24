@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/LogsHitsRollupServiceInterface.php';
@@ -27,41 +32,41 @@ require_once __DIR__ . '/LogsHitsLiveRollup.php';
  * the rollup-related interface methods to this service. Internal log read
  * and write paths reach the rollup via LogsRepository's facade as well.
  *
- * @phpstan-import-type State from ABJ_404_Solution_LogsHitsRebuildProgress
+ * @phpstan-import-type State from ABJ404_Solution_LogsHitsRebuildProgress
  */
-class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHitsRollupServiceInterface {
+class ABJ404_Solution_LogsHitsRollupService implements ABJ404_Solution_LogsHitsRollupServiceInterface {
 
     const UPDATE_LOGS_HITS_TABLE_HOOK = 'abj404_updateLogsHitsTableAction';
 
     /** @var int Seconds a full pass stays trusted before the next one reconciles the rollup. Canonical home is the pass policy. */
-    const HITS_TABLE_RECONCILE_SECONDS = ABJ_404_Solution_LogsHitsPassPolicy::RECONCILE_SECONDS;
+    const HITS_TABLE_RECONCILE_SECONDS = ABJ404_Solution_LogsHitsPassPolicy::RECONCILE_SECONDS;
     /** @var int Minimum interval between hits-table rebuild schedules (server-side dedupe). */
     const HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS = 30;
     /** @var int Cross-request lock timeout for logs-hits rebuild jobs. Canonical home is the rebuild lock; aliased here for backward-compatible forwarding via LogsRepository. */
-    const HITS_TABLE_REBUILD_LOCK_TTL_SECONDS = ABJ_404_Solution_LogsHitsRebuildLock::TTL_SECONDS;
+    const HITS_TABLE_REBUILD_LOCK_TTL_SECONDS = ABJ404_Solution_LogsHitsRebuildLock::TTL_SECONDS;
     /** @var int Number of logsv2 IDs to process per chunk during pre-aggregation. Canonical home is the rebuild engine; aliased here for backward-compatible forwarding via LogsRepository. */
-    const HITS_TABLE_PREAGG_CHUNK_SIZE = ABJ_404_Solution_LogsHitsTableRebuilder::HITS_TABLE_PREAGG_CHUNK_SIZE;
+    const HITS_TABLE_PREAGG_CHUNK_SIZE = ABJ404_Solution_LogsHitsTableRebuilder::HITS_TABLE_PREAGG_CHUNK_SIZE;
     /** @var int Direct-path threshold for hits-table rebuild. Canonical home is the rebuild engine; aliased here for backward-compatible forwarding via LogsRepository. */
-    const HITS_TABLE_DIRECT_PATH_THRESHOLD = ABJ_404_Solution_LogsHitsTableRebuilder::HITS_TABLE_DIRECT_PATH_THRESHOLD;
+    const HITS_TABLE_DIRECT_PATH_THRESHOLD = ABJ404_Solution_LogsHitsTableRebuilder::HITS_TABLE_DIRECT_PATH_THRESHOLD;
 
     /** @var string Runtime flag: last time we scheduled a rebuild. */
     const HITS_TABLE_LAST_SCHEDULED_FLAG = 'abj404_logs_hits_last_scheduled_at';
     /** @var string Runtime flag: last successful hits-table rebuild completion. */
     const HITS_TABLE_LAST_REFRESHED_FLAG = 'abj404_logs_hits_last_refreshed_at';
     /** @var string Durable flag: first stale detection timestamp. Canonical home is the stall watchdog. */
-    const HITS_TABLE_FIRST_STALE_DETECTED_FLAG = ABJ_404_Solution_LogsHitsRollupStallWatchdog::FIRST_STALL_FLAG;
+    const HITS_TABLE_FIRST_STALE_DETECTED_FLAG = ABJ404_Solution_LogsHitsRollupStallWatchdog::FIRST_STALL_FLAG;
     /** @var string Notice-payload type for a stalled logs_hits rollup. Canonical home is the stall watchdog. */
-    const HITS_TABLE_STALE_NOTICE_TYPE = ABJ_404_Solution_LogsHitsRollupStallWatchdog::NOTICE_TYPE;
+    const HITS_TABLE_STALE_NOTICE_TYPE = ABJ404_Solution_LogsHitsRollupStallWatchdog::NOTICE_TYPE;
     /** @var int Minimum age (seconds) of stale gap before surfacing admin notice. Canonical home is the stall watchdog. */
-    const HITS_TABLE_STALE_NOTICE_THRESHOLD_SECONDS = ABJ_404_Solution_LogsHitsRollupStallWatchdog::NOTICE_THRESHOLD_SECONDS;
+    const HITS_TABLE_STALE_NOTICE_THRESHOLD_SECONDS = ABJ404_Solution_LogsHitsRollupStallWatchdog::NOTICE_THRESHOLD_SECONDS;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RebuildHealthState|null */
+    /** @var ABJ404_Solution_RebuildHealthState|null */
     private $rebuildHealth;
 
     /** @var bool Whether the hits table rebuild has been scheduled for this request */
@@ -78,61 +83,61 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
         self::$hitsTableRebuildScheduled = false;
     }
 
-    /** @var ABJ_404_Solution_DatabaseNoticeStateHolder */
+    /** @var ABJ404_Solution_DatabaseNoticeStateHolder */
     private $noticeState;
 
-    /** @var ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper */
+    /** @var ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper */
     private $joinHelper;
 
-    /** @var ABJ_404_Solution_LogsHitsRebuildLock */
+    /** @var ABJ404_Solution_LogsHitsRebuildLock */
     private $rebuildLock;
 
-    /** @var ABJ_404_Solution_LogsHitsTableRebuilder */
+    /** @var ABJ404_Solution_LogsHitsTableRebuilder */
     private $rebuilder;
 
-    /** @var ABJ_404_Solution_LogsHitsRollupStallWatchdog */
+    /** @var ABJ404_Solution_LogsHitsRollupStallWatchdog */
     private $stallWatchdog;
 
-    /** @var ABJ_404_Solution_LogsHitsRebuildProgress */
+    /** @var ABJ404_Solution_LogsHitsRebuildProgress */
     private $progress;
 
-    /** @var ABJ_404_Solution_LogsHitsTableMetadata */
+    /** @var ABJ404_Solution_LogsHitsTableMetadata */
     private $metadata;
 
-    /** @var ABJ_404_Solution_LogsHitsLiveRollup Probes and edits the published table outside a budgeted slice. */
+    /** @var ABJ404_Solution_LogsHitsLiveRollup Probes and edits the published table outside a budgeted slice. */
     private $liveRollup;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging|null $logging
-     * @param ABJ_404_Solution_RebuildHealthState|null $rebuildHealth
-     * @param ABJ_404_Solution_DatabaseNoticeStateHolder|null $noticeState
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_RebuildHealthState|null $rebuildHealth
+     * @param ABJ404_Solution_DatabaseNoticeStateHolder|null $noticeState
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $logging = null,
         $rebuildHealth = null,
         $noticeState = null
     ) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->rebuildHealth = $rebuildHealth instanceof ABJ_404_Solution_RebuildHealthState
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->rebuildHealth = $rebuildHealth instanceof ABJ404_Solution_RebuildHealthState
             ? $rebuildHealth
             : $this->resolveRebuildHealthState();
         $this->noticeState = $noticeState !== null ? $noticeState : $dbCore->noticeState();
-        $this->progress = new ABJ_404_Solution_LogsHitsRebuildProgress($this->logger);
-        $this->metadata = new ABJ_404_Solution_LogsHitsTableMetadata($dbCore, $this->logger);
-        $this->liveRollup = ABJ_404_Solution_LogsHitsLiveRollup::forDirectUse($dbCore, $this->logger);
-        $this->rebuildLock = new ABJ_404_Solution_LogsHitsRebuildLock($dbCore);
-        $this->joinHelper = new ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore);
-        $this->rebuilder = new ABJ_404_Solution_LogsHitsTableRebuilder(
+        $this->progress = new ABJ404_Solution_LogsHitsRebuildProgress($this->logger);
+        $this->metadata = new ABJ404_Solution_LogsHitsTableMetadata($dbCore, $this->logger);
+        $this->liveRollup = ABJ404_Solution_LogsHitsLiveRollup::forDirectUse($dbCore, $this->logger);
+        $this->rebuildLock = new ABJ404_Solution_LogsHitsRebuildLock($dbCore);
+        $this->joinHelper = new ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore);
+        $this->rebuilder = new ABJ404_Solution_LogsHitsTableRebuilder(
             $this->dbCore,
             $this->logger,
             $this->rebuildHealth,
             $this->joinHelper,
             array($this->rebuildLock, 'checkAndRenew')
         );
-        $this->stallWatchdog = new ABJ_404_Solution_LogsHitsRollupStallWatchdog(
+        $this->stallWatchdog = new ABJ404_Solution_LogsHitsRollupStallWatchdog(
             $this->noticeState,
             // The watchdog decides WHEN a rebuild may happen outside cron; the
             // gate/lock protocol that decides whether it CAN stays here.
@@ -146,11 +151,11 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
         );
     }
 
-    /** @return ABJ_404_Solution_RebuildHealthState|null */
-    private function resolveRebuildHealthState(): ?ABJ_404_Solution_RebuildHealthState {
-        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-            $service = ABJ_404_Solution_ServiceLocator::optional('rebuild_health');
-            if ($service instanceof ABJ_404_Solution_RebuildHealthState) {
+    /** @return ABJ404_Solution_RebuildHealthState|null */
+    private function resolveRebuildHealthState(): ?ABJ404_Solution_RebuildHealthState {
+        if (class_exists('ABJ404_Solution_ServiceLocator')) {
+            $service = ABJ404_Solution_ServiceLocator::optional('rebuild_health');
+            if ($service instanceof ABJ404_Solution_RebuildHealthState) {
                 return $service;
             }
         }
@@ -184,9 +189,9 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
     /** @inheritDoc */
     public function hitsTableNeedsRebuild() {
         if ($this->progress->hasPending()) { return true; }
-        $plan = $this->choosePass(ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment()), (int)$this->getMaxLogId());
+        $plan = $this->choosePass(ABJ404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment()), (int)$this->getMaxLogId());
         $this->logger->debugMessage(__FUNCTION__ . " plan=$plan");
-        return $plan !== ABJ_404_Solution_LogsHitsPassPolicy::NONE;
+        return $plan !== ABJ404_Solution_LogsHitsPassPolicy::NONE;
     }
 
     /**
@@ -196,7 +201,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
      * @param array{version:int,max_log_id:int,full_pass_epoch:int|null,generation:string}|null $stamp
      */
     private function choosePass(?array $stamp, int $currentMax): string {
-        return ABJ_404_Solution_LogsHitsPassPolicy::choose($stamp, $currentMax, ABJ_404_Solution_ServiceLocator::clock()->now(),
+        return ABJ404_Solution_LogsHitsPassPolicy::choose($stamp, $currentMax, ABJ404_Solution_ServiceLocator::clock()->now(),
             function (): bool { return $this->liveRollup->canFold(); });
     }
 
@@ -233,7 +238,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
         // CLI callbacks have an invocation boundary, not the SAPI's process
         // start instant. Web callbacks share their original request deadline,
         // including the time spent rendering before shutdown detached it.
-        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock(), array(
+        $budget = new ABJ404_Solution_LogsHitsRebuildBudget(ABJ404_Solution_ServiceLocator::clock(), array(
             'request_started_at' => PHP_SAPI === 'cli' ? null : RequestInput::server()->float('REQUEST_TIME_FLOAT'),
         ));
         try {
@@ -254,12 +259,12 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
                 return false;
             }
             $this->checkpointRebuild($result['state']);
-            $this->noticeState->setRuntimeFlag(self::HITS_TABLE_LAST_REFRESHED_FLAG, ABJ_404_Solution_ServiceLocator::clock()->now(), 86400);
+            $this->noticeState->setRuntimeFlag(self::HITS_TABLE_LAST_REFRESHED_FLAG, ABJ404_Solution_ServiceLocator::clock()->now(), 86400);
             $this->stallWatchdog->clearStallState();
             $this->renewRebuildLease();
             $this->progress->clear();
             return true;
-        } catch (ABJ_404_Solution_LogsHitsRebuildYield | ABJ_404_Solution_DatabaseQueryTimeoutException $e) {
+        } catch (ABJ404_Solution_LogsHitsRebuildYield | ABJ404_Solution_DatabaseQueryTimeoutException $e) {
             // Admission/recovery can exhaust the request before a SQL unit
             // starts, and a status read made before the first unit can run out
             // of time. Preserve its checkpoint and arm the same continuation.
@@ -304,7 +309,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
      * @return array{refreshed:bool,pending:bool,state:State,elapsed_time:float,error:string}|null
      *         Null when the rollup is already current and nothing was started.
      */
-    private function runRebuildSlice(ABJ_404_Solution_LogsHitsRebuildBudget $budget): ?array {
+    private function runRebuildSlice(ABJ404_Solution_LogsHitsRebuildBudget $budget): ?array {
         $state = $this->progress->read();
         if ($state !== null && $this->isTailPhase($state['phase']) && !$this->tailStillApplies($state)) {
             $this->progress->clear();
@@ -346,16 +351,16 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
      *
      * @return State|null Null when the rollup is already current.
      */
-    private function startPass(ABJ_404_Solution_LogsHitsRebuildBudget $budget): ?array {
-        $maxId = (int)$this->getMaxLogId(ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget));
-        $stamp = ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
+    private function startPass(ABJ404_Solution_LogsHitsRebuildBudget $budget): ?array {
+        $maxId = (int)$this->getMaxLogId(ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget));
+        $stamp = ABJ404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
         $plan = $this->choosePass($stamp, $maxId);
-        if ($plan === ABJ_404_Solution_LogsHitsPassPolicy::NONE) { return null; }
-        if ($plan === ABJ_404_Solution_LogsHitsPassPolicy::TAIL && $stamp !== null) {
+        if ($plan === ABJ404_Solution_LogsHitsPassPolicy::NONE) { return null; }
+        if ($plan === ABJ404_Solution_LogsHitsPassPolicy::TAIL && $stamp !== null) {
             return $this->progress->start(array('min_log_id' => $stamp['max_log_id'] + 1, 'max_log_id' => $maxId,
-                'chunk_size' => ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE, 'phase' => 'tail_fold'));
+                'chunk_size' => ABJ404_Solution_LogsHitsFoldPolicy::MAX_KEYS, 'phase' => 'tail_fold'));
         }
-        $minId = $this->getMinLogId(ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget));
+        $minId = $this->getMinLogId(ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget));
         return $this->progress->start(array('min_log_id' => $minId, 'max_log_id' => $maxId,
             'chunk_size' => $this->rebuilder->getHitsRebuildChunkSize($maxId - $minId)));
     }
@@ -371,7 +376,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
      * @param State $state
      */
     private function tailStillApplies(array $state): bool {
-        $stamp = ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
+        $stamp = ABJ404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
         return $state['status'] === 'ready' && $stamp !== null && $stamp['version'] === 2
             && $stamp['max_log_id'] === $state['min_log_id'] - 1 && $this->liveRollup->canFold();
     }
@@ -392,7 +397,7 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
 
     /** Schedule an actual continuation without replacing an overdue cron event. */
     private function armRebuildContinuation(): void {
-        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
+        $scheduler = ABJ404_Solution_ServiceLocator::cronScheduler();
         if (!$scheduler->scheduleSingleIfMissing(self::UPDATE_LOGS_HITS_TABLE_HOOK, 5)) {
             $this->logger->warn('Could not schedule logs-hits rebuild continuation: ' . $scheduler->lastFailureDetail());
         }
@@ -413,11 +418,11 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
             if ($this->rebuildLock->isHeld()) { $this->logger->debugMessage(__FUNCTION__ . " skipping scheduling because another rebuild is already running."); return; }
             $rawScheduledFlag = $this->noticeState->getRuntimeFlag(self::HITS_TABLE_LAST_SCHEDULED_FLAG);
             $lastScheduled = is_scalar($rawScheduledFlag) ? (int)$rawScheduledFlag : 0;
-            if ($lastScheduled > 0 && (ABJ_404_Solution_ServiceLocator::clock()->now() - $lastScheduled) < self::HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS) {
+            if ($lastScheduled > 0 && (ABJ404_Solution_ServiceLocator::clock()->now() - $lastScheduled) < self::HITS_TABLE_SCHEDULE_COOLDOWN_SECONDS) {
                 $this->logger->debugMessage(__FUNCTION__ . " skipping scheduling due to cooldown.");
             } else {
                 self::$hitsTableRebuildScheduled = true;
-                $this->noticeState->setRuntimeFlag(self::HITS_TABLE_LAST_SCHEDULED_FLAG, ABJ_404_Solution_ServiceLocator::clock()->now(), 86400);
+                $this->noticeState->setRuntimeFlag(self::HITS_TABLE_LAST_SCHEDULED_FLAG, ABJ404_Solution_ServiceLocator::clock()->now(), 86400);
                 // A full rollup rebuild is background work in every request
                 // context. PHP/LSAPI servers may send response headers early but
                 // buffer the body until WordPress shutdown callbacks finish, so a
@@ -425,8 +430,8 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
                 // database operation. WP-Cron is therefore where this pipeline
                 // is meant to run.
                 $this->logger->debugMessage(__FUNCTION__ . " scheduling hits table rebuild via WP-Cron.");
-                ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
-                    ABJ_404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE,
+                ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
+                    ABJ404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE,
                     5
                 );
             }
@@ -446,28 +451,28 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
     // =========================================================================
 
     /** @inheritDoc */
-    public function getMaxLogId(?ABJ_404_Solution_StatementTimeout $timeout = null) {
+    public function getMaxLogId(?ABJ404_Solution_StatementTimeout $timeout = null) {
         // allow-unbounded-select: MAX(id) aggregate; returns a single row
         $query = "SELECT MAX(id) FROM {wp_abj404_logsv2}";
         $query = $this->dbCore->doTableNameReplacements($query);
         $results = $this->dbCore->queryAndGetResults($query, array(
-            'timeout' => $timeout ?? ABJ_404_Solution_StatementTimeout::interactiveRead(4,
+            'timeout' => $timeout ?? ABJ404_Solution_StatementTimeout::interactiveRead(4,
                 'Log metrics read without caching when the watermark is unavailable'),
         ));
-        if ($timeout !== null) { ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($results, 'Read log maximum'); }
-        return (new ABJ_404_Solution_LogsReadResult($results, 'getMaxLogId'))->integerAggregate(true);
+        if ($timeout !== null) { ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($results, 'Read log maximum'); }
+        return (new ABJ404_Solution_LogsReadResult($results, 'getMaxLogId'))->integerAggregate(true);
     }
 
     /** @inheritDoc */
-    public function getMinLogId(?ABJ_404_Solution_StatementTimeout $timeout = null) {
+    public function getMinLogId(?ABJ404_Solution_StatementTimeout $timeout = null) {
         // allow-unbounded-select: MIN(id) aggregate; returns a single row
         $query = "SELECT MIN(id) FROM {wp_abj404_logsv2}";
         $query = $this->dbCore->doTableNameReplacements($query);
         $results = $this->dbCore->queryAndGetResults($query, array(
-            'timeout' => $timeout ?? ABJ_404_Solution_StatementTimeout::safetyNet(),
+            'timeout' => $timeout ?? ABJ404_Solution_StatementTimeout::safetyNet(),
         ));
-        if ($timeout !== null) { ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($results, 'Read log minimum'); }
-        return (new ABJ_404_Solution_LogsReadResult($results, 'getMinLogId'))->integerAggregate(true);
+        if ($timeout !== null) { ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($results, 'Read log minimum'); }
+        return (new ABJ404_Solution_LogsReadResult($results, 'getMinLogId'))->integerAggregate(true);
     }
 
     /** @inheritDoc */
@@ -475,4 +480,8 @@ class ABJ_404_Solution_LogsHitsRollupService implements ABJ_404_Solution_LogsHit
 
     /** @inheritDoc */
     public function getLogsHitsTableLastScheduledAt() { $rawTsFlag2 = $this->noticeState->getRuntimeFlag(self::HITS_TABLE_LAST_SCHEDULED_FLAG); $ts = is_scalar($rawTsFlag2) ? (int)$rawTsFlag2 : 0; return $ts > 0 ? $ts : null; }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRollupService::class);
 }

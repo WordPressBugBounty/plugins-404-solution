@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../DatabaseCollationHelper.php';
 require_once __DIR__ . '/../PluginTableCollationPolicy.php';
 
@@ -17,11 +22,11 @@ require_once __DIR__ . '/../PluginTableCollationPolicy.php';
  * collations under us, and partial dbDelta runs that leave per-column collations
  * inconsistent with the table default.
  *
- * Reachable from {@see ABJ_404_Solution_DatabaseUpgradeSelfHeal::verifyAndRepairCurrentSite()},
+ * Reachable from {@see ABJ404_Solution_DatabaseUpgradeSelfHeal::verifyAndRepairCurrentSite()},
  * the initial table-create boot path via the coordinator, and the daily cron via
- * {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance::runDatabaseMaintenanceTasks()}.
+ * {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance::runDatabaseMaintenanceTasks()}.
  */
-class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeCollationDrift extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** Retrieve the collation for a given table name.
      * @param string $tableName
@@ -65,7 +70,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         // reads "utf8mb3" off a utf8mb4 table as drift and issues ALTER TABLE
         // ... CONVERT against a table that never drifted. The parser owns the
         // body/options boundary so no reader has to find it again.
-        $tableDefault = ABJ_404_Solution_CreateTableOptionsParser::tableCharsetAndCollation($createTableSQL);
+        $tableDefault = ABJ404_Solution_CreateTableOptionsParser::tableCharsetAndCollation($createTableSQL);
         if ($tableDefault === null) {
             $this->logger->debugMessage("SHOW CREATE TABLE output for $tableName has no readable "
                 . "table-options section; falling back to information_schema.");
@@ -85,7 +90,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
             // the pair is derivable -- through the single owner of that rule, not
             // a private explode() that could pair the two halves differently
             // from everywhere else (errno 1253 is what a mismatched pair costs).
-            $pair = ABJ_404_Solution_DatabaseCollationHelper::charsetCollationPair($collation);
+            $pair = ABJ404_Solution_DatabaseCollationHelper::charsetCollationPair($collation);
             $charset = $pair['charset'];
         }
 
@@ -187,7 +192,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
      */
     private function resolveTargetPair($tableNames, $tableCollations) {
         global $wpdb;
-        if (ABJ_404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
+        if (ABJ404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
             return $this->upgrades()->bootstrapUpgrade()->legacyEnginePluginTablePair();
         }
         return array('charset' => 'utf8mb4', 'collation' => $this->resolveTargetUtf8mb4Collation($tableNames, $tableCollations));
@@ -205,7 +210,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
      *
      * Every answer ignores letter case: a redirect source must match a request
      * in any capitalization, which the url index only offers on such a column
-     * ({@see ABJ_404_Solution_PluginTableCollationPolicy}, KD-492).
+     * ({@see ABJ404_Solution_PluginTableCollationPolicy}, KD-492).
      *
      * @param array<int, string> $tableNames
      * @param array<string, array{0: string, 1: string}|null> $tableCollations Optional map: table => [collation, charset]
@@ -215,9 +220,9 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         global $wpdb;
 
         if (!empty($wpdb->collate)) {
-            $wpdbCollation = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$wpdb->collate);
-            if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($wpdbCollation)) {
-                return ABJ_404_Solution_PluginTableCollationPolicy::utf8mb4Collation($wpdbCollation);
+            $wpdbCollation = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$wpdb->collate);
+            if (ABJ404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($wpdbCollation)) {
+                return ABJ404_Solution_PluginTableCollationPolicy::utf8mb4Collation($wpdbCollation);
             }
         }
 
@@ -227,10 +232,10 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
             if (!is_array($row)) {
                 continue;
             }
-            $collation = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$row[0]);
+            $collation = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName((string)$row[0]);
             $charset = strtolower((string)$row[1]);
-            if ($charset === 'utf8mb4' && ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($collation)
-                && ABJ_404_Solution_PluginTableCollationPolicy::ignoresLetterCase($collation)) {
+            if ($charset === 'utf8mb4' && ABJ404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($collation)
+                && ABJ404_Solution_PluginTableCollationPolicy::ignoresLetterCase($collation)) {
                 $counts[$collation] = ($counts[$collation] ?? 0) + 1;
             }
         }
@@ -244,14 +249,14 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         if (!empty($varRows)) {
             $row = is_array($varRows[0]) ? $varRows[0] : [];
             $valueRaw = isset($row['Value']) ? $row['Value'] : (isset($row['value']) ? $row['value'] : '');
-            $value = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName(is_scalar($valueRaw) ? (string)$valueRaw : '');
-            if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($value)
-                && ABJ_404_Solution_PluginTableCollationPolicy::ignoresLetterCase($value)) {
+            $value = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName(is_scalar($valueRaw) ? (string)$valueRaw : '');
+            if (ABJ404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($value)
+                && ABJ404_Solution_PluginTableCollationPolicy::ignoresLetterCase($value)) {
                 return $value;
             }
         }
 
-        return ABJ_404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
+        return ABJ404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
     }
 
     /**
@@ -264,7 +269,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
      * in this same call: nothing else is guaranteed to run createIndexes() on a
      * site whose WP-Cron never dispatches.
      *
-     * @param ?float $deadline Absolute ABJ_404_Solution_ServiceLocator::clock() nowFloat deadline, or null.
+     * @param ?float $deadline Absolute ABJ404_Solution_ServiceLocator::clock() nowFloat deadline, or null.
      * @return array{complete:bool,progressed:bool,unconverted:list<string>}
      *   complete when every drifted table was attempted and converted.
      */
@@ -278,7 +283,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         $abjTableNames = array_keys($tableCollations);
 
         $declaredColumns = $this->declaredColumnCollations();
-        $columnDrift = new ABJ_404_Solution_ColumnCollationDriftDetector($this->dbCore, $this->logger);
+        $columnDrift = new ABJ404_Solution_ColumnCollationDriftDetector($this->dbCore, $this->logger);
         $target = $this->resolveTargetPair($abjTableNames, $tableCollations);
         if ($target === null) {
             // No case-insensitive pair exists on this engine (logged where it is decided): nothing is converted
@@ -287,7 +292,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         }
         $targetCharset = $target['charset'];
         $targetCollation = $target['collation'];
-        $converter = new ABJ_404_Solution_PluginTableCollationConverter(
+        $converter = new ABJ404_Solution_PluginTableCollationConverter(
             $this->upgrades(), $this->dbCore, $this->logger, $this->contentRepo);
         $outcome = array('complete' => true, 'progressed' => false, 'unconverted' => array());
         $attempted = 0;
@@ -308,7 +313,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
                 [$abjTableCollation, $abjTableCharset] = $abjTableData;
 
                 // A collation name carries its charset; utf8 and utf8mb3 are one charset under two names.
-                $needsUpdate = !ABJ_404_Solution_PluginTableCollationPolicy::isSameCollation($abjTableCollation, $targetCollation);
+                $needsUpdate = !ABJ404_Solution_PluginTableCollationPolicy::isSameCollation($abjTableCollation, $targetCollation);
                 if (!$needsUpdate) {
                     // Table default matches, but individual columns can still drift (e.g., some columns left as *_bin).
                     $columnMismatch = $columnDrift->tableHasMismatch($tableName, array(
@@ -328,7 +333,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
                 if (!$needsUpdate) {
                     continue;
                 }
-                if ($deadline !== null && $attempted > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                if ($deadline !== null && $attempted > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                     $outcome['complete'] = false;
                     $outcome['unconverted'][] = $tableName;
                     continue;
@@ -425,7 +430,7 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         $declarations = array();
         foreach ($this->upgrades()->bootstrapUpgrade()->discoverPermanentDDLFiles() as $entry) {
             $table = $this->dbCore->doTableNameReplacements($entry['placeholder']);
-            foreach (ABJ_404_Solution_CreateTableColumnParser::fromCreateTableSql($entry['ddlContent']) as $column) {
+            foreach (ABJ404_Solution_CreateTableColumnParser::fromCreateTableSql($entry['ddlContent']) as $column) {
                 if (preg_match('/\bCOLLATE\s+([a-zA-Z0-9_]+)/i', $column['definition'], $match) === 1) {
                     $declarations[$table][strtolower($column['name'])] = array(
                         'collation' => strtolower($match[1]), 'definition' => $column['definition']);
@@ -434,4 +439,8 @@ class ABJ_404_Solution_DatabaseUpgradeCollationDrift extends ABJ_404_Solution_Da
         }
         return $declarations;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeCollationDrift::class);
 }

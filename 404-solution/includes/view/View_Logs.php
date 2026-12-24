@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../admin/AdminTraceLabels.php';
 require_once __DIR__ . '/../admin/AdminLogsPageShell.php';
 require_once __DIR__ . '/../admin/AdminLogsTable.php';
@@ -14,24 +19,24 @@ require_once __DIR__ . '/../admin/AdminStatusFilterTabs.php';
 /**
  * Public View facade methods for logs, pagination, and status filters.
  */
-class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Logs extends ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_AdminTraceLabels|null */
+    /** @var ABJ404_Solution_AdminTraceLabels|null */
     private $traceLabels = null;
-    /** @var ABJ_404_Solution_AdminLogsPageShell|null */
+    /** @var ABJ404_Solution_AdminLogsPageShell|null */
     private $pageShell = null;
-    /** @var ABJ_404_Solution_AdminLogsTable|null */
+    /** @var ABJ404_Solution_AdminLogsTable|null */
     private $logsTable = null;
-    /** @var ABJ_404_Solution_AdminTableColumnHeaders|null */
+    /** @var ABJ404_Solution_AdminTableColumnHeaders|null */
     private $columnHeaders = null;
-    /** @var ABJ_404_Solution_AdminPaginationLinks|null */
+    /** @var ABJ404_Solution_AdminPaginationLinks|null */
     private $paginationLinks = null;
-    /** @var ABJ_404_Solution_AdminStatusFilterTabs|null */
+    /** @var ABJ404_Solution_AdminStatusFilterTabs|null */
     private $statusFilterTabs = null;
 
     /** @return void */
     function echoAdminLogsPage() {
-        ABJ_404_Solution_AdminOutput::emit($this->pageShell()->render());
+        ABJ404_Solution_AdminOutput::emit($this->pageShell()->render());
     }
 
     /**
@@ -102,24 +107,24 @@ class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
         return $this->statusFilterTabs()->renderList((string)$sub);
     }
 
-    private function traceLabels(): ABJ_404_Solution_AdminTraceLabels {
+    private function traceLabels(): ABJ404_Solution_AdminTraceLabels {
         if ($this->traceLabels === null) {
-            $this->traceLabels = new ABJ_404_Solution_AdminTraceLabels();
+            $this->traceLabels = new ABJ404_Solution_AdminTraceLabels();
         }
         return $this->traceLabels;
     }
 
-    private function pageShell(): ABJ_404_Solution_AdminLogsPageShell {
+    private function pageShell(): ABJ404_Solution_AdminLogsPageShell {
         if ($this->pageShell === null) {
-            $this->pageShell = new ABJ_404_Solution_AdminLogsPageShell(
+            $this->pageShell = new ABJ404_Solution_AdminLogsPageShell(
                 $this->f, $this->logic, $this->shared, $this->listTableChrome);
         }
         return $this->pageShell;
     }
 
-    private function logsTable(): ABJ_404_Solution_AdminLogsTable {
+    private function logsTable(): ABJ404_Solution_AdminLogsTable {
         if ($this->logsTable === null) {
-            $this->logsTable = new ABJ_404_Solution_AdminLogsTable(
+            $this->logsTable = new ABJ404_Solution_AdminLogsTable(
                 $this->f,
                 $this->shared,
                 $this->logger,
@@ -130,17 +135,17 @@ class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
         return $this->logsTable;
     }
 
-    private function columnHeaders(): ABJ_404_Solution_AdminTableColumnHeaders {
+    private function columnHeaders(): ABJ404_Solution_AdminTableColumnHeaders {
         if ($this->columnHeaders === null) {
-            $this->columnHeaders = new ABJ_404_Solution_AdminTableColumnHeaders(
+            $this->columnHeaders = new ABJ404_Solution_AdminTableColumnHeaders(
                 $this->f, $this->logic, $this->shared, $this->viewReadService);
         }
         return $this->columnHeaders;
     }
 
-    private function paginationLinks(): ABJ_404_Solution_AdminPaginationLinks {
+    private function paginationLinks(): ABJ404_Solution_AdminPaginationLinks {
         if ($this->paginationLinks === null) {
-            $this->paginationLinks = new ABJ_404_Solution_AdminPaginationLinks(
+            $this->paginationLinks = new ABJ404_Solution_AdminPaginationLinks(
                 $this->f,
                 $this->logic,
                 $this->shared,
@@ -150,9 +155,9 @@ class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
         return $this->paginationLinks;
     }
 
-    private function statusFilterTabs(): ABJ_404_Solution_AdminStatusFilterTabs {
+    private function statusFilterTabs(): ABJ404_Solution_AdminStatusFilterTabs {
         if ($this->statusFilterTabs === null) {
-            $this->statusFilterTabs = new ABJ_404_Solution_AdminStatusFilterTabs(
+            $this->statusFilterTabs = new ABJ404_Solution_AdminStatusFilterTabs(
                 $this->f,
                 $this->logic,
                 $this->logger,
@@ -162,4 +167,8 @@ class ABJ_404_Solution_View_Logs extends ABJ_404_Solution_ViewComponent {
         }
         return $this->statusFilterTabs;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Logs::class);
 }

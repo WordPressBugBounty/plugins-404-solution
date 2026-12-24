@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -52,7 +57,7 @@ if (!defined('ABSPATH')) {
  * "nonce but no capability check" against this handler. Triage confirmed
  * the anonymous-by-design contract above; do not re-file.
  */
-class ABJ_404_Solution_Ajax_SuggestionPolling {
+class ABJ404_Solution_Ajax_SuggestionPolling {
 
     /**
      * Per-actor limit on polls that run the spelling engine. Generous for a
@@ -68,16 +73,16 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
      * asserted exactly. When no container is bound the
      * fallback is the production `SystemClock`.
      *
-     * @return ABJ_404_Solution_Clock
+     * @return ABJ404_Solution_Clock
      */
-    private static function clock(): ABJ_404_Solution_Clock {
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $svc = ABJ_404_Solution_ServiceContainer::safeGet('clock');
-            if ($svc instanceof ABJ_404_Solution_Clock) {
+    private static function clock(): ABJ404_Solution_Clock {
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $svc = ABJ404_Solution_ServiceContainer::safeGet('clock');
+            if ($svc instanceof ABJ404_Solution_Clock) {
                 return $svc;
             }
         }
-        return new ABJ_404_Solution_SystemClock();
+        return new ABJ404_Solution_SystemClock();
     }
 
     /**
@@ -93,14 +98,14 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
         }
 
         // The nonce has verified, so the POST body may be read.
-        if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-suggestion-polling', RequestInput::post())) {
+        if (!ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-suggestion-polling', RequestInput::post())) {
             return;
         }
 
         // Rate limit polling to avoid admin-ajax.php abuse on high-traffic 404 pages.
         // Uses the same transient-based limiter as other AJAX endpoints (user ID or IP).
-        if (class_exists('ABJ_404_Solution_Ajax_Php') &&
-            ABJ_404_Solution_Ajax_Php::consumeRateLimit('poll_suggestions', 120, 60)) {
+        if (class_exists('ABJ404_Solution_Ajax_Php') &&
+            ABJ404_Solution_Ajax_Php::consumeRateLimit('poll_suggestions', 120, 60)) {
             wp_send_json(array('status' => 'error', 'message' => 'Rate limit exceeded. Please try again later.'), 429);
             return; // @phpstan-ignore deadCode.unreachable
         }
@@ -109,7 +114,7 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
         // text(), not url() or line(): the transient key is derived from the URL's exact bytes, so a
         // percent-encoded octet must survive the read.
         $rawUrl = RequestInput::post()->text('url');
-        $requestedURL = $rawUrl !== null ? ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawUrl) : '';
+        $requestedURL = $rawUrl !== null ? ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawUrl) : '';
 
         if (empty($requestedURL)) {
             wp_send_json(array('status' => 'error', 'message' => 'Missing URL parameter'), 400);
@@ -117,21 +122,21 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
         }
 
         // Normalize URL using centralized function for consistency
-        $normalizedURL = ABJ_404_Solution_SuggestionTransient::normalizedUrl($requestedURL);
-        $transientKey = ABJ_404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($normalizedURL);
+        $normalizedURL = ABJ404_Solution_SuggestionTransient::normalizedUrl($requestedURL);
+        $transientKey = ABJ404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($normalizedURL);
 
         // Check transient for status. Normalize at the boundary: any
         // raw-shape probing (status string check, started/created int
         // coercion) lives in SuggestionTransient::fromRaw, not here.
-        $dataRaw = get_transient($transientKey);
+        $dataRaw = ABJ404_Solution_ExpiringKeyStore::get($transientKey);
 
-        if ($dataRaw === false) {
+        if ($dataRaw === null) {
             // Transient not found, computation may not have started
             wp_send_json(array('status' => 'not_found'));
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $transient = ABJ_404_Solution_SuggestionTransient::fromRaw($dataRaw);
+        $transient = ABJ404_Solution_SuggestionTransient::fromRaw($dataRaw);
         if ($transient === null) {
             wp_send_json(array('status' => 'error', 'message' => 'Invalid transient data'), 500);
             return; // @phpstan-ignore deadCode.unreachable
@@ -148,11 +153,11 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
                 // process kill) never reaches SuggestionComputeJob::handleComputationCrash,
                 // so this is the only place the hang is visible. The transient key
                 // is a hash of the URL; the URL itself is not logged (public visitor input).
-                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+                $logger = ABJ404_Solution_ServiceLocator::get('logging');
                 if (is_object($logger) && method_exists($logger, 'warn')) {
                     $logger->warn('Suggestion computation reported as timed out: a worker claimed the job '
                         . ($now - $transient->getStartedAt()) . 's ago and never finished (stuck window '
-                        . ABJ_404_Solution_SuggestionTransient::WORKER_STUCK_SECONDS . 's); transient '
+                        . ABJ404_Solution_SuggestionTransient::WORKER_STUCK_SECONDS . 's); transient '
                         . $transientKey . '.');
                 }
                 // Return 200 so the JS success handler catches it immediately (not error retry loop)
@@ -189,7 +194,7 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
 
         // Suggestions ready (isComplete by elimination, status enum is closed).
         // Use normalized URL to match how ShortCode processes URLs.
-        $html = ABJ_404_Solution_ShortCode::renderSuggestionsHTML(
+        $html = ABJ404_Solution_ShortCode::renderSuggestionsHTML(
             $transient->getSuggestionsPacket(),
             $normalizedURL
         );
@@ -206,13 +211,13 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
      * a job.
      */
     private static function runPendingJob(
-        ABJ_404_Solution_SuggestionTransient $transient,
+        ABJ404_Solution_SuggestionTransient $transient,
         string $requestedURL,
         string $normalizedURL,
         string $transientKey
     ): void {
-        if (class_exists('ABJ_404_Solution_Ajax_Php') &&
-                ABJ_404_Solution_Ajax_Php::consumeRateLimit(
+        if (class_exists('ABJ404_Solution_Ajax_Php') &&
+                ABJ404_Solution_Ajax_Php::consumeRateLimit(
                     'compute_suggestions',
                     self::COMPUTE_RATE_LIMIT_MAX_REQUESTS,
                     self::COMPUTE_RATE_LIMIT_WINDOW_SECONDS
@@ -221,7 +226,7 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $job = new ABJ_404_Solution_SuggestionComputeJob(self::clock());
+        $job = new ABJ404_Solution_SuggestionComputeJob(self::clock());
         $result = $job->run(array(
             'transientKey' => $transientKey,
             'normalizedURL' => $normalizedURL,
@@ -229,14 +234,18 @@ class ABJ_404_Solution_Ajax_SuggestionPolling {
             'token' => $transient->getToken(),
         ));
 
-        if ($result['outcome'] !== ABJ_404_Solution_SuggestionComputeJob::OUTCOME_COMPUTED) {
+        if ($result['outcome'] !== ABJ404_Solution_SuggestionComputeJob::OUTCOME_COMPUTED) {
             // Another request owns the job, or the claim could not be stored;
             // either way the next poll sees the current state.
             wp_send_json(array('status' => 'pending'));
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $html = ABJ_404_Solution_ShortCode::renderSuggestionsHTML($result['suggestionsPacket'], $normalizedURL);
+        $html = ABJ404_Solution_ShortCode::renderSuggestionsHTML($result['suggestionsPacket'], $normalizedURL);
         wp_send_json(array('status' => 'complete', 'html' => $html));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_SuggestionPolling::class);
 }

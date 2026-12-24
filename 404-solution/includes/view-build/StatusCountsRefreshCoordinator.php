@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -39,7 +44,7 @@ if (!defined('ABSPATH')) {
  * hides the fact that reading can schedule cron work and register a shutdown
  * hook. `refresh()` and `performRefresh()` are the write side proper.
  */
-class ABJ_404_Solution_StatusCountsRefreshCoordinator {
+class ABJ404_Solution_StatusCountsRefreshCoordinator {
 
     const SCOPE_REDIRECTS = 'redirects';
     const SCOPE_CAPTURED = 'captured';
@@ -63,6 +68,9 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
 
     /** Transient key prefix for the per-scope deferred-refresh cooldown. */
     const DEFERRED_REFRESH_COOLDOWN_KEY_PREFIX = 'abj404_status_counts_deferred_';
+    private const DEFERRED_REDIRECTS_COOLDOWN = 'abj404_status_counts_deferred_redirects';
+    private const DEFERRED_CAPTURED_COOLDOWN = 'abj404_status_counts_deferred_captured';
+    private const DEFERRED_HIGH_IMPACT_COOLDOWN = 'abj404_status_counts_deferred_high-impact';
 
     /**
      * Query budget for the deferred path. Deliberately smaller than the cron
@@ -74,10 +82,10 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $operationTracer = null;
 
-    /** @var ABJ_404_Solution_StatusCountsRepository */
+    /** @var ABJ404_Solution_StatusCountsRepository */
     private $statusCounts;
 
-    /** @var ABJ_404_Solution_StatsRefreshLock */
+    /** @var ABJ404_Solution_StatsRefreshLock */
     private $refreshLock;
 
     /** @var callable(string):void */
@@ -87,8 +95,8 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
     private $deferredArmed = array();
 
     public function __construct(
-        ABJ_404_Solution_StatusCountsRepository $statusCounts,
-        ABJ_404_Solution_StatsRefreshLock $refreshLock,
+        ABJ404_Solution_StatusCountsRepository $statusCounts,
+        ABJ404_Solution_StatsRefreshLock $refreshLock,
         callable $warn
     ) {
         $this->statusCounts = $statusCounts;
@@ -192,7 +200,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
             call_user_func($this->warn, 'Ignoring unknown status-count refresh scope: ' . $scope);
             return;
         }
-        if (!ABJ_404_Solution_RequestKind::isCron()) {
+        if (!ABJ404_Solution_RequestKind::isCron()) {
             $this->scheduleRefresh($scope);
             return;
         }
@@ -200,44 +208,23 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
         $this->performRefresh($scope, null, self::requestSqlDeadline());
     }
 
-    /**
-     * Admit each scope's queued refresh event on an authorized admin page
-     * render of a site whose WP-Cron has proved stalled, through the shared
-     * queued-event consumer. The admitted slice runs the same locked aggregate
-     * the cron listener runs, at the deferred query budget, after the response
-     * is detached, and consumes that scope's exact event only once its cache no
-     * longer needs a refresh. Without the stall proof the event stays cron work.
-     */
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armAdminContinuations(): void {
-        foreach (array(self::SCOPE_REDIRECTS, self::SCOPE_CAPTURED, self::SCOPE_HIGH_IMPACT) as $scope) {
-            $refresher = $this->refresherFor($scope);
-            if ($refresher === null) {
-                continue;
-            }
-            (new ABJ_404_Solution_QueuedCronEventAdminContinuation(array(
-                'hook' => ABJ_404_Solution_CronScheduler::HOOK_REFRESH_STATUS_COUNTS,
-                'args' => array($scope),
-                'lockKey' => 'status_counts_refresh_' . $scope,
-                'label' => 'status count refresh (' . $scope . ')',
-                'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'),
-                'clock' => ABJ_404_Solution_ServiceLocator::clock(),
-                'cron' => ABJ_404_Solution_ServiceLocator::cronScheduler(),
-                'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
-                'pending' => $refresher['needs_refresh'],
-                'slice' => function (float $deadline) use ($scope, $refresher): array {
-                    if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
-                        return array('complete' => false, 'progressed' => false);
-                    }
-                    $outcome = $this->performRefresh($scope, null, self::requestSqlDeadline());
-                    $complete = !($refresher['needs_refresh'])();
-                    // A held lock means another writer is computing this scope now.
-                    return array('complete' => $complete, 'progressed' => $complete || $outcome === 'busy');
-                },
-                'describe' => function () use ($scope): array {
-                    return array('scope' => $scope, 'lastRecomputeFailure' => $this->statusCounts->lastRecomputeFailure());
-                },
-            )))->arm();
+    }
+
+    /** Run a queued refresh within the shared pass and this query's own limit.
+     * @return array{complete:bool,progressed:bool}
+     */
+    public function runRecoverySlice(string $scope, float $deadline): array {
+        $refresher = $this->refresherFor($scope);
+        $needsRefresh = $refresher !== null && ($refresher['needs_refresh'])();
+        if (!$needsRefresh) {
+            return ['complete' => true, 'progressed' => true];
         }
+        $outcome = $this->performRefresh($scope, null, min($deadline, self::requestSqlDeadline() ?? $deadline));
+        $complete = !($refresher['needs_refresh'])();
+        // A held lock means another writer is computing this scope now.
+        return ['complete' => $complete, 'progressed' => $complete || $outcome === 'busy'];
     }
 
     /**
@@ -245,7 +232,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      *
      * @return string 'refreshed', 'failed', 'busy' (another writer holds the lock) or 'unknown-scope'.
      */
-    private function performRefresh(string $scope, ?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline = null): string {
+    private function performRefresh(string $scope, ?ABJ404_Solution_StatementTimeout $timeout, ?float $deadline = null): string {
         $refresh = $this->refresherFor($scope);
         if ($refresh === null) {
             return 'unknown-scope';
@@ -278,31 +265,31 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      * place: where the cache lives, how to recompute it, how to ask whether it
      * still needs recomputing.
      *
-     * @return array{cache_key: string, method: string, recompute: callable(ABJ_404_Solution_StatementTimeout|null,float|null):bool, needs_refresh: callable():bool}|null
+     * @return array{cache_key: string, method: string, recompute: callable(ABJ404_Solution_StatementTimeout|null,float|null):bool, needs_refresh: callable():bool}|null
      */
     private function refresherFor(string $scope): ?array {
         $statusCounts = $this->statusCounts;
         $refreshers = array(
             self::SCOPE_REDIRECTS => array(
-                'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS,
+                'cache_key' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS,
                 'method' => 'recomputeRedirectStatusCounts',
-                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                'recompute' => static fn(?ABJ404_Solution_StatementTimeout $timeout, ?float $deadline): bool
                     => $statusCounts->recomputeRedirectStatusCounts($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readRedirectStatusCountsCache()['needs_refresh'],
             ),
             self::SCOPE_CAPTURED => array(
-                'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
+                'cache_key' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
                 'method' => 'recomputeCapturedStatusCounts',
-                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                'recompute' => static fn(?ABJ404_Solution_StatementTimeout $timeout, ?float $deadline): bool
                     => $statusCounts->recomputeCapturedStatusCounts($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readCapturedStatusCountsCache()['needs_refresh'],
             ),
             self::SCOPE_HIGH_IMPACT => array(
-                'cache_key' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
+                'cache_key' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
                 'method' => 'recomputeHighImpactCapturedCount',
-                'recompute' => static fn(?ABJ_404_Solution_StatementTimeout $timeout, ?float $deadline): bool
+                'recompute' => static fn(?ABJ404_Solution_StatementTimeout $timeout, ?float $deadline): bool
                     => $statusCounts->recomputeHighImpactCapturedCount($timeout, $deadline),
                 'needs_refresh' => static fn(): bool
                     => $statusCounts->readHighImpactCapturedCountCache()['needs_refresh'],
@@ -347,13 +334,13 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
         $scheduler = self::trace(
             'scheduler_resolution',
             array('scope' => $scope),
-            static fn() => ABJ_404_Solution_ServiceLocator::cronScheduler()
+            static fn() => ABJ404_Solution_ServiceLocator::cronScheduler()
         );
         self::trace(
             'schedule_if_missing',
             array('scope' => $scope),
             static fn() => $scheduler->scheduleSingleIfMissing(
-                ABJ_404_Solution_CronScheduler::HOOK_REFRESH_STATUS_COUNTS,
+                ABJ404_Solution_CronScheduler::HOOK_REFRESH_STATUS_COUNTS,
                 0,
                 array($scope)
             )
@@ -368,14 +355,14 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      * an aggregate on shutdown would retain the request's PHP worker.
      */
     private function armDeferredRefresh(string $scope): void {
-        if (ABJ_404_Solution_RequestKind::isCron() || ABJ_404_Solution_RequestKind::isAjax() || !empty($this->deferredArmed[$scope])) {
+        if (ABJ404_Solution_RequestKind::isCron() || ABJ404_Solution_RequestKind::isAjax() || !empty($this->deferredArmed[$scope])) {
             return;
         }
         if ($this->refresherFor($scope) === null || !function_exists('add_action')) {
             return;
         }
         $this->deferredArmed[$scope] = true;
-        add_action('shutdown', function () use ($scope): void {
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', function () use ($scope): void {
             $this->runDeferredRefresh($scope);
         });
     }
@@ -397,7 +384,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
             if (!$this->claimDeferredRefreshWindow($scope)) {
                 return;
             }
-            $this->performRefresh($scope, ABJ_404_Solution_StatementTimeout::interactiveRead(
+            $this->performRefresh($scope, ABJ404_Solution_StatementTimeout::interactiveRead(
                 self::DEFERRED_REFRESH_QUERY_TIMEOUT_SECONDS,
                 'The page uses last-known or uncomputed counts while the queued cron refresh remains available'));
         } catch (\Throwable $e) {
@@ -416,10 +403,10 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      * the reflection check and the null return.
      */
     private static function requestSqlDeadline(): ?float {
-        if (!(new ReflectionClass(ABJ_404_Solution_LogsHitsRebuildBudget::class))->hasMethod('statementDeadline')) {
+        if (!(new ReflectionClass(ABJ404_Solution_LogsHitsRebuildBudget::class))->hasMethod('statementDeadline')) {
             return null;
         }
-        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock(), array(
+        $budget = new ABJ404_Solution_LogsHitsRebuildBudget(ABJ404_Solution_ServiceLocator::clock(), array(
             'request_started_at' => PHP_SAPI === 'cli' ? null : RequestInput::server()->float('REQUEST_TIME_FLOAT'),
         ));
         return $budget->statementDeadline();
@@ -435,7 +422,7 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
      *
      * @return bool|null The recompute's result, or null when the repository in memory takes the current shape.
      */
-    private function recomputeOnReleasedRepository(string $methodName, ?ABJ_404_Solution_StatementTimeout $timeout): ?bool {
+    private function recomputeOnReleasedRepository(string $methodName, ?ABJ404_Solution_StatementTimeout $timeout): ?bool {
         if ($timeout === null) {
             return null;
         }
@@ -459,7 +446,17 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
         if (get_transient($key) !== false) {
             return false;
         }
-        set_transient($key, 1, self::DEFERRED_REFRESH_COOLDOWN_SECONDS);
+        switch ($scope) {
+            case self::SCOPE_REDIRECTS:
+                set_transient(self::DEFERRED_REDIRECTS_COOLDOWN, 1, self::DEFERRED_REFRESH_COOLDOWN_SECONDS);
+                break;
+            case self::SCOPE_CAPTURED:
+                set_transient(self::DEFERRED_CAPTURED_COOLDOWN, 1, self::DEFERRED_REFRESH_COOLDOWN_SECONDS);
+                break;
+            case self::SCOPE_HIGH_IMPACT:
+                set_transient(self::DEFERRED_HIGH_IMPACT_COOLDOWN, 1, self::DEFERRED_REFRESH_COOLDOWN_SECONDS);
+                break;
+        }
         return true;
     }
 
@@ -475,4 +472,8 @@ class ABJ_404_Solution_StatusCountsRefreshCoordinator {
         }
         return (self::$operationTracer)($operation, $fields, $work);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountsRefreshCoordinator::class);
 }

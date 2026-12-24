@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Checks whether specific redirects point at a dead destination, i.e. a
  * destination URL that shows recent failed hits in the logs_hits rollup.
@@ -13,12 +18,12 @@ if (!defined('ABSPATH')) {
  * inspects the redirect ids it is handed, so the read never loads more than
  * the caller's working set.
  */
-class ABJ_404_Solution_RedirectDeadDestinationChecker {
+class ABJ404_Solution_RedirectDeadDestinationChecker {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
@@ -39,12 +44,12 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
     private $deadByIdMemo = array();
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger
     ) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
@@ -155,8 +160,8 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
         try {
             $sql = $this->dbCore->doTableNameReplacements($sql);
             $result = $this->dbCore->queryAndGetResults($sql, array(
-                'query_params' => array(ABJ_404_Solution_ServiceLocator::clock()->now() - 7 * 86400),
-                'timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(5,
+                'query_params' => array(ABJ404_Solution_ServiceLocator::clock()->now() - 7 * 86400),
+                'timeout' => ABJ404_Solution_StatementTimeout::interactiveRead(5,
                     'Matching continues and the table omits unavailable dead-destination hints'),
             ));
         } catch (Throwable $e) {
@@ -219,15 +224,15 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
     /**
      * Asks for the missing rollup to be rebuilt. Opportunistic, so it also fails open: a throwable from
      * service resolution or scheduling must never escape into frontend redirect matching. A method of its own
-     * so the checker of the forecast of a visit ({@see ABJ_404_Solution_ReadOnlyRedirectDeadDestinationChecker})
+     * so the checker of the forecast of a visit ({@see ABJ404_Solution_ReadOnlyRedirectDeadDestinationChecker})
      * answers the same question without scheduling anything.
      *
      * @return void
      */
     protected function scheduleRollupRebuild(): void {
         try {
-            /** @var ABJ_404_Solution_LogsRepository|null $logsRepo */
-            $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+            /** @var ABJ404_Solution_LogsRepository|null $logsRepo */
+            $logsRepo = ABJ404_Solution_ServiceLocator::get('logs_repository');
             if ($logsRepo !== null) {
                 $logsRepo->scheduleHitsTableRebuild();
             }
@@ -273,4 +278,8 @@ class ABJ_404_Solution_RedirectDeadDestinationChecker {
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         return !empty($rows);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDeadDestinationChecker::class);
 }

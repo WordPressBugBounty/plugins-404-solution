@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Decisive records naming foreign WordPress shutdown callbacks. */
-final class ABJ_404_Solution_DecisiveRecordShutdownFamilies {
+final class ABJ404_Solution_DecisiveRecordShutdownFamilies {
 
     /**
      * @return array<string, array{
@@ -17,7 +22,7 @@ final class ABJ_404_Solution_DecisiveRecordShutdownFamilies {
      * }>
      */
     public static function records(string $always, string $conditional): array {
-        $emitter = 'ABJ_404_Solution_ShutdownCallbackTracer';
+        $emitter = 'ABJ404_Solution_ShutdownCallbackTracer';
         return array(
             'shutdown_callback_instrumentation' => array(
                 'emitter' => $emitter,
@@ -38,4 +43,8 @@ final class ABJ_404_Solution_DecisiveRecordShutdownFamilies {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordShutdownFamilies::class);
 }

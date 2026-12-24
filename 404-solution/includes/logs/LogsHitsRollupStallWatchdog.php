@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Watches whether the wp_abj404_logs_hits rollup is actually converging, and
  * acts when it is not.
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * The rollup is rebuilt by one cron listener (abj404_updateLogsHitsTableAction,
  * wired in 404-solution.php and defined in includes/root-boot/CronListeners.php),
  * and only a completed rebuild stamps the watermark that
- * ABJ_404_Solution_LogsHitsRollupService::getStoredMaxLogId() reads back out of
+ * ABJ404_Solution_LogsHitsRollupService::getStoredMaxLogId() reads back out of
  * the table COMMENT. Arming that event is not the same as running it: on a host
  * whose wp-cron.php loopback is refused, or which sets DISABLE_WP_CRON without
  * a system cron behind it, the event is stored, never executes, and every later
@@ -35,7 +40,7 @@ if (!defined('ABSPATH')) {
  *      stored event more than OVERDUE_SECONDS past due, now or earlier), which
  *      no healthy host produces. The
  *      rebuild is detached from the response first
- *      (ABJ_404_Solution_ResponseDetach), so the "a shutdown rebuild blanks the
+ *      (ABJ404_Solution_ResponseDetach), so the "a shutdown rebuild blanks the
  *      admin page on LSAPI" hazard cannot occur: the page is already delivered.
  *      It is rate limited to one attempt per DEFERRED_REBUILD_COOLDOWN_SECONDS
  *      site-wide, claimed BEFORE the rebuild runs so a rebuild that dies still
@@ -52,10 +57,10 @@ if (!defined('ABSPATH')) {
  *
  * Deliberately owns no rebuild mechanics: the operation arrives as an injected
  * callable, so this class cannot grow a second copy of the gate/lock protocol
- * that ABJ_404_Solution_LogsHitsRollupService::createRedirectsForViewHitsTable()
+ * that ABJ404_Solution_LogsHitsRollupService::createRedirectsForViewHitsTable()
  * owns, and there is no dependency back onto it.
  */
-class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
+class ABJ404_Solution_LogsHitsRollupStallWatchdog {
 
     /** @var string Notice-payload discriminator for a rollup that stopped converging. */
     const NOTICE_TYPE = 'logs_hits_rollup_stale';
@@ -84,16 +89,16 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
      */
     const DEFERRED_REBUILD_COOLDOWN_SECONDS = 900;
 
-    /** @var ABJ_404_Solution_DatabaseNoticeStateHolder */
+    /** @var ABJ404_Solution_DatabaseNoticeStateHolder */
     private $noticeState;
 
     /** @var callable():bool Runs a rebuild if one is still needed; true when the rollup was refreshed. */
     private $rebuildIfStillNeeded;
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     private $logger;
 
-    /** @var ABJ_404_Solution_ScheduledEventInspector */
+    /** @var ABJ404_Solution_ScheduledEventInspector */
     private $inspector;
 
     /** @var bool Whether this request already armed the post-response rebuild. */
@@ -106,20 +111,20 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
     private $flagNamespace;
 
     /**
-     * @param ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState Owns flag and notice persistence.
+     * @param ABJ404_Solution_DatabaseNoticeStateHolder $noticeState Owns flag and notice persistence.
      * @param callable():bool $rebuildIfStillNeeded Re-checks staleness and rebuilds.
-     * @param array{logger?:ABJ_404_Solution_Logging|null,inspector?:ABJ_404_Solution_ScheduledEventInspector,
+     * @param array{logger?:ABJ404_Solution_Logging|null,inspector?:ABJ404_Solution_ScheduledEventInspector,
      *     hasPendingRebuild?:callable():bool,flagNamespace?:string} $options Named optional collaborators and cooldown scope.
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState,
+        ABJ404_Solution_DatabaseNoticeStateHolder $noticeState,
         callable $rebuildIfStillNeeded,
         array $options = array()
     ) {
         $this->noticeState = $noticeState;
         $this->rebuildIfStillNeeded = $rebuildIfStillNeeded;
         $this->logger = $options['logger'] ?? null;
-        $this->inspector = $options['inspector'] ?? new ABJ_404_Solution_ScheduledEventInspector();
+        $this->inspector = $options['inspector'] ?? new ABJ404_Solution_ScheduledEventInspector();
         $this->hasPendingRebuild = $options['hasPendingRebuild'] ?? null;
         $this->flagNamespace = $options['flagNamespace'] ?? '';
     }
@@ -139,7 +144,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             return;
         }
         $firstStall = $this->readFirstStallInstant();
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         if ($firstStall <= 0) {
             $this->noticeState->setDurableFlag(self::FIRST_STALL_FLAG, $now);
             return;
@@ -180,8 +185,8 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
         // authenticated bounded continuation may explicitly opt in. On a buffering SAPI
         // the page is detached first; on a streaming SAPI (neither finish
         // function exists) the page has already been sent as it was produced.
-        $adminPage = ABJ_404_Solution_RequestKind::isAdminPageRender();
-        $authorizedAjax = $allowAjax && ABJ_404_Solution_RequestKind::isAjax();
+        $adminPage = ABJ404_Solution_RequestKind::isAdminPageRender();
+        $authorizedAjax = $allowAjax && ABJ404_Solution_RequestKind::isAjax();
         if (!$adminPage && !$authorizedAjax) {
             return false;
         }
@@ -198,7 +203,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
         $this->deferredArmed = true;
         // WordPress 6.9+ spawns cron at shutdown priority 10. Admit this
         // bounded slice first, before a spawned worker can take its lease.
-        add_action('shutdown', function (): void {
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', function (): void {
             $this->runDeferredRebuild();
         }, 9);
         return true;
@@ -221,7 +226,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
     public function cronIsNotExecuting(): bool {
         try {
             $event = $this->inspector->currentEvent(
-                ABJ_404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE
+                ABJ404_Solution_CronScheduler::HOOK_UPDATE_LOGS_HITS_TABLE
             );
         } catch (\Throwable $e) {
             // An unreadable cron store cannot prove cron is dead, and guessing
@@ -232,10 +237,10 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             );
             return false;
         }
-        if ($event === null || $event['timestamp'] > ABJ_404_Solution_ServiceLocator::clock()->now()) {
+        if ($event === null || $event['timestamp'] > ABJ404_Solution_ServiceLocator::clock()->now()) {
             return false;
         }
-        return (new ABJ_404_Solution_CronDispatchStallEvidence(ABJ_404_Solution_ServiceLocator::cronScheduler(), $this->inspector))->isProven($event['timestamp']);
+        return (new ABJ404_Solution_CronDispatchStallEvidence(ABJ404_Solution_ServiceLocator::cronScheduler(), $this->inspector))->isProven($event['timestamp']);
     }
 
     /**
@@ -248,7 +253,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
      */
     private function runDeferredRebuild(): void {
         try {
-            ABJ_404_Solution_ResponseDetach::detach();
+            ABJ404_Solution_ResponseDetach::detach();
             call_user_func($this->rebuildIfStillNeeded);
         } catch (\Throwable $e) {
             $this->logWarning(
@@ -268,7 +273,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
     private function claimDeferredRebuildWindow(): bool {
         $rawLast = $this->noticeState->getRuntimeFlag(self::DEFERRED_REBUILD_FLAG . $this->flagNamespace);
         $lastAttempt = is_scalar($rawLast) ? (int)$rawLast : 0;
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         if ($lastAttempt > 0 && ($now - $lastAttempt) < self::DEFERRED_REBUILD_COOLDOWN_SECONDS) {
             return false;
         }
@@ -302,7 +307,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
     private function raiseStallNotice(int $ageSeconds): void {
         // The foreign-notice check runs where the notice is written, so a notice
         // another subsystem raises while this one waits for translation is kept.
-        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($ageSeconds): void {
+        ABJ404_Solution_DeferredTranslation::whenReady(function () use ($ageSeconds): void {
             if ($this->foreignNoticeIsLive()) {
                 return;
             }
@@ -317,7 +322,7 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
                 $message,
                 $this->stallGuidance(),
                 '',
-                ABJ_404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
+                ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
             );
         });
     }
@@ -353,4 +358,8 @@ class ABJ_404_Solution_LogsHitsRollupStallWatchdog {
             $this->logger->warn($message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRollupStallWatchdog::class);
 }

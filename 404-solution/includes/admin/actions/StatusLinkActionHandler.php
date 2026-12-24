@@ -1,20 +1,25 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Handles captured-row status link actions such as ignore and organize later.
  */
-class ABJ_404_Solution_StatusLinkActionHandler {
+class ABJ404_Solution_StatusLinkActionHandler {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -54,7 +59,7 @@ class ABJ_404_Solution_StatusLinkActionHandler {
             return sprintf(__('Error: Bad %s operation specified.', '404-solution'), $errorActionName);
         }
 
-        $id = ABJ_404_Solution_ExactInteger::readOr($query->line('id'), 1, 0);
+        $id = ABJ404_Solution_ExactInteger::readOr($query->line('id'), 1, 0);
         if ($id === 0) {
             return '';
         }
@@ -62,7 +67,7 @@ class ABJ_404_Solution_StatusLinkActionHandler {
         $newstatus = $operation === '1' ? $activeStatus : ABJ404_STATUS_CAPTURED;
         try {
             $message = $this->parent->getRedirectsRepo()->updateRedirectTypeStatus($id, (string)$newstatus);
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return __('Error:', '404-solution') . ' ' . esc_html($e->getMessage());
         }
         if ($message == '') {
@@ -85,4 +90,8 @@ class ABJ_404_Solution_StatusLinkActionHandler {
         return sprintf(__('Error: unable to mark URL as %s', '404-solution'), $successActionName)
             . ': ' . esc_html($message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusLinkActionHandler::class);
 }

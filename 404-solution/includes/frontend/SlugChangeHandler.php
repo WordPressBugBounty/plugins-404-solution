@@ -5,7 +5,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_SlugChangeHandler {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_SlugChangeHandler {
 
     /** Engine-label prefix for a redirect created when a published post is trashed. */
     const EVENT_POST_TRASHED = 'post trashed';
@@ -22,17 +27,17 @@ class ABJ_404_Solution_SlugChangeHandler {
     /** @var mixed */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RemovedPostParentResolver|null */
+    /** @var ABJ404_Solution_RemovedPostParentResolver|null */
     private $parentResolver = null;
 
-    /** @var ABJ_404_Solution_PostChangeRedirectDelivery|null Injected by runtime composition. */
+    /** @var ABJ404_Solution_PostChangeRedirectDelivery|null Injected by runtime composition. */
     private $redirectDelivery;
 
     /**
-     * Saves (by ABJ_404_Solution_PostRef::saveKey()) and removals (by post ID)
+     * Saves (by ABJ404_Solution_PostRef::saveKey()) and removals (by post ID)
      * already processed within the current request. WordPress fires save_post
      * multiple times per save; this prevents duplicate redirects.
      * @var array<int|string, bool>
@@ -51,32 +56,32 @@ class ABJ_404_Solution_SlugChangeHandler {
     }
 
     /**
-     * @param ABJ_404_Solution_ContentRepository|null $contentRepository Content repository
-     * @param ABJ_404_Solution_RedirectsRepository|null $redirectsRepository Redirects repository
-     * @param ABJ_404_Solution_Logging|null $logging Logging service
-     * @param ABJ_404_Solution_PostChangeRedirectDelivery|null $redirectDelivery Runtime transaction-aware delivery.
+     * @param ABJ404_Solution_ContentRepository|null $contentRepository Content repository
+     * @param ABJ404_Solution_RedirectsRepository|null $redirectsRepository Redirects repository
+     * @param ABJ404_Solution_Logging|null $logging Logging service
+     * @param ABJ404_Solution_PostChangeRedirectDelivery|null $redirectDelivery Runtime transaction-aware delivery.
      */
     public function __construct($contentRepository = null, $redirectsRepository = null, $logging = null, $redirectDelivery = null) {
         $this->contentRepository = $contentRepository;
         $this->redirectsRepository = $redirectsRepository;
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $this->redirectDelivery = $redirectDelivery;
     }
 
     /** @return mixed */
     private function getContentRepository() {
-        return $this->contentRepository !== null ? $this->contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
+        return $this->contentRepository !== null ? $this->contentRepository : ABJ404_Solution_ServiceLocator::get('content_repository');
     }
 
     /** @return mixed */
     private function getRedirectsRepository() {
-        return $this->redirectsRepository !== null ? $this->redirectsRepository : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        return $this->redirectsRepository !== null ? $this->redirectsRepository : ABJ404_Solution_ServiceLocator::get('redirects_repository');
     }
 
-    /** @return ABJ_404_Solution_RemovedPostParentResolver */
+    /** @return ABJ404_Solution_RemovedPostParentResolver */
     private function getParentResolver() {
         if ($this->parentResolver === null) {
-            $this->parentResolver = new ABJ_404_Solution_RemovedPostParentResolver();
+            $this->parentResolver = new ABJ404_Solution_RemovedPostParentResolver();
         }
         return $this->parentResolver;
     }
@@ -95,11 +100,11 @@ class ABJ_404_Solution_SlugChangeHandler {
     }
 
     /**
-     * @param ABJ_404_Solution_RedirectSpec $spec Built from named source/destination fields.
+     * @param ABJ404_Solution_RedirectSpec $spec Built from named source/destination fields.
      * @param int|string $processedKey Request guard key for this save or removal.
      * @return 'stored'|'queued'|'refused'
      */
-    private function setupRedirect(ABJ_404_Solution_RedirectSpec $spec, $processedKey): string {
+    private function setupRedirect(ABJ404_Solution_RedirectSpec $spec, $processedKey): string {
         $delivery = 'refused';
         try {
             if ($this->redirectDelivery !== null) {
@@ -111,7 +116,7 @@ class ABJ_404_Solution_SlugChangeHandler {
                 return $delivery;
             }
             $id = call_user_func(array($repository, 'setupRedirect'), $spec);
-            $delivery = ABJ_404_Solution_ExactInteger::read($id, 1) !== null ? 'stored' : 'refused';
+            $delivery = ABJ404_Solution_ExactInteger::read($id, 1) !== null ? 'stored' : 'refused';
             return $delivery;
         } finally {
             // A queued intent belongs to the caller's transaction. If it rolls
@@ -135,11 +140,11 @@ class ABJ_404_Solution_SlugChangeHandler {
 
     /**
      * Get singleton instance
-     * @return ABJ_404_Solution_SlugChangeHandler
+     * @return ABJ404_Solution_SlugChangeHandler
      */
     public static function getInstance() {
         if (self::$instance == null) {
-            self::$instance = ABJ_404_Solution_ServiceLocator::get('slug_change_handler');
+            self::$instance = ABJ404_Solution_ServiceLocator::get('slug_change_handler');
         }
         return self::$instance;
     }
@@ -149,10 +154,10 @@ class ABJ_404_Solution_SlugChangeHandler {
      * @return void
      */
     static function init() {
-        $me = ABJ_404_Solution_ServiceLocator::get('slug_change_handler');
-        add_action('save_post', array($me, 'save_postHandler'), 10, 3);
-        add_action('transition_post_status', array($me, 'postStatusTransitionHandler'), 10, 3);
-        add_action('before_delete_post', array($me, 'beforeDeletePostHandler'), 10, 2);
+        $me = ABJ404_Solution_ServiceLocator::get('slug_change_handler');
+        ABJ404_Solution_GuardedHooks::addAction('save_post', array($me, 'save_postHandler'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('transition_post_status', array($me, 'postStatusTransitionHandler'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('before_delete_post', array($me, 'beforeDeletePostHandler'), 10, 2);
         if ($me->redirectDelivery !== null) {
             $me->redirectDelivery->register();
         }
@@ -174,7 +179,7 @@ class ABJ_404_Solution_SlugChangeHandler {
             // to follow call graphs. See HookLifecycleAuditTest (Pattern 11).
             // Keyed by the save, not the post: a second rename of the post
             // in this request must still leave a redirect from its slug.
-            $saveKey = ABJ_404_Solution_PostRef::saveKey($post_id, $post);
+            $saveKey = ABJ404_Solution_PostRef::saveKey($post_id, $post);
             if (isset(self::$processedPosts[$saveKey])) {
                 $this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
                     ": Already processed this save of post ID " . $post_id . " in this request (skipped).");
@@ -221,7 +226,7 @@ class ABJ_404_Solution_SlugChangeHandler {
         }
 
         // Automatic slug redirects follow the global setting.
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
         $shouldCreate = @$options['auto_slugs'] == '1';
 
         if (!$shouldCreate) {
@@ -290,7 +295,7 @@ class ABJ_404_Solution_SlugChangeHandler {
 
         // Prepare the immutable spec before claiming the request guard. A
         // preparation failure must leave a later hook free to retry.
-        $spec = ABJ_404_Solution_RedirectSpec::fromArray(array(
+        $spec = ABJ404_Solution_RedirectSpec::fromArray(array(
             'fromURL' => $oldSlug,
             'status' => (string)ABJ404_STATUS_AUTO,
             'type' => (string)ABJ404_TYPE_POST,
@@ -301,10 +306,10 @@ class ABJ_404_Solution_SlugChangeHandler {
         ));
 
         // Mark this save processed before creating redirect to prevent duplicates
-        self::$processedPosts[ABJ_404_Solution_PostRef::saveKey($post_id, $post)] = true;
+        self::$processedPosts[ABJ404_Solution_PostRef::saveKey($post_id, $post)] = true;
 
         // create a redirect from the old to the new.
-        $delivery = $this->setupRedirect($spec, ABJ_404_Solution_PostRef::saveKey($post_id, $post));
+        $delivery = $this->setupRedirect($spec, ABJ404_Solution_PostRef::saveKey($post_id, $post));
         if ($delivery !== 'refused') {
             $abj404logging->infoMessage(($delivery === 'queued' ? 'Queued' : 'Added')
                 . " automatic redirect after slug change from " . $oldURL . ' to ' . $newURL
@@ -315,7 +320,7 @@ class ABJ_404_Solution_SlugChangeHandler {
     /**
      * Fires when a published post is moved to trash.
      * Creates a redirect from the old permalink to the post's closest parent
-     * (see ABJ_404_Solution_RemovedPostParentResolver).
+     * (see ABJ404_Solution_RemovedPostParentResolver).
      *
      * @param string $new_status New post status.
      * @param string $old_status Old post status.
@@ -379,7 +384,7 @@ class ABJ_404_Solution_SlugChangeHandler {
      * The three callbacks are entry points for every post save, status change
      * and deletion on the site, so they also absorb the seconds-long window in
      * which WordPress is replacing this plugin's own files (production report
-     * 266: `Class "ABJ_404_Solution_TableReadinessGate" not found`, raised from
+     * 266: `Class "ABJ404_Solution_TableReadinessGate" not found`, raised from
      * save_post during a wp-cron run that had booted 4.3.2 while 4.3.3 landed
      * on disk). Reporting that as an error emails the maintainer about a
      * hosting event that fixes itself on the next request; a genuine failure
@@ -435,7 +440,7 @@ class ABJ_404_Solution_SlugChangeHandler {
      * @return void
      */
     private function redirectRemovedPostToParent($post, int $postId, string $event): void {
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
         if (!isset($options['auto_trash_redirect']) || $options['auto_trash_redirect'] != '1') {
             return;
         }
@@ -459,7 +464,7 @@ class ABJ_404_Solution_SlugChangeHandler {
 
         try {
             $target = $this->getParentResolver()->resolve($post);
-            $spec = ABJ_404_Solution_RedirectSpec::fromArray(array(
+            $spec = ABJ404_Solution_RedirectSpec::fromArray(array(
                 'fromURL' => $oldURLParsed['path'],
                 'status' => (string)ABJ404_STATUS_AUTO,
                 'type' => (string)$target['type'],
@@ -483,4 +488,8 @@ class ABJ_404_Solution_SlugChangeHandler {
                 . ") after " . $event . ". ID: " . $postId . ", old URL: " . $oldURL);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SlugChangeHandler::class);
 }

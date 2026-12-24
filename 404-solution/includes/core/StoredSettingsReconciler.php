@@ -4,8 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once __DIR__ . '/PluginLogicDefaults.php';
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+require_once __DIR__ . '/SettingsRowNormalizer.php';
 require_once __DIR__ . '/../settings/StorageOptionContracts.php';
+require_once __DIR__ . '/../settings/SettingsVersionStamp.php';
 require_once __DIR__ . '/../policies/SettingsSuggestionPolicy.php';
 require_once __DIR__ . '/../policies/SettingsRedirectPolicy.php';
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
@@ -27,12 +33,12 @@ require_once __DIR__ . '/../repositories/SettingsBookkeepingWriter.php';
  * abj404_logPhpFallback() error-log sink and never the runtime logger, which
  * reads settings to locate its own log file and would recurse.
  */
-final class ABJ_404_Solution_StoredSettingsReconciler {
+final class ABJ404_Solution_StoredSettingsReconciler {
 
     /** @var callable(): array{status:string,value:string} */
     private $readSnapshot;
 
-    /** @var callable(array<string,mixed>,array{status:string,value:string},ABJ_404_Solution_SiteResourceLock): bool */
+    /** @var callable(array<string,mixed>,array{status:string,value:string},ABJ404_Solution_SiteResourceLock): bool */
     private $checkedWriter;
 
     /** @var callable(): void */
@@ -45,7 +51,7 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      * Bind the storage and cache boundaries used during reconciliation.
      *
      * @param callable(): array{status:string,value:string} $readSnapshot Uncached row reader.
-     * @param callable(array<string,mixed>,array{status:string,value:string},ABJ_404_Solution_SiteResourceLock): bool $checkedWriter Guarded settings writer.
+     * @param callable(array<string,mixed>,array{status:string,value:string},ABJ404_Solution_SiteResourceLock): bool $checkedWriter Guarded settings writer.
      * @param callable(): void $invalidateCache Discard runtime snapshots after writes or refusal.
      * @param callable(): mixed $readCached Shape-validated row read through the WordPress option cache.
      */
@@ -87,51 +93,63 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
             return null;
         }
         if ($expected['status'] === 'absent') {
-            $contextKey = ABJ_404_Solution_SettingsBookkeepingWriter::siteContextKey();
-            ABJ_404_Solution_SettingsBookkeepingWriter::beginInitializationContext($contextKey);
-            $lock = null;
-            $lockHeld = false;
+            $contextKey = ABJ404_Solution_SettingsBookkeepingWriter::siteContextKey();
+            ABJ404_Solution_SettingsBookkeepingWriter::beginInitializationContext($contextKey);
             $published = false;
             $result = null;
+            $closed = false;
+            $finish = function () use ($contextKey, &$published, &$closed): void {
+                if ($closed) {
+                    return;
+                }
+                $closed = true;
+                ABJ404_Solution_SettingsBookkeepingWriter::finishInitializationContext(
+                    $contextKey, $published, $this->invalidateCache
+                );
+            };
+            // The body finishes the initialization context while the lock is still held; a refused hold, or a lock that
+            // cannot even be constructed, finishes it unpublished, so every path closes the context exactly once.
             try {
-                $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-                if (!$lock->acquire()) { return null; }
-                $lockHeld = true;
-                // Discard WordPress's cached copies of these settings before reading
-                // the winner's committed snapshot inside the critical section.
-                ABJ_404_Solution_OptionCacheInvalidator::site('abj404_settings');
-                $expected = ($this->readSnapshot)();
-                if ($expected['status'] === 'failed') {
-                    return null;
-                }
-                $optionResult = self::decodeSettingsSnapshot($expected);
-                if ($expected['status'] === 'absent') {
-                    $options = array();
-                    ABJ_404_Solution_SettingsRedirectPolicy::initializeSuggestionDestination($options);
-                    $options = ABJ_404_Solution_SettingsBookkeepingWriter::applyPendingBookkeeping($contextKey, $options);
-                    // Publish a complete snapshot before releasing exclusion;
-                    // an empty placeholder lets a second reader backfill over us.
-                    $result = $this->mergeDefaults($options, $expected);
-                } else {
-                    if (is_array($optionResult)) {
-                        $optionResult = ABJ_404_Solution_SettingsBookkeepingWriter::applyPendingBookkeeping($contextKey, $optionResult);
-                        $result = $this->normalizeStoredOptions($optionResult, $expected);
-                    } else {
-                        $result = $this->mergeDefaults(array(), $expected);
-                    }
-                }
-                $published = $result !== null && $this->snapshotMatchesOptions($result);
-            } finally {
-                try {
-                    ABJ_404_Solution_SettingsBookkeepingWriter::finishInitializationContext(
-                        $contextKey, $published, $this->invalidateCache
-                    );
-                } finally {
-                    if ($lockHeld && $lock !== null) {
-                        $lock->release();
-                    }
-                }
+                $initializationLock = new ABJ404_Solution_SiteResourceLock('initialization');
+            } catch (Throwable $failure) {
+                $finish();
+                throw $failure;
             }
+            ABJ404_Solution_SiteResourceLockHold::run($initializationLock,
+                function (ABJ404_Solution_SiteResourceLock $lock) use (&$expected, &$result, &$published, $contextKey, $finish): void {
+                    try {
+                        // Discard WordPress's cached copies of these settings before reading
+                        // the winner's committed snapshot inside the critical section.
+                        ABJ404_Solution_OptionCacheInvalidator::site('abj404_settings');
+                        $expected = ($this->readSnapshot)();
+                        if ($expected['status'] === 'failed') {
+                            return;
+                        }
+                        $optionResult = self::decodeSettingsSnapshot($expected);
+                        if ($expected['status'] === 'absent') {
+                            $options = array();
+                            ABJ404_Solution_SettingsRedirectPolicy::initializeSuggestionDestination($options);
+                            $options = ABJ404_Solution_SettingsBookkeepingWriter::applyPendingBookkeeping($contextKey, $options);
+                            // Publish a complete snapshot before releasing exclusion;
+                            // an empty placeholder lets a second reader backfill over us.
+                            $result = $this->mergeDefaults($options, $expected);
+                        } else {
+                            if (is_array($optionResult)) {
+                                $optionResult = ABJ404_Solution_SettingsBookkeepingWriter::applyPendingBookkeeping($contextKey, $optionResult);
+                                $result = $this->normalizeStoredOptions($optionResult, $expected);
+                            } else {
+                                $result = $this->mergeDefaults(array(), $expected);
+                            }
+                        }
+                        $published = $result !== null && $this->snapshotMatchesOptions($result);
+                    } finally {
+                        $finish();
+                    }
+                },
+                static function () use ($finish): void {
+                    $finish();
+                }
+            );
             return $published ? $this->servedOptions() : $result;
         }
 
@@ -139,6 +157,36 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
         return is_array($optionResult)
             ? $this->normalizeStoredOptions($optionResult, $expected)
             : $this->mergeDefaults(array(), $expected);
+    }
+
+    /**
+     * Bring the database schema up to the stored settings read's required version.
+     *
+     * @param array<string,mixed> $options The options resolved so far.
+     * @return array<string,mixed>|null Null when the resolver must defer and leave its checked cache empty.
+     */
+    public function upgradeForRead(array $options): ?array {
+        if (!ABJ404_Solution_SettingsVersionStamp::isStale($options)) {
+            return $options;
+        }
+        try {
+            if (ABJ404_Solution_ServiceLocator::get('db_core')->transactionExecutor()->hasActiveTransaction()) {
+                // CREATE/ALTER would implicitly commit the post writer. A later safe read can run the upgrade.
+                return null;
+            }
+        } catch (ABJ404_Solution_DatabaseMutationFailedException $failure) {
+            abj404_logPhpFallback('service-resolution-fallback',
+                'Schema upgrade deferred because transaction ownership could not be established: '
+                . ABJ404_Solution_MutationFailure::databaseError($failure));
+            return null;
+        }
+        $versionUpgrade = ABJ404_Solution_ServiceLocator::get('version_upgrade');
+        if (is_object($versionUpgrade) && method_exists($versionUpgrade, 'upgradeIfNeeded')) {
+            return self::servedForm($versionUpgrade->upgradeIfNeeded($options));
+        }
+        abj404_logPhpFallback('service-resolution-fallback',
+            'version_upgrade service unavailable while reading options; skipped upgrade check.');
+        return $options;
     }
 
     /**
@@ -153,8 +201,8 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
     public function repairTemplates(array $options): array {
         $cached = ($this->readCached)();
         if (is_array($cached)) {
-            $cachedSettings = self::namedSettingsOnly($cached);
-            if (!ABJ_404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($cachedSettings)) {
+            $cachedSettings = ABJ404_Solution_SettingsRowNormalizer::namedSettingsOnly($cached);
+            if (!ABJ404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($cachedSettings)) {
                 return $options;
             }
         }
@@ -171,8 +219,8 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
         // the attempted repair based on stale cached data. The template repair
         // is pure, so it is applied in memory to what was read back: a refused
         // write still serves repaired templates.
-        $repaired = self::normalizedView($rawOptions)['options'];
-        if (!ABJ_404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($repaired)) {
+        $repaired = ABJ404_Solution_SettingsRowNormalizer::view($rawOptions)['options'];
+        if (!ABJ404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($repaired)) {
             return $options;
         }
         $this->persistOptionsAtSnapshot($repaired, $snapshot);
@@ -180,7 +228,7 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
         if ($served === null) {
             return $options;
         }
-        ABJ_404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($served);
+        ABJ404_Solution_SettingsSuggestionPolicy::normalizeTemplateOptions($served);
         return $served;
     }
 
@@ -206,8 +254,8 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      */
     private function normalizeStoredOptions(array $optionResult, array $expected): ?array {
         $storedOptions = $optionResult;
-        $normalizedOptions = self::normalizeNamedSettings($storedOptions);
-        if (!self::sameSettings($normalizedOptions, $storedOptions)) {
+        $normalizedOptions = ABJ404_Solution_SettingsRowNormalizer::normalizeNamedSettings($storedOptions);
+        if (!ABJ404_Solution_SettingsRowNormalizer::sameSettings($normalizedOptions, $storedOptions)) {
             $this->persistOptionsAtSnapshot($normalizedOptions, $expected);
             $expected = ($this->readSnapshot)();
             $normalizedOptions = $this->servedOptions($expected);
@@ -232,97 +280,8 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
         if (!is_array($stored)) {
             return null;
         }
-        $view = self::normalizedView($stored);
+        $view = ABJ404_Solution_SettingsRowNormalizer::view($stored);
         return $view['converged'] ? $view['options'] : null;
-    }
-
-    /**
-     * A stored settings array as it should be used: normalized and completed from
-     * the defaults. It has converged when that changes nothing, so no write is
-     * needed to make the stored row match it.
-     *
-     * @param array<mixed, mixed> $stored Raw settings array; unnamed keys are not settings.
-     * @return array{options: array<string, mixed>, converged: bool}
-     */
-    private static function normalizedView(array $stored): array {
-        $normalized = self::normalizeNamedSettings($stored);
-        $filled = self::fillDefaults($normalized);
-        return array(
-            'options' => $filled['options'],
-            'converged' => !$filled['missing'] && self::sameSettings($normalized, $stored),
-        );
-    }
-
-    /**
-     * Normalize legacy settings. A damaged numeric key must not make the storage
-     * contract discard otherwise valid named settings; unknown names are kept
-     * for compatibility.
-     *
-     * @param array<mixed, mixed> $stored Raw settings array; unnamed keys are not settings.
-     * @return array<string, mixed>
-     */
-    private static function normalizeNamedSettings(array $stored): array {
-        $named = self::namedSettingsOnly($stored);
-        // Capture legacy intent before storage migrations fill newer keys.
-        if (!isset($named['dest404_behavior']) || $named['dest404_behavior'] === '') {
-            $dest = $named['dest404page'] ?? '';
-            $named['dest404_behavior'] = ABJ_404_Solution_SettingsRedirectPolicy::behaviorFromDestination(
-                is_string($dest) ? $dest : ''
-            );
-        }
-        return ABJ_404_Solution_StorageOptionContracts::normalizeForRead(
-            ABJ_404_Solution_StorageOptionContracts::OPTION_SETTINGS,
-            $named
-        );
-    }
-
-    /**
-     * Fill unset options from the defaults.
-     *
-     * A stored '' only counts as missing when the default has content to
-     * supply; where the default is '' itself the stored row is already
-     * complete, and refilling it would rewrite (and lock) on every read.
-     *
-     * @param array<string, mixed> $options
-     * @return array{options: array<string, mixed>, missing: bool}
-     */
-    private static function fillDefaults(array $options): array {
-        $missing = false;
-        foreach (ABJ_404_Solution_PluginLogicDefaults::defaults() as $key => $value) {
-            if (!isset($options[$key]) || ($options[$key] === '' && $value !== '')) {
-                $options[$key] = $value;
-                $missing = true;
-            }
-        }
-        return array('options' => $options, 'missing' => $missing);
-    }
-
-    /**
-     * Whether two settings maps hold the same entries. Key order carries no
-     * meaning, and the storage contract and the writer each put keys in their
-     * own order, so a row that has already converged would otherwise compare as
-     * "changed" on every read and be rewritten (taking the initialization lock)
-     * on every request.
-     *
-     * @param array<mixed, mixed> $left
-     * @param array<mixed, mixed> $right
-     */
-    private static function sameSettings(array $left, array $right): bool {
-        if (count($left) !== count($right)) {
-            return false;
-        }
-        foreach ($left as $key => $value) {
-            if (!array_key_exists($key, $right)) {
-                return false;
-            }
-            $other = $right[$key];
-            if (is_array($value) && is_array($other)) {
-                if (!self::sameSettings($value, $other)) { return false; }
-            } elseif ($value !== $other) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
@@ -335,7 +294,7 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      * @return array<string, mixed>|null Null when the row cannot be read back.
      */
     private function mergeDefaults(array $options, array $expected): ?array {
-        $filled = self::fillDefaults($options);
+        $filled = ABJ404_Solution_SettingsRowNormalizer::fillDefaults($options);
         $options = $filled['options'];
 
         if ($filled['missing']) {
@@ -357,26 +316,21 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      * @param array{status:string,value:string} $expected
      */
     private function persistOptionsAtSnapshot(array $options, array $expected): void {
-        $lock = null;
-        $lockHeld = false;
         try {
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
-                ($this->invalidateCache)();
-                return;
-            }
-            $lockHeld = true;
-            if (!($this->checkedWriter)($options, $expected, $lock)) {
-                abj404_logPhpFallback('service-resolution-fallback', 'Settings write refused because the stored row, destination or lock ownership changed or the database rejected it; serving the stored settings normalized in memory.');
-            }
+            ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                function (ABJ404_Solution_SiteResourceLock $lock) use ($options, $expected): void {
+                    if (!($this->checkedWriter)($options, $expected, $lock)) {
+                        abj404_logPhpFallback('service-resolution-fallback', 'Settings write refused because the stored row, destination or lock ownership changed or the database rejected it; serving the stored settings normalized in memory.');
+                    }
+                },
+                function (): void {
+                    ($this->invalidateCache)();
+                }
+            );
         } catch (Throwable $e) {
             ($this->invalidateCache)();
             abj404_logPhpFallback('service-resolution-fallback', 'Settings write failed before confirmation: ' . $e->getMessage());
             throw $e;
-        } finally {
-            if ($lockHeld && $lock !== null) {
-                $lock->release();
-            }
         }
     }
 
@@ -406,10 +360,10 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
         if ($decoded === null) {
             return null;
         }
-        $named = self::namedSettingsOnly($decoded);
+        $named = ABJ404_Solution_SettingsRowNormalizer::namedSettingsOnly($decoded);
         if (count($named) !== count($decoded)
-            || !empty(ABJ_404_Solution_StorageOptionContracts::validateCurrentValue(
-                ABJ_404_Solution_StorageOptionContracts::OPTION_SETTINGS, $named
+            || !empty(ABJ404_Solution_StorageOptionContracts::validateCurrentValue(
+                ABJ404_Solution_StorageOptionContracts::OPTION_SETTINGS, $named
             ))) {
             return null;
         }
@@ -458,22 +412,12 @@ final class ABJ_404_Solution_StoredSettingsReconciler {
      * @return array<string,mixed>
      */
     public static function servedForm(array $stored): array {
-        $view = self::normalizedView($stored);
-        return $view['converged'] ? self::namedSettingsOnly($stored) : $view['options'];
+        $view = ABJ404_Solution_SettingsRowNormalizer::view($stored);
+        return $view['converged'] ? ABJ404_Solution_SettingsRowNormalizer::namedSettingsOnly($stored) : $view['options'];
     }
 
-    /**
-     * Keep only the string-keyed entries of a stored settings array: numeric
-     * keys are damage, not settings, and the typed consumers take named keys.
-     *
-     * @param array<mixed, mixed> $stored
-     * @return array<string, mixed>
-     */
-    private static function namedSettingsOnly(array $stored): array {
-        $named = array();
-        foreach ($stored as $key => $value) {
-            if (is_string($key)) { $named[$key] = $value; }
-        }
-        return $named;
-    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StoredSettingsReconciler::class);
 }

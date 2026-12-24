@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
 
 /** @internal */
 final class DatabaseSection
@@ -17,6 +17,9 @@ final class DatabaseSection
     public array $ownedTables;
     public string $tablePrefix;
     public string $stateKey;
+    public string $stateTransient;
+    /** @var callable(array, int): mixed The plugin's literal write of the state transient. */
+    public $writeState;
     public ?int $safetyNetSeconds;
     /** @var array<string, callable(DatabaseError): bool> */
     public array $recover;
@@ -25,7 +28,7 @@ final class DatabaseSection
     /** Validate and retain the database section of runtime-config.php. */
     public function __construct(array $config, string $tablePrefix)
     {
-        self::keys($config, ['ownedTables', 'stateKey', 'notices'], ['safetyNetSeconds', 'recover'], 'database');
+        self::keys($config, ['ownedTables', 'stateKey', 'stateTransient', 'writeState', 'notices'], ['safetyNetSeconds', 'recover'], 'database');
         $prefixes = $config['ownedTables'];
         if (!is_array($prefixes) || array_values($prefixes) !== $prefixes) {
             self::invalid('ownedTables', 'Supply a list of table prefixes.');
@@ -39,6 +42,13 @@ final class DatabaseSection
         if (!is_string($stateKey) || preg_match('/^[a-z0-9_]{1,40}$/D', $stateKey) !== 1) {
             self::invalid('stateKey', 'Use 1 to 40 lowercase letters, digits or underscores.');
         }
+        $transient = $config['stateTransient'];
+        if (!is_string($transient) || strpos($transient, $stateKey) !== 0 || preg_match('/^[a-z0-9_]{1,172}$/D', $transient) !== 1) {
+            self::invalid('stateTransient', 'Use a transient name that starts with database.stateKey.');
+        }
+        if (!is_callable($config['writeState'])) {
+            self::invalid('writeState', 'Supply a callable that writes database.stateTransient as a literal.');
+        }
         $timeout = array_key_exists('safetyNetSeconds', $config) ? $config['safetyNetSeconds'] : self::DEFAULT_SAFETY_NET_SECONDS;
         if ($timeout !== null && !StatementOptions::validSeconds($timeout)) {
             self::invalid('safetyNetSeconds', 'Supply positive whole seconds or null.');
@@ -46,6 +56,8 @@ final class DatabaseSection
         $this->ownedTables = $prefixes;
         $this->tablePrefix = $tablePrefix;
         $this->stateKey = $stateKey;
+        $this->stateTransient = $transient;
+        $this->writeState = $config['writeState'];
         $this->safetyNetSeconds = $timeout;
         $this->recover = self::recovery(array_key_exists('recover', $config) ? $config['recover'] : []);
         $this->notices = self::notices($config['notices']);

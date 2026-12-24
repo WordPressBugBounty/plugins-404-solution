@@ -5,47 +5,50 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/PermalinkCacheScheduleLock.php';
 require_once __DIR__ . '/../services/ContentKeywordBackfill.php';
 
 /* Functions in this class should only be for plugging into WordPress listeners (filters, actions, etc).  */
 
-class ABJ_404_Solution_PermalinkCache {
+class ABJ404_Solution_PermalinkCache {
 
     /** The name of the hook to use in WordPress. */
     const UPDATE_PERMALINK_CACHE_HOOK = 'abj404_updatePermalinkCacheAction';
 
     /** The maximum number of times in a row to run the hook. */
     const MAX_EXECUTIONS = 15;
-    private const UPDATE_LOCK = 'permalink_cache_update';
-    private ?ABJ_404_Solution_QueuedCronEventAdminContinuation $adminContinuation = null;
 
     /** @var self|null */
     private static $instance = null;
 
-    /** @var ABJ_404_Solution_ContentRepository */
+    /** @var ABJ404_Solution_ContentRepository */
     private $contentRepository;
 
     /** @var mixed */
     private $statsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramFilter|null */
+    /** @var ABJ404_Solution_NGramFilter|null */
     private $ngramFilter;
 
-    /** @var ABJ_404_Solution_OldPermalinkStructureStore */
+    /** @var ABJ404_Solution_OldPermalinkStructureStore */
     private $oldPermalinkStructureStore;
 
     /**
      * Constructor with dependency injection.
      *
-     * @param ABJ_404_Solution_ContentRepository|null $contentRepository Content repository
-     * @param ABJ_404_Solution_Logging|null $logging Logging service
-     * @param ABJ_404_Solution_StatsRepository|null $statsRepository Stats repository
-     * @param ABJ_404_Solution_NGramFilter|null $ngramFilter NGram filter (null = resolved lazily via ABJ_404_Solution_ServiceLocator::get)
-     * @param ABJ_404_Solution_OldPermalinkStructureStore|null $oldPermalinkStructureStore Previous structure store
+     * @param ABJ404_Solution_ContentRepository|null $contentRepository Content repository
+     * @param ABJ404_Solution_Logging|null $logging Logging service
+     * @param ABJ404_Solution_StatsRepository|null $statsRepository Stats repository
+     * @param ABJ404_Solution_NGramFilter|null $ngramFilter NGram filter (null = resolved lazily via ABJ404_Solution_ServiceLocator::get)
+     * @param ABJ404_Solution_OldPermalinkStructureStore|null $oldPermalinkStructureStore Previous structure store
      */
     public function __construct(
         $contentRepository = null,
@@ -55,22 +58,22 @@ class ABJ_404_Solution_PermalinkCache {
         $oldPermalinkStructureStore = null
     ) {
         // Use injected dependencies or fall back to getInstance() for backward compatibility
-        $this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ404_Solution_ServiceLocator::get('content_repository');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $this->statsRepository = $statsRepository !== null ? $statsRepository :
             (is_object($contentRepository) && method_exists($contentRepository, 'getPostsNeedingContentKeywords')
                 ? $contentRepository
-                : call_user_func(array('ABJ_404_Solution_StatsRepositoryResolver', 'resolve'), __CLASS__));
+                : call_user_func(array('ABJ404_Solution_StatsRepositoryResolver', 'resolve'), __CLASS__));
         $this->ngramFilter = $ngramFilter;
         $this->oldPermalinkStructureStore = $oldPermalinkStructureStore !== null
             ? $oldPermalinkStructureStore
-            : new ABJ_404_Solution_OldPermalinkStructureStore();
+            : new ABJ404_Solution_OldPermalinkStructureStore();
     }
 
     /** @return self */
     public static function getInstance(): self {
     	if (self::$instance == null) {
-    		self::$instance = new ABJ_404_Solution_PermalinkCache();
+            self::$instance = new ABJ404_Solution_PermalinkCache();
     	}
 
     	return self::$instance;
@@ -91,8 +94,8 @@ class ABJ_404_Solution_PermalinkCache {
 
     /** Register cache invalidation through the entry that predates 4.3.2. */
     public static function init(): void {
-        add_action('update_option_permalink_structure', static function ($oldStructure, $newStructure): void {
-            ABJ_404_Solution_ServiceLocator::get('permalink_cache')->permalinkStructureChanged('permalink_structure', $oldStructure, $newStructure);
+        ABJ404_Solution_GuardedHooks::addAction('update_option_permalink_structure', static function ($oldStructure, $newStructure): void {
+            ABJ404_Solution_ServiceLocator::get('permalink_cache')->permalinkStructureChanged('permalink_structure', $oldStructure, $newStructure);
         }, 10, 2);
     }
     
@@ -168,11 +171,11 @@ class ABJ_404_Solution_PermalinkCache {
      * @throws Exception
      */
     function updatePermalinkCache($maxExecutionTime, $executionCount = 1) {
-        $budgetSeconds = ABJ_404_Solution_ExactInteger::readOr($maxExecutionTime, 1, 1);
-        $executionCount = ABJ_404_Solution_ExactInteger::readOr($executionCount, 1, 1);
-        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + $budgetSeconds;
-        $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
-        $lock = $sync->synchronizerAcquireLockTry(self::UPDATE_LOCK);
+        $budgetSeconds = ABJ404_Solution_ExactInteger::readOr($maxExecutionTime, 1, 1);
+        $executionCount = ABJ404_Solution_ExactInteger::readOr($executionCount, 1, 1);
+        $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + $budgetSeconds;
+        $sync = ABJ404_Solution_ServiceLocator::get('sync_utils');
+        $lock = $sync->synchronizerAcquireLockTry(ABJ404_Solution_BackgroundLockNames::PERMALINK_CACHE_UPDATE);
         if (empty($lock)) {
             $this->scheduleToRunAgain($executionCount);
             return 0;
@@ -184,30 +187,29 @@ class ABJ_404_Solution_PermalinkCache {
             }
             return $outcome['inserted'];
         } finally {
-            $sync->synchronizerReleaseLock($lock, self::UPDATE_LOCK);
+            $sync->synchronizerReleaseLock($lock, ABJ404_Solution_BackgroundLockNames::PERMALINK_CACHE_UPDATE);
         }
     }
 
-    /** Admit the exact cursor-bearing event; the shared consumer owns refusal cooldowns. */
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armAdminContinuation(): bool {
-        if ($this->adminContinuation !== null || !ABJ_404_Solution_RequestKind::isAdminPageRender()
-            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return false; }
-        $cron = ABJ_404_Solution_ServiceLocator::cronScheduler();
-        $cron->refreshStoredEventReads();
-        $event = (new ABJ_404_Solution_ScheduledEventInspector())->nextEventWithArgs(self::UPDATE_PERMALINK_CACHE_HOOK);
-        if ($event === null || $event['timestamp'] > $cron->now()) { return false; }
-        $args = $event['args'];
+        return false;
+    }
+
+    /**
+     * Recover the cursor-bearing wake under the permalink-cache lease.
+     * @param array<int,mixed> $args
+     * @return array{complete:bool,progressed:bool,inserted?:int,failure?:string}
+     */
+    public function recoverQueuedRebuild(array $args, float $deadline): array {
         if (count($args) < 1 || count($args) > 2
-            || ABJ_404_Solution_ExactInteger::read($args[0], 1) === null
-            || (isset($args[1]) && ABJ_404_Solution_ExactInteger::read($args[1], 1) === null)) { return false; }
-        $this->adminContinuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
-            'hook' => self::UPDATE_PERMALINK_CACHE_HOOK, 'args' => $args,
-            'lockKey' => self::UPDATE_LOCK, 'label' => 'permalink cache',
-            'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'), 'clock' => ABJ_404_Solution_ServiceLocator::clock(), 'cron' => $cron, 'logger' => $this->logger,
-            'pending' => static fn(): bool => true,
-            'slice' => fn(float $deadline): array => $this->runRebuildSlice($deadline),
-        ]);
-        return $this->adminContinuation->arm();
+            || ABJ404_Solution_ExactInteger::read($args[0] ?? null, 1) === null
+            || (count($args) === 2 && ABJ404_Solution_ExactInteger::read($args[1] ?? null, 1) === null)) {
+            return ['complete' => true, 'progressed' => true];
+        }
+        $outcome = $this->runRebuildSlice($deadline);
+        $outcome['progressed'] = $outcome['progressed'] || $outcome['complete'];
+        return $outcome;
     }
 
     /** Advance the existing rebuild under the same lock used by cron.
@@ -218,24 +220,24 @@ class ABJ_404_Solution_PermalinkCache {
             || !method_exists($this->statsRepository, 'lastKeywordOperationSucceeded')) {
             return ['complete' => false, 'progressed' => false, 'inserted' => 0];
         }
-        $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
-        $owner = $sync->synchronizerAcquireLockTry(self::UPDATE_LOCK);
+        $sync = ABJ404_Solution_ServiceLocator::get('sync_utils');
+        $owner = $sync->synchronizerAcquireLockTry(ABJ404_Solution_BackgroundLockNames::PERMALINK_CACHE_UPDATE);
         if (empty($owner)) { return ['complete' => false, 'progressed' => false, 'inserted' => 0]; }
         try {
             return $this->runRebuildSlice($deadline);
         } finally {
-            $sync->synchronizerReleaseLock($owner, self::UPDATE_LOCK);
+            $sync->synchronizerReleaseLock($owner, ABJ404_Solution_BackgroundLockNames::PERMALINK_CACHE_UPDATE);
         }
     }
 
     /**
-     * One rebuild under UPDATE_LOCK, without scheduling or consuming its event.
+     * One rebuild under the permalink-cache lease, without scheduling or consuming its event.
      * @return array{complete:bool,progressed:bool,inserted:int,failure?:string}
      */
     private function runRebuildSlice(float $deadline, bool $observeProgress = true): array {
     	// check to see if we need to upgrade the database.
         // we must pass "true" here to avoid an infinite loop when updating the database.
-        ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         // insert the new rows.
         $results = $this->contentRepository->updatePermalinkCache();
@@ -246,7 +248,7 @@ class ABJ_404_Solution_PermalinkCache {
 
         // Invalidate coverage ratio if rows were inserted (new permalinks may lack N-grams)
         if ($rowsInserted > 0) {
-            $ngramFilter = $this->ngramFilter !== null ? $this->ngramFilter : ABJ_404_Solution_ServiceLocator::get('ngram_filter');
+            $ngramFilter = $this->ngramFilter !== null ? $this->ngramFilter : ABJ404_Solution_ServiceLocator::get('ngram_filter');
             $ngramFilter->invalidateCoverageCaches();
         }
 
@@ -264,19 +266,19 @@ class ABJ_404_Solution_PermalinkCache {
         // Only the stalled-cron consumer needs a live progress witness. Foreground
         // rebuilds retain the single one-row probe when their budget is exhausted.
         $beforeId = $observeProgress
-            ? ABJ_404_Solution_ContentKeywordBackfill::firstPendingKeywordId($this->statsRepository) : null;
-        if ($observeProgress && !ABJ_404_Solution_ContentKeywordBackfill::operationSucceeded($this->statsRepository)) {
+            ? ABJ404_Solution_ContentKeywordBackfill::firstPendingKeywordId($this->statsRepository) : null;
+        if ($observeProgress && !ABJ404_Solution_ContentKeywordBackfill::operationSucceeded($this->statsRepository)) {
             return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
         }
-        $keywordWorkRemains = ABJ_404_Solution_ContentKeywordBackfill::populateWithinBudget(
+        $keywordWorkRemains = ABJ404_Solution_ContentKeywordBackfill::populateWithinBudget(
             $this->statsRepository, $deadline, [$this, 'populateContentKeywords']
         );
         if ($keywordWorkRemains === null) {
             return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
         }
         $afterId = $observeProgress
-            ? ABJ_404_Solution_ContentKeywordBackfill::firstPendingKeywordId($this->statsRepository) : null;
-        if ($observeProgress && !ABJ_404_Solution_ContentKeywordBackfill::operationSucceeded($this->statsRepository)) {
+            ? ABJ404_Solution_ContentKeywordBackfill::firstPendingKeywordId($this->statsRepository) : null;
+        if ($observeProgress && !ABJ404_Solution_ContentKeywordBackfill::operationSucceeded($this->statsRepository)) {
             return ['complete' => false, 'progressed' => false, 'inserted' => $rowsInserted, 'failure' => 'Permalink keyword read or update failed'];
         }
 
@@ -290,18 +292,18 @@ class ABJ_404_Solution_PermalinkCache {
      * What a parent-page pass means for the rebuild: a pass that stopped on its budget left pages to move, so the
      * rebuild is not complete, and the pages it did move are progress.
      *
-     * @param mixed $parents The pass's receipt (ABJ_404_Solution_PermalinkCacheRepository::updatePermalinkCacheParentPages).
+     * @param mixed $parents The pass's receipt (ABJ404_Solution_PermalinkCacheRepository::updatePermalinkCacheParentPages).
      * @return array{pending: bool, moved: bool}
      */
     private static function parentPassOutcome($parents): array {
         if (!is_array($parents)) {
             return ['pending' => false, 'moved' => false];
         }
-        $moved = ABJ_404_Solution_ExactInteger::read($parents['rows_affected'] ?? null, 0);
+        $moved = ABJ404_Solution_ExactInteger::read($parents['rows_affected'] ?? null, 0);
         return ['pending' => ($parents['complete'] ?? true) === false, 'moved' => $moved !== null && $moved > 0];
     }
 
-    const MAX_KEYWORD_BATCHES_PER_RUN = ABJ_404_Solution_ContentKeywordBackfill::MAX_KEYWORD_BATCHES_PER_RUN;
+    const MAX_KEYWORD_BATCHES_PER_RUN = ABJ404_Solution_ContentKeywordBackfill::MAX_KEYWORD_BATCHES_PER_RUN;
 
     /** @return void */
     private function checkPermalinkCacheStaleness(): void {
@@ -314,13 +316,14 @@ class ABJ_404_Solution_PermalinkCache {
         if ($postCount + $pageCount === 0 || !function_exists('set_transient')) {
             return;
         }
-        ABJ_404_Solution_DeferredTranslation::whenReady(static function (): void {
+        ABJ404_Solution_DeferredTranslation::whenReady(static function (): void {
             // allow-cache-empty: notice payload is constructed locally and intentionally persisted as-is.
             set_transient('abj404_plugin_db_notice', array(
                 'type'      => 'stale_permalink_cache',
                 'message'   => __('Permalink cache appears empty after rebuild - suggestions may be degraded. Try rebuilding again or check available disk space.', '404-solution'),
                 'guidance'  => __('The permalink cache appears to be empty. Try rebuilding it from the Tools tab, or check that your site has enough disk space.', '404-solution'),
-                'timestamp' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+                'timestamp' => ABJ404_Solution_ServiceLocator::clock()->now(),
+                'severity'  => ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING,
             ), 86400);
         });
     }
@@ -362,7 +365,7 @@ class ABJ_404_Solution_PermalinkCache {
      * @return void
      */
     function scheduleToRunAgain(int $executionCount): void {
-        $scheduleLock = new ABJ_404_Solution_PermalinkCacheScheduleLock();
+        $scheduleLock = new ABJ404_Solution_PermalinkCacheScheduleLock();
         $lockValue = $scheduleLock->acquire();
         if ($lockValue === null) {
             $this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
@@ -370,7 +373,7 @@ class ABJ_404_Solution_PermalinkCache {
             return;
         }
 
-        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
+        $scheduler = ABJ404_Solution_ServiceLocator::cronScheduler();
         try {
             $scheduler->refreshStoredEventReads();
             if ($scheduler->hasAnyScheduledEvent(self::UPDATE_PERMALINK_CACHE_HOOK)) {
@@ -383,7 +386,7 @@ class ABJ_404_Solution_PermalinkCache {
             $maxExecutionTime = max($maxExecutionTime, 25);
 
             $scheduler->scheduleSingleAt(
-                ABJ_404_Solution_PermalinkCache::UPDATE_PERMALINK_CACHE_HOOK,
+                ABJ404_Solution_PermalinkCache::UPDATE_PERMALINK_CACHE_HOOK,
                 1,
                 array($maxExecutionTime, $executionCount)
             );
@@ -393,14 +396,14 @@ class ABJ_404_Solution_PermalinkCache {
     }
 
     /** Maximum unique keywords to store per post. */
-    const MAX_CONTENT_KEYWORDS = ABJ_404_Solution_ContentKeywordExtractor::MAX_CONTENT_KEYWORDS;
+    const MAX_CONTENT_KEYWORDS = ABJ404_Solution_ContentKeywordExtractor::MAX_CONTENT_KEYWORDS;
 
     /** Minimum word length to keep during keyword extraction. */
-    const MIN_KEYWORD_LENGTH = ABJ_404_Solution_ContentKeywordExtractor::MIN_KEYWORD_LENGTH;
+    const MIN_KEYWORD_LENGTH = ABJ404_Solution_ContentKeywordExtractor::MIN_KEYWORD_LENGTH;
 
     /** @return int Number of permalink-cache rows updated. */
     function populateContentKeywords(int $batchSize = 500): int {
-        return ABJ_404_Solution_ContentKeywordBackfill::populate($this->statsRepository, $batchSize);
+        return ABJ404_Solution_ContentKeywordBackfill::populate($this->statsRepository, $batchSize);
     }
 
     /** @param mixed $result Whether the cache write reported a usable mutation receipt. */
@@ -411,7 +414,11 @@ class ABJ_404_Solution_PermalinkCache {
 
     /** Preserve the existing public text API; extraction is independent of cache work. */
     public static function extractContentKeywords(string $htmlContent): string {
-        return ABJ_404_Solution_ContentKeywordExtractor::extract($htmlContent);
+        return ABJ404_Solution_ContentKeywordExtractor::extract($htmlContent);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PermalinkCache::class);
 }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -37,7 +42,7 @@ if (!defined('ABSPATH')) {
  * variable -- into a comparison of a step against itself, while every consumer
  * still reads it as evidence about compression.
  */
-final class ABJ_404_Solution_ResponseCompressionSuppression {
+final class ABJ404_Solution_ResponseCompressionSuppression {
 
     /**
      * Request suppression from both parties and report what each one did.
@@ -74,4 +79,8 @@ final class ABJ_404_Solution_ResponseCompressionSuppression {
             'applied' => $noTransformHeader && $zlibDisabled && $originServerCompression,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ResponseCompressionSuppression::class);
 }

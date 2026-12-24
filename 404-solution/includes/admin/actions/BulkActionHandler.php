@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  * That parent method is now a thin shim that calls doBulkAction() here so
  * existing tests/callers do not break.
  */
-class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_BulkActionHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
     /**
      * Maximum number of ids accepted in a single bulk action POST. The
@@ -40,10 +45,10 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
      */
     const MAX_BULK_ACTION_IDS = 1000;
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -63,7 +68,7 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
     // with the two arguments that release passed. That call carries no verified request, so the handler takes the
     // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
-        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedHandlerPost($this);
         if ($post === null) {
             return '';
         }
@@ -88,7 +93,7 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
         }
         $ids = array();
         foreach ($rawIds as $rawId) {
-            $id = ABJ_404_Solution_ExactInteger::readOr($rawId, 1, 0);
+            $id = ABJ404_Solution_ExactInteger::readOr($rawId, 1, 0);
             if ($id > 0) { $ids[] = $id; }
         }
         $message = $this->doBulkAction($action, $ids);
@@ -214,7 +219,7 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
      * @return string
      */
     private function restoreAndSetStatus(array $request): string {
-        $id = ABJ_404_Solution_ExactInteger::readOr($request['id'], 1, 0);
+        $id = ABJ404_Solution_ExactInteger::readOr($request['id'], 1, 0);
         $status = $request['status'];
         $repository = $this->parent->getRedirectsRepo();
         // Custom implementations of the legacy interface can omit this additive
@@ -225,8 +230,12 @@ class ABJ_404_Solution_BulkActionHandler implements ABJ_404_Solution_AdminAction
         try {
             $message = $repository->restoreRedirect(array('id' => $id, 'status' => $status));
             return is_string($message) ? $message : 'Atomic redirect restore returned an invalid response (' . gettype($message) . ').';
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return $e->getMessage();
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_BulkActionHandler::class);
 }

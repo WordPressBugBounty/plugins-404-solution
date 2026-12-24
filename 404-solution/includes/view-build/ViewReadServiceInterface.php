@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Public surface of the admin view-read service.
  *
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  *   - schema / capacity introspection + failure diagnostics
  *   - hits-table lifecycle hook
  */
-interface ABJ_404_Solution_ViewReadServiceInterface {
+interface ABJ404_Solution_ViewReadServiceInterface {
     const SORT_READINESS_READY = 'ready';
     const SORT_READINESS_BACKFILL_PENDING = 'backfill-pending';
     const SORT_READINESS_SCHEMA_UNAVAILABLE = 'schema-unavailable';
@@ -42,7 +47,7 @@ interface ABJ_404_Solution_ViewReadServiceInterface {
      * from "computed and genuinely zero". The flat accessor above collapses
      * both onto an absent key / a zero.
      *
-     * State is one of ABJ_404_Solution_StatusCountsRefreshCoordinator::STATE_*.
+     * State is one of ABJ404_Solution_StatusCountsRefreshCoordinator::STATE_*.
      *
      * @return array{counts: array<string, int>, state: string}
      */
@@ -213,4 +218,8 @@ interface ABJ_404_Solution_ViewReadServiceInterface {
 
     /** @return void */
     public function maybeUpdateRedirectsForViewHitsTable(): void;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewReadServiceInterface::class);
 }

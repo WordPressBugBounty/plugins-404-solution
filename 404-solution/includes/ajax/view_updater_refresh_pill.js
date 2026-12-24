@@ -29,7 +29,7 @@ function ensureRefreshAvailablePillStyles() {
     style.textContent =
         '#abj404-refresh-available-pill{' +
         'position:fixed;right:16px;bottom:16px;z-index:99999;padding:8px 12px;' +
-        'background:var(--abj404-accent,#2271b1);color:#fff;border:1px solid rgba(0,0,0,.08);' +
+        'background:var(--abj404-accent-fill,#2271b1);color:var(--abj404-on-accent,#fff);border:1px solid rgba(0,0,0,.08);' +
         'border-radius:999px;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;' +
         'box-shadow:0 4px 14px rgba(0,0,0,.22);transition:opacity .15s ease,transform .15s ease;}' +
         '#abj404-refresh-available-pill:hover{transform:translateY(-1px);background:var(--abj404-accent-hover,#135e96);}';

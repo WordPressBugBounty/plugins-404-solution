@@ -1,16 +1,21 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Counts how many PHP requests THIS SITE has in flight right now.
  *
- * ABJ_404_Solution_HostPressureSampler answers "is the machine busy". On a
+ * ABJ404_Solution_HostPressureSampler answers "is the machine busy". On a
  * LiteSpeed/CloudLinux host that is not the same question as "did this site
  * run out of its own worker slots": an LVE entry-process cap is per account,
  * so a site can be throttled to a standstill while `sys_getloadavg()` looks
@@ -25,11 +30,11 @@ if (!defined('ABSPATH')) {
  * This class owns the POLICY and this request's own place in it: which requests
  * are in scope, whether this one joined, which lifecycle segment it is inside,
  * and how long an entry counts as a live request. The rows themselves belong to
- * ABJ_404_Solution_SameSiteRequestRegistry, which is also why a leftover entry
+ * ABJ404_Solution_SameSiteRequestRegistry, which is also why a leftover entry
  * is recoverable at all: one row per request, written by that request alone,
  * so a request killed before it could deregister leaves an old row rather than
  * a corrupted counter. Taking a reading of all those rows, and shaping it into
- * a finding, belongs to ABJ_404_Solution_SameSiteCensusReading.
+ * a finding, belongs to ABJ404_Solution_SameSiteCensusReading.
  *
  * Scope is admin-ajax, wp-cron and admin-screen requests. Ordinary front-end
  * page views are deliberately excluded: they are the hot 404 path, two extra
@@ -38,7 +43,7 @@ if (!defined('ABSPATH')) {
  * Every reading with a finding reports that scope, so an under-count is never
  * read as a quiet site.
  */
-final class ABJ_404_Solution_SameSiteRequestCensus {
+final class ABJ404_Solution_SameSiteRequestCensus {
 
     /**
      * How long an entry counts as a live request. Longer than any request that
@@ -56,18 +61,7 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
      */
     const RETIRED_TTL_MS = 300000;
 
-    /**
-     * The one action this class describes and retires evidence for: the
-     * table endpoint the timeout investigation is about. Deliberately a
-     * private copy rather than a reference to
-     * ABJ_404_Solution_AjaxDiagnosticRequestPolicy::INSTRUMENTED_ACTION: PHP
-     * can retain the previous release's already-loaded policy class while
-     * loading this current file from disk during an in-flight update, and
-     * that class member is not old enough to be a safe cross-file boundary.
-     * This census's own describe/retire decision has never depended on the
-     * debug-mode opt-in the policy class gates on, so it must not start
-     * depending on that class at all.
-     */
+    /** Stored table label, also used by request frames. Keep independent of the diagnostic policy's class version. */
     const TABLE_ENDPOINT_ACTION = 'ajaxUpdatePaginationLinks';
 
     /**
@@ -156,8 +150,8 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
             $channel = self::channelForThisRequest();
             $startedAt = self::nowMs();
             if ($startedAt !== null) {
-                ABJ_404_Solution_RequestPhaseTimeline::anchorWallClock($startedAt);
-                ABJ_404_Solution_RequestPhaseTimeline::stamp('join');
+                ABJ404_Solution_RequestPhaseTimeline::anchorWallClock($startedAt);
+                ABJ404_Solution_RequestPhaseTimeline::stamp('join');
             }
             if ($channel === '' || $startedAt === null) {
                 // An entry with no start time could never be aged out, so it
@@ -168,14 +162,14 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
             $action = self::actionForThisRequest();
             $pid = PhpRuntime::processId();
             if ($action === self::TABLE_ENDPOINT_ACTION) {
-                ABJ_404_Solution_RequestFailureFrame::start(self::observedFields(array(
-                    'action', 'requestId', 'subpage', 'part', 'page', 'paged', 'rowsPerPage', 'rows_per_page',
+                ABJ404_Solution_RequestFailureFrame::start(self::observedFields(array(
+                    'requestId', 'subpage', 'part', 'page', 'paged', 'rowsPerPage', 'rows_per_page',
                     'filter', 'filterText', 'filter_text_bytes',
-                )));
+                )) + array('action' => $action));
                 // Described BEFORE registration so the very first row already
                 // carries the request's identity: a request killed before its
                 // first phase transition still has its timeline attributed.
-                ABJ_404_Solution_RequestPhaseTimeline::describeRequest(array_merge(array(
+                ABJ404_Solution_RequestPhaseTimeline::describeRequest(array_merge(array(
                     'requestId' => '', 'retryCount' => '', 'retryParentId' => '',
                     'part' => '', 'subpage' => '', 'clientSentAt' => '',
                 ), self::observedFields(array(
@@ -187,26 +181,26 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                 // it exists because the diagnostics-wide guard
                 // (DecisiveRecordManifestTest) requires every hook mutation here
                 // to run inside traceBoundary().
-                (new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'same_site_request_census'))->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'shutdown', static function (): void {
-                        add_action('shutdown',
-                            array('ABJ_404_Solution_RequestPhaseTimeline', 'stampWpShutdown'),
+                (new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'same_site_request_census'))->traceBoundary(
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION, 'shutdown', static function (): void {
+                        ABJ404_Solution_GuardedHooks::addAction('shutdown',
+                            array('ABJ404_Solution_RequestPhaseTimeline', 'stampWpShutdown'),
                             PHP_INT_MIN);
                     });
             }
-            $optionName = ABJ_404_Solution_SameSiteRequestRegistry::add(
+            $optionName = ABJ404_Solution_SameSiteRequestRegistry::add(
                 array(
                     'started_at_ms' => $startedAt,
                     'channel' => $channel,
                     'action' => $action,
                     'pid' => $pid,
                     'phase' => self::PHASE_BOOT,
-                    'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
+                    'timeline' => ABJ404_Solution_RequestPhaseTimeline::encode(),
                 ),
-                ABJ_404_Solution_ProcessIdentity::processToken()
+                ABJ404_Solution_ProcessIdentity::processToken()
             );
             if ($optionName === '') {
-                if ($action === self::TABLE_ENDPOINT_ACTION) { ABJ_404_Solution_RequestFailureFrame::storageFailed(); }
+                if ($action === self::TABLE_ENDPOINT_ACTION) { ABJ404_Solution_RequestFailureFrame::storageFailed(); }
                 return '';
             }
             self::$ownEntry = $optionName;
@@ -217,10 +211,10 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                 'pid' => $pid,
             );
             self::$ownPhase = self::PHASE_BOOT;
-            register_shutdown_function(array(__CLASS__, 'leave'));
+            ABJ404_Solution_GuardedHooks::registerShutdownFunction(array(__CLASS__, 'leave'));
             return $optionName;
         } catch (Throwable $e) {
-            if (class_exists('ABJ_404_Solution_RequestFailureFrame', false)) { ABJ_404_Solution_RequestFailureFrame::storageFailed(); }
+            if (class_exists('ABJ404_Solution_RequestFailureFrame', false)) { ABJ404_Solution_RequestFailureFrame::storageFailed(); }
             self::reportFailure('same-site census join failed: ' . $e->getMessage());
             return '';
         }
@@ -255,9 +249,9 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
                 // is paid on the path being measured.
                 return true;
             }
-            ABJ_404_Solution_RequestPhaseTimeline::stamp($phase);
+            ABJ404_Solution_RequestPhaseTimeline::stamp($phase);
             if (self::$ownIdentity['action'] === self::TABLE_ENDPOINT_ACTION) {
-                ABJ_404_Solution_RequestFailureFrame::stage($phase);
+                ABJ404_Solution_RequestFailureFrame::stage($phase);
             }
             $recorded = self::writeTimeline($phase);
             if ($recorded) {
@@ -282,7 +276,7 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
      */
     public static function markAuthorized(): void {
         $context = $GLOBALS['abj404_ajax_context'] ?? array();
-        ABJ_404_Solution_RequestFailureFrame::authorize(is_array($context) ? $context : array());
+        ABJ404_Solution_RequestFailureFrame::authorize(is_array($context) ? $context : array());
         if (self::$ownEntry !== '') {
             self::$ownAuthorized = true;
             self::checkpoint();
@@ -303,13 +297,13 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
         if (self::$persisting || self::$ownEntry === '' || self::$ownIdentity === null) { return false; }
         self::$persisting = true;
         try {
-            $recorded = ABJ_404_Solution_SameSiteRequestRegistry::advance(self::$ownEntry,
+            $recorded = ABJ404_Solution_SameSiteRequestRegistry::advance(self::$ownEntry,
                 array_merge(self::$ownIdentity, array('phase' => $phase,
-                    'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode())));
-            if (!$recorded) { ABJ_404_Solution_RequestFailureFrame::storageFailed(); }
+                    'timeline' => ABJ404_Solution_RequestPhaseTimeline::encode())));
+            if (!$recorded) { ABJ404_Solution_RequestFailureFrame::storageFailed(); }
             return $recorded;
         } catch (Throwable $e) {
-            ABJ_404_Solution_RequestFailureFrame::storageFailed();
+            ABJ404_Solution_RequestFailureFrame::storageFailed();
             self::reportFailure('same-site checkpoint failed: ' . $e->getMessage());
             return false;
         } finally { self::$persisting = false; }
@@ -334,35 +328,35 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
             $identity = self::$ownIdentity;
             $phase = self::$ownPhase;
             $authorized = self::$ownAuthorized;
-            ABJ_404_Solution_RequestPhaseTimeline::stamp('leave');
-            ABJ_404_Solution_RequestPhaseTimeline::noteCpuSinceBoot();
-            $described = ABJ_404_Solution_RequestPhaseTimeline::toArray();
+            ABJ404_Solution_RequestPhaseTimeline::stamp('leave');
+            ABJ404_Solution_RequestPhaseTimeline::noteCpuSinceBoot();
+            $described = ABJ404_Solution_RequestPhaseTimeline::toArray();
             $rid = isset($described['rid']) && is_string($described['rid'])
                 ? $described['rid'] : '';
             if ($authorized
                     && $identity['action'] === self::TABLE_ENDPOINT_ACTION
                     && $rid !== ''
-                    && $rid !== ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID) {
-                ABJ_404_Solution_RequestTimelinePromoter::preserveInterruptedAccount(
+                    && $rid !== ABJ404_Solution_AjaxRequestLedger::UNKNOWN_ID) {
+                ABJ404_Solution_RequestTimelinePromoter::preserveInterruptedAccount(
                     $identity, $phase, $described, static fn(): ?int => self::nowMs());
-                ABJ_404_Solution_SameSiteRequestRegistry::retire($optionName, array(
+                ABJ404_Solution_SameSiteRequestRegistry::retire($optionName, array(
                     'started_at_ms' => $identity['started_at_ms'],
                     'channel' => $identity['channel'],
                     'action' => $identity['action'],
                     'pid' => $identity['pid'],
                     'phase' => $phase,
-                    'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
+                    'timeline' => ABJ404_Solution_RequestPhaseTimeline::encode(),
                 ), $rid);
                 $now = self::nowMs();
                 if ($now !== null) {
-                    ABJ_404_Solution_SameSiteRequestRegistry::pruneRetired(
+                    ABJ404_Solution_SameSiteRequestRegistry::pruneRetired(
                         $now - self::RETIRED_TTL_MS);
                 }
                 $now = self::nowMs();
-                ABJ_404_Solution_RequestTimelinePromoter::promoteOwnIfNoteworthy(
+                ABJ404_Solution_RequestTimelinePromoter::promoteOwnIfNoteworthy(
                     $now === null ? null : $now - $identity['started_at_ms']);
             } else {
-                ABJ_404_Solution_SameSiteRequestRegistry::remove(array($optionName));
+                ABJ404_Solution_SameSiteRequestRegistry::remove(array($optionName));
             }
             self::$ownEntry = '';
             self::$ownIdentity = null;
@@ -431,9 +425,12 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
         return '';
     }
 
-    /** The WordPress action this request names, bounded and character-restricted. */
+    /** Bounded action label, using the existing request-frame identifier for table requests. */
     private static function actionForThisRequest(): string {
         $raw = RequestInput::observe('action') ?? '';
+        if ($raw === 'abj404_update_pagination_links') {
+            return self::TABLE_ENDPOINT_ACTION;
+        }
         return preg_match('/^[A-Za-z0-9_-]{1,64}$/', $raw) === 1 ? $raw : '';
     }
 
@@ -468,16 +465,16 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
      *
      * Public because deciding what time means for a census -- one injected
      * clock, null rather than a raw fallback during boot -- is this class's
-     * policy, and ABJ_404_Solution_SameSiteCensusReading has to age entries
+     * policy, and ABJ404_Solution_SameSiteCensusReading has to age entries
      * against the same one. A second time source inside one reading is exactly
      * what this null is here to prevent.
      */
     public static function nowFloat(): ?float {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+        if (!class_exists('ABJ404_Solution_ServiceLocator', false)) {
             return null;
         }
         try {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         } catch (Throwable $e) {
             self::reportFailure('same-site census clock unavailable: ' . $e->getMessage());
             return null;
@@ -495,4 +492,8 @@ final class ABJ_404_Solution_SameSiteRequestCensus {
             abj404_logPhpFallback('same-site-census', $message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SameSiteRequestCensus::class);
 }

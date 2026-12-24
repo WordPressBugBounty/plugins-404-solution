@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsSortKeyUpgradeWindowTest
 
 /**
@@ -24,12 +29,12 @@ if (!defined('ABSPATH')) {
  * shared instance so the query path and the header cannot drift on which sorts
  * are index-ready.
  */
-class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
+class ABJ404_Solution_RedirectsDenormSchemaReadiness {
 
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $operationTracer = null;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var array<string,bool>|null Memoized lowercased column-name set of the
@@ -48,9 +53,9 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
      * Error logging is intentionally delegated to queryAndGetResults (the
      * centralized DAO error handler), so no logger dependency is held here.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -128,11 +133,11 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
             if (!$this->sortKeySchemaAvailableForColumn($column)) {
                 return false;
             }
-            $latch = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($column);
+            $latch = ABJ404_Solution_RedirectsDenormColumnSql::sortKeyBackfillLatchOption($column);
             return $latch !== '' && function_exists('get_option') && self::trace(
                 'latch_option_read',
                 array('column' => $column, 'option' => $latch),
-                static fn(): bool => ABJ_404_Solution_OptionShapeRead::scalar($latch) === '1'
+                static fn(): bool => ABJ404_Solution_OptionShapeRead::scalar($latch) === '1'
             );
         });
     }
@@ -165,11 +170,11 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
      */
     public function readinessForColumn(string $column): string {
         if (!$this->sortKeySchemaAvailableForColumn($column)) {
-            return ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_SCHEMA_UNAVAILABLE;
+            return ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_SCHEMA_UNAVAILABLE;
         }
         return $this->sortKeyReadyForColumn($column)
-            ? ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY
-            : ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING;
+            ? ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY
+            : ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING;
     }
 
     /**
@@ -190,7 +195,7 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
      * @return bool
      */
     private function sortKeyCompositeIndexesPresent(string $column): bool {
-        $required = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyCompositeIndexNames($column);
+        $required = ABJ404_Solution_RedirectsDenormColumnSql::sortKeyCompositeIndexNames($column);
         if (empty($required)) {
             return false;
         }
@@ -198,7 +203,7 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
         foreach ($required as $indexName) {
             $definition = $present[strtolower($indexName)] ?? null;
             if (!is_array($definition)
-                    || !ABJ_404_Solution_TableIndexDefinitions::containsColumn($definition, $column)) {
+                    || !ABJ404_Solution_TableIndexDefinitions::containsColumn($definition, $column)) {
                 return false;
             }
         }
@@ -221,7 +226,7 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
         }
         $definitions = self::trace('index_schema_probe', array(), function () {
             $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-            return (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($table);
+            return (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($table);
         });
         $this->redirectsIndexSetCache = is_array($definitions) ? $definitions : array();
         return $this->redirectsIndexSetCache;
@@ -243,8 +248,8 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
         foreach ($candidates as $name => $columns) {
             $definition = $present[$name] ?? null;
             if (!is_array($definition)
-                    || !ABJ_404_Solution_TableIndexDefinitions::isDescribable($definition)
-                    || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($definition)) {
+                    || !ABJ404_Solution_TableIndexDefinitions::isDescribable($definition)
+                    || !ABJ404_Solution_TableIndexDefinitions::isOptimizerUsable($definition)) {
                 continue;
             }
             $expected = array_map(static fn(string $column): array => array('column' => $column, 'prefix' => null), $columns);
@@ -300,4 +305,8 @@ class ABJ_404_Solution_RedirectsDenormSchemaReadiness {
         }
         return (self::$operationTracer)($operation, $fields, $work);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsDenormSchemaReadiness::class);
 }

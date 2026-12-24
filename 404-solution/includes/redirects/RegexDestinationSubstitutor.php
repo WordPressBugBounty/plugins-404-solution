@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Fills a regex redirect's `$N` destination template with text captured from
  * the visitor's requested URL, and refuses any result whose ORIGIN the
@@ -39,7 +44,7 @@ if (!defined('ABSPATH')) {
  * parses), the browser view (what a browser follows) and the WordPress view
  * (what `wp_safe_redirect()` actually sends).
  */
-class ABJ_404_Solution_RegexDestinationSubstitutor {
+class ABJ404_Solution_RegexDestinationSubstitutor {
 
     /** A `$N` replacement token in a destination template. */
     private const TOKEN_PATTERN = '/\\$([1-9][0-9]*)/';
@@ -315,4 +320,8 @@ class ABJ_404_Solution_RegexDestinationSubstitutor {
 
         return $view;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexDestinationSubstitutor::class);
 }

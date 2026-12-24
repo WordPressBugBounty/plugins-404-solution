@@ -3,6 +3,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseTableNameResolver.php';
 require_once __DIR__ . '/DatabaseInfrastructureErrorTaxonomy.php';
 require_once __DIR__ . '/DatabaseErrorTableInspector.php';
@@ -26,59 +31,59 @@ require_once __DIR__ . '/DatabasePrefixDiagnostics.php';
  * @since 4.1.0
  */
 
-class ABJ_404_Solution_DatabaseErrorClassifier {
+class ABJ404_Solution_DatabaseErrorClassifier {
 
     /** @var int Cooldown when DB query quota is exceeded. */
-    const DB_QUOTA_COOLDOWN_SECONDS = ABJ_404_Solution_DatabaseRuntimeState::DB_QUOTA_COOLDOWN_SECONDS;
+    const DB_QUOTA_COOLDOWN_SECONDS = ABJ404_Solution_DatabaseRuntimeState::DB_QUOTA_COOLDOWN_SECONDS;
     /** @var int Cooldown when DB is read-only or storage is full. */
-    const DB_WRITE_BLOCK_COOLDOWN_SECONDS = ABJ_404_Solution_DatabaseRuntimeState::DB_WRITE_BLOCK_COOLDOWN_SECONDS;
+    const DB_WRITE_BLOCK_COOLDOWN_SECONDS = ABJ404_Solution_DatabaseRuntimeState::DB_WRITE_BLOCK_COOLDOWN_SECONDS;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy */
+    /** @var ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy */
     private $taxonomy;
 
-    /** @var ABJ_404_Solution_DatabaseErrorTableInspector */
+    /** @var ABJ404_Solution_DatabaseErrorTableInspector */
     private $tableInspector;
 
-    /** @var ABJ_404_Solution_DatabasePrefixDiagnostics */
+    /** @var ABJ404_Solution_DatabasePrefixDiagnostics */
     private $prefixDiagnostics;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $functions, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $functions, $logger) {
         $this->core = $core;
         $this->logger = $logger;
-        $this->taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy($functions);
-        $this->tableInspector = new ABJ_404_Solution_DatabaseErrorTableInspector(
+        $this->taxonomy = new ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy($functions);
+        $this->tableInspector = new ABJ404_Solution_DatabaseErrorTableInspector(
             $logger,
             function (string $tableName) use ($core): bool {
                 return $core->tableNameResolver()->tableExistenceStatus($tableName)
-                    === ABJ_404_Solution_DatabaseTableNameResolver::TABLE_ABSENT;
+                    === ABJ404_Solution_DatabaseTableNameResolver::TABLE_ABSENT;
             }
         );
-        $this->prefixDiagnostics = new ABJ_404_Solution_DatabasePrefixDiagnostics($core, $logger);
+        $this->prefixDiagnostics = new ABJ404_Solution_DatabasePrefixDiagnostics($core, $logger);
     }
 
-    /** @return ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy */
-    public function taxonomy(): ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy {
+    /** @return ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy */
+    public function taxonomy(): ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy {
         return $this->taxonomy;
     }
 
-    /** @return ABJ_404_Solution_DatabaseErrorTableInspector */
-    public function tableInspector(): ABJ_404_Solution_DatabaseErrorTableInspector {
+    /** @return ABJ404_Solution_DatabaseErrorTableInspector */
+    public function tableInspector(): ABJ404_Solution_DatabaseErrorTableInspector {
         return $this->tableInspector;
     }
 
-    /** @return ABJ_404_Solution_DatabasePrefixDiagnostics */
-    public function prefixDiagnostics(): ABJ_404_Solution_DatabasePrefixDiagnostics {
+    /** @return ABJ404_Solution_DatabasePrefixDiagnostics */
+    public function prefixDiagnostics(): ABJ404_Solution_DatabasePrefixDiagnostics {
         return $this->prefixDiagnostics;
     }
 
@@ -157,24 +162,26 @@ class ABJ_404_Solution_DatabaseErrorClassifier {
             if ($tableFull) {
                 $tableName = $this->tableInspector->extractTableNameFromFullError($errorText);
                 if ($tableName !== null && $this->tableInspector->isInnoDBTable($tableName)) {
-                    ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
+                    ABJ404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
                         $this->core->noticeState()->setPluginDbNotice(
                             'disk_full',
                             __('The InnoDB tablespace appears to be exhausted. Deleting plugin data will NOT free this space. Contact your hosting provider to expand the InnoDB tablespace (ibdata1).', '404-solution'),
                             __('Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition - not necessarily a full disk.', '404-solution'),
-                            $errorText
+                            $errorText,
+                            ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
                         );
                     });
                     return;
                 }
             }
 
-            ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
+            ABJ404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
                 $this->core->noticeState()->setPluginDbNotice(
                     'disk_full',
                     __('Database storage appears full (disk/engine space). Plugin write-heavy tasks are temporarily paused.', '404-solution'),
                     __('Contact your hosting provider. This is usually caused by a database quota, tablespace limit, or full /tmp partition - not necessarily a full disk.', '404-solution'),
-                    $errorText
+                    $errorText,
+                    ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
                 );
             });
             return;
@@ -182,12 +189,13 @@ class ABJ_404_Solution_DatabaseErrorClassifier {
         if ($this->taxonomy->hostState()->isQuotaLimitError($errorText)) {
             $this->core->noticeState()->markServerSideIssueNoted();
             $this->core->noticeState()->setRuntimeFlag('abj404_db_quota_cooldown_until', $this->core->clock()->now() + self::DB_QUOTA_COOLDOWN_SECONDS, self::DB_QUOTA_COOLDOWN_SECONDS);
-            ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
+            ABJ404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
                 $this->core->noticeState()->setPluginDbNotice(
                     'query_quota',
                     __('Database query quota was exceeded (for example max_questions). Non-essential plugin background tasks are temporarily paused.', '404-solution'),
                     __('Your database query quota was exceeded. This usually resets automatically.', '404-solution'),
-                    $errorText
+                    $errorText,
+                    ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
                 );
             });
             return;
@@ -195,12 +203,13 @@ class ABJ_404_Solution_DatabaseErrorClassifier {
         if ($this->taxonomy->hostState()->isReadOnlyError($errorText)) {
             $this->core->noticeState()->markServerSideIssueNoted();
             $this->core->noticeState()->setRuntimeFlag('abj404_db_read_only_until', $this->core->clock()->now() + self::DB_WRITE_BLOCK_COOLDOWN_SECONDS, self::DB_WRITE_BLOCK_COOLDOWN_SECONDS);
-            ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
+            ABJ404_Solution_DeferredTranslation::whenReady(function () use ($errorText): void {
                 $this->core->noticeState()->setPluginDbNotice(
                     'read_only',
                     __('Database appears to be in read-only mode. Plugin write operations are temporarily paused.', '404-solution'),
                     __('Your database is currently in read-only mode. Contact your hosting provider.', '404-solution'),
-                    $errorText
+                    $errorText,
+                    ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
                 );
             });
             return;
@@ -221,4 +230,8 @@ class ABJ_404_Solution_DatabaseErrorClassifier {
         $until = is_scalar($rawQuotaFlag) ? (int)$rawQuotaFlag : 0;
         return ($until > $this->core->clock()->now());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseErrorClassifier::class);
 }

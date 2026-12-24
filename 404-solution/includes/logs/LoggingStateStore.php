@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Single recursion-safe chokepoint for logging-owned scalars stored
  * as keys inside the abj404_settings option row.
@@ -12,8 +17,8 @@ if (!defined('ABSPATH')) {
  * Every logging code path that needs the debug-file suffix, the last-emailed
  * debug-log line, the weekly heartbeat timestamp, or the user debug-mode flag
  * goes through this adapter. The adapter reaches storage ONLY through the raw,
- * non-normalizing, non-logging accessors getRawSettingValue()/
- * setRawSettingValue() on the options repository. It never calls
+ * non-normalizing accessors getRawSettingValue()/setRawSettingValue()/
+ * ensureRawSettingValue() on the options repository. It never calls
  * getOptions()/updateOptions()/normalizeForRead().
  *
  * Why this matters (4.3.0 "broken sites after the latest update" OOM): the
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  * No storage migration: the scalars live as keys inside the abj404_settings
  * option row.
  */
-class ABJ_404_Solution_LoggingStateStore {
+class ABJ404_Solution_LoggingStateStore {
 
     /** abj404_settings key holding the debug-file suffix. */
     const DEBUG_FILE_KEY = 'debug_file_key';
@@ -44,8 +49,8 @@ class ABJ_404_Solution_LoggingStateStore {
     const DEBUG_MODE = 'debug_mode';
 
     /**
-     * Options repository exposing the raw, non-normalizing, non-logging
-     * accessors getRawSettingValue()/setRawSettingValue(). Typed loosely (not
+     * Options repository exposing the raw, non-normalizing accessors
+     * getRawSettingValue()/setRawSettingValue()/ensureRawSettingValue(). Typed loosely (not
      * the concrete resolver) so test doubles and a degraded-boot stub can stand
      * in; null is tolerated (the raw accessors no-op) so logging never crashes
      * for want of a repository. Access is guarded by is_object()/method_exists()
@@ -71,14 +76,14 @@ class ABJ_404_Solution_LoggingStateStore {
      * store: the fallback tolerates a missing options repository (its raw
      * accessors no-op), so logging never crashes for want of a state store.
      *
-     * @return ABJ_404_Solution_LoggingStateStore
+     * @return ABJ404_Solution_LoggingStateStore
      */
-    public static function resolve(): ABJ_404_Solution_LoggingStateStore {
-        $store = ABJ_404_Solution_ServiceLocator::optional('logging_state_store');
+    public static function resolve(): ABJ404_Solution_LoggingStateStore {
+        $store = ABJ404_Solution_ServiceLocator::optional('logging_state_store');
         if ($store instanceof self) {
             return $store;
         }
-        $optionsRepo = ABJ_404_Solution_ServiceLocator::optional('options_repository');
+        $optionsRepo = ABJ404_Solution_ServiceLocator::optional('options_repository');
         return new self(is_object($optionsRepo) ? $optionsRepo : null);
     }
 
@@ -90,6 +95,32 @@ class ABJ_404_Solution_LoggingStateStore {
     public function getDebugFileKey(): ?string {
         $v = $this->rawGet(self::DEBUG_FILE_KEY);
         return is_string($v) ? $v : null;
+    }
+
+    /**
+     * The debug-file suffix the database stores, creating $candidate only when it confirms none is stored.
+     *
+     * A key that names the log file is never replaced by one created after a failed read: WordPress answers a read it
+     * could not make with the default, so a missing key in {@see getDebugFileKey()} may be sitting in the database. This
+     * reads the stored bytes directly, always reuses a usable stored key, and throws (creating and saving nothing) when
+     * the row cannot be read.
+     *
+     * @param string $candidate The key to store when none is stored.
+     * @return string
+     * @throws ABJ404_Solution_StoredSettingsUnreadableException When the stored row could not be read, or there is no
+     *         settings repository to ask.
+     */
+    public function ensureDebugFileKey(string $candidate): string {
+        if (!is_object($this->optionsRepo) || !method_exists($this->optionsRepo, 'ensureRawSettingValue')) {
+            throw ABJ404_Solution_StoredSettingsUnreadableException::noRepository(
+                'No settings repository is available, so no debug file key was created'
+            );
+        }
+        return (string)$this->optionsRepo->ensureRawSettingValue(array(
+            'key' => self::DEBUG_FILE_KEY,
+            'candidate' => $candidate,
+            'isUsable' => array(ABJ404_Solution_DebugFileKey::class, 'isUsable'),
+        ));
     }
 
     /**
@@ -180,4 +211,8 @@ class ABJ_404_Solution_LoggingStateStore {
             $this->optionsRepo->setRawSettingValue($key, $value);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LoggingStateStore::class);
 }

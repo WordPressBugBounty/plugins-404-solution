@@ -3,20 +3,23 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledCapture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledLog;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\DisabledLocks;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Runner as LocksRunner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
 use Throwable;
 
 final class Uninstall
 {
-    private const PAGE = 100;
-
     private UninstallSection $config;
-    private UninstallStore $store;
+    private OwnedTables $tables;
+    private SiteWalker $sites;
+    private VolatileState $volatile;
     private SiteEraser $eraser;
 
     /** @internal Bind only the checked database boundary. Uninstall must never boot runtime jobs. */
@@ -24,8 +27,16 @@ final class Uninstall
     {
         $this->config = $config;
         // Reporting and recovery sinks are deliberately absent during erasure: they can write state being removed.
-        $this->store = new UninstallStore(new Runner($config->database), $config->tablePrefix);
-        $this->eraser = new SiteEraser($config, $this->store);
+        $runner = new Runner($config->database);
+        $options = new StoredOptions($runner);
+        $this->tables = new OwnedTables($runner, $config->tablePrefix);
+        $this->sites = new SiteWalker($runner);
+        $this->volatile = new VolatileState($config, new OwnedCron($runner), $options, $this->tables);
+        // A step may need the plugin's own lock (a disconnect under the setup lock), and uninstall.php never boots the
+        // runtime that normally owns it. The locks need only the database job; their diagnostics stay disabled like ours.
+        $locks = $config->locks === null ? new DisabledLocks()
+            : new LocksRunner($config->locks, $runner, new DisabledLog(), new DisabledCapture());
+        $this->eraser = new SiteEraser($config, $runner, $options, $this->tables, new OwnedRecords($runner), $this->volatile, $locks);
     }
 
     /** Run from uninstall.php after OtherCopies and the plugin autoloader. */
@@ -40,50 +51,46 @@ final class Uninstall
                 $inventory->checkIdentity();
             } catch (Throwable $cause) {
                 $code = $cause->getCode() === 'CONFIG_CONFLICT' ? 'CONFIG_CONFLICT' : 'UNINSTALL_CONFIG_INVALID';
-                $report->recordFailure(self::failure($code, 'config', $cause));
+                $report->recordFailure(UninstallFailure::of($code, 'config', $cause));
                 return $report;
             }
             (new self($inventory))->erase($report);
         } catch (Throwable $cause) {
-            $report->recordFailure(self::failure('UNINSTALL_DELETE_FAILED', 'uninstall', $cause));
+            $report->recordFailure(UninstallFailure::of('UNINSTALL_DELETE_FAILED', 'uninstall', $cause));
         } finally {
-            self::discardOutput($buffer, $report);
+            // Close every buffer a step left open, then our own. The release rules read the close in this function.
+            for ($level = ob_get_level(); $level > $buffer; $level = ob_get_level()) {
+                try {
+                    if (!@ob_end_clean()) {
+                        $report->recordFailure(UninstallFailure::of('UNINSTALL_STEP_FAILED', 'output'));
+                        break;
+                    }
+                } catch (Throwable $cause) {
+                    // A callback handler can throw while PHP removes its buffer. Continue to our own buffer if it did.
+                    $report->recordFailure(UninstallFailure::of('UNINSTALL_STEP_FAILED', 'output', $cause));
+                }
+                if (ob_get_level() >= $level) {
+                    break;
+                }
+            }
         }
         return $report;
     }
 
-    private static function discardOutput(int $floor, UninstallReport $report): void
+    /** @internal The slug of the runtime configuration this inventory was built from. */
+    public function slug(): string
     {
-        for ($level = ob_get_level(); $level > $floor; $level = ob_get_level()) {
-            try {
-                if (!@ob_end_clean()) {
-                    $report->recordFailure(self::failure('UNINSTALL_STEP_FAILED', 'output'));
-                    return;
-                }
-            } catch (Throwable $cause) {
-                // A callback handler can throw while PHP removes its buffer. Continue to our own buffer if it did.
-                $report->recordFailure(self::failure('UNINSTALL_STEP_FAILED', 'output', $cause));
-            }
-            if (ob_get_level() >= $level) {
-                return;
-            }
-        }
+        return $this->config->slug;
     }
 
-    /** @internal Only normal runtime boot installs the site-deletion filter. */
-    public function register(): void
-    {
-        \add_filter('wpmu_drop_tables', [$this, 'dropSiteTables'], 10, 2);
-    }
-
-    /** @internal Return the original core list if the plugin's table inventory cannot be resolved. */
+    /** @internal Called by SiteTableDrop for each deleted site. Return the original core list if the inventory cannot be resolved. */
     public function dropSiteTables(array $tables, int $siteId): array
     {
         try {
-            $owned = $this->store->tables($this->store->sitePrefix($siteId), $this->config->tables, true);
+            $owned = $this->tables->tables($this->tables->sitePrefix($siteId), $this->config->tables, true);
             return array_values(array_unique(array_merge($tables, array_values($owned))));
         } catch (Throwable $cause) {
-            Diagnostic::write(self::failure('UNINSTALL_DELETE_FAILED', 'site.' . $siteId . '.drop_tables', $cause));
+            Diagnostic::write(UninstallFailure::of('UNINSTALL_DELETE_FAILED', 'site.' . $siteId . '.drop_tables', $cause));
             return $tables;
         }
     }
@@ -92,25 +99,16 @@ final class Uninstall
     public function clearVolatile(bool $networkWide): void
     {
         try {
-            foreach ($this->siteIds($networkWide) as $id) {
+            foreach ($this->sites->siteIds($networkWide) as $id) {
                 try {
-                    $this->onSite($id, fn () => $this->eraser->clearVolatile());
+                    $this->sites->onSite($id, fn () => $this->volatile->clear("site.$id.volatile", [Diagnostic::class, 'write']));
                 } catch (Throwable $cause) {
-                    Diagnostic::write(self::failure('UNINSTALL_DELETE_FAILED', "site.$id.volatile", $cause));
+                    Diagnostic::write(UninstallFailure::of('UNINSTALL_DELETE_FAILED', "site.$id.volatile", $cause));
                 }
             }
         } catch (Throwable $cause) {
-            Diagnostic::write(self::failure('UNINSTALL_DELETE_FAILED', 'deactivation.sites', $cause));
+            Diagnostic::write(UninstallFailure::of('UNINSTALL_DELETE_FAILED', 'deactivation.sites', $cause));
         }
-    }
-
-    /** @internal Construct a diagnostic with only the operation key and cause type/code. */
-    public static function failure(string $code, string $key, ?Throwable $cause = null): PackageError
-    {
-        if ($cause instanceof PackageError && $cause->key !== $key) {
-            $key = strpos($cause->key, $key . '.') === 0 ? $cause->key : $key . '.' . $cause->key;
-        }
-        return new PackageError($code, $key, 'An uninstall operation failed.', 'Check the named operation before retrying uninstall.', $cause);
     }
 
     private function erase(UninstallReport $report): void
@@ -120,7 +118,7 @@ final class Uninstall
         $sharedMetaAllowed = true;
         $decisions = [];
         $live = [];
-        foreach ($this->siteIds(true) as $id) {
+        foreach ($this->sites->siteIds(true) as $id) {
             $live[$id] = true;
             $this->visit($id, $report, function (SiteContext $site) use ($report, $sharedChoice, &$decisions, &$sharedMetaAllowed): ?array {
                 $decision = $this->eraser->prepare($site, $report);
@@ -142,7 +140,7 @@ final class Uninstall
         }
         $this->eraseNetworks($report);
         if ($multisite) {
-            $this->store->deleteTables($this->store->deletedSiteTables($this->config->tables, $live));
+            $this->tables->deleteTables($this->tables->deletedSiteTables($this->config->tables, $live));
         }
     }
 
@@ -151,15 +149,15 @@ final class Uninstall
         $site = null;
         $result = ['erased' => [], 'kept' => [], 'failure' => null];
         try {
-            $operationResult = $this->onSite($id, function () use ($id, $operation, &$site): ?array {
-                $site = $this->context($id);
+            $operationResult = $this->sites->onSite($id, function () use ($id, $operation, &$site): ?array {
+                $site = $this->sites->context($id);
                 return $operation($site);
             });
             $result = $operationResult ?? $result;
         } catch (Throwable $cause) {
             $code = $cause->getCode() === 'UNINSTALL_FILE_REFUSED' ? 'UNINSTALL_FILE_REFUSED' : 'UNINSTALL_DELETE_FAILED';
             $result['failure'] = $code;
-            $report->recordFailure(self::failure($code, "site.$id", $cause));
+            $report->recordFailure(UninstallFailure::of($code, "site.$id", $cause));
         }
         $report->sites[$id] = ['networkId' => $site === null ? 0 : $site->networkId] + $result;
     }
@@ -190,65 +188,15 @@ final class Uninstall
             }
             try {
                 $site = new SiteContext($id, $network);
-                $this->onSite($id, fn () => $this->eraser->network($site));
+                $this->sites->onSite($id, fn () => $this->eraser->network($site));
                 $report->networks[$network] = 'erased';
             } catch (Throwable $cause) {
                 $code = $cause->getCode() === 'UNINSTALL_STEP_FAILED' ? 'UNINSTALL_STEP_FAILED' : 'UNINSTALL_DELETE_FAILED';
-                $report->recordFailure(self::failure($code, "network.$network", $cause));
+                $report->recordFailure(UninstallFailure::of($code, "network.$network", $cause));
                 $report->networks[$network] = 'failed';
             }
         }
     }
 
-    /** @return iterable<int> Site IDs across all networks, or only the current site. */
-    private function siteIds(bool $networkWide): iterable
-    {
-        if (!$networkWide || !\is_multisite()) {
-            yield (int) \get_current_blog_id();
-            return;
-        }
-        $offset = 0;
-        do {
-            $ids = $this->store->call('sites.list', static fn () => \get_sites([
-                'number' => self::PAGE, 'offset' => $offset, 'orderby' => 'id', 'order' => 'ASC',
-                'network_id' => null, 'fields' => 'ids',
-            ]));
-            foreach ($ids as $id) {
-                yield (int) $id;
-            }
-            $offset += count($ids);
-        } while (count($ids) === self::PAGE);
-    }
 
-    private function context(int $id): SiteContext
-    {
-        if (!\is_multisite()) {
-            return new SiteContext($id, 0);
-        }
-        $site = $this->store->call('sites.network', static fn () => \get_site($id));
-        $network = (int) ($site->site_id ?? 0);
-        if ($network < 1) {
-            throw self::failure('UNINSTALL_STEP_FAILED', 'sites.network');
-        }
-        return new SiteContext($id, $network);
-    }
-
-    /** @return mixed */
-    private function onSite(int $id, callable $operation)
-    {
-        $original = (int) \get_current_blog_id();
-        if ($id === $original) {
-            return $operation();
-        }
-        try {
-            if (!\switch_to_blog($id)) {
-                throw self::failure('UNINSTALL_STEP_FAILED', 'sites.switch');
-            }
-            return $operation();
-        } finally {
-            if ((int) \get_current_blog_id() !== $original) {
-                \restore_current_blog();
-            }
-        }
-    }
 }

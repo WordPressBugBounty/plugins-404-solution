@@ -5,8 +5,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* Static functions that can be used from anywhere.  */
-class ABJ_404_Solution_Functions {
+class ABJ404_Solution_Functions {
 
     /** @var self|null */
     private static $instance = null;
@@ -24,16 +29,16 @@ class ABJ_404_Solution_Functions {
     }
 
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     protected $injectedLogging = null;
 
-    /** @var ABJ_404_Solution_RequestContext|null */
+    /** @var ABJ404_Solution_RequestContext|null */
     protected $injectedRequestContext = null;
 
-    /** @var ABJ_404_Solution_MbStringAdapter */
+    /** @var ABJ404_Solution_MbStringAdapter */
     protected $mbAdapter;
 
-    /** @var ABJ_404_Solution_RegexHelper */
+    /** @var ABJ404_Solution_RegexHelper */
     protected $regexHelper;
 
     /**
@@ -45,10 +50,10 @@ class ABJ_404_Solution_Functions {
      * implementation so tests and early-boot callers do not have to wire
      * them up explicitly.
      *
-     * @param ABJ_404_Solution_Logging|null          $logging
-     * @param ABJ_404_Solution_RequestContext|null   $requestContext
-     * @param ABJ_404_Solution_MbStringAdapter|null  $mbAdapter
-     * @param ABJ_404_Solution_RegexHelper|null      $regexHelper
+     * @param ABJ404_Solution_Logging|null          $logging
+     * @param ABJ404_Solution_RequestContext|null   $requestContext
+     * @param ABJ404_Solution_MbStringAdapter|null  $mbAdapter
+     * @param ABJ404_Solution_RegexHelper|null      $regexHelper
      */
     public function __construct($logging = null, $requestContext = null, $mbAdapter = null, $regexHelper = null) {
         $this->injectedLogging        = $logging;
@@ -56,13 +61,13 @@ class ABJ_404_Solution_Functions {
         $this->mbAdapter              = $mbAdapter !== null
             ? $mbAdapter
             : (extension_loaded('mbstring')
-                ? ABJ_404_Solution_MbStringAdapterMb::getInstance()
-                : ABJ_404_Solution_MbStringAdapterPreg::getInstance());
+                ? ABJ404_Solution_MbStringAdapterMb::getInstance()
+                : ABJ404_Solution_MbStringAdapterPreg::getInstance());
         $this->regexHelper            = $regexHelper !== null
             ? $regexHelper
             : (extension_loaded('mbstring')
-                ? ABJ_404_Solution_RegexHelperMb::getInstance()
-                : ABJ_404_Solution_RegexHelperPreg::getInstance());
+                ? ABJ404_Solution_RegexHelperMb::getInstance()
+                : ABJ404_Solution_RegexHelperPreg::getInstance());
     }
 
     /** @return self */
@@ -72,8 +77,8 @@ class ABJ_404_Solution_Functions {
         }
 
         // If the DI container is initialized, prefer it.
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $service = ABJ_404_Solution_ServiceContainer::safeGet('functions');
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $service = ABJ404_Solution_ServiceContainer::safeGet('functions');
             if ($service instanceof self) {
                 self::$instance = $service;
                 return self::$instance;
@@ -87,9 +92,9 @@ class ABJ_404_Solution_Functions {
     /**
      * Returns the polymorphic mbstring/preg adapter. Useful for callers
      * that only need the string primitives and want to depend on a smaller
-     * interface than ABJ_404_Solution_Functions.
+     * interface than ABJ404_Solution_Functions.
      *
-     * @return ABJ_404_Solution_MbStringAdapter
+     * @return ABJ404_Solution_MbStringAdapter
      */
     public function getMbStringAdapter() {
         return $this->mbAdapter;
@@ -98,9 +103,9 @@ class ABJ_404_Solution_Functions {
     /**
      * Returns the polymorphic regex helper. Useful for callers that only
      * need the regex primitives and want to depend on a smaller interface
-     * than ABJ_404_Solution_Functions.
+     * than ABJ404_Solution_Functions.
      *
-     * @return ABJ_404_Solution_RegexHelper
+     * @return ABJ404_Solution_RegexHelper
      */
     public function getRegexHelper() {
         return $this->regexHelper;
@@ -111,26 +116,26 @@ class ABJ_404_Solution_Functions {
      * when constructed outside the DI container (early boot / tests).
      * Production paths go through DI via the bootstrap factory.
      *
-     * @return ABJ_404_Solution_Logging
+     * @return ABJ404_Solution_Logging
      */
     protected function logging() {
         if ($this->injectedLogging !== null) {
             return $this->injectedLogging;
         }
-        return ABJ_404_Solution_ServiceLocator::get('logging');
+        return ABJ404_Solution_ServiceLocator::get('logging');
     }
 
     /**
      * Returns the injected RequestContext, falling back to the locator
      * when constructed outside the DI container (early boot / tests).
      *
-     * @return ABJ_404_Solution_RequestContext
+     * @return ABJ404_Solution_RequestContext
      */
     protected function requestContext() {
         if ($this->injectedRequestContext !== null) {
             return $this->injectedRequestContext;
         }
-        return ABJ_404_Solution_ServiceLocator::get('request_context');
+        return ABJ404_Solution_ServiceLocator::get('request_context');
     }
 
     /** Uses explode() to return an array.
@@ -176,7 +181,7 @@ class ABJ_404_Solution_Functions {
      * pass over the haystack ({@see strtr()}), where native str_replace() runs the needles one after another
      * and so searches the text an earlier needle inserted for every later needle: a value is inserted
      * verbatim, whatever it contains. The reason (KD-596) and the full rules are on
-     * {@see ABJ_404_Solution_TemplateRenderer::substituteInOnePass()}.
+     * {@see ABJ404_Solution_TemplateRenderer::substituteInOnePass()}.
      *
      * @param string|array<int, string> $needle
      * @param string|array<int, mixed>|null $replacement
@@ -188,7 +193,7 @@ class ABJ_404_Solution_Functions {
     		$replacement = '';
     	}
     	if (is_array($needle)) {
-    		return ABJ_404_Solution_TemplateRenderer::substituteInOnePass($needle, $replacement, $haystack);
+            return ABJ404_Solution_TemplateRenderer::substituteInOnePass($needle, $replacement, $haystack);
     	}
     	/** @var string $result */
     	$result = str_replace($needle, $replacement, $haystack);
@@ -215,57 +220,8 @@ class ABJ_404_Solution_Functions {
     	return $implodeResult;
     }
     
-    /** Hash the last octet of an IP address. 
-     * @param string $ip
-     * @return string
-     */
-    function md5lastOctet($ip) {
-    	if (trim($ip) == "") {
-    		return $ip;
-    	}
-    	$partsToStrip = 1;
-    	$separatorChar = ".";
-    	
-    	// split into parts
-    	$parts = explode(".", $ip);
-    	if (count($parts) == 1) {
-    		$parts = explode(":", $ip);
-    		// if exploding on : worked then assume we have an IPv6.
-    		if (count($parts) > 1) {
-    			$partsToStrip = max(count($parts) - 3, 1);
-    			$separatorChar = ":";
-    		}
-    	}
-    	$firstPart = implode($separatorChar, array_slice($parts, 0, count($parts) - $partsToStrip));
-    	$partToHash = $parts[count($parts) - $partsToStrip];
-        $lastPart = $separatorChar . self::legacyIpHashPrefix($partToHash);
-    	
-    	return $firstPart . $lastPart;
-    }
-
-    /** Keep the same pseudonym as older log rows for distinct visitor counts. */
-    private static function legacyIpHashPrefix(string $value): string {
-        $digest = md5($value);
-        $number = 0;
-        foreach (str_split($digest) as $digit) {
-            // PHP promotes to float at integer overflow, as base_convert did.
-            $number = $number * 16 + hexdec($digit);
-        }
-        if (is_int($number)) {
-            return substr(base_convert($digest, 16, 32), 0, 12);
-        }
-
-        $digits = '0123456789abcdefghijklmnopqrstuv';
-        $base32 = '';
-        do {
-            $base32 = $digits[(int)fmod($number, 32)] . $base32;
-            $number /= 32;
-        } while ($number >= 1);
-        return strlen($base32) > 12 ? substr($base32, 0, 12) : $base32;
-    }
-
     // =========================================================================
-    // mbstring / preg primitives - delegated to ABJ_404_Solution_MbStringAdapter
+    // mbstring / preg primitives - delegated to ABJ404_Solution_MbStringAdapter
     // =========================================================================
 
     /** @return int */
@@ -302,7 +258,7 @@ class ABJ_404_Solution_Functions {
     }
 
     // =========================================================================
-    // Regex primitives - delegated to ABJ_404_Solution_RegexHelper
+    // Regex primitives - delegated to ABJ404_Solution_RegexHelper
     // =========================================================================
 
     /**
@@ -352,7 +308,7 @@ class ABJ_404_Solution_Functions {
     function getExecutionTime() {
         $startTime = $this->requestContext()->process_start_time;
         if ($startTime !== null) {
-            $elapsedTime = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startTime;
+            $elapsedTime = ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startTime;
             
             return $elapsedTime;
         }
@@ -364,13 +320,13 @@ class ABJ_404_Solution_Functions {
      * Expand the plugin's known constants (`{ABJ404_STATUS_AUTO}`, `{PLUGIN_NAME}`, `{ABJ404_VERSION}`, ...)
      * in a TEMPLATE. Never translates anything, which makes it the token pass that is safe to run over SQL
      * text. Call it on the template BEFORE any user-controlled value is bound into it; the ordering rules are
-     * on {@see ABJ_404_Solution_TemplateRenderer::expandKnownConstants()}.
+     * on {@see ABJ404_Solution_TemplateRenderer::expandKnownConstants()}.
      *
      * @param string $text The template. Not data.
      * @return string The template with every known constant token replaced.
      */
     public function replaceKnownConstants(string $text): string {
-        return ABJ_404_Solution_TemplateRenderer::expandKnownConstants($text);
+        return ABJ404_Solution_TemplateRenderer::expandKnownConstants($text);
     }
 
     /**
@@ -378,7 +334,7 @@ class ABJ_404_Solution_Functions {
      * values, in that order and in a single pass over the values, so a value is never rescanned for tokens.
      * Escape each value for its context before putting it in `$vars`; a value that carries its own `{msgid}`
      * tokens must be rendered by its own call first. The full contract and the reason for the order
-     * are on {@see ABJ_404_Solution_TemplateRenderer::render()}.
+     * are on {@see ABJ404_Solution_TemplateRenderer::render()}.
      *
      * @param string               $template Template text. Never data.
      * @param array<string, mixed> $vars     Map of slot token (usually `'{name}'`) to value.
@@ -386,7 +342,7 @@ class ABJ_404_Solution_Functions {
      * @return string The rendered markup.
      */
     public function renderTemplate(string $template, array $vars = array()): string {
-        return ABJ_404_Solution_TemplateRenderer::render($template, $vars, function (string $message): void {
+        return ABJ404_Solution_TemplateRenderer::render($template, $vars, function (string $message): void {
             $this->logging()->warn($message);
         });
     }
@@ -423,4 +379,8 @@ class ABJ_404_Solution_Functions {
     	return ($this->substr($haystack, -$length) == $needle);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Functions::class);
 }

@@ -4,20 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves selected spell-candidate IDs to permalinks after candidate pruning.
  */
-class ABJ_404_Solution_SpellCandidatePermalinkLookup {
+class ABJ404_Solution_SpellCandidatePermalinkLookup {
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
 	/**
-	 * @param ABJ_404_Solution_ContentRepository $contentRepository
-	 * @param ABJ_404_Solution_SpellURLMatcher $urlMatcher
+	 * @param ABJ404_Solution_ContentRepository $contentRepository
+	 * @param ABJ404_Solution_SpellURLMatcher $urlMatcher
 	 */
 	public function __construct($contentRepository, $urlMatcher) {
 		$this->contentRepository = $contentRepository;
@@ -41,12 +46,12 @@ class ABJ_404_Solution_SpellCandidatePermalinkLookup {
 			foreach ($rows as $row) {
 				$row = (array)$row;
 				if (isset($row['id'], $row['url']) && is_string($row['url'])) {
-					$result[(int)$row['id']] = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($row['url']);
+					$result[(int)$row['id']] = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($row['url']);
 				}
 			}
 			foreach ($intIds as $id) {
 				if (!isset($result[$id]) && isset($observedPermalinksById[$id])) {
-					$result[$id] = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($observedPermalinksById[$id]);
+					$result[$id] = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($observedPermalinksById[$id]);
 				}
 			}
 			return $result;
@@ -62,4 +67,8 @@ class ABJ_404_Solution_SpellCandidatePermalinkLookup {
 		}
 		return $result;
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellCandidatePermalinkLookup::class);
 }

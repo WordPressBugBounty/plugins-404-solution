@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Compatibility policy for spell checkers already linked before a self-update.
  * Retain this class AND path: a preceding release's retained classmap requires
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * Suggestion work now belongs to shortcode rendering and its reader's poll.
  */
 // allow-no-test-found: real released-caller boot is covered by PluginUpdateClassmapCompatibilityTest.
-class ABJ_404_Solution_SpellSuggestionShortcodeDetector {
+class ABJ404_Solution_SpellSuggestionShortcodeDetector {
 
     // No constructor is needed. PHP userland classes accept the preceding
     // caller's constructor arguments without retaining a retired dependency.
@@ -20,4 +25,8 @@ class ABJ_404_Solution_SpellSuggestionShortcodeDetector {
     public function does404PageHaveSuggestionsShortcode(): bool {
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellSuggestionShortcodeDetector::class);
 }

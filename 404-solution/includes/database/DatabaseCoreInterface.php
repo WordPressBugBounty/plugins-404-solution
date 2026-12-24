@@ -4,22 +4,27 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseTableNameResolver.php';
 require_once __DIR__ . '/DatabaseCollationHelper.php';
 
 /**
  * Database component-access contract for callers that need core-owned
  * collaborators. Query-only callers should depend on
- * ABJ_404_Solution_DatabaseQueryInterface instead.
+ * ABJ404_Solution_DatabaseQueryInterface instead.
  *
  * Runtime flags, plugin admin notices, and write-block detection live on
- * ABJ_404_Solution_DatabaseRuntimeStateInterface, implemented by
- * ABJ_404_Solution_DatabaseNoticeStateHolder. Reach them via
+ * ABJ404_Solution_DatabaseRuntimeStateInterface, implemented by
+ * ABJ404_Solution_DatabaseNoticeStateHolder. Reach them via
  * DatabaseCore::noticeState()->setRuntimeFlag(...) etc.
  *
  * The post-type/category SQL-list builders and SQL session preamble live on
- * ABJ_404_Solution_DatabaseQueryBuilderInterface, implemented by
- * ABJ_404_Solution_DatabaseTableNameResolver. Reach them via
+ * ABJ404_Solution_DatabaseQueryBuilderInterface, implemented by
+ * ABJ404_Solution_DatabaseTableNameResolver. Reach them via
  * DatabaseCore::tableNameResolver()->buildPostTypeSqlList(...) etc.
  * Table-name resolution, DDL introspection, existence checks, and column
  * listing also live on DatabaseTableNameResolver. Reach them through
@@ -30,7 +35,7 @@ require_once __DIR__ . '/DatabaseCollationHelper.php';
  * etc.
  *
  * Error classification, self-healing recovery, and clock injection live on
- * ABJ_404_Solution_DatabaseErrorRecoveryInterface, split across
+ * ABJ404_Solution_DatabaseErrorRecoveryInterface, split across
  * DatabaseErrorClassifier (classifyAndHandleInfrastructureError,
  * isOutOfMemoryError via taxonomy()->hostState()), DatabaseTableRepairer
  * (repairTable, repairDuplicateIDs), and DatabaseCollationHelper
@@ -39,10 +44,14 @@ require_once __DIR__ . '/DatabaseCollationHelper.php';
  * collationHelper()->...(). Test clock injection goes through the
  * ServiceContainer 'clock' binding (see clock_injection_pattern.md).
  */
-interface ABJ_404_Solution_DatabaseCoreInterface {
-    /** @return ABJ_404_Solution_DatabaseTableNameResolver */
-    public function tableNameResolver(): ABJ_404_Solution_DatabaseTableNameResolver;
+interface ABJ404_Solution_DatabaseCoreInterface {
+    /** @return ABJ404_Solution_DatabaseTableNameResolver */
+    public function tableNameResolver(): ABJ404_Solution_DatabaseTableNameResolver;
 
-    /** @return ABJ_404_Solution_DatabaseCollationHelper */
-    public function collationHelper(): ABJ_404_Solution_DatabaseCollationHelper;
+    /** @return ABJ404_Solution_DatabaseCollationHelper */
+    public function collationHelper(): ABJ404_Solution_DatabaseCollationHelper;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseCoreInterface::class);
 }

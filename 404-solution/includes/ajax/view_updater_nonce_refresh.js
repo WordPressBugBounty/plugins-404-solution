@@ -46,12 +46,12 @@
         return;
     }
 
-    var ACTION = 'ajaxRefreshAdminNonces';
+    var ACTION = 'abj404_refresh_admin_nonces';
 
     /**
      * Map of WP nonce action verb -> selector + attribute name to update on
      * the page when a fresh nonce arrives. Keep this in sync with the
-     * server-side ABJ_404_Solution_AjaxAdminEndpointSupport::adminNonceActions().
+     * server-side ABJ404_Solution_AjaxAdminEndpointSupport::adminNonceActions().
      */
     var NONCE_DATA_ATTRS = {
         'abj404_updatePaginationLink': [
@@ -263,11 +263,11 @@
      */
     function mapAjaxActionToNonceVerb(ajaxAction) {
         switch (ajaxAction) {
-            case 'ajaxUpdatePaginationLinks':
+            case 'abj404_update_pagination_links':
                 return 'abj404_updatePaginationLink';
-            case 'ajaxRefreshStatsDashboard':
+            case 'abj404_refresh_stats_dashboard':
                 return 'abj404_refreshStatsDashboard';
-            case 'ajaxRefreshHealthBar':
+            case 'abj404_refresh_health_bar':
                 return 'abj404_refreshHealthBar';
             case 'abj404getTrendData':
                 return 'abj404_trendData';

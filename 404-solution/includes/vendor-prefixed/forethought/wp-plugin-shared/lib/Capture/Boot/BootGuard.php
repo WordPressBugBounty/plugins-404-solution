@@ -3,9 +3,10 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\HostPathRedactor;
 
 /** Standalone bootstrap and primitive version-1 crash beacon writer. */
 final class BootGuard
@@ -167,8 +168,10 @@ final class BootGuard
 
         // As in the legacy store, filesystem warnings here must never reach
         // a previously installed handler that turns warnings into exceptions.
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- mutes filesystem warnings for one write so an installed handler that throws on warnings never sees them, then restores it
         set_error_handler(static fn (): bool => true, E_WARNING | E_NOTICE);
         try {
+            // phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose,WordPress.WP.AlternativeFunctions.file_system_operations_fopen,WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- creates the boot crash beacon with exclusive create (mode xb) before WordPress loads WP_Filesystem, which has no exclusive create
             $stream = fopen($path, 'xb');
             if ($stream === false) {
                 return is_file($path) ? null : 'CAPTURE_BEACON_OPEN_FAILED';
@@ -176,6 +179,7 @@ final class BootGuard
             $written = fwrite($stream, $json);
             $flushed = fflush($stream);
             $closed = fclose($stream);
+            // phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations_fclose,WordPress.WP.AlternativeFunctions.file_system_operations_fopen,WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             return $written === strlen($json) && $flushed && $closed ? null : 'CAPTURE_BEACON_WRITE_FAILED';
         } finally {
             restore_error_handler();
@@ -184,12 +188,19 @@ final class BootGuard
 
     private static function lightRedact(string $message): string
     {
-        // Match 404's bounded ASCII redaction and preserve OOM byte counts.
-        $message = substr($message, 0, 256);
-        $message = preg_replace('#/[A-Za-z0-9_\-\./]+/([A-Za-z0-9_\-]+\.php)#', '$1', $message) ?? '';
+        // The guard can write a beacon even when the bundle's autoloader failed.
+        if (!class_exists(HostPathRedactor::class, false)) {
+            $source = __DIR__ . '/../../Log/HostPathRedactor.php';
+            if (!is_readable($source)) {
+                return '';
+            }
+            require_once $source;
+        }
+        $message = HostPathRedactor::redact(substr($message, 0, 256)) ?? '';
         $message = preg_replace('/[^\x20-\x7E]/', '', $message) ?? '';
+        // Byte counts are the diagnostic for out-of-memory errors.
         $message = preg_replace('/\b\d{4,}\b(?!\s*bytes\b)/i', 'N', $message) ?? '';
-        return trim($message);
+        return trim(substr($message, 0, 256));
     }
 
     private static function diagnose(string $code): void

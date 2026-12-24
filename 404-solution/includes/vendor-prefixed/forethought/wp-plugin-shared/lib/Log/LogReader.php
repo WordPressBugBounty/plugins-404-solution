@@ -3,12 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 use ErrorException;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cursor;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cursor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /**
  * Iterate over the active log and the retained history without decoding whole files.
@@ -18,6 +18,9 @@ use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
  */
 final class LogReader
 {
+    /** How often a read or append retries when rotation moves the active file under it. */
+    public const MAX_ACTIVE_ATTEMPTS = 3;
+
     private const BLOCK_BYTES = 8192;
 
     private LogSection $section;
@@ -171,6 +174,7 @@ final class LogReader
             $length = min(self::BLOCK_BYTES, $offset);
             $offset -= $length;
             $chunk = LogFilesystem::capture(
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- reads the log by seeking backward from the end of the file in blocks, which WP_Filesystem cannot do
                 static fn () => fseek($handle, $offset) === 0 ? fread($handle, $length) : false,
                 $warning
             );
@@ -210,6 +214,7 @@ final class LogReader
             Diagnostic::write($error);
             return false;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- reads the log by seeking backward from the end of the file in blocks, which WP_Filesystem cannot do
         $handle = LogFilesystem::capture(static fn () => fopen($path, 'rb'), $warning);
         if ($handle === false) {
             Diagnostic::write(self::readFailure('open', $warning));

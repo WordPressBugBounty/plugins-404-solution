@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Proof that the diagnostics directory is genuinely usable for THIS request.
  *
@@ -22,14 +27,14 @@ if (!defined('ABSPATH')) {
  * be enumerated (which is exactly what the support collector later has to do),
  * "delete" says the plugin is accumulating files it cannot clean up.
  *
- * The results go through ABJ_404_Solution_AjaxCheckpointLogger, the immediate
+ * The results go through ABJ404_Solution_AjaxCheckpointLogger, the immediate
  * append-only channel, rather than through the staged trace journal this is
  * partly probing on behalf of: a defect in the component under investigation
  * must not be able to erase the evidence about it. That makes this class a
  * PRODUCER of checkpoint records, like every other instrumented boundary, and
  * the recorder knows nothing about it.
  */
-final class ABJ_404_Solution_DiagnosticDirectoryProbe {
+final class ABJ404_Solution_DiagnosticDirectoryProbe {
 
     /** Prefix for the probe file, also the glob the enumeration step tests. */
     const FILE_PREFIX = 'abj404_checkpoint_selftest_';
@@ -41,33 +46,33 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
      */
     public static function run(string $requestId): void {
         try {
-            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectory();
+            $directory = ABJ404_Solution_AjaxCheckpointLogger::resolveDirectory();
             if ($directory === '') {
                 self::recordStep($requestId, false, 'resolve_directory');
                 return;
             }
             $path = $directory . self::FILE_PREFIX . $requestId . '_'
-                . ABJ_404_Solution_ProcessIdentity::processToken() . '.tmp';
+                . ABJ404_Solution_ProcessIdentity::processToken() . '.tmp';
             $payload = 'abj404-selftest-' . $requestId;
 
-            $open = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'wb');
+            $open = ABJ404_Solution_HostFilesystemCall::fopen($path, 'wb');
             self::reportFilesystemWarning('self-test create', $open['warning']);
             $handle = $open['result'];
             if ($handle === false) {
                 self::recordStep($requestId, false, 'create');
                 return;
             }
-            $write = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $write = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle, $payload) { return fwrite($handle, $payload); }
             );
             self::reportFilesystemWarning('self-test append', $write['warning']);
             $written = $write['result'];
-            $flush = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $flush = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fflush($handle); }
             );
             self::reportFilesystemWarning('self-test flush', $flush['warning']);
             $flushed = $flush['result'];
-            $close = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $close = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return fclose($handle); }
             );
             self::reportFilesystemWarning('self-test close', $close['warning']);
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
                 return;
             }
 
-            $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
+            $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($path);
             self::reportFilesystemWarning('self-test stat', $sizeResult['warning']);
             $size = $sizeResult['result'];
             if (!is_int($size) || $size !== strlen($payload)) {
@@ -84,7 +89,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
                 return;
             }
 
-            $globResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $globResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($directory) { return glob($directory . self::FILE_PREFIX . '*'); }
             );
             self::reportFilesystemWarning('self-test glob', $globResult['warning']);
@@ -95,7 +100,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
                 return;
             }
 
-            $readResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $readResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path) { return file_get_contents($path); }
             );
             self::reportFilesystemWarning('self-test read', $readResult['warning']);
@@ -105,7 +110,7 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
                 return;
             }
 
-            $delete = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $delete = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path) { return unlink($path); }
             );
             self::reportFilesystemWarning('self-test delete', $delete['warning']);
@@ -135,10 +140,10 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
     private static function recordStep(string $requestId, bool $ok, string $step,
             array $extra = array()): void {
         if (!$ok && in_array($step, array('resolve_directory', 'create', 'append_flush', 'exception'), true)
-                && class_exists('ABJ_404_Solution_RequestFailureFrame', false)) {
-            ABJ_404_Solution_RequestFailureFrame::storageFailed();
+                && class_exists('ABJ404_Solution_RequestFailureFrame', false)) {
+            ABJ404_Solution_RequestFailureFrame::storageFailed();
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::record($requestId, 'selftest',
+        ABJ404_Solution_AjaxCheckpointLogger::record($requestId, 'selftest',
             array_merge(array('ok' => $ok, 'step' => $step), $extra));
     }
 
@@ -147,4 +152,8 @@ final class ABJ_404_Solution_DiagnosticDirectoryProbe {
             abj404_logPhpFallback('logger-internal', $operation . ': ' . $warning);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticDirectoryProbe::class);
 }

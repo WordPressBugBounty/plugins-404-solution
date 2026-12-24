@@ -3,7 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\AttemptResult;
 
 /** A Bearer site token the package presents, re-reads and re-registers inside one blocking attempt. */
 interface BearerTokenInterface

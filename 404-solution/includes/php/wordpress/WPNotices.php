@@ -1,19 +1,24 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_WPNotices {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_WPNotices {
 
     /** Pending cycle notices survive until the next plugin-screen render. */
     const REDIRECT_CYCLE_PENDING_TRANSIENT = 'abj404_redirect_cycle_pending';
     const REDIRECT_CYCLE_DEDUP_PREFIX = 'abj404_redirect_cycle_seen_';
     const REDIRECT_CYCLE_TTL = 86400;
     
-    /** @var array<ABJ_404_Solution_WPNotice> */
+    /** @var array<ABJ404_Solution_WPNotice> */
     private static $adminNotices = array();
 
     /**
@@ -27,7 +32,7 @@ class ABJ_404_Solution_WPNotices {
     }
 
     /** Display a message with the specified importance level.
-     * @param string $noticeLevel see ABJ_404_Solution_WPNotice for notice levels.
+     * @param string $noticeLevel see ABJ404_Solution_WPNotice for notice levels.
      * @param string $message
      */
     /**
@@ -36,19 +41,19 @@ class ABJ_404_Solution_WPNotices {
      * @return void
      */
     public static function registerAdminMessage(string $noticeLevel, string $message): void {
-        $notice = new ABJ_404_Solution_WPNotice($noticeLevel, $message);
+        $notice = new ABJ404_Solution_WPNotice($noticeLevel, $message);
         
         self::registerAdminNotice($notice);
     }
 
     /** Display a message with the specified importance level.
-     * @param ABJ_404_Solution_WPNotice $adminNotice
+     * @param ABJ404_Solution_WPNotice $adminNotice
      */
     /**
-     * @param ABJ_404_Solution_WPNotice $adminNotice
+     * @param ABJ404_Solution_WPNotice $adminNotice
      * @return void
      */
-    public static function registerAdminNotice(ABJ_404_Solution_WPNotice $adminNotice): void {
+    public static function registerAdminNotice(ABJ404_Solution_WPNotice $adminNotice): void {
         self::$adminNotices[] = $adminNotice;
         
         self::$adminNotices = array_unique(self::$adminNotices, SORT_REGULAR);
@@ -128,10 +133,10 @@ class ABJ_404_Solution_WPNotices {
         $sorted = $cycle;
         sort($sorted, SORT_STRING);
         $dedupKey = self::REDIRECT_CYCLE_DEDUP_PREFIX . md5(implode("\n", $sorted));
-        if (get_transient($dedupKey) !== false) {
+        if (ABJ404_Solution_ExpiringKeyStore::get($dedupKey) !== null) {
             return;
         }
-        set_transient($dedupKey, 1, self::REDIRECT_CYCLE_TTL);
+        ABJ404_Solution_ExpiringKeyStore::set($dedupKey, 1, self::REDIRECT_CYCLE_TTL);
 
         set_transient(self::REDIRECT_CYCLE_PENDING_TRANSIENT, array(
             array('key' => $dedupKey, 'path' => $clean),
@@ -142,17 +147,17 @@ class ABJ_404_Solution_WPNotices {
      * @return string the messages to display.
      */
     static function echoAdminNotices() {
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
 
     	$allHTML = '';
-        if (!ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+        if (!ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             return '';
         }
 
         self::drainPendingRedirectCycles();
 
         foreach (self::$adminNotices as $oneNotice) {
-            $html = ABJ_404_Solution_FileSystemService::readFileContents(ABJ404_PATH . "/includes/html/notice.html");
+            $html = ABJ404_Solution_FileSystemService::readFileContents(ABJ404_PATH . "/includes/html/notice.html");
             $html = $f->str_replace('{class}', 'notice is-dismissable is-dismissible ' . $oneNotice->getType(), $html);
             $msg = $oneNotice->getMessage();
             $html = $f->str_replace('{message}', esc_html(is_string($msg) ? $msg : (is_scalar($msg) ? (string)$msg : '')), $html);
@@ -160,7 +165,7 @@ class ABJ_404_Solution_WPNotices {
             $allHTML .= $html;
         }
         
-        ABJ_404_Solution_TemplateOutput::emit($allHTML);
+        ABJ404_Solution_TemplateOutput::emit($allHTML);
 
         return $allHTML;
     }
@@ -188,7 +193,7 @@ class ABJ_404_Solution_WPNotices {
             }
             if (count($display) >= 2) {
                 self::registerAdminMessage(
-                    ABJ_404_Solution_WPNotice::WARNING,
+                    ABJ404_Solution_WPNotice::WARNING,
                     sprintf(
                         /* translators: %s: the pages of the redirect loop, joined by arrows */
                         __('A redirect loop was stopped: %s. Edit these rules in Page Redirects.', '404-solution'),
@@ -199,4 +204,8 @@ class ABJ_404_Solution_WPNotices {
         }
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPNotices::class);
 }

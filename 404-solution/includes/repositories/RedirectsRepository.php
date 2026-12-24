@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/RedirectsRepositoryInterface.php';
 require_once __DIR__ . '/../redirects/RedirectsRetentionService.php';
 require_once __DIR__ . '/RedirectConditionsRepository.php';
@@ -24,63 +29,63 @@ require_once __DIR__ . '/RedirectWriteService.php';
  *
  * Receives a DatabaseCore instance for all query execution.
  */
-class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_RedirectsRepositoryInterface {
+class ABJ404_Solution_RedirectsRepository implements ABJ404_Solution_RedirectsRepositoryInterface {
 
     /** Maximum number of regex redirects to cache per-request (memory guard) */
-    const REGEX_CACHE_MAX_COUNT = ABJ_404_Solution_RedirectRegexCacheStore::MAX_COUNT;
+    const REGEX_CACHE_MAX_COUNT = ABJ404_Solution_RedirectRegexCacheStore::MAX_COUNT;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectConditionsRepository */
+    /** @var ABJ404_Solution_RedirectConditionsRepository */
     private $conditionsRepository;
 
-    /** @var ABJ_404_Solution_RedirectRegexCacheStore */
+    /** @var ABJ404_Solution_RedirectRegexCacheStore */
     private $regexCacheStore;
 
-    /** @var ABJ_404_Solution_RedirectWriteService */
+    /** @var ABJ404_Solution_RedirectWriteService */
     private $writeService;
 
-    /** @var ABJ_404_Solution_RedirectExportReader */
+    /** @var ABJ404_Solution_RedirectExportReader */
     private $exportReader;
 
-    /** @var ABJ_404_Solution_RedirectLookupService */
+    /** @var ABJ404_Solution_RedirectLookupService */
     private $lookupService;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $functions = null,
         $logging = null,
-        ?ABJ_404_Solution_PluginLogicUrlNormalization $urlNormalization = null,
-        ?ABJ_404_Solution_RedirectConditionsRepository $conditionsRepository = null,
-        ?ABJ_404_Solution_RedirectRegexCacheStore $regexCacheStore = null,
-        ?ABJ_404_Solution_RedirectWriteService $writeService = null,
-        ?ABJ_404_Solution_RedirectExportReader $exportReader = null,
-        ?ABJ_404_Solution_RedirectLookupService $lookupService = null
+        ?ABJ404_Solution_PluginLogicUrlNormalization $urlNormalization = null,
+        ?ABJ404_Solution_RedirectConditionsRepository $conditionsRepository = null,
+        ?ABJ404_Solution_RedirectRegexCacheStore $regexCacheStore = null,
+        ?ABJ404_Solution_RedirectWriteService $writeService = null,
+        ?ABJ404_Solution_RedirectExportReader $exportReader = null,
+        ?ABJ404_Solution_RedirectLookupService $lookupService = null
     ) {
         $this->dbCore = $dbCore;
-        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $this->conditionsRepository = $conditionsRepository !== null
             ? $conditionsRepository
-            : new ABJ_404_Solution_RedirectConditionsRepository($dbCore, $this->logger);
+            : new ABJ404_Solution_RedirectConditionsRepository($dbCore, $this->logger);
         $this->regexCacheStore = $regexCacheStore !== null
             ? $regexCacheStore
-            : new ABJ_404_Solution_RedirectRegexCacheStore();
+            : new ABJ404_Solution_RedirectRegexCacheStore();
         $this->writeService = $writeService !== null
             ? $writeService
-            : new ABJ_404_Solution_RedirectWriteService($dbCore, array(
+            : new ABJ404_Solution_RedirectWriteService($dbCore, array(
                 'functions' => $this->f,
                 'logging' => $this->logger,
                 'regexCacheStore' => $this->regexCacheStore,
@@ -88,12 +93,12 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
             ));
         $this->exportReader = $exportReader !== null
             ? $exportReader
-            : new ABJ_404_Solution_RedirectExportReader($dbCore);
+            : new ABJ404_Solution_RedirectExportReader($dbCore);
         $this->lookupService = $lookupService !== null
             ? $lookupService
-            : new ABJ_404_Solution_RedirectLookupService(
+            : new ABJ404_Solution_RedirectLookupService(
                 $this->f,
-                new ABJ_404_Solution_RedirectLookupRepository($dbCore, $this->f),
+                new ABJ404_Solution_RedirectLookupRepository($dbCore, $this->f),
                 $urlNormalization
             );
     }
@@ -101,21 +106,21 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
     /**
      * Expose the underlying database-query service. Collaborators that accept a
      * repository and resolve their own query service (e.g.
-     * ABJ_404_Solution_ForeignRedirectSourceReader::resolveDatabaseQuery())
+     * ABJ404_Solution_ForeignRedirectSourceReader::resolveDatabaseQuery())
      * probe for this accessor; without it they fall back to a null query
      * service and silently read zero rows. DatabaseCore implements
-     * ABJ_404_Solution_DatabaseQueryInterface, so callers can use the result
-     * directly. Mirrors ABJ_404_Solution_DataAccess::getDbCore().
+     * ABJ404_Solution_DatabaseQueryInterface, so callers can use the result
+     * directly. Mirrors ABJ404_Solution_DataAccess::getDbCore().
      *
-     * @return ABJ_404_Solution_DatabaseCore
+     * @return ABJ404_Solution_DatabaseCore
      */
-    public function getDbCore(): ABJ_404_Solution_DatabaseCore {
+    public function getDbCore(): ABJ404_Solution_DatabaseCore {
         return $this->dbCore;
     }
 
-    /** @return ABJ_404_Solution_RedirectsRetentionService */
+    /** @return ABJ404_Solution_RedirectsRetentionService */
     private function retentionService() {
-        return new ABJ_404_Solution_RedirectsRetentionService($this->dbCore, $this, $this->f, $this->logger);
+        return new ABJ404_Solution_RedirectsRetentionService($this->dbCore, $this, $this->f, $this->logger);
     }
 
     /**
@@ -153,22 +158,22 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
 
     /** @return array<int, array<string, mixed>>|null */
     public static function getRegexRedirectsCache() {
-        return ABJ_404_Solution_RedirectRegexCacheStore::getRegexRedirectsCache();
+        return ABJ404_Solution_RedirectRegexCacheStore::getRegexRedirectsCache();
     }
 
     /** @param array<int, array<string, mixed>>|null $cache @return void */
     public static function setRegexRedirectsCache($cache): void {
-        ABJ_404_Solution_RedirectRegexCacheStore::setRegexRedirectsCache($cache);
+        ABJ404_Solution_RedirectRegexCacheStore::setRegexRedirectsCache($cache);
     }
 
     /** @return bool */
     public static function isRegexCacheDisabled(): bool {
-        return ABJ_404_Solution_RedirectRegexCacheStore::isRegexCacheDisabled();
+        return ABJ404_Solution_RedirectRegexCacheStore::isRegexCacheDisabled();
     }
 
     /** @param bool $disabled @return void */
     public static function setRegexCacheDisabled(bool $disabled): void {
-        ABJ_404_Solution_RedirectRegexCacheStore::setRegexCacheDisabled($disabled);
+        ABJ404_Solution_RedirectRegexCacheStore::setRegexCacheDisabled($disabled);
     }
 
     // =========================================================================
@@ -177,12 +182,12 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
 
     /** @inheritDoc */
     public static function computeRedirectsCanonicalUrl($url): string {
-        return ABJ_404_Solution_RedirectCanonicalUrl::compute($url);
+        return ABJ404_Solution_RedirectCanonicalUrl::compute($url);
     }
 
     /** @inheritDoc */
     public static function hitsCanonicalUrlSqlExpression(string $columnExpr): string {
-        return ABJ_404_Solution_RedirectCanonicalUrl::hitsSqlExpression($columnExpr);
+        return ABJ404_Solution_RedirectCanonicalUrl::hitsSqlExpression($columnExpr);
     }
 
     // =========================================================================
@@ -195,13 +200,27 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
     }
 
     /** @inheritDoc */
-    public function getExportableRedirectRows(): array {
+    public function getExportableRedirectRows() {
         return $this->exportReader->getExportableRedirectRows();
     }
 
     /** @inheritDoc */
-    function setupRedirect(ABJ_404_Solution_RedirectSpec $spec) {
+    function setupRedirect(ABJ404_Solution_RedirectSpec $spec) {
         return $this->writeService->setupRedirect($spec);
+    }
+
+    /** Null leaves this row to the ordered import path. */
+    public function trySetupNewImportRedirect(ABJ404_Solution_RedirectSpec $spec): ?int {
+        if (!method_exists(ABJ404_Solution_RedirectGraphLock::class, 'importPredicateFor') // @phpstan-ignore function.alreadyNarrowedType (released update window)
+            || !method_exists($this->writeService, 'trySetupNewImportRedirect')
+            || !method_exists($this->lookupService, 'existingPageSpellings')) {
+            return null;
+        }
+        $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+        $predicate = ABJ404_Solution_RedirectGraphLock::importPredicateFor($table);
+        return $predicate === null ? null : $this->writeService->trySetupNewImportRedirect(
+            $spec, $predicate, $this->lookupService->existingPageSpellings($spec->getFromURL())
+        );
     }
 
     public function getLastWriteError(): string {
@@ -219,16 +238,33 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
     }
 
     /** @inheritDoc */
-    public function setupRedirectIfSourceAbsent(ABJ_404_Solution_RedirectSpec $spec): int {
+    public function setupRedirectIfSourceAbsent(ABJ404_Solution_RedirectSpec $spec): int {
         return $this->writeService->setupRedirectIfSourceAbsent($spec);
     }
 
     /** @inheritDoc */
     public function runWithImportBatch(callable $operation): string {
         $started = false;
-        $error = $this->runWithGraphOwnership(function () use ($operation, &$started): void {
+        $error = $this->runWithGraphOwnership(function (callable $isOwned) use ($operation, &$started): void {
             $started = true;
-            ABJ_404_Solution_RedirectRegexCacheStore::runWithManualSnapshot($operation);
+            $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+            $run = function () use ($operation, $table): void {
+                $snapshot = static function () use ($operation): void {
+                    ABJ404_Solution_RedirectRegexCacheStore::runWithManualSnapshot($operation);
+                };
+                if (method_exists(ABJ404_Solution_RedirectGraphLock::class, 'withImportSession') // @phpstan-ignore function.alreadyNarrowedType (released update window)
+                    && method_exists($this->dbCore->queryExecutor(), 'queryMutationOnce')) {
+                    ABJ404_Solution_RedirectGraphLock::withImportSession($table, $snapshot);
+                } else {
+                    $snapshot();
+                }
+            };
+            if (method_exists(ABJ404_Solution_RedirectLifecycleService::class, 'runWithImportDenormBatch') // @phpstan-ignore function.alreadyNarrowedType (a released class can still be in memory)
+                && method_exists(ABJ404_Solution_RedirectGraphLock::class, 'activeOwner')) { // @phpstan-ignore function.alreadyNarrowedType (a released class can still be in memory)
+                ABJ404_Solution_RedirectLifecycleService::runWithImportDenormBatch($table, $isOwned, $run);
+            } else {
+                $run();
+            }
         });
         if (!$started) {
             // Grouping is optional. Every row still acquires and verifies its
@@ -244,20 +280,20 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
      * writes anything. Engine recovery belongs to normal safe-request upgrades;
      * doing ALTER here would commit the very transaction we must preserve.
      *
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException
+     * @throws ABJ404_Solution_DatabaseMutationFailedException
      */
-    public function requireTransactionalStorage(ABJ_404_Solution_DatabaseTransactionConnection $connection): void {
+    public function requireTransactionalStorage(ABJ404_Solution_DatabaseTransactionConnection $connection): void {
         global $wpdb;
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
         // DAO-bypass-approved: $wpdb->prepare is read-only string formatting; leased connection executes the query.
         $sql = $wpdb->prepare('SHOW TABLE STATUS WHERE `Name` = %s', $table);
         if (!is_string($sql) || $sql === '') {
-            throw new ABJ_404_Solution_StatementPreparationException('redirect storage engine verification');
+            throw new ABJ404_Solution_StatementPreparationException('redirect storage engine verification');
         }
         $result = $connection->execute($sql);
         if (!$result['query_succeeded'] || $result['last_error'] !== '') {
-            $failure = new ABJ_404_Solution_DatabaseMutationFailedException(
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = new ABJ404_Solution_DatabaseMutationFailedException(
+                ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 $result['last_error'] !== '' ? $result['last_error'] : 'The redirect storage engine could not be verified.',
                 $result['cause']);
             throw $failure;
@@ -266,8 +302,8 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
             ? array_change_key_case($result['rows'][0], CASE_LOWER) : array();
         if (!isset($row['engine']) || !is_string($row['engine'])
                 || strcasecmp($row['engine'], 'InnoDB') !== 0) {
-            $failure = new ABJ_404_Solution_DatabaseMutationFailedException(
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = new ABJ404_Solution_DatabaseMutationFailedException(
+                ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'Deferred redirect delivery requires InnoDB redirect storage; the intent remains pending until normal engine recovery succeeds.');
             throw $failure;
         }
@@ -282,13 +318,12 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
      * @return string Empty on success, the actual lock error on refusal.
      */
     public function runWithGraphOwnership(callable $operation): string {
-        $lock = new ABJ_404_Solution_RedirectGraphLock($this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'));
+        $lock = new ABJ404_Solution_RedirectGraphLock($this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'));
         return $lock->withOwnership(function () use ($operation, $lock): string {
             $operation(static function () use ($lock): bool { return $lock->isOwned(); });
             return '';
         }, array(
             'onFailure' => static fn(string $error): string => $error,
-            'onReleaseFailure' => function (string $error): void { $this->logger->warn($error); },
         ));
     }
 
@@ -336,7 +371,7 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
     // =========================================================================
 
     /** @inheritDoc */
-    public function updateRedirect(ABJ_404_Solution_RedirectUpdate $update): string {
+    public function updateRedirect(ABJ404_Solution_RedirectUpdate $update): string {
         return $this->writeService->updateRedirect($update);
     }
 
@@ -347,12 +382,12 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
 
     /** @inheritDoc */
     function getRedirectsByIDs($ids) {
-        return (new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, $this->f))->getRedirectsByIDs($ids);
+        return (new ABJ404_Solution_RedirectLookupRepository($this->dbCore, $this->f))->getRedirectsByIDs($ids);
     }
 
     /** @inheritDoc */
     public function readRedirectsByIDs($ids) {
-        return (new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, $this->f))->readRedirectsByIDs($ids);
+        return (new ABJ404_Solution_RedirectLookupRepository($this->dbCore, $this->f))->readRedirectsByIDs($ids);
     }
 
     /** @inheritDoc */
@@ -374,4 +409,8 @@ class ABJ_404_Solution_RedirectsRepository implements ABJ_404_Solution_Redirects
         return $this->writeService->restoreRedirect($request);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsRepository::class);
 }

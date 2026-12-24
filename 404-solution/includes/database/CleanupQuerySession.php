@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/PhpErrorLogFallback.php';
 
 // allow-no-test-found: public bounded cleanup and original SQL-failure coverage in tests/MaintenanceContinuationIntegrationTest.php.
 /**
  * Query bounds and first-failure state shared by maintenance cleanup repositories.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_CleanupQuerySession {
+class ABJ404_Solution_CleanupQuerySession {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_StatementTimeout|null */
+    /** @var ABJ404_Solution_StatementTimeout|null */
     private $timeout = null;
     private bool $timedOut = false;
     private float $slowestSeconds = 0.0;
@@ -24,7 +29,7 @@ class ABJ_404_Solution_CleanupQuerySession {
     /** @var string */
     private $failure = '';
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -32,7 +37,7 @@ class ABJ_404_Solution_CleanupQuerySession {
      * Start a cleanup invocation and validate its optional bounds before SQL.
      *
      * @param array<string, mixed> $limits
-     * @return array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
+     * @return array{batch_size:int,max_batches:int,timeout:ABJ404_Solution_StatementTimeout|null}
      */
     public function begin(array $limits): array {
         $this->failure = '';
@@ -51,7 +56,7 @@ class ABJ_404_Solution_CleanupQuerySession {
                 throw $exception;
             }
             if ($key === 'timeout') {
-                if (!$value instanceof ABJ_404_Solution_StatementTimeout) {
+                if (!$value instanceof ABJ404_Solution_StatementTimeout) {
                     throw new InvalidArgumentException('Invalid cleanup limit timeout; expected a StatementTimeout.');
                 }
                 $normalized['timeout'] = $value;
@@ -75,7 +80,7 @@ class ABJ_404_Solution_CleanupQuerySession {
      */
     public function readIndexDefinitions(string $tableName): ?array {
         $options = $this->timeout === null ? array() : array('timeout' => $this->timeout);
-        return (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive(
+        return (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive(
             $this->dbCore->doTableNameReplacements($tableName), $options
         );
     }
@@ -132,7 +137,7 @@ class ABJ_404_Solution_CleanupQuerySession {
             return;
         }
         if ((strpos($statement, 'DELETE') === 0 || strpos($statement, 'UPDATE') === 0)
-                && ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0) === null) {
+                && ABJ404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0) === null) {
             $this->noteFailure(($context !== '' ? $context . ': ' : '') .
                 'result omitted a valid rows_affected count');
         }
@@ -147,54 +152,28 @@ class ABJ_404_Solution_CleanupQuerySession {
      * @return string Empty on success; otherwise the session's first failure.
      */
     public function withRedirectGraphOwnership(callable $operation): string {
-        $lock = new ABJ_404_Solution_RedirectGraphLock(
-            $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}')
-        );
-        $releaseFailure = '';
-        try {
-            $lockResult = $lock->withOwnership(function () use ($operation, $lock): string {
-                $operation($lock->ownershipPredicate());
-                return '';
-            }, array(
-                'onFailure' => function (string $error): string {
-                    return $error;
-                },
-                'onReleaseFailure' => function (string $error) use (&$releaseFailure): void {
-                    $releaseFailure = $error;
-                },
-            ));
-        } catch (Throwable $primaryFailure) {
-            // RedirectGraphLock releases in its own finally block, so a
-            // callback exception can arrive here with a captured secondary
-            // release failure. Keep the callback throwable identity intact.
-            if ($releaseFailure !== '') {
-                $this->warnSecondaryOwnershipFailure('ownership release after callback failure', $releaseFailure);
-            }
-            throw $primaryFailure;
-        }
-        // A native SQL failure is recorded before ownership verification or
-        // release; do not replace that cause with a secondary lock message.
-        // The secondary ownership diagnostics still matter, so retain them at
-        // the existing WARN boundary rather than silently discarding them.
+        $lock = new ABJ404_Solution_RedirectGraphLock($this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'));
+        $lockResult = $lock->withOwnership(function () use ($operation, $lock): string {
+            $operation($lock->ownershipPredicate());
+            return '';
+        }, array(
+            'onFailure' => function (string $error): string {
+                return $error;
+            },
+        ));
+        // A native SQL failure is recorded before ownership verification;
+        // do not replace that cause with a secondary lock message. The
+        // secondary ownership diagnostic still matters, so retain it at the
+        // existing WARN boundary rather than silently discarding it.
         if ($this->failure() !== '') {
             if ($lockResult !== '') {
                 $this->warnSecondaryOwnershipFailure('ownership verification', $lockResult);
             }
-            if ($releaseFailure !== '') {
-                $this->warnSecondaryOwnershipFailure('ownership release', $releaseFailure);
-            }
             return $this->failure();
         }
         if ($lockResult !== '') {
-            if ($releaseFailure !== '') {
-                $this->warnSecondaryOwnershipFailure('ownership release after ownership failure', $releaseFailure);
-            }
             $this->noteFailure($lockResult);
             return $lockResult;
-        }
-        if ($releaseFailure !== '') {
-            $this->noteFailure($releaseFailure);
-            return $releaseFailure;
         }
         return '';
     }
@@ -202,7 +181,7 @@ class ABJ_404_Solution_CleanupQuerySession {
     /** Keep secondary lock diagnostics visible without replacing the primary failure. */
     private function warnSecondaryOwnershipFailure(string $phase, string $error): void {
         try {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn(
+            ABJ404_Solution_ServiceLocator::get('logging')->warn(
                 'CleanupQuerySession: secondary redirect graph ' . $phase . ' failure: ' . $error
             );
         } catch (Throwable $loggingFailure) {
@@ -223,7 +202,7 @@ class ABJ_404_Solution_CleanupQuerySession {
      * @param callable(int):array<int,mixed> $runBatch
      * @param callable(array<mixed,mixed>):(bool|null) $handleRow Each row is a
      *        DB result row. Returning false stops after a failed row operation.
-     * @param array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null} $limits
+     * @param array{batch_size:int,max_batches:int,timeout:ABJ404_Solution_StatementTimeout|null} $limits
      */
     public function processRows(callable $runBatch, callable $handleRow, array $limits): int {
         $handled = 0;
@@ -269,6 +248,10 @@ class ABJ_404_Solution_CleanupQuerySession {
 
     /** @param array<string,mixed> $result Never count a write whose query boundary recorded a failure. */
     public function affectedRows(array $result): int {
-        return $this->failure === '' ? ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) : 0;
+        return $this->failure === '' ? ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CleanupQuerySession::class);
 }

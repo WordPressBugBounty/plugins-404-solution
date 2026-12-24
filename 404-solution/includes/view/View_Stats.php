@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Statistics dashboard rendering from published counts and cached link results.
  */
-class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Stats extends ABJ404_Solution_ViewComponent {
 
 
     /**
@@ -21,7 +26,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
      * @return string
      */
     private function tpl($name) {
-        return (string)ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
+        return (string)ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
     }
 
     /**
@@ -33,7 +38,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
     private function echoStatsRefreshConfig(array $statsSnapshot) {
         $statsHash = $statsSnapshot['hash'];
         $statsSnapshotAt = is_scalar($statsSnapshot['refreshed_at'] ?? null) ? intval($statsSnapshot['refreshed_at']) : 0;
-        $statsServerNow = intval(ABJ_404_Solution_ServiceLocator::clock()->now());
+        $statsServerNow = intval(ABJ404_Solution_ServiceLocator::clock()->now());
 
         $refresh = $this->tpl('viewStatsRefreshConfig.html');
         $hasPublication = !empty($statsSnapshot['data']);
@@ -50,7 +55,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
         $refresh = $this->f->str_replace('{server_now}', esc_attr((string)$statsServerNow), $refresh);
         $refresh = $this->f->str_replace('{generation}', esc_attr((string)($statsSnapshot['generation'] ?? '')), $refresh);
         $refresh = $this->f->str_replace('{snapshot_state}', esc_attr((string)($statsSnapshot['state'] ?? 'ready')), $refresh);
-        ABJ_404_Solution_AdminOutput::emit($refresh);
+        ABJ404_Solution_AdminOutput::emit($refresh);
     }
 
     /** Render the dashboard from the existing publication and show refresh status. */
@@ -58,12 +63,12 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
         $statsSnapshot = $this->statsRepository->getStatsDashboardSnapshot(true);
         $statsData = $statsSnapshot['data'];
 
-        ABJ_404_Solution_AdminOutput::emit(strtr($this->tpl('viewStatsPageHeader.html'), array(
+        ABJ404_Solution_AdminOutput::emit(strtr($this->tpl('viewStatsPageHeader.html'), array(
             '{title}' => esc_html__('Statistics', '404-solution'),
             '{expand_all}' => esc_html__('Expand All', '404-solution'),
         )));
         $this->echoStatsRefreshConfig($statsSnapshot);
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsFlowLayoutOpen.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewStatsFlowLayoutOpen.html'));
 
         $this->echoTrendsSection();
         // Unknown counts stay absent until the background refresh publishes them.
@@ -74,13 +79,13 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             $this->echoConfidenceDistributionSection($statsData);
         }
         $this->echoBrokenInternalLinksSection();
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsPageFooter.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewStatsPageFooter.html'));
     }
 
     /** @param array<string,mixed> $statsData Published dashboard counters. */
     private function echoRedirectStatsCard(array $statsData): void {
         $counts = is_array($statsData['redirects'] ?? null) ? $statsData['redirects'] : array();
-        $simple = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $simple = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
         $series = array(
             'redirect' => array($simple ? __('Automatic Permanent Redirects', '404-solution')
                 : __('Automatic 301 Redirects', '404-solution'), intval($counts['auto301'] ?? 0)),
@@ -92,7 +97,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
                 : __('Manual 302 Redirects', '404-solution'), intval($counts['manual302'] ?? 0)),
             'unscored' => array(__('Trashed Redirects', '404-solution'), intval($counts['trashed'] ?? 0)),
         );
-        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
             'stats-redirects', 'abj404-redirectStats', __('Redirects', '404-solution'),
             $this->compositionRing($series, __('Total Redirects', '404-solution')), true, ''
         ));
@@ -106,7 +111,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             'medium' => array(__('Ignored 404 URLs', '404-solution'), intval($counts['ignored'] ?? 0)),
             'unscored' => array(__('Trashed URLs', '404-solution'), intval($counts['trashed'] ?? 0)),
         );
-        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
             'stats-captured', 'abj404-capturedStats', __('Captured URLs', '404-solution'),
             $this->compositionRing($series, __('Total URLs', '404-solution')), true, ''
         ));
@@ -116,7 +121,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
     private function compositionRing(array $series, string $totalLabel): string {
         $counts = array_column($series, 1);
         $total = array_sum($counts);
-        $config = ABJ_404_Solution_JsonResponseEncoder::encode(array(
+        $config = ABJ404_Solution_JsonResponseEncoder::encode(array(
             'labels' => array_column($series, 0),
             'counts' => $counts,
             'colors' => array_keys($series),
@@ -198,16 +203,16 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             '{not_found}' => esc_html__('Page Not Found', '404-solution'),
             '{redirected}' => esc_html__('Redirected', '404-solution'),
         ));
-        ABJ_404_Solution_AdminOutput::emit($activity);
+        ABJ404_Solution_AdminOutput::emit($activity);
         $index = 0;
         foreach ($titles as $key => $title) {
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 'stats-periodic-' . $index, 'abj404-stats' . $index, $title,
                 $this->periodBars($periods[$key], $labels), true, ''
             ));
             $index++;
         }
-        ABJ_404_Solution_AdminOutput::emit($this->periodDetails($periods, $titles, $labels));
+        ABJ404_Solution_AdminOutput::emit($this->periodDetails($periods, $titles, $labels));
     }
 
     /**
@@ -314,7 +319,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             '{coverage_rows}' => $this->compositionRows($coverage, $counts['total']),
             '{definition}' => esc_html__('No score means the row has no saved confidence, as with manual redirects or unmatched 404s. A score of 0% counts as Low.', '404-solution'),
         ));
-        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
             'stats-confidence', 'abj404-confidenceSection', __('Match Confidence', '404-solution'),
             $content, true, ''
         ));
@@ -340,7 +345,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             'labelRedirect' => __('Redirects per Day', '404-solution'),
             'labelCapture'  => __('New Captures per Day', '404-solution'),
         );
-        $trendsConfig = ABJ_404_Solution_JsonResponseEncoder::encode(array(
+        $trendsConfig = ABJ404_Solution_JsonResponseEncoder::encode(array(
             'ajaxUrl' => $ajaxUrl, 'nonce' => $trendNonce,
         ) + $labels)->json();
 
@@ -360,7 +365,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             '{series_note}' => esc_html__('Dates are in UTC. The New Captures series uses the same daily count as 404 Hits.', '404-solution'),
         ));
 
-        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
             'stats-trends',
             'abj404-trendsSection',
             __('Trend Analytics', '404-solution'),
@@ -375,11 +380,11 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
      * @return void
      */
     public function echoBrokenInternalLinksSection() {
-        if (!class_exists('ABJ_404_Solution_InternalLinkScanner')) {
+        if (!class_exists('ABJ404_Solution_InternalLinkScanner')) {
             return;
         }
 
-        $scanner = new ABJ_404_Solution_InternalLinkScanner();
+        $scanner = new ABJ404_Solution_InternalLinkScanner();
         $results = $scanner->getCachedResults();
 
         if ($results === false || !is_array($results)) {
@@ -430,7 +435,7 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
             $content = $this->f->str_replace('{rows}', $rowsHtml, $content);
         }
 
-        $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+        $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
             'stats-broken-links',
             'abj404-brokenLinksSection',
             __('Broken Internal Links', '404-solution'),
@@ -440,4 +445,8 @@ class ABJ_404_Solution_View_Stats extends ABJ_404_Solution_ViewComponent {
         ));
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Stats::class);
 }

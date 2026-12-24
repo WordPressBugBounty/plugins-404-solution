@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Matching engine that finds categories/tags by keyword overlap with URL slugs,
  * and resolves hierarchical paths (e.g., /recipes/pasta-guide → category "recipes" + post title match).
@@ -13,51 +18,29 @@ if (!defined('ABSPATH')) {
  * Phase 2: Category/tag name keyword matching — match URL keywords against
  *          category/tag names (similar to TitleMatchingEngine for post titles).
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_MatchingEngine {
+class ABJ404_Solution_CategoryTagMatchingEngine implements ABJ404_Solution_MatchingEngine {
 
     /** Minimum number of keywords required to run (single keyword too ambiguous). */
     const MIN_KEYWORDS = 2;
 
-    /** Maximum keywords to use from the slug (caps query complexity). */
-    const MAX_KEYWORDS = 5;
-
-    /** Minimum word length to keep after splitting (filters articles, prepositions). */
-    const MIN_WORD_LENGTH = 3;
-
     /** Maximum rows to fetch from the DB query. */
     const QUERY_LIMIT = 100;
 
-    /** Maximum Levenshtein distance to accept as a fuzzy keyword match. */
-    const MAX_FUZZY_DISTANCE = 2;
-
-    /** Weight assigned to a fuzzy (non-exact) keyword match (0.0–1.0). */
-    const FUZZY_MATCH_WEIGHT = 0.75;
-
-    /** @var array<int, string> Common English stop words filtered from URL slugs. */
-    private static $stopWords = [
-        'the', 'and', 'for', 'with', 'this', 'that', 'from', 'your', 'have',
-        'will', 'been', 'they', 'their', 'what', 'when', 'where', 'which',
-        'there', 'about', 'would', 'could', 'should', 'into', 'than',
-        'then', 'them', 'these', 'those', 'does', 'done', 'also', 'just',
-        'more', 'most', 'much', 'very', 'some', 'only', 'over', 'such',
-        'each', 'were', 'here', 'after', 'before', 'between', 'under',
-        'through', 'being', 'other', 'like', 'not', 'but', 'are', 'was',
-        'all', 'any', 'can', 'had', 'her', 'his', 'how', 'its', 'may',
-        'our', 'own', 'who', 'you',
-    ];
-
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_TermCandidateSource Sources cats/tags candidate rows (bounded prefilter or full scan). */
+    /** @var ABJ404_Solution_SlugKeywordScorer */
+    private $keywordScorer;
+
+    /** @var ABJ404_Solution_TermCandidateSource Sources cats/tags candidate rows (bounded prefilter or full scan). */
     private $termCandidateSource;
 
     /**
@@ -66,23 +49,24 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
      * full-scan-only source is built from the content repo. Production injects
      * a source wired with the n-gram prefilter via the service factory.
      *
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_TermCandidateSource|null $termCandidateSource
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepo
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_TermCandidateSource|null $termCandidateSource
      */
     public function __construct(
-        ABJ_404_Solution_ContentRepositoryInterface $contentRepo,
-        ABJ_404_Solution_Functions $f,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_ContentRepositoryInterface $contentRepo,
+        ABJ404_Solution_Functions $f,
+        ABJ404_Solution_Logging $logger,
         $termCandidateSource = null
     ) {
         $this->contentRepo = $contentRepo;
         $this->f = $f;
         $this->logger = $logger;
-        $this->termCandidateSource = $termCandidateSource instanceof ABJ_404_Solution_TermCandidateSource
+        $this->keywordScorer = new ABJ404_Solution_SlugKeywordScorer($f);
+        $this->termCandidateSource = $termCandidateSource instanceof ABJ404_Solution_TermCandidateSource
             ? $termCandidateSource
-            : new ABJ_404_Solution_TermCandidateSource($contentRepo);
+            : new ABJ404_Solution_TermCandidateSource($contentRepo);
     }
 
     /** @return string */
@@ -90,8 +74,21 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
         return __('category/tag keywords', '404-solution');
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function shouldRun(ABJ_404_Solution_MatchRequest $request): bool {
+    /**
+     * Which of categories and tags the admin allowed automatic redirects for. The settings form saves a
+     * ticked box as the integer 1 and older rows hold the string '1'; the scope reads both the same way.
+     *
+     * @param array<string, mixed> $options
+     */
+    private static function scopeFromOptions(array $options): ABJ404_Solution_SpellingMatchScope {
+        return ABJ404_Solution_SpellingMatchScope::fromFlags(
+            isset($options['auto_cats']) ? $options['auto_cats'] : '0',
+            isset($options['auto_tags']) ? $options['auto_tags'] : '0'
+        );
+    }
+
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function shouldRun(ABJ404_Solution_MatchRequest $request): bool {
         $slug = $request->getUrlSlugOnly();
 
         if ($slug === '') {
@@ -99,10 +96,9 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
         }
 
         $options = $request->getOptions();
-        $autoCats = isset($options['auto_cats']) ? $options['auto_cats'] : '0';
-        $autoTags = isset($options['auto_tags']) ? $options['auto_tags'] : '0';
+        $scope = self::scopeFromOptions($options);
 
-        if ($autoCats !== '1' && $autoTags !== '1') {
+        if (!$scope->includesCategories() && !$scope->includesTags()) {
             return false;
         }
 
@@ -111,16 +107,17 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
             return false;
         }
 
-        $keywords = $this->extractKeywords($slug);
+        $keywords = $this->keywordScorer->extractKeywords($slug);
 
         return count($keywords) >= self::MIN_KEYWORDS;
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function match(ABJ404_Solution_MatchRequest $request): ?ABJ404_Solution_MatchResult {
         $options = $request->getOptions();
-        $autoCats = isset($options['auto_cats']) && is_string($options['auto_cats']) ? $options['auto_cats'] : '0';
-        $autoTags = isset($options['auto_tags']) && is_string($options['auto_tags']) ? $options['auto_tags'] : '0';
+        $scope = self::scopeFromOptions($options);
+        $autoCats = $scope->includesCategories() ? '1' : '0';
+        $autoTags = $scope->includesTags() ? '1' : '0';
         $minScore = $request->getMinScore('auto_score_category_tag');
 
         // Phase 1: Hierarchical path match
@@ -140,16 +137,16 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
      * If a category matches, searches for posts within that category whose titles
      * match the last segment's keywords.
      *
-     * @param ABJ_404_Solution_MatchRequest $request
+     * @param ABJ404_Solution_MatchRequest $request
      * @param string $autoCats
      * @param float $minScore
-     * @return ABJ_404_Solution_MatchResult|null
+     * @return ABJ404_Solution_MatchResult|null
      */
     private function matchHierarchical(
-        ABJ_404_Solution_MatchRequest $request,
+        ABJ404_Solution_MatchRequest $request,
         string $autoCats,
         float $minScore
-    ): ?ABJ_404_Solution_MatchResult {
+    ): ?ABJ404_Solution_MatchResult {
         if ($autoCats !== '1') {
             return null;
         }
@@ -164,7 +161,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
         }
 
         $lastSegment = $segments[count($segments) - 1];
-        $keywords = $this->extractKeywords($lastSegment);
+        $keywords = $this->keywordScorer->extractKeywords($lastSegment);
 
         if (count($keywords) < self::MIN_KEYWORDS) {
             return null;
@@ -206,7 +203,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                     continue;
                 }
 
-                $score = $this->scoreText($keywords, $title);
+                $score = $this->keywordScorer->scoreText($keywords, $title);
                 if ($score > $bestScore) {
                     $bestScore = $score;
                     $bestRow = $row;
@@ -222,7 +219,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                     $this->logger->debugMessage("Category/tag engine Phase 1: matched post " .
                         $id . " via category " . $categorySlug . " (score " . $bestScore . ")");
 
-                    return new ABJ_404_Solution_MatchResult(
+                    return new ABJ404_Solution_MatchResult(
                         $id, (string)ABJ404_TYPE_POST, $link, $title, $bestScore, $this->getName()
                     );
                 }
@@ -231,7 +228,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                 // the best candidate lost only on the threshold, and that score is
                 // what tells the admin why the URL was captured instead of
                 // redirected. Record it before phase 1 falls through and drops it.
-                ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
+                ABJ404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
                     'requestedURL' => $request->getRequestedURL(), 'score' => (float)$bestScore,
                     'engineName' => $this->getName()));
             }
@@ -246,19 +243,19 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
      * Extracts keywords from the full slug and scores them against all published
      * category and tag names. Returns the best match above the score threshold.
      *
-     * @param ABJ_404_Solution_MatchRequest $request
+     * @param ABJ404_Solution_MatchRequest $request
      * @param string $autoCats
      * @param string $autoTags
      * @param float $minScore
-     * @return ABJ_404_Solution_MatchResult|null
+     * @return ABJ404_Solution_MatchResult|null
      */
     private function matchTermKeywords(
-        ABJ_404_Solution_MatchRequest $request,
+        ABJ404_Solution_MatchRequest $request,
         string $autoCats,
         string $autoTags,
         float $minScore
-    ): ?ABJ_404_Solution_MatchResult {
-        $keywords = $this->extractKeywords($request->getUrlSlugOnly());
+    ): ?ABJ404_Solution_MatchResult {
+        $keywords = $this->keywordScorer->extractKeywords($request->getUrlSlugOnly());
 
         if (count($keywords) < self::MIN_KEYWORDS) {
             return null;
@@ -278,7 +275,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                 if ($name === '') {
                     continue;
                 }
-                $score = $this->scoreText($keywords, $name);
+                $score = $this->keywordScorer->scoreText($keywords, $name);
                 if ($score > $bestScore) {
                     $bestScore = $score;
                     $bestTerm = $cat;
@@ -294,7 +291,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
                 if ($name === '') {
                     continue;
                 }
-                $score = $this->scoreText($keywords, $name);
+                $score = $this->keywordScorer->scoreText($keywords, $name);
                 if ($score > $bestScore) {
                     $bestScore = $score;
                     $bestTerm = $tag;
@@ -317,7 +314,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
         $this->logger->debugMessage("Category/tag engine Phase 2: matched term " .
             $termId . " '" . $termName . "' (score " . $bestScore . ")");
 
-        return new ABJ_404_Solution_MatchResult(
+        return new ABJ404_Solution_MatchResult(
             $termId, $bestType, $termUrl, $termName, $bestScore, $this->getName()
         );
     }
@@ -330,118 +327,19 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
      * budget tripped, in which case the score is a partial-corpus best that
      * must not masquerade as the corpus best: skip the record.
      *
-     * @param ABJ_404_Solution_MatchRequest $request
+     * @param ABJ404_Solution_MatchRequest $request
      * @param float $bestScore
      * @return void
      */
-    private function recordNearMissIfBudgetAllows(ABJ_404_Solution_MatchRequest $request, float $bestScore): void {
-        $nearMissBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+    private function recordNearMissIfBudgetAllows(ABJ404_Solution_MatchRequest $request, float $bestScore): void {
+        $nearMissBudget = ABJ404_Solution_MatchingTimeBudget::current();
         if ($nearMissBudget !== null && $nearMissBudget->isExhausted()) {
             $this->logger->debugMessage("Category/tag engine Phase 2: time budget exhausted, skipping near-miss record");
             return;
         }
-        ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
+        ABJ404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
             'requestedURL' => $request->getRequestedURL(), 'score' => (float)$bestScore,
             'engineName' => $this->getName()));
-    }
-
-    /**
-     * Extract meaningful keywords from a URL slug.
-     *
-     * @param string $slug
-     * @return array<int, string>
-     */
-    private function extractKeywords(string $slug): array {
-        $decoded = rawurldecode($slug);
-        $normalized = preg_replace('/[-_~.\/]+/', ' ', $decoded);
-        if (!is_string($normalized)) {
-            return [];
-        }
-
-        $words = preg_split('/\s+/', $this->f->strtolower(trim($normalized)));
-        if (!is_array($words)) {
-            return [];
-        }
-
-        $stopLookup = array_flip(self::$stopWords);
-        $keywords = [];
-
-        foreach ($words as $word) {
-            if (!is_string($word)) {
-                continue;
-            }
-            if ($this->f->strlen($word) < self::MIN_WORD_LENGTH) {
-                continue;
-            }
-            if (isset($stopLookup[$word])) {
-                continue;
-            }
-            if (!isset($keywords[$word])) {
-                $keywords[$word] = true;
-            }
-        }
-
-        return array_slice(array_keys($keywords), 0, self::MAX_KEYWORDS);
-    }
-
-    /**
-     * Score a text string by keyword overlap ratio with fuzzy matching.
-     *
-     * @param array<int, string> $keywords
-     * @param string $text
-     * @return float Score from 0.0 to 100.0
-     */
-    private function scoreText(array $keywords, string $text): float {
-        if (empty($keywords)) {
-            return 0.0;
-        }
-
-        $textLower = $this->f->strtolower($text);
-        $textWords = preg_split('/[\s\-_:;,!?.()\/\[\]]+/', $textLower);
-        if (!is_array($textWords)) {
-            return 0.0;
-        }
-
-        $filteredTextWords = array_values(array_filter($textWords, function ($w) {
-            return is_string($w) && $w !== '';
-        }));
-        $textWordSet = array_flip($filteredTextWords);
-
-        $weightedMatches = 0.0;
-        foreach ($keywords as $kw) {
-            if (isset($textWordSet[$kw])) {
-                $weightedMatches += 1.0;
-            } else {
-                $weightedMatches += $this->bestFuzzyMatch($kw, $filteredTextWords);
-            }
-        }
-
-        return ($weightedMatches / count($keywords)) * 100.0;
-    }
-
-    /**
-     * Find the best fuzzy match for a keyword among text words.
-     *
-     * @param string $keyword
-     * @param array<int, string> $textWords
-     * @return float 0.0 or FUZZY_MATCH_WEIGHT
-     */
-    private function bestFuzzyMatch(string $keyword, array $textWords): float {
-        $kwLen = $this->f->strlen($keyword);
-
-        foreach ($textWords as $tw) {
-            $twLen = $this->f->strlen($tw);
-
-            if (abs($kwLen - $twLen) > self::MAX_FUZZY_DISTANCE) {
-                continue;
-            }
-
-            if (levenshtein($keyword, $tw) <= self::MAX_FUZZY_DISTANCE) {
-                return self::FUZZY_MATCH_WEIGHT;
-            }
-        }
-
-        return 0.0;
     }
 
     /**
@@ -470,7 +368,7 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
             'params' => array($termId),
         );
 
-        return ABJ_404_Solution_SqlFragmentTemplate::concat(array(
+        return ABJ404_Solution_SqlFragmentTemplate::concat(array(
             $categoryFilter,
             array('sql' => ' and ', 'params' => array()),
             $this->buildTitleWhereClause($keywords),
@@ -492,6 +390,10 @@ class ABJ_404_Solution_CategoryTagMatchingEngine implements ABJ_404_Solution_Mat
             $needles[] = $this->f->sanitizeInvalidUTF8($this->f->strtolower($kw));
         }
 
-        return ABJ_404_Solution_SqlFragmentTemplate::anyLike('lower(wp_posts.post_title)', $needles);
+        return ABJ404_Solution_SqlFragmentTemplate::anyLike('lower(wp_posts.post_title)', $needles);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CategoryTagMatchingEngine::class);
 }

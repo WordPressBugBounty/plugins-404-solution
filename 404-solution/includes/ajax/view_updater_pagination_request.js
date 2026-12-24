@@ -52,7 +52,7 @@ function abj404BuildPaginationRequest(triggerItem, options) {
         console.warn('404 Solution: data-pagination-ajax-url attribute not found');
         return null;
     }
-    var action = $ajaxConfigEl.attr("data-pagination-ajax-action") || 'ajaxUpdatePaginationLinks';
+    var action = 'abj404_update_pagination_links';
     var subpage = $ajaxConfigEl.attr("data-pagination-ajax-subpage") || getURLParameter('subpage');
     var page = getURLParameter('page');
     var trashFilter = $ajaxConfigEl.attr('data-pagination-current-filter');

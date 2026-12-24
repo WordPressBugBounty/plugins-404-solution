@@ -5,13 +5,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Immutable decision for whether the stream probe can reach the SAPI.
  *
  * The reason is the stored state and shouldStream() is derived from it, so a
  * caller cannot construct a plan whose boolean contradicts its explanation.
  */
-final class ABJ_404_Solution_AjaxCanaryStreamFlushPlan {
+final class ABJ404_Solution_AjaxCanaryStreamFlushPlan {
 
     /** The stack is unbuffered, so echo reaches the SAPI directly. */
     const REASON_UNBUFFERED = 'unbuffered_output';
@@ -100,7 +105,7 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlushPlan {
  * plan that says "this will stream" together with reached_sapi=false is a
  * finding about the host, not a silent no-op.
  */
-final class ABJ_404_Solution_AjaxCanaryStreamFlush {
+final class ABJ404_Solution_AjaxCanaryStreamFlush {
 
     const WHITESPACE_BYTES = 2048;
 
@@ -108,13 +113,13 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlush {
      * Run the step's leading-whitespace block and mid-response flush under
      * the given plan.
      *
-     * @param ABJ_404_Solution_AjaxCanaryStreamFlushPlan $plan
+     * @param ABJ404_Solution_AjaxCanaryStreamFlushPlan $plan
      *   Derived from the request's observed output-buffer stack.
      * @param int $whitespaceBytes Size of the leading block when the plan streams.
      * @param callable $emitHead Commits the response head, invoked as
      *   $emitHead(): void and only on the streaming branch. Injected rather
      *   than called directly: emitting a response head is a presentation-layer
-     *   concern (ABJ_404_Solution_AjaxResponseEmitter), and this unit is a
+     *   concern (ABJ404_Solution_AjaxResponseEmitter), and this unit is a
      *   diagnostic. What stays here is the INVARIANT -- head strictly before
      *   the first body byte -- which is the part that was wrong.
      * @param callable $bracket Journaling bracket, invoked as
@@ -123,7 +128,7 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlush {
      *   step keeps its existing canary_stream_first_flush_start/_end
      *   checkpoint pair. The observations this call produces come back in the
      *   RETURN value rather than through the bracket, so the caller journals
-     *   them itself: ABJ_404_Solution_AjaxCheckpointLogger::around()'s
+     *   them itself: ABJ404_Solution_AjaxCheckpointLogger::around()'s
      *   by-reference end-fields parameter has no other production caller and
      *   is not carried through Patchwork's call rerouting under test, so
      *   building on it would put this step's only findings on a path nothing
@@ -135,7 +140,7 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlush {
      *   whether its streaming step actually streamed.
      */
     public static function emitAndFlush(
-        ABJ_404_Solution_AjaxCanaryStreamFlushPlan $plan,
+        ABJ404_Solution_AjaxCanaryStreamFlushPlan $plan,
         int $whitespaceBytes,
         callable $emitHead,
         callable $bracket
@@ -190,4 +195,11 @@ final class ABJ_404_Solution_AjaxCanaryStreamFlush {
 
         return $outcome;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_AjaxCanaryStreamFlushPlan::class,
+        ABJ404_Solution_AjaxCanaryStreamFlush::class
+    );
 }

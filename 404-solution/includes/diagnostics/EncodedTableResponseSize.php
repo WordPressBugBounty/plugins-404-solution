@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * How many bytes the server actually encoded for a browser session's most
  * recent completed admin-table response.
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * checkpoint journal owns the exact post-json_encode byte count. Joining them
  * is a distinct responsibility from reading either channel for the support
  * payload, which is why it lives here rather than inside
- * ABJ_404_Solution_CheckpointJournalReader: that class answers "what does this
+ * ABJ404_Solution_CheckpointJournalReader: that class answers "what does this
  * journal say", and this one answers a question about the site.
  *
  * Consumed once, by the size_target canary step, so the ladder's size probes
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
  * happened -- the trace writer was never armed) from "the table request ran and
  * journaled no size". A fabricated size is never returned in any of the three.
  */
-final class ABJ_404_Solution_EncodedTableResponseSize {
+final class ABJ404_Solution_EncodedTableResponseSize {
 
     /**
      * The size for one browser session, or a named absence.
@@ -38,11 +43,11 @@ final class ABJ_404_Solution_EncodedTableResponseSize {
      *
      * An absence here is not the end of the ladder's size axis: the step falls
      * through to a live measurement
-     * (ABJ_404_Solution_MeasuredTableResponseSize) and carries this channel's
+     * (ABJ404_Solution_MeasuredTableResponseSize) and carries this channel's
      * own answer alongside it as `realResponseRecordedSource`, so the reason
      * the recorded number was unavailable survives even when a measured one
      * replaces it. Naming the absence precisely is what makes that pair
-     * readable; see ABJ_404_Solution_AjaxCanaryStepRunner::resolveSizeTarget().
+     * readable; see ABJ404_Solution_AjaxCanaryStepRunner::resolveSizeTarget().
      *
      * @return array{bytes: int|null, source: string, request_id: string}
      */
@@ -53,11 +58,11 @@ final class ABJ_404_Solution_EncodedTableResponseSize {
             return self::noEncodedSize('unavailable');
         }
         try {
-            $traceSource = ABJ_404_Solution_AjaxTraceJournalReader::supportCollectionSource();
-            $source = ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource();
+            $traceSource = ABJ404_Solution_AjaxTraceJournalReader::supportCollectionSource();
+            $source = ABJ404_Solution_CheckpointJournalReader::supportCollectionSource();
             return self::fromLines(
-                ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']),
-                ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']),
+                ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']),
+                ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']),
                 $sessionId
             );
         } catch (Throwable $e) {
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_EncodedTableResponseSize {
      * can join against the EXACT lines it read. Two independent reads of the
      * same growing file can straddle a concurrent append, which pairs a record
      * from one instant with a record from another and reports a comparison
-     * neither read actually saw. ABJ_404_Solution_ResponseBodyDeliveryEvidence
+     * neither read actually saw. ABJ404_Solution_ResponseBodyDeliveryEvidence
      * is that caller: it reads the checkpoint journal to find delivery records
      * and needs the emitted size drawn from the same snapshot.
      *
@@ -164,7 +169,7 @@ final class ABJ_404_Solution_EncodedTableResponseSize {
             $event = is_scalar($record['event'] ?? null) ? (string)$record['event'] : '';
             $requestId = is_scalar($record['request_id'] ?? null)
                 ? (string)$record['request_id'] : '';
-            $bytes = ABJ_404_Solution_ExactInteger::readOr($record['bytes'] ?? null, 0, 0);
+            $bytes = ABJ404_Solution_ExactInteger::readOr($record['bytes'] ?? null, 0, 0);
             if ($event !== 'json_encode' || !isset($requestIds[$requestId]) || $bytes <= 0) {
                 continue;
             }
@@ -176,4 +181,8 @@ final class ABJ_404_Solution_EncodedTableResponseSize {
         }
         return $latest;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EncodedTableResponseSize::class);
 }

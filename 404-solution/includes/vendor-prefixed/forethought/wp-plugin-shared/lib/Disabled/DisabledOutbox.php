@@ -3,15 +3,15 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\AdoptResult;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\JobDisabled;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\AdoptResult;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\JobDisabled;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\UserInitiated;
 
 /** Perform no delivery or storage work. */
 final class DisabledOutbox implements Outbox, Job

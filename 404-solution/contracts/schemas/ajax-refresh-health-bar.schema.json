@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ajaxRefreshHealthBar",
+  "title": "abj404_refresh_health_bar",
   "description": "Health bar refresh AJAX request from view_updater_stats.js to ViewUpdater.php",
   "type": "object",
   "required": ["nonce", "requestId"],

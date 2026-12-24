@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The single definition of what each admin status-count bucket means.
  *
  * Two consumers need the same answer and used to hold their own copy of it:
  *
- *   1. ABJ_404_Solution_StatusCountsRepository, which aggregates the buckets
+ *   1. ABJ404_Solution_StatusCountsRepository, which aggregates the buckets
  *      with SUM(CASE WHEN ...) over the redirects table;
  *   2. the mutation paths, which adjust the cached buckets by a delta when a
  *      row changes status or is trashed / restored / deleted, so the tab a
@@ -31,7 +36,7 @@ if (!defined('ABSPATH')) {
  *
  * Pure domain logic: no database access, no WordPress calls, no formatting.
  */
-class ABJ_404_Solution_StatusCountBuckets {
+class ABJ404_Solution_StatusCountBuckets {
 
     /** Redirect-tab scope: manual / automatic / regex redirects. */
     const SCOPE_REDIRECTS = 'redirects';
@@ -185,4 +190,8 @@ class ABJ_404_Solution_StatusCountBuckets {
             }
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountBuckets::class);
 }

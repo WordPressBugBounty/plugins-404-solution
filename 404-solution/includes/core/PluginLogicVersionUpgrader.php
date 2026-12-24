@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../repositories/LegacySuggestionPageRecovery.php';
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
 require_once __DIR__ . '/../repositories/SettingsOptionWriter.php';
@@ -18,12 +23,12 @@ require_once __DIR__ . '/../repositories/SettingsOptionWriter.php';
  * reasoned about as a single service rather than tangled into the
  * options/redirect orchestration class. Composed (not inherited).
  */
-class ABJ_404_Solution_PluginLogicVersionUpgrader {
+class ABJ404_Solution_PluginLogicVersionUpgrader {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var object */
@@ -48,13 +53,13 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
 
 
     /**
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      * @param object $dbCore
      */
     public function __construct(
-        ABJ_404_Solution_Functions $f,
-        ABJ_404_Solution_Logging $logger,
+        ABJ404_Solution_Functions $f,
+        ABJ404_Solution_Logging $logger,
         object $dbCore
     ) {
         $this->f = $f;
@@ -68,8 +73,8 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         if (self::$instance !== null) {
             return self::$instance;
         }
-        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-            $dao = ABJ_404_Solution_ServiceLocator::get('data_access');
+        if (class_exists('ABJ404_Solution_ServiceLocator')) {
+            $dao = ABJ404_Solution_ServiceLocator::get('data_access');
             self::$instance = new self(
                 self::functions(),
                 self::logging(),
@@ -79,7 +84,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         }
         throw new \RuntimeException(
             'PluginLogicVersionUpgrader::getInstance() requires the service container helper '
-            . 'ABJ_404_Solution_ServiceLocator::get() to be loaded.'
+            . 'ABJ404_Solution_ServiceLocator::get() to be loaded.'
         );
     }
 
@@ -111,7 +116,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         $returnValue = $options;
 
         try {
-            ABJ_404_Solution_LegacyFileLocations::migrate(ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + 2);
+            ABJ404_Solution_LegacyFileLocations::migrate(ABJ404_Solution_ServiceLocator::clock()->nowFloat() + 2);
             $returnValue = $this->runUpgradeAction($options);
         } catch (Throwable $e) {
             $this->logger->errorMessage('Error updating to new version. ', $e instanceof \Exception ? $e : null);
@@ -120,6 +125,9 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             $syncUtils->synchronizerReleaseLock($uniqueID, $synchronizedKeyFromUser);
         }
 
+        // The shared recurring writer takes its own named lock. Schedule only
+        // after leaving the initialization lock on engines that hold one name.
+        ABJ404_Solution_PluginLogicLifecycle::doRegisterCrons();
         $permalinkCache = self::permalinkCache();
         $permalinkCache->updatePermalinkCache(1);
 
@@ -135,14 +143,9 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
      * @return array<string, mixed>
      */
     public function runUpgradeAction(array $options) {
-        $initializationLock = new ABJ_404_Solution_SiteResourceLock('initialization');
-        if (!$initializationLock->acquire()) {
-            $this->logger->warn('Database upgrade deferred because the initialization lock was unavailable.');
-            return $options;
-        }
-        try {
-            $options = array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
-            $freshSnapshot = ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
+        return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'), function (ABJ404_Solution_SiteResourceLock $initializationLock) use ($options): array {
+            $options = array_merge(ABJ404_Solution_PluginLogicDefaults::defaults(), $options);
+            $freshSnapshot = ABJ404_Solution_SettingsOptionWriter::readSnapshot();
             $freshOptions = $this->decodeFreshSettings($freshSnapshot);
             if ($freshOptions === null) {
                 $this->logger->warn('Database upgrade deferred because the settings row was not readable after lock acquisition.');
@@ -150,24 +153,25 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             }
             // The row read inside the lock is authoritative; migrations run on its
             // normalized view, as on a healthy site (the checked writer throws on a raw invalid row).
-            $options = ABJ_404_Solution_StoredSettingsReconciler::servedForm($freshOptions);
+            $options = ABJ404_Solution_StoredSettingsReconciler::servedForm($freshOptions);
 
         $currentDBVersion = self::currentDbVersionFromOptions($options);
         $this->logger->infoMessage($this->uniqID . ': Updating database version from ' .
             $currentDBVersion . ' to ' . ABJ404_VERSION . ' (begin).');
 
-        ABJ_404_Solution_FileSystemService::deleteDirectoryRecursively(ABJ404_PATH . 'temp/');
+        ABJ404_Solution_FileSystemService::deleteDirectoryRecursively(ABJ404_PATH . 'temp/');
         $this->createDatabaseTables();
         $this->refreshUpgradeCrons();
 
         if (version_compare($currentDBVersion, '1.8.0') < 0) {
             // Refuse to run from cron. Migration is operator-driven (admin upgrade path).
             if (!function_exists('wp_doing_cron') || !wp_doing_cron()) {
-                (new ABJ_404_Solution_LegacyLogsTableMigration($this->dbCore, $this->logger))->migrate();
+                (new ABJ404_Solution_LegacyLogsTableMigration($this->dbCore, $this->logger))->migrate();
             }
         }
-        (new ABJ_404_Solution_SettingsVersionMigrations($this->f, $this->logger))->apply($options, $currentDBVersion);
-        ABJ_404_Solution_LegacyEnvelopeAdoption::resume();
+        (new ABJ404_Solution_SettingsVersionMigrations($this->f, $this->logger))->apply($options, $currentDBVersion);
+        ABJ404_Solution_LegacyEnvelopeAdoption::resume();
+        ABJ404_Solution_EmailDigestSendClaim::migrateAcceptedOption();
         $this->repairEscapedExternalDestinations($currentDBVersion);
         $this->removeOrphanedRedirectConditions($currentDBVersion);
 
@@ -176,9 +180,10 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             ABJ404_VERSION . ' (end).');
 
             return $options;
-        } finally {
-            $initializationLock->release();
-        }
+        }, function () use ($options): array {
+            $this->logger->warn('Database upgrade deferred because the initialization lock was unavailable.');
+            return $options;
+        });
     }
 
     /**
@@ -197,14 +202,9 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
      * @return array<string, mixed>
      */
     public function stampDbVersion($options = null): array {
-        $initializationLock = new ABJ_404_Solution_SiteResourceLock('initialization');
-        if (!$initializationLock->acquire()) {
-            $this->logger->warn('Database version stamp deferred because the initialization lock was unavailable.');
-            return is_array($options) ? $options : array();
-        }
-        try {
-            $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
-            $snapshot = ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
+        return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'), function (ABJ404_Solution_SiteResourceLock $initializationLock) use ($options): array {
+            $repository = ABJ404_Solution_ServiceLocator::get('options_repository');
+            $snapshot = ABJ404_Solution_SettingsOptionWriter::readSnapshot();
             $fresh = $this->decodeFreshSettings($snapshot);
             if ($fresh === null) {
                 $this->logger->warn('Database version stamp deferred because the settings row was not readable.');
@@ -212,17 +212,27 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             }
             $currentOptions = $fresh;
 
+            // A request that booted on 4.4.x holds that release's continuation class, which cannot move a child
+            // site's wakes: such a site keeps its old stamp so the next request moves them. Delete with 4.4.x support.
+            $wakesMoved = method_exists(ABJ404_Solution_NetworkMaintenanceContinuation::class, 'transferChildWakes') // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+                ? ABJ404_Solution_NetworkMaintenanceContinuation::transferChildWakes()
+                : !is_multisite() || is_main_site();
+            if (!$wakesMoved) {
+                $this->logger->warn('Database version stamp deferred because a network wake could not be moved to the main site.');
+                return $currentOptions;
+            }
+
             // Recovery reads the current saved destination itself after this
             // lock. The caller's options array is never destination authority.
-            (new ABJ_404_Solution_LegacySuggestionPageRecovery())->recoverLegacyPages(0);
+            (new ABJ404_Solution_LegacySuggestionPageRecovery())->recoverLegacyPages(0);
 
-            $afterRecovery = ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
+            $afterRecovery = ABJ404_Solution_SettingsOptionWriter::readSnapshot();
             $after = $this->decodeFreshSettings($afterRecovery);
             if ($after === null) {
                 $this->logger->warn('Database version stamp deferred because recovery left settings unreadable.');
                 return $currentOptions;
             }
-            $options = ABJ_404_Solution_SettingsVersionStamp::stamp(ABJ_404_Solution_StoredSettingsReconciler::servedForm($after));
+            $options = ABJ404_Solution_SettingsVersionStamp::stamp(ABJ404_Solution_StoredSettingsReconciler::servedForm($after));
 
             if (!is_callable(array($repository, 'updateOptionsChecked'))
                 || !is_callable(array($repository, 'getRawSettingsSnapshot'))) {
@@ -239,18 +249,19 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
                     . ($reason !== '' ? $reason : 'reason not reported') . ').');
                 return $currentOptions;
             }
-            $installedTime = ABJ_404_Solution_ExactInteger::read(
-                ABJ_404_Solution_OptionShapeRead::scalar('abj404_installed_time', null),
+            $installedTime = ABJ404_Solution_ExactInteger::read(
+                ABJ404_Solution_OptionShapeRead::scalar('abj404_installed_time', null),
                 1
             );
             if ($installedTime === null) {
-                update_option('abj404_installed_time', ABJ_404_Solution_ServiceLocator::clock()->now());
+                update_option('abj404_installed_time', ABJ404_Solution_ServiceLocator::clock()->now());
             }
-            ABJ_404_Solution_SchemaHighWaterMark::raiseTo(ABJ404_VERSION);
+            ABJ404_Solution_SchemaHighWaterMark::raiseTo(ABJ404_VERSION);
             return $options;
-        } finally {
-            $initializationLock->release();
-        }
+        }, function () use ($options): array {
+            $this->logger->warn('Database version stamp deferred because the initialization lock was unavailable.');
+            return is_array($options) ? $options : array();
+        });
     }
 
     /**
@@ -285,7 +296,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
 
     /** @return void */
     private function createDatabaseTables(): void {
-        $upgradesEtc = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
+        $upgradesEtc = ABJ404_Solution_ServiceLocator::get('database_upgrades');
         if (!is_object($upgradesEtc)
             || !$this->databaseUpgradeServiceCanInvoke($upgradesEtc, 'runSelfHealPrologue')
             || !$this->databaseUpgradeServiceCanInvoke($upgradesEtc, 'createDatabaseTables')) {
@@ -304,15 +315,12 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
     private function refreshUpgradeCrons(): void {
         // Deactivation clears every hook. An upgrade must retain queued
         // background work, including overdue events and cursor arguments.
-        ABJ_404_Solution_ServiceLocator::cronScheduler()->clearRegisteredHooks(array(
-            ABJ_404_Solution_CronScheduler::HOOK_CLEANUP,
-            ABJ_404_Solution_CronScheduler::HOOK_GSC_FETCH,
-            ABJ_404_Solution_CronScheduler::HOOK_DUPLICATE_LEGACY,
-            ABJ_404_Solution_CronScheduler::HOOK_REMOVE_DUPLICATES_LEGACY,
-            ABJ_404_Solution_CronScheduler::HOOK_DELETE_OLD_REDIRECTS_LEGACY,
-            ABJ_404_Solution_CronScheduler::HOOK_REBUILD_VIEW_DONE_LEGACY,
+        ABJ404_Solution_ServiceLocator::cronScheduler()->clearRegisteredHooks(array(
+            ABJ404_Solution_CronScheduler::HOOK_DUPLICATE_LEGACY,
+            ABJ404_Solution_CronScheduler::HOOK_REMOVE_DUPLICATES_LEGACY,
+            ABJ404_Solution_CronScheduler::HOOK_DELETE_OLD_REDIRECTS_LEGACY,
+            ABJ404_Solution_CronScheduler::HOOK_REBUILD_VIEW_DONE_LEGACY,
         ));
-        ABJ_404_Solution_PluginLogicLifecycle::doRegisterCrons();
     }
 
     /**
@@ -339,10 +347,10 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
             return;
         }
         if (version_compare($currentDBVersion, '4.4.1') >= 0
-                && !ABJ_404_Solution_DatabaseUpgradePluginUpdate::escapedExternalDestinationRepairPending()) {
+                && !ABJ404_Solution_DatabaseUpgradePluginUpdate::escapedExternalDestinationRepairPending()) {
             return;
         }
-        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->pluginUpdateUpgrade()->decodeEscapedExternalDestinations();
+        ABJ404_Solution_ServiceLocator::get('database_upgrades')->components()->pluginUpdateUpgrade()->decodeEscapedExternalDestinations();
     }
 
     /**
@@ -364,7 +372,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         if ($currentDBVersion === '0.0.0' || version_compare($currentDBVersion, '4.4.3') >= 0) {
             return;
         }
-        $repository = self::service('redirects_repository', ABJ_404_Solution_RedirectsRepository::class);
+        $repository = self::service('redirects_repository', ABJ404_Solution_RedirectsRepository::class);
         // KD-567: the container's repository can be the released one, a class the request declared before the swap.
         if (!method_exists($repository, 'deleteOrphanedConditions')) {
             return;
@@ -372,24 +380,24 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         $repository->deleteOrphanedConditions();
     }
 
-    /** @return ABJ_404_Solution_Functions */
-    private static function functions(): ABJ_404_Solution_Functions {
-        return self::service('functions', ABJ_404_Solution_Functions::class);
+    /** @return ABJ404_Solution_Functions */
+    private static function functions(): ABJ404_Solution_Functions {
+        return self::service('functions', ABJ404_Solution_Functions::class);
     }
 
-    /** @return ABJ_404_Solution_Logging */
-    private static function logging(): ABJ_404_Solution_Logging {
-        return self::service('logging', ABJ_404_Solution_Logging::class);
+    /** @return ABJ404_Solution_Logging */
+    private static function logging(): ABJ404_Solution_Logging {
+        return self::service('logging', ABJ404_Solution_Logging::class);
     }
 
-    /** @return ABJ_404_Solution_SynchronizationUtils */
-    private static function syncUtils(): ABJ_404_Solution_SynchronizationUtils {
-        return self::service('sync_utils', ABJ_404_Solution_SynchronizationUtils::class);
+    /** @return ABJ404_Solution_SynchronizationUtils */
+    private static function syncUtils(): ABJ404_Solution_SynchronizationUtils {
+        return self::service('sync_utils', ABJ404_Solution_SynchronizationUtils::class);
     }
 
-    /** @return ABJ_404_Solution_PermalinkCache */
-    private static function permalinkCache(): ABJ_404_Solution_PermalinkCache {
-        return self::service('permalink_cache', ABJ_404_Solution_PermalinkCache::class);
+    /** @return ABJ404_Solution_PermalinkCache */
+    private static function permalinkCache(): ABJ404_Solution_PermalinkCache {
+        return self::service('permalink_cache', ABJ404_Solution_PermalinkCache::class);
     }
 
     /**
@@ -399,7 +407,7 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
      * @return T
      */
     private static function service(string $name, string $className) {
-        $service = ABJ_404_Solution_ServiceLocator::get($name);
+        $service = ABJ404_Solution_ServiceLocator::get($name);
         if (!$service instanceof $className) {
             $failure = new \RuntimeException('Service "' . $name . '" is not a ' . $className . ' instance.');
             throw $failure;
@@ -418,4 +426,8 @@ class ABJ_404_Solution_PluginLogicVersionUpgrader {
         }
         return $dbCore;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicVersionUpgrader::class);
 }

@@ -5,20 +5,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Whether anything between this server and this browser REWROTE a response
  * body.
  *
  * Its input is the joined byte accounting from
- * ABJ_404_Solution_ResponseBodyDeliveryEvidence -- how many body bytes the
+ * ABJ404_Solution_ResponseBodyDeliveryEvidence -- how many body bytes the
  * server wrote for one response against how many the browser's Resource
  * Timing says arrived -- and it has two consumers: the evidence record itself
  * (so a support payload read months later states the conclusion even when the
  * `interpret` response never reached the browser) and
- * ABJ_404_Solution_CanaryLadderInterpretation::interpret(), which folds it into
+ * ABJ404_Solution_CanaryLadderInterpretation::interpret(), which folds it into
  * the ladder matrix. Two consumers over one input is what makes it a module
  * rather than a section of the ladder, the same way
- * ABJ_404_Solution_DetachAbVerdict is.
+ * ABJ404_Solution_DetachAbVerdict is.
  *
  * It is deliberately NOT part of the ladder's own comparison logic. Every
  * other rule in that matrix infers a cause by comparing two probes against
@@ -30,7 +35,7 @@ if (!defined('ABSPATH')) {
  * Pure and side-effect free, so the rule is directly testable; the caller
  * journals the result.
  */
-final class ABJ_404_Solution_ResponseBodyRewriteVerdict {
+final class ABJ404_Solution_ResponseBodyRewriteVerdict {
 
     /**
      * How far the browser's delivered byte count may sit from the server's
@@ -48,7 +53,7 @@ final class ABJ_404_Solution_ResponseBodyRewriteVerdict {
      * The one thing that legitimately makes the two differ is the canary
      * ladder's `stream` step, whose leading whitespace block is echoed outside
      * json_encode(). That is answered by ACCOUNTING for those bytes
-     * (ABJ_404_Solution_ResponseBodyDeliveryEvidence adds the journaled
+     * (ABJ404_Solution_ResponseBodyDeliveryEvidence adds the journaled
      * `streamWhitespaceBytes` to the emitted count), never by widening this
      * constant: exact accounting keeps the 2048-byte case detectable, while
      * 2048 bytes of slack would have hidden a 2048-byte rewrite.
@@ -78,7 +83,7 @@ final class ABJ_404_Solution_ResponseBodyRewriteVerdict {
      * unknown can only ever leave `causal` false, never make it true.
      *
      * @param array<int, mixed> $comparisons Rows from
-     *   ABJ_404_Solution_ResponseBodyDeliveryEvidence::comparisonsIn(). Only
+     *   ABJ404_Solution_ResponseBodyDeliveryEvidence::comparisonsIn(). Only
      *   `step`, `emitted_bytes` and `delivered_bytes` are read; unknown fields
      *   are tolerated so the persisted diagnostic shape stays additive.
      * @param int $maxStepChars Bound on each step name copied into the
@@ -120,4 +125,8 @@ final class ABJ_404_Solution_ResponseBodyRewriteVerdict {
             'bodySizeComparisonsUnknown' => $unknown,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ResponseBodyRewriteVerdict::class);
 }

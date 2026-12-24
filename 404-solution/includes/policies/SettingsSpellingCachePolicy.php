@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Knows which settings the cached spelling suggestions (abj404_spelling_cache) are derived from.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * it was computed for and read back only for the same scope, so a flag change selects another row instead
  * of reusing this one.
  */
-class ABJ_404_Solution_SettingsSpellingCachePolicy {
+class ABJ404_Solution_SettingsSpellingCachePolicy {
 
     /**
      * Options the cached packets depend on. auto_redirects is here because the negative-result memo in
@@ -66,4 +71,8 @@ class ABJ_404_Solution_SettingsSpellingCachePolicy {
         $encoded = json_encode($value);
         return is_string($encoded) ? $encoded : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsSpellingCachePolicy::class);
 }

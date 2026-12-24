@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 	Author:      Aaron J
 	Author URI:  https://www.ajexperience.com/404-solution/
 
-	Version: 4.4.3
+	Version: 4.4.4
 	Requires at least: 5.0
 	Requires PHP: 7.4
 
@@ -46,10 +46,36 @@ if (!defined('ABJ404_FILE')) {
 if (!defined('ABJ404_PATH')) {
 	define('ABJ404_PATH', plugin_dir_path(ABJ404_FILE));
 }
+if (!defined('ABJ404_URL')) { define('ABJ404_URL', plugin_dir_url(ABJ404_FILE)); }
+if (!defined('ABJ404_NAME')) { define('ABJ404_NAME', plugin_basename(ABJ404_FILE)); }
+if (!defined('ABJ404_PLUGIN_NAME')) { define('ABJ404_PLUGIN_NAME', '404 Solution'); }
+if (!defined('ABJ404_SHORTCODE_NAME')) { define('ABJ404_SHORTCODE_NAME', 'abj404_solution_page_suggestions'); }
+
+// Keep the identifiers available to scripts using wp eval and to the lean
+// Plugins screen. Loader.php still defines them for standalone callers. The
+// values are written in both files because a third, shared file would be one
+// more include on every public request. ConstantsDefinitionTest fails when the
+// two copies differ (these and the URL and name constants above).
+if (!defined('ABJ404_TRASH_FILTER')) { define('ABJ404_TRASH_FILTER', -1); }
+if (!defined('ABJ404_HANDLED_FILTER')) { define('ABJ404_HANDLED_FILTER', -2); }
+if (!defined('ABJ404_STATUS_MANUAL')) { define('ABJ404_STATUS_MANUAL', 1); }
+if (!defined('ABJ404_STATUS_AUTO')) { define('ABJ404_STATUS_AUTO', 2); }
+if (!defined('ABJ404_STATUS_CAPTURED')) { define('ABJ404_STATUS_CAPTURED', 3); }
+if (!defined('ABJ404_STATUS_IGNORED')) { define('ABJ404_STATUS_IGNORED', 4); }
+if (!defined('ABJ404_STATUS_LATER')) { define('ABJ404_STATUS_LATER', 5); }
+if (!defined('ABJ404_STATUS_REGEX')) { define('ABJ404_STATUS_REGEX', 6); }
+if (!defined('ABJ404_STATUS_TRASH')) { define('ABJ404_STATUS_TRASH', 0); }
+if (!defined('ABJ404_TYPE_404_DISPLAYED')) { define('ABJ404_TYPE_404_DISPLAYED', 0); }
+if (!defined('ABJ404_TYPE_POST')) { define('ABJ404_TYPE_POST', 1); }
+if (!defined('ABJ404_TYPE_CAT')) { define('ABJ404_TYPE_CAT', 2); }
+if (!defined('ABJ404_TYPE_TAG')) { define('ABJ404_TYPE_TAG', 3); }
+if (!defined('ABJ404_TYPE_EXTERNAL')) { define('ABJ404_TYPE_EXTERNAL', 4); }
+if (!defined('ABJ404_TYPE_HOME')) { define('ABJ404_TYPE_HOME', 5); }
+
 // Content-addressed release marker compiled into the earliest boot file.
 // DiagnosticModuleManifestTest recomputes it from every covered PHP module.
 if (!defined('ABJ404_DIAGNOSTIC_BUILD_ID')) {
- define('ABJ404_DIAGNOSTIC_BUILD_ID', 'f5064df3ea7e75a16f4ae3c34c55ce8e0a106c17');
+ define('ABJ404_DIAGNOSTIC_BUILD_ID', '43faadb69891ec95bcd6a2fdc8d25eb06ae2f8ff');
 }
 
 // The plugin version is read from this file's own header (single source of
@@ -62,437 +88,879 @@ if (!defined('ABJ404_DIAGNOSTIC_BUILD_ID')) {
 if (!defined('ABJ404_VERSION') && function_exists('get_file_data')) {
 	$abj404_header = get_file_data(ABJ404_FILE, array('Version' => 'Version'));
 	define('ABJ404_VERSION', isset($abj404_header['Version']) ? $abj404_header['Version'] : '');
+	// The release number compiled into this bytecode. A PHP opcode cache that kept an older copy of this file reads a
+	// different number from the header on disk. lint-boot-cost.php keeps the literal equal to the header above.
+	$abj404_entry_is_stale = !empty($abj404_header['Version']) && $abj404_header['Version'] !== '4.4.4';
+	// No release number to read: the file on disk is cut short, so no other plugin file can be trusted either.
+	$abj404_entry_is_cut_short = empty($abj404_header['Version']);
 	unset($abj404_header);
 }
 
-// POST-UPGRADE OPCACHE GUARD -- must stay the FIRST plugin file required, ahead
-// of every other require and ahead of spl_autoload_register() below.
-//
-// PHP revalidates cached bytecode per file on its own schedule, so for a few
-// seconds after an update the class graph can be MIXED: a file at a path that
-// is new in this release compiles fresh from disk while a file whose path did
-// not change is still the previous release's bytecode. When a parent and its
-// subclass land on opposite sides of that split and a signature changed, PHP
-// raises an uncatchable E_ERROR while LINKING them -- which is exactly what
-// killed requests on a real 4.2.0 -> 4.3.1 upgrade (see the file header of
-// includes/root-boot/OpcacheUpgradeGuard.php for the incident detail).
-//
-// Because the fatal happens at class-linking time, the flush is only useful if
-// it runs before the autoloader can link anything. Anything later (the old
-// PluginLogicVersionUpgrader::invalidateOpcacheForCriticalFiles(), which ran
-// inside the booted plugin) is structurally incapable of saving the request
-// that dies. The call is gated on a persisted version stamp -- the
-// `abj404_opcache_version` option, which doubles as the support-visible record
-// of when this last ran -- so the work happens once per upgrade, not once per
-// request. There is no logger this early in the boot, by construction.
-require_once __DIR__ . '/includes/root-boot/OpcacheUpgradeGuard.php';
-abj404_opcache_refresh_after_upgrade();
-
-require_once __DIR__ . '/includes/core/PhpErrorLogFallback.php';
-
-// BOOT CAPTURE GUARD -- armed right after the opcache guard and before the
-// autoloader, so a fatal while the autoloader, the prefixed bundle or the
-// runtime configuration loads still leaves the crash beacon. The shared
-// package's guard is one standalone file; it is required by hand here because
-// nothing is autoloadable yet. It stands down once the runtime capture job is
-// active (ABJ_404_Solution_BootCapture::complete() below).
-require_once __DIR__ . '/includes/core/BootCapture.php';
-ABJ_404_Solution_BootCapture::arm();
-
-	if (!defined('ABJ404_SHORTCODE_NAME')) {
-		define('ABJ404_SHORTCODE_NAME', 'abj404_solution_page_suggestions');
-	}
-
-	// Boot state: tracks whether the plugin loaded successfully.
-	// If a required file is missing or Loader.php fails, these let us show
-	// a degraded admin page instead of a fatal error.
-	$GLOBALS['abj404_boot_ok'] = false;
-	$GLOBALS['abj404_missing_files'] = array();
-	$GLOBALS['abj404_boot_error'] = '';
-
-	// Early settings and path helpers (abj404_getUploadsDir, abj404_get_settings_options).
-	// Required before Loader.php because boot-time paths call them before the service
-	// container is available. Defined in includes/root-boot/EarlySettingsAccess.php.
-	require_once __DIR__ . '/includes/root-boot/EarlySettingsAccess.php';
-
-// Debug whitelist - only includes localhost/development environments by default
-// WARNING: Only add trusted domains to this list. External domains could be a security risk.
-// This list is used to enable detailed error logging for debugging purposes.
-$GLOBALS['abj404_whitelist'] = array('127.0.0.1', '::1', 'localhost');
-
-// Allow filtering the whitelist for advanced users who need to add custom domains
-// Usage: add_filter('abj404_debug_whitelist', function($whitelist) { $whitelist[] = 'yourdomain.com'; return $whitelist; });
-if (has_filter('abj404_debug_whitelist')) {
-    $GLOBALS['abj404_whitelist'] = apply_filters('abj404_debug_whitelist', $GLOBALS['abj404_whitelist']);
-}
-
-// The class autoloader (abj404_autoloader) is defined in
-// includes/root-boot/Autoloader.php. Required FIRST (plain require, before any
-// class use) so the function is available to register below; it loads its
-// class->collaborator dependency map from the external data file
-// includes/data/autoloader-trait-dependencies.php.
-require_once __DIR__ . '/includes/root-boot/Autoloader.php';
-spl_autoload_register('abj404_autoloader');
-add_filter('pre_update_option_cron', array('ABJ_404_Solution_DatabaseUpgradeLegacyReports', 'preserveRemovedEvents'), 10, 2);
-ABJ_404_Solution_BootCapture::complete(ABJ_404_Solution_SharedRuntime::get());
-// Without the shared bundle, every class built on it (request input, the phase
-// timeline, capture) is unresolvable, so the plugin stays out of the request
-// instead of fataling the site on the first of them. SharedRuntime::get() has
-// already logged the coded diagnostic; admins get the degraded page.
-if (!ABJ_404_Solution_SharedRuntime::bundleLoaded()) {
-	$abj404_bundle_autoload = __DIR__ . '/includes/vendor-prefixed/autoload.php';
-	if (!is_file($abj404_bundle_autoload)) {
-		abj404_record_missing_file($abj404_bundle_autoload);
-	}
-	unset($abj404_bundle_autoload);
-	$GLOBALS['abj404_boot_error'] = 'The shared runtime in includes/vendor-prefixed could not be loaded.';
-	if (function_exists('is_admin') && is_admin()) {
-		require_once __DIR__ . '/includes/root-boot/DegradedSupportRequest.php';
-		add_action('admin_menu', 'abj404_degraded_admin_menu');
-		add_action('admin_notices', 'abj404_degraded_admin_notice');
-	}
-	return;
-}
-add_action('rest_api_init', array('ABJ_404_Solution_SharedCapture', 'refreshBeaconContext'), PHP_INT_MIN, 0);
-
-// Boot lifecycle waypoint checkpoints (Bruno timeout cause matrix, gap G3):
-// boot_delta_ms used to be the ONLY boot measurement, and it was written at
-// trace construction -- AFTER auth and the rate limiter -- so a slow boot and
-// a slow auth/DB path were indistinguishable. These checkpoints localize a
-// slow boot to a phase instead of a total. Gated to our own table-AJAX and
-// canary-ladder requests only (see
-// ABJ_404_Solution_AjaxDiagnosticRequestPolicy::bootWaypointRequestId()); the frontend
-// 404 path is hot and must never pay this write cost.
-//
-// 'muplugins_loaded' is not separately hooked here: WordPress fires that
-// action (wp-settings.php, do_action('muplugins_loaded')) BEFORE a regular
-// (non-mu) plugin's file is even require()'d, so a normal plugin can never
-// observe it firing -- registering a callback for it here would silently
-// never run. This waypoint, the earliest point our own code can reach the
-// checkpoint logger, is therefore the honest measurement of that entire
-// pre-active-plugin window: mu-plugins, every listener on muplugins_loaded,
-// and any plugin that loads ahead of us in the active-plugins list.
-// Start the always-on per-request phase timeline at the earliest point our
-// own code runs, so every stamp after this is measurable against it. Missing
-// on a corrupt install degrades to no timeline, never to a fatal.
-if (class_exists('ABJ_404_Solution_RequestPhaseTimeline')) {
-	ABJ_404_Solution_RequestPhaseTimeline::markPluginBoot();
-	// Stamp each WordPress lifecycle hook as it starts, so a request that dies
-	// of max_execution_time says which window (core, other plugins, theme,
-	// main query, our 404 work) spent the time (plmcb.fr reports 505/506).
-	if (class_exists('ABJ_404_Solution_LifecycleHookStamps')) {
-		ABJ_404_Solution_LifecycleHookStamps::register();
-	}
-}
-// Per-plugin and per-callback timing, in memory only, so a request killed by
-// the PHP time limit can name the component that used the time (c305).
-// Registered while this file is being included, so the first plugin_loaded
-// it sees is our own.
-if (class_exists('ABJ_404_Solution_RequestTimeRecorder')) {
-	ABJ_404_Solution_RequestTimeRecorder::register(array('ABJ_404_Solution_TimeLimitFatalRecorder', 'onDetailedTiming'));
-}
-// Put that breakdown into core's recovery email and error page when the time
-// limit fires inside our files (and let core email about it on a front-end
-// request too). Three add_filter calls; nothing runs until a fatal.
-if (class_exists('ABJ_404_Solution_TimeLimitFatalReporter')) {
-	ABJ_404_Solution_TimeLimitFatalReporter::register();
-}
-// The quiet notice on the plugin's own screens that links to the Tools card
-// of timed-out requests. One add_action, admin requests only.
-if (class_exists('ABJ_404_Solution_TimeLimitAdminReport')) {
-	ABJ_404_Solution_TimeLimitAdminReport::register();
-}
-ABJ_404_Solution_BootWaypointRecorder::record('boot_plugin_entry', array(
-	'module' => '404-solution',
-	'path' => __FILE__,
-	'build_id' => ABJ404_DIAGNOSTIC_BUILD_ID,
-));
-add_action('plugins_loaded', static function () {
-	ABJ_404_Solution_BootWaypointRecorder::record('plugins_loaded', array(
-		'module' => '404-solution',
-		'path' => __FILE__,
-		'build_id' => ABJ404_DIAGNOSTIC_BUILD_ID,
-	));
-	// Same-site concurrency census (Bruno timeout cause matrix, gap GC).
-	// Registered here rather than at the plugin file's first line because it
-	// needs the service container, which Loader.php builds further down this
-	// file; 'plugins_loaded' is the earliest hook that is guaranteed to run
-	// after that for EVERY request, including the wp-cron loopbacks and the
-	// other plugins' admin-ajax polls whose contention is the thing being
-	// counted. The census itself decides which requests are in scope (see
-	// ABJ_404_Solution_SameSiteRequestCensus::channelForThisRequest); the hot
-	// front-end 404 path is not one of them.
-	//
-	// class_exists() first (Defensive Coding #1): the safe autoloader returns
-	// SILENTLY for a missing class file, so an install with a corrupt or
-	// partially-updated plugin directory would turn this diagnostic into a
-	// fatal on every admin request. A missing diagnostic is the correct
-	// degradation; a broken admin screen is not.
-	if (class_exists('ABJ_404_Solution_SameSiteRequestCensus')) {
-		ABJ_404_Solution_SameSiteRequestCensus::join();
-	}
-	if (class_exists('ABJ_404_Solution_LegacyEnvelopeAdoption')) {
-		ABJ_404_Solution_LegacyEnvelopeAdoption::resume();
-	}
-}, PHP_INT_MIN);
-add_action('init', static function () {
-	ABJ_404_Solution_BootWaypointRecorder::record('init', array(
-		'module' => '404-solution',
-		'path' => __FILE__,
-		'build_id' => ABJ404_DIAGNOSTIC_BUILD_ID,
-	));
-}, PHP_INT_MIN);
-add_action('admin_init', static function () {
-	ABJ_404_Solution_BootWaypointRecorder::record('admin_init', array(
-		'module' => '404-solution',
-		'path' => __FILE__,
-		'build_id' => ABJ404_DIAGNOSTIC_BUILD_ID,
-	));
-}, PHP_INT_MIN);
-
-// Root-boot procedural functions. Each file only DEFINES functions (the
-// add_action/add_filter/add_shortcode registrations stay below in this file).
-// Requiring them here, right after the autoloader is registered, guarantees
-// every function is defined before any top-level executable statement that
-// references it runs.
-require_once __DIR__ . '/includes/root-boot/RuntimeHelpers.php';
-require_once __DIR__ . '/includes/root-boot/RequestBenchmark.php';
-require_once __DIR__ . '/includes/root-boot/ShortcodeAndIntegrity.php';
-require_once __DIR__ . '/includes/root-boot/DegradedSupportRequest.php';
-require_once __DIR__ . '/includes/root-boot/CronListeners.php';
-require_once __DIR__ . '/includes/root-boot/LocaleAndFrontendOptions.php';
-require_once __DIR__ . '/includes/root-boot/AdminNotices.php';
-require_once __DIR__ . '/includes/root-boot/LocalDebugDiagnostics.php';
-require_once __DIR__ . '/includes/root-boot/AdminInitHandlers.php';
-require_once __DIR__ . '/includes/root-boot/AdminPageCallback.php';
-require_once __DIR__ . '/includes/root-boot/Frontend404Listener.php';
-
-// Register the dynamic page-suggestions block after WordPress has loaded its
-// block APIs. The WordPress 5.0-compatible registration reuses the shortcode
-// callback, so both entry points render the same suggestions output.
-add_action('init', 'abj404_register_page_suggestions_block', 5);
-
-
-add_action('doing_it_wrong_run', function($function_name, $message, $version) {
-	if (strpos($message, '404-solution') !== false &&
-		$function_name == '_load_textdomain_just_in_time') {
-
-        try {
-            $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS);
-
-            // Prepare the plugin path from ABJ404_FILE
-            $pluginPath = trailingslashit(plugin_dir_path(ABJ404_FILE)); // e.g., /var/www/html/wp-content/plugins/404-solution/
-
-			$logMessage = '';
-            $isOurPlugin = false;
-
-            foreach ($backtrace as $index => $frame) {
-                $file = isset($frame['file']) && is_string($frame['file']) ? $frame['file'] : '[internal function]';
-                $line = isset($frame['line']) && is_scalar($frame['line']) ? (string)$frame['line'] : '';
-                $func = $frame['function'];
-
-                if (!$isOurPlugin && $file !== '[internal function]' && strpos($file, $pluginPath) !== false) {
-                    $isOurPlugin = true;
-                }
-
-                $logMessage .= "#$index $func at [$file:$line]\n";
+/** Check the stamp before linking any plugin classes; only a new version can need an invalidation. */
+if (!function_exists('abj404_check_opcache_at_boot')) {
+    function abj404_check_opcache_at_boot(bool $entryIsStale = false): void {
+        if ($entryIsStale) {
+            require_once __DIR__ . '/includes/root-boot/OpcacheUpgradeGuard.php';
+            // A cached copy of that file from an older release has no such function.
+            if (function_exists('abj404_opcache_flush_stale_entry')) {
+                abj404_opcache_flush_stale_entry();
             }
+            return;
+        }
 
-            if ($isOurPlugin) {
-				$header = "=== Detected Early Translation ===\n" .
-					"Function: $function_name\n" .
-					"Message: $message\n" .
-					"Version: $version\n";
+        // A WordPress install replaces the plugin folder, and a PHP that did not run it can keep serving its old copy
+        // of any file for revalidate_freq seconds. Until that has passed, this request re-checks every file it
+        // includes. $timestart is core's own request clock, set before any plugin loads.
+        $freq = (int) ini_get('opcache.revalidate_freq');
+        if ($freq > 0 && is_float($GLOBALS['timestart'] ?? null)
+            && (int) $GLOBALS['timestart'] <= (int) filemtime(dirname(__DIR__)) + $freq
+            && is_file(__DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/PhpRuntime.php')) {
+            require_once __DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Capability/PhpRuntime.php';
+            \ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime::setIni(
+                array('directive' => 'opcache.revalidate_freq', 'value' => '0'));
+        }
 
-				if (!isset($GLOBALS['abj404_pending_errors']) || !is_array($GLOBALS['abj404_pending_errors'])) {
-					$GLOBALS['abj404_pending_errors'] = [];
-				}
-				$GLOBALS['abj404_pending_errors'][] = $header . $logMessage;
-			}
+        $option = defined('ABJ404_OPCACHE_VERSION_OPTION') ? ABJ404_OPCACHE_VERSION_OPTION : 'abj404_opcache_version';
+        $stamp = function_exists('get_site_option') ? get_site_option($option, '') : null;
+        if ($stamp !== null && defined('ABJ404_VERSION') && $stamp === ABJ404_VERSION) {
+            $GLOBALS['abj404_opcache_boot_stamp'] = $stamp;
+            return;
+        }
 
-        } catch (Throwable $e) {
-            abj404_logRuntimeWarning('Failed to capture early translation stack trace', $e);
+        require_once __DIR__ . '/includes/root-boot/OpcacheUpgradeGuard.php';
+        $result = abj404_opcache_refresh_after_upgrade(is_string($stamp) ? $stamp : null);
+        // A cached copy of that file from 4.3.6 can refresh but has no result handler.
+        if (function_exists('abj404_opcache_guard_result')) {
+            abj404_opcache_guard_result($result);
         }
     }
-}, 10, 3);
-
-// shortcode (abj404_shortCodeListener is defined in
-// includes/root-boot/ShortcodeAndIntegrity.php).
-add_shortcode(ABJ404_SHORTCODE_NAME, 'abj404_shortCodeListener');
-
-// Benchmark instrumentation functions are defined in
-// includes/root-boot/RequestBenchmark.php. Start the per-request timer now and,
-// when benchmarking is active, register the response-header emitter. These
-// executable statements must run unconditionally (they previously sat inside the
-// shortcode-listener function_exists guard).
-abj404_benchmark_bootstrap_start();
-if (abj404_is_benchmark_request()) {
-	add_action('send_headers', 'abj404_benchmark_emit_headers', PHP_INT_MAX);
 }
 
-// A compile/parse fatal in a plugin file is captured by the shared runtime's
-// capture job (and, before it exists, by the boot guard armed above). Both write
-// the crash beacon the degraded admin page reads on the next request.
-
-// Always load Loader.php to ensure plugin constants (ABJ404_TYPE_404_DISPLAYED,
-// ABJ404_STATUS_MANUAL, etc.) are defined in all contexts: admin, REST API, WP-CLI
-// eval, and template_redirect. Without this, direct calls to plugin classes via
-// wp eval fail with "Undefined constant" errors because Loader.php was previously
-// only loaded inside is_admin(), leaving WP-CLI and other non-admin contexts
-// without the constants they need.
-$abj404_loader_path = plugin_dir_path( __FILE__ ) . "includes/Loader.php";
-if (file_exists($abj404_loader_path)) {
-	try {
-		require_once($abj404_loader_path);
-		$GLOBALS['abj404_boot_ok'] = true;
-	} catch (\Throwable $e) {
-		$GLOBALS['abj404_boot_ok'] = false;
-		$GLOBALS['abj404_boot_error'] = $e->getMessage();
-		abj404_logRuntimeWarning('Boot failed while loading Loader.php', $e);
-	}
-} else {
-	$GLOBALS['abj404_boot_ok'] = false;
-	abj404_record_missing_file($abj404_loader_path);
-	$GLOBALS['abj404_boot_error'] = 'Loader.php is missing.';
+if (!empty($abj404_entry_is_stale) || !empty($abj404_entry_is_cut_short)) {
+    // Files of two releases must never be linked into one request: drop this cache's copies, then let this request
+    // finish without the plugin. The shortcode stays registered so a page never shows its raw tag. A cut-short file
+    // is mid-write, so nothing is loaded to flush it.
+    if (!empty($abj404_entry_is_stale)) {
+        abj404_check_opcache_at_boot(true);
+    }
+    add_shortcode(ABJ404_SHORTCODE_NAME, '__return_empty_string');
+    return;
 }
-unset($abj404_loader_path);
+abj404_check_opcache_at_boot();
+require_once __DIR__ . '/includes/core/LeanBootRegistrar.php';
 
-if ($GLOBALS['abj404_boot_ok']) {
-	// Lifecycle hooks must be registered in every load context. WP-CLI loads
-	// the plugin outside wp-admin before `wp plugin activate`, then fires the
-	// callback registered during that load. Admin-only hooks remain guarded
-	// inside WordPressHookRegistrar::registerAdminHooks().
-	try {
-		ABJ_404_Solution_WordPress_Connector::init();
-		if (is_admin()) {
-			ABJ_404_Solution_AjaxAdminEndpointRegistrar::register();
-		}
-	} catch (\Throwable $e) {
-		// init() failed. On admin requests, register the degraded page so the
-		// user still gets the original error detail instead of a missing menu.
-		$GLOBALS['abj404_boot_ok'] = false;
-		$GLOBALS['abj404_boot_error'] = 'Plugin initialization failed: ' . $e->getMessage();
-		abj404_logRuntimeWarning('Plugin initialization failed', $e);
-		if (is_admin()) {
-			add_action('admin_menu', 'abj404_degraded_admin_menu');
-			add_action('admin_notices', 'abj404_degraded_admin_notice');
-		}
-	}
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
-	// REST API: deferred to rest_api_init so DataAccess/PluginLogic are only loaded on actual REST requests.
-	add_action('rest_api_init', function() {
-		try {
-			$dao   = ABJ_404_Solution_DataAccess::getInstance();
-			$logic = ABJ_404_Solution_PluginLogic::getInstance();
-			$restController = new ABJ_404_Solution_RestApiController($dao, $logic);
-			$restController->registerRoutes();
-		} catch (\Throwable $e) {
-			// rest_api_init is a shared WordPress hook every plugin's REST
-			// routes register on; an uncaught error here aborts the whole
-			// request and would also block other plugins' route
-			// registration, not just ours. A transient failure resolving
-			// this plugin's services (the VRMU incident: a class
-			// momentarily missing during a plugin self-update racing a
-			// live request) must degrade to "skip registering our routes
-			// this request" instead.
-			abj404_logRuntimeWarning('rest_api_init: route registration failed', $e);
-		}
-	});
-
-	// WP-CLI commands.
-	if (defined('WP_CLI') && WP_CLI) {
-		add_action('init', function() {
-			\WP_CLI::add_command('abj404', 'ABJ_404_Solution_WPCLICommands');
-		}, 1);
-	}
-} elseif (function_exists('is_admin') && is_admin()) {
-	// Boot failed. Register degraded admin page so the admin sees instructions
-	// instead of a white screen or missing menu item.
-	add_action('admin_menu', 'abj404_degraded_admin_menu');
-	add_action('admin_notices', 'abj404_degraded_admin_notice');
-	// Best-effort: wire the support-request flow even on the degraded
-	// boot path so an admin who lands here can still send a debug report.
-	// This is the most valuable placement for the button, because the user
-	// often cannot reach the normal plugin UI from this screen. Deferred
-	// to plugins_loaded so the function (defined in DegradedSupportRequest.php)
-	// is available regardless of source-order.
-	if (function_exists('add_action')) {
-		add_action('plugins_loaded', 'abj404_degraded_register_support_request');
-	}
+/** Read the committed maintenance checkpoint before the full database services load. */
+// Conditional so PHP does not hoist it: no plugin class may exist before the opcache guard above has run.
+if (!class_exists('ABJ404_Solution_CommittedMaintenanceCheckpoint', false)) {
+final class ABJ404_Solution_CommittedMaintenanceCheckpoint {
+    /**
+     * Bypass the option cache: a worker can exit after the SQL write but before invalidating an older completion.
+     * @return array<array-key,mixed>|null Null only when the committed row is absent.
+     */
+    public static function read(): ?array {
+        global $wpdb;
+        $table = $wpdb->options ?? '';
+        if (!is_string($table) || $table === '') { $table = ABJ404_Solution_OptionsTableLocator::currentSiteTable($wpdb); }
+        if (preg_match('/\A[A-Za-z0-9_]+\z/', $table) !== 1) {
+            throw new UnexpectedValueException('The current site options table is unavailable for maintenance admission.');
+        }
+        $previous = is_object($wpdb) && method_exists($wpdb, 'suppress_errors') ? $wpdb->suppress_errors(true) : null;
+        try {
+            // WordPress 5.0 leaves numbered string placeholders unquoted, so keep backticks around the validated identifier.
+            // DAO-bypass-approved: read the committed pass and own the error report, even when error_log is disabled.
+            $row = $wpdb->get_row($wpdb->prepare(
+                'SELECT option_value FROM `%2$s` WHERE option_name = %s LIMIT 1',
+                ABJ404_Solution_MaintenanceCheckpoint::OPTION, $table
+            ), ARRAY_A);
+            if (!empty($wpdb->last_error)) {
+                throw new UnexpectedValueException('Maintenance pass query failed: ' . esc_html($wpdb->last_error));
+            }
+        } finally {
+            if ($previous !== null) { $wpdb->suppress_errors($previous); }
+        }
+        if ($row === null) { return null; }
+        $stored = is_array($row) ? (array_change_key_case($row, CASE_LOWER)['option_value'] ?? null) : null;
+        if (!is_string($stored)) { throw new UnexpectedValueException('Maintenance pass query returned no string option value.'); }
+        $pass = json_decode($stored, true);
+        if (!is_array($pass)) {
+            throw new UnexpectedValueException('Maintenance pass JSON is unreadable: ' . esc_html(json_last_error_msg()));
+        }
+        return $pass;
+    }
+}
 }
 
-// --- Degraded-mode and admin-page callbacks ---
-// abj404_degraded_register_support_request, abj404_degraded_admin_menu,
-// abj404_degraded_admin_notice, and abj404_degraded_admin_page are defined in
-// includes/root-boot/DegradedSupportRequest.php. abj404_admin_page_callback and
-// abj404_render_last_admin_fatal_notice are defined in
-// includes/root-boot/AdminPageCallback.php.
+/**
+ * Decides when a WordPress hook needs the plugin.
+ *
+ * The application waits behind abj404_full_boot() (includes/root-boot/FullBoot.php) until an owned page,
+ * route, action, command or lifecycle event needs it. WordPress menu and editor integrations register
+ * independently, and an unrelated core screen or REST request never needs the application to render.
+ *
+ * The rules that keep this file lean are the boot-cost rules (docs/boot-cost-rules.md), checked at commit by
+ * BootCostLintTest: no top-level require of anything but the lean files, no construction of a plugin class here, and
+ * every callback below loads code only inside its own body, after its gate.
+ */
+if (!class_exists('ABJ404_Solution_LeanBootRegistrar', false)) {
+final class ABJ404_Solution_LeanBootRegistrar {
 
-// ----
-// get the plugin priority to use before adding the template_redirect action.
-$abj404_options = abj404_get_settings_options();
-$abj404_redirect_priority_raw = isset($abj404_options['template_redirect_priority']) && is_scalar($abj404_options['template_redirect_priority']) ? $abj404_options['template_redirect_priority'] : 9;
-$abj404_template_redirect_priority = absint($abj404_redirect_priority_raw);
-$abj404_redirect_all = isset($abj404_options['redirect_all_requests']) && is_scalar($abj404_options['redirect_all_requests']) ? (string)$abj404_options['redirect_all_requests'] : '';
-$abj404_update_suggest = isset($abj404_options['update_suggest_url']) && is_scalar($abj404_options['update_suggest_url']) ? (string)$abj404_options['update_suggest_url'] : '';
-$GLOBALS['abj404_frontend_runtime_flags'] = array(
-	'redirect_all_requests' => ($abj404_redirect_all === '1'),
-	'update_suggest_url' => ($abj404_update_suggest === '1'),
-);
-$abj404_lang_override = isset($abj404_options['plugin_language_override']) && is_string($abj404_options['plugin_language_override']) ? $abj404_options['plugin_language_override'] : '';
-$GLOBALS['abj404_plugin_language_override'] = $abj404_lang_override;
+    /** @var array<string, float> AJAX times sampled before authenticated dispatch. */
+    private static array $ajaxBootTimes = array();
 
-// Arm before the configurable redirect listener, including when its priority is zero.
-add_action('template_redirect', array('ABJ_404_Solution_WordPressHookRegistrar', 'armPublicMaintenanceFallback'), -1, 0);
+    /** Actions that a content or permalink change fires; each one starts the full boot (it registers the real handlers). */
+    public const CONTENT_ACTIONS = array(
+        'pre_post_update', 'before_delete_post', 'wp_trash_post', 'delete_post', 'deleted_post',
+        'edited_term', 'edit_terms', 'delete_term',
+        'update_option_permalink_structure',
+    );
 
-// abj404_404listener is defined in includes/root-boot/Frontend404Listener.php.
-add_action('template_redirect', 'abj404_404listener', $abj404_template_redirect_priority);
+    /** Unrelated PHP class lookups never reach our classmap or the boot capture guard. */
+    public static function autoload(string $class): void {
+        if (strncasecmp($class, 'ABJ404_Solution', strlen('ABJ404_Solution')) !== 0
+                && strncasecmp($class, 'ABJ_404_Solution', strlen('ABJ_404_Solution')) !== 0) {
+            return;
+        }
+        if (!function_exists('abj404_autoloader') && !ABJ404_Solution_ReleaseBoundary::replaced()) {
+            self::prepareBootstrap();
+        }
+        if (function_exists('abj404_autoloader')) {
+            abj404_autoloader($class);
+        }
+    }
 
-unset($abj404_options);
-unset($abj404_template_redirect_priority);
-abj404_benchmark_mark_bootstrap_done();
-// ---
+    /** Arm capture before opening the first application file. */
+    private static function prepareBootstrap(): void {
+        static $preparing = false;
+        if ($preparing || function_exists('abj404_autoloader')) {
+            return;
+        }
+        $preparing = true;
+        ABJ404_Solution_ReleaseBoundary::requireOnce(__DIR__ . '/includes/core/PhpErrorLogFallback.php');
+        ABJ404_Solution_ReleaseBoundary::requireOnce(__DIR__ . '/includes/core/BootCapture.php');
+        if (class_exists('ABJ404_Solution_BootCapture', false)) {
+            ABJ404_Solution_BootCapture::arm();
+        }
+        ABJ404_Solution_ReleaseBoundary::requireOnce(__DIR__ . '/includes/root-boot/Autoloader.php');
+    }
 
-// Cron action registrations. The heavy-prologue cron listeners
-// (abj404_dailyMaintenanceCronJobListener, abj404_updateLogsHitsTableListener) and the
-// secondary cron listeners are all defined in includes/root-boot/CronListeners.php;
-// only their add_action wiring lives here so the entry-point self-heal audit and
-// the deactivate round-trip tests can discover the hook names in one place.
-add_action('abj404_cleanupCronAction', 'abj404_dailyMaintenanceCronJobListener');
-add_action('abj404_updateLogsHitsTableAction', 'abj404_updateLogsHitsTableListener');
-add_action('abj404_refresh_status_counts', 'abj404_refreshStatusCountsListener', 10, 1);
-add_action('abj404_repair_collations', 'abj404_repairCollationsListener');
-add_action('abj404_admin_table_repair', 'abj404_adminTableRepairListener');
-add_action('abj404_legacy_page_recovery', 'abj404_legacySuggestionPageRecoveryListener');
-add_action('abj404_logsv2_canonical_backfill', 'abj404_logsv2CanonicalUrlBackfillListener');
-add_action('abj404_logsv2_min_log_id_backfill', 'abj404_logsv2MinLogIdBackfillListener');
-add_action('abj404_redirects_denorm_backfill', 'abj404_redirectsDenormBackfillListener');
-add_action('abj404_redirects_denorm_reconcile_resume', 'abj404_redirectsDenormReconcileResumeListener', 10, 1);
-add_action('abj404_redirects_sort_key_backfill', 'abj404_redirectsSortKeyBackfillListener');
-add_action('abj404_updatePermalinkCacheAction', 'abj404_updatePermalinkCacheListener', 10, 2);
-add_action('abj404_send_digest', 'abj404_sendDigestCronListener');
-	add_action('abj404_rebuild_ngram_cache_hook', 'abj404_rebuildNGramCacheListener', 10, 1);
-	add_action('abj404_network_activation_hook', 'abj404_networkActivationListener');
-	add_action('abj404_network_activation_background', 'abj404_networkActivationBackgroundListener');
-	add_action('abj404_network_upgrade_background', 'abj404_networkUpgradeBackgroundListener');
-	add_action('abj404_gsc_fetch_cron', 'abj404_gscFetchCronListener');
-	add_action('abj404_gsc_background_refresh', 'abj404_gscBackgroundRefreshListener');
+    /**
+     * Register the lean hooks, and start the full boot now when the request is already known to be ours.
+     *
+     * @return void
+     */
+    public static function register(): void {
+        $doingAjax = function_exists('wp_doing_ajax') && wp_doing_ajax();
+        if ($doingAjax) {
+            self::$ajaxBootTimes['boot_plugin_entry'] = microtime(true);
+            $sampleBootTime = static function (): void {
+                self::$ajaxBootTimes[(string)current_action()] = microtime(true);
+            };
+            ABJ404_Solution_LeanHookRegistration::registerHook('plugins_loaded', $sampleBootTime, PHP_INT_MIN, 0);
+            ABJ404_Solution_LeanHookRegistration::registerHook('init', $sampleBootTime, PHP_INT_MIN, 0);
+            ABJ404_Solution_LeanHookRegistration::registerHook('admin_init', $sampleBootTime, PHP_INT_MIN, 0);
+        }
+        ABJ404_Solution_LeanHookRegistration::registerHook('pre_update_option_cron',
+            array(self::class, 'preserveRemovedReportEvents'), 10, 2);
+        ABJ404_Solution_LeanHookRegistration::registerHook('init', array(self::class, 'registerSuggestionsBlock'), 5, 0);
+        ABJ404_Solution_LeanHookRegistration::registerHook('plugin_locale', array(self::class, 'overridePluginLocale'), 999, 2);
+        ABJ404_Solution_LeanHookRegistration::registerHook('pre_option_admin_notification_last_sent',
+            array(self::class, 'onLegacyDigestOption'), 10, 1);
+        ABJ404_Solution_LeanHookRegistration::addPageSuggestionsShortcode(array(self::class, 'renderShortcode'));
+        // Every gate that boots the plugin needs the bundled library. A damaged install without it can serve none of
+        // them, so the full boot decides now and shows the degraded admin page naming what to restore. The shortcode is
+        // registered first so that visitors then see nothing instead of its tag. A file stat, so nothing is loaded.
+        if (!is_file(__DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Input/RequestInput.php')) {
+            self::bootFully();
+            return;
+        }
+        ABJ404_Solution_LeanHookRegistration::registerHook('rest_api_init',
+            array('ABJ404_Solution_WordPressRequestHooks', 'registerExclusionMeta'), 10, 0);
+        ABJ404_Solution_LeanHookRegistration::registerHook('wp_privacy_personal_data_exporters',
+            array('ABJ404_Solution_Privacy', 'registerExporter'));
+        ABJ404_Solution_LeanHookRegistration::registerHook('wp_privacy_personal_data_erasers',
+            array('ABJ404_Solution_Privacy', 'registerEraser'));
+        if (defined('WP_CLI') && WP_CLI) {
+            ABJ404_Solution_LeanHookRegistration::registerHook('init', array(self::class, 'registerCliCommand'), 1, 0);
+        }
+        if (function_exists('is_admin') && is_admin()) {
+            ABJ404_Solution_LeanHookRegistration::registerHook('init', array(self::class, 'registerAdminEditor'), 0, 0);
+        }
 
-// abj404_override_plugin_locale is defined in
-// includes/root-boot/LocaleAndFrontendOptions.php (along with
-// abj404_is_redirect_all_requests_enabled).
-add_filter('plugin_locale', 'abj404_override_plugin_locale', 999, 2);
+        if ($doingAjax) {
+            ABJ404_Solution_LeanHookRegistration::registerHook('admin_init', array(self::class, 'registerAjaxBoot'), PHP_INT_MAX, 0);
+        } elseif (self::versionStampLags()) {
+            self::bootFully();
+            return;
+        }
 
-// abj404_show_runtime_integrity_notice and abj404_show_plugin_db_notice are
-// defined in includes/root-boot/AdminNotices.php.
-add_action('admin_notices', 'abj404_show_runtime_integrity_notice');
-add_action('admin_notices', 'abj404_show_plugin_db_notice');
+        self::registerLifecycleBoot();
+        if (function_exists('is_admin') && is_admin() && !$doingAjax) {
+            ABJ404_Solution_LeanHookRegistration::registerHook('admin_menu', array(self::class, 'onAdminMenu'), PHP_INT_MIN, 0);
+            ABJ404_Solution_LeanHookRegistration::registerHook('load-plugins.php',
+                array('ABJ404_Solution_WordPress_Connector', 'registerPluginsScreen'), 10, 0);
+            ABJ404_Solution_LeanHookRegistration::registerHook('admin_init', array(self::class, 'onPrivacyAdminInit'), 10, 0);
+        }
+        ABJ404_Solution_LeanHookRegistration::registerHook('parse_request', array(self::class, 'onBenchmarkRequest'), PHP_INT_MIN, 0);
+        ABJ404_Solution_LeanHookRegistration::registerHook('template_redirect', array(self::class, 'onTemplateRedirect'), PHP_INT_MIN, 0);
+        ABJ404_Solution_LeanHookRegistration::registerHook('rest_api_init', array(self::class, 'onRestApiInit'), PHP_INT_MIN, 0);
+        ABJ404_Solution_LeanHookRegistration::registerHook('wp_robots', array(self::class, 'onRobots'), PHP_INT_MIN, 1);
+        self::registerContentBoot();
+        ABJ404_Solution_LeanHookRegistration::registerHook('wp_page_menu_args', array(self::class, 'onPageMenuArgs'));
+        self::registerCronBoot();
+    }
 
-// abj404_is_local_debug_host, abj404_get_simulated_db_latency_ms, and
-// abj404_show_diagnostic_latency_notice are defined in
-// includes/root-boot/LocalDebugDiagnostics.php.
+    /** Content changes boot the plugin so its caches and automatic redirects follow them. */
+    private static function registerContentBoot(): void {
+        foreach (self::CONTENT_ACTIONS as $hook) {
+            ABJ404_Solution_LeanHookRegistration::registerHook($hook, array(self::class, 'bootOnAction'), PHP_INT_MIN, 0);
+        }
+        ABJ404_Solution_LeanHookRegistration::registerHook('transition_post_status',
+            array(self::class, 'bootOnPostTransition'), PHP_INT_MIN, 3);
+        ABJ404_Solution_LeanHookRegistration::registerHook('save_post', array(self::class, 'bootOnPostSave'), PHP_INT_MIN, 3);
+        ABJ404_Solution_LeanHookRegistration::registerHook('created_term', array(self::class, 'bootOnTermCreate'), PHP_INT_MIN, 3);
+    }
 
-// abj404_load_textdomain_if_needed, abj404_maybe_refresh_runtime_integrity_cache,
-// and abj404_loadSomethingWhenWordPressIsReady are defined in
-// includes/root-boot/AdminInitHandlers.php.
-add_action('admin_init', 'abj404_loadSomethingWhenWordPressIsReady');
+    /** Listen for the plugin's cron events only where this request can run one. */
+    private static function registerCronBoot(): void {
+        $doingCron = function_exists('wp_doing_cron') && wp_doing_cron();
+        if ($doingCron) {
+            ABJ404_Solution_LeanHookRegistration::registerHook('init', array(self::class, 'retireCronStall'), 0, 0);
+        }
+        // ALTERNATE_WP_CRON (wp-cron.php inside a visit) and wp cron event run define DOING_CRON after plugins load.
+        if ($doingCron || (defined('WP_CLI') && WP_CLI) || (defined('ALTERNATE_WP_CRON') && ALTERNATE_WP_CRON)) {
+            foreach (self::cronHookNames() as $hook) {
+                ABJ404_Solution_LeanHookRegistration::registerHook($hook, array(self::class, 'bootOnAction'), PHP_INT_MIN, 0);
+                // Retires a recorded stall when DOING_CRON arrived too late for the init observer above.
+                ABJ404_Solution_LeanHookRegistration::registerHook($hook,
+                    array('ABJ404_Solution_CronDispatchStallEvidence', 'observeRequest'), PHP_INT_MIN, 0);
+            }
+        }
+    }
+
+    /**
+     * A cron request proves WP-Cron dispatch works, so a recorded stall is retired. One option read first, so an
+     * ordinary cron run loads no further plugin file. The name is a literal because reading the owning class's
+     * constant would load it; CronDispatchStallEvidenceTest records a stall under that constant.
+     */
+    public static function retireCronStall(): void {
+        if (get_option('abj404_cron_dispatch_stall_observed', false) !== false) {
+            ABJ404_Solution_CronDispatchStallEvidence::observeRequest();
+        }
+    }
+
+    /**
+     * Preserve pending reports when WordPress removes their dispatch events.
+     * @param mixed $next
+     * @param mixed $previous
+     * @return mixed
+     */
+    public static function preserveRemovedReportEvents($next, $previous) {
+        if (!is_array($next) || !is_array($previous)) {
+            return $next;
+        }
+        $hook = ABJ404_Solution_WordPressRequestHooks::QUEUED_REPORT_HOOK;
+        foreach ($previous as $when => $hooks) {
+            $events = is_array($hooks) ? ($hooks[$hook] ?? null) : null;
+            if (!is_array($events)) {
+                continue;
+            }
+            $nextHooks = $next[$when] ?? null;
+            $remaining = is_array($nextHooks) ? ($nextHooks[$hook] ?? null) : null;
+            foreach (array_diff_key($events, is_array($remaining) ? $remaining : []) as $event) {
+                if (ABJ404_Solution_WordPressRequestHooks::legacyQueuedReportId($event) !== null) {
+                    return ABJ404_Solution_DatabaseUpgradeLegacyReports::preserveRemovedEvents($next, $previous);
+                }
+            }
+        }
+        return $next;
+    }
+
+    /**
+     * The plugin's cron hooks as data (includes/data/cron-listeners.php), read the same way by the full boot.
+     *
+     * @return array{listeners: array<string, array{0: string, 1: int}>, runtimeHooks: array<int, string>}
+     */
+    public static function cronHooks(): array {
+        if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+            return array('listeners' => array(), 'runtimeHooks' => array());
+        }
+        $data = require __DIR__ . '/includes/data/cron-listeners.php';
+        $rows = is_array($data) && is_array($data['listeners'] ?? null) ? $data['listeners'] : array();
+        $names = is_array($data) && is_array($data['runtimeHooks'] ?? null) ? $data['runtimeHooks'] : array();
+        $listeners = array();
+        foreach ($rows as $hook => $row) {
+            if (is_string($hook) && is_array($row) && is_string($row[0] ?? null) && is_int($row[1] ?? null)) {
+                $listeners[$hook] = array($row[0], $row[1]);
+            }
+        }
+        return array(
+            'listeners' => $listeners,
+            'runtimeHooks' => array_values(array_filter($names, 'is_string')),
+        );
+    }
+
+    /** @return array<int, string> Every cron hook of ours, listener rows and runtime hooks. */
+    private static function cronHookNames(): array {
+        $hooks = self::cronHooks();
+        return array_merge(array_keys($hooks['listeners']), $hooks['runtimeHooks']);
+    }
+
+    /** A site or plugin lifecycle event starts the app before the actual handler's priority. */
+    private static function registerLifecycleBoot(): void {
+        ABJ404_Solution_LeanHookRegistration::registerHook('activate_plugin', array(self::class, 'bootOnPluginLifecycle'), PHP_INT_MIN, 1);
+        ABJ404_Solution_LeanHookRegistration::registerHook('deactivate_plugin', array(self::class, 'bootOnPluginLifecycle'), PHP_INT_MIN, 1);
+        if (is_multisite()) {
+            $modern = function_exists('wp_initialize_site');
+            $boot = array(self::class, 'bootOnAction');
+            if ($modern) {
+                ABJ404_Solution_LeanHookRegistration::registerHook('wp_initialize_site', $boot, PHP_INT_MIN, 0);
+                // Start the shared job before core collects the tables it will remove.
+                ABJ404_Solution_LeanHookRegistration::registerHook('wp_validate_site_deletion', $boot, PHP_INT_MIN, 0);
+            } else {
+                ABJ404_Solution_LeanHookRegistration::registerHook('wpmu_new_blog', $boot, PHP_INT_MIN, 0);
+                ABJ404_Solution_LeanHookRegistration::registerHook('make_delete_blog', $boot, PHP_INT_MIN, 0);
+            }
+        }
+    }
+
+    public static function bootOnPluginLifecycle(string $plugin): void {
+        if ($plugin === ABJ404_NAME) {
+            self::bootFully();
+        }
+    }
+
+    /** WP-CLI reflects the command class for discovery and starts the app when it invokes a subcommand. */
+    public static function registerCliCommand(): void {
+        \WP_CLI::add_command('abj404', 'ABJ404_Solution_WPCLICommands', array(
+            'before_invoke' => array(self::class, 'bootFully'),
+        ));
+    }
+
+    /** Only the editors use the exclusion controls and their admin form handlers. */
+    public static function registerAdminEditor(): void {
+        if (in_array($GLOBALS['pagenow'] ?? '', array('post.php', 'post-new.php', 'term.php', 'edit-tags.php'), true)) {
+            ABJ404_Solution_PostEditorIntegration::init();
+        }
+        $postId = ($GLOBALS['pagenow'] ?? '') === 'post.php' ? RequestInput::query()->int('post') : null;
+        if ($postId !== null && $postId > 0
+                && get_post_meta($postId, ABJ404_Solution_WordPressRequestHooks::SYSTEM_PAGE_META, true) === '1') {
+            ABJ404_Solution_LeanHookRegistration::registerHook('edit_form_after_title',
+                array('ABJ404_Solution_SystemPageNotices', 'showEditorNotice'));
+            ABJ404_Solution_LeanHookRegistration::registerHook('enqueue_block_editor_assets',
+                array('ABJ404_Solution_SystemPageNotices', 'enqueueBlockEditorNotice'));
+        }
+    }
+
+    /**
+     * WordPress has set its plugin page slug and is about to register menu capabilities.
+     * The app must be ready for the plugin page before core checks access or fires admin_init.
+     */
+    public static function onAdminMenu(): void {
+        if (!empty($GLOBALS['abj404_full_boot_started'])) {
+            return;
+        }
+        if (($GLOBALS['plugin_page'] ?? null) === ABJ404_PP
+                && in_array($GLOBALS['pagenow'] ?? '', array('admin.php', 'options-general.php'), true)) {
+            self::bootFully();
+            return;
+        }
+
+        if (!self::showsSettingsLink()) {
+            return;
+        }
+        $settings = ABJ404_Solution_StoredSettingsRow::read();
+        $options = is_array($settings) ? $settings : array();
+        $threshold = $options['admin_notification'] ?? 0;
+        // The optional count badge is the plugin's own work. Core list screens already skip this count.
+        if (is_numeric($threshold) && $threshold > 0 && !self::isCoreAdminList()) {
+            self::bootFully();
+            return;
+        }
+
+        // A direct link keeps WordPress navigation available without the destination's page callback.
+        if (($options['menuLocation'] ?? '') === 'settingsLevel') {
+            $GLOBALS['abj404_settingsPageName'] = add_menu_page(ABJ404_PLUGIN_NAME, ABJ404_PLUGIN_NAME, 'manage_options',
+                'admin.php?page=' . ABJ404_PP);
+        } else {
+            $GLOBALS['abj404_settingsPageName'] = add_submenu_page('options-general.php', ABJ404_PLUGIN_NAME, ABJ404_PLUGIN_NAME,
+                'manage_options', 'options-general.php?page=' . ABJ404_PP);
+        }
+    }
+
+    /** Core list screens do not need a captured-404 menu count. */
+    private static function isCoreAdminList(): bool {
+        return is_admin() && in_array($GLOBALS['pagenow'] ?? '', array(
+            'edit.php', 'upload.php', 'users.php', 'edit-comments.php', 'edit-tags.php',
+            'link-manager.php', 'plugins.php', 'plugin-install.php', 'themes.php', 'theme-install.php',
+            'sites.php', 'site-users.php', 'site-themes.php', 'export-personal-data.php', 'erase-personal-data.php',
+        ), true);
+    }
+
+    /**
+     * The access policy's answer for a settings link, for requests that must not load the policy. Core shows the
+     * link to manage_options users only (delegates get it on the plugin's own screens), and for such a user
+     * PluginAdminAccessPolicy::isPluginAdmin() is the filtered true (PluginLogicCapabilityFilterTest compares them).
+     */
+    public static function showsSettingsLink(): bool {
+        return current_user_can('manage_options') && (bool) apply_filters('abj404_userIsPluginAdmin', true);
+    }
+
+    /** Only the privacy policy screens display these suggested paragraphs. */
+    public static function onPrivacyAdminInit(): void {
+        if (empty($GLOBALS['abj404_full_boot_started'])
+                && in_array($GLOBALS['pagenow'] ?? '', array('options-privacy.php', 'privacy-policy-guide.php'), true)) {
+            ABJ404_Solution_Privacy::addPrivacyPolicyContent();
+        }
+    }
+
+    /**
+     * Keep get_option() readers of the released standalone timestamp on the latest accepted email.
+     * @param mixed $value A preceding filter's answer, or false to let WordPress read the old row.
+     * @return mixed
+     */
+    public static function onLegacyDigestOption($value) {
+        return $value === false ? ABJ404_Solution_OptionShapeRead::scalar('abj404_admin_notification_last_sent') : $value;
+    }
+
+    /** Let WordPress dispatch its exact AJAX action and the existing handler verify permission and nonce. */
+    public static function registerAjaxBoot(): void {
+        // Register only the active namespace. A signed-in action named nopriv_... can otherwise match a public hook.
+        $loggedIn = is_user_logged_in();
+        // A WordPress update replaces this plugin's directory. Keep the previous admin tab working for one day.
+        if ($loggedIn && is_float($GLOBALS['timestart'] ?? null)
+            && (int) $GLOBALS['timestart'] <= (int) filemtime(__DIR__) + DAY_IN_SECONDS) {
+            ABJ404_Solution_ReleaseBoundary::requireOnce(
+                __DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Input/RequestInput.php');
+            if (class_exists(\ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput::class, false)) {
+                // Another plugin can own a released name. Leave its existing WordPress hook in control.
+                $renamed = array_filter(ABJ404_Solution_LeanHookRegistration::RELEASED_AJAX_ACTIONS,
+                    static fn(string $released): bool => !has_action(ABJ404_Solution_WordPressRequestHooks::ajaxHookName($released, true)),
+                    ARRAY_FILTER_USE_KEY);
+                \ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput::renameAjaxAction($renamed);
+            }
+        }
+        $actions = $loggedIn ? ABJ404_Solution_WordPressRequestHooks::AJAX_ACTIONS
+            : array_merge(ABJ404_Solution_WordPressRequestHooks::AJAX_NOPRIV_ACTIONS,
+                array(ABJ404_Solution_WordPressRequestHooks::SHARED_CRON_RECOVERY_ACTION));
+        foreach ($actions as $action) {
+            $hook = ABJ404_Solution_WordPressRequestHooks::ajaxHookName($action, $loggedIn);
+            ABJ404_Solution_LeanHookRegistration::registerHook($hook, array(self::class, 'bootOnAjaxAction'), PHP_INT_MIN, 0);
+        }
+    }
+
+    /** Let dispatch continue to the real handler, including when it belongs to another plugin. */
+    public static function bootOnAjaxAction(): void {
+        $hook = (string)current_action();
+        self::bootFully();
+        // Remove the bootstrap after the handlers are attached to the running WP_Hook.
+        remove_action($hook, array(self::class, 'bootOnAjaxAction'), PHP_INT_MIN);
+        if (!has_action($hook)) {
+            if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+                // The guard wrapped around this callback turns this into the AJAX reload guidance.
+                throw new RuntimeException('The release was replaced before the AJAX handler could load.');
+            }
+            // WordPress answers 400 when the action has no handler.
+            wp_die('0', 400);
+        }
+        if (!empty($GLOBALS['abj404_boot_ok']) && class_exists('ABJ404_Solution_BootWaypointRecorder')) {
+            // Write the original sample times through the endpoint and consent policy after WordPress dispatches.
+            $samples = self::$ajaxBootTimes;
+            self::$ajaxBootTimes = array();
+            $boundary = array('module' => '404-solution', 'path' => ABJ404_FILE,
+                'build_id' => ABJ404_DIAGNOSTIC_BUILD_ID);
+            foreach ($samples as $phase => $sampledAt) {
+                ABJ404_Solution_BootWaypointRecorder::record($phase, $boundary, $sampledAt);
+            }
+        }
+    }
+
+    /**
+     * Whether the settings row's version stamp lags the running code, so the upgrade must run on this request.
+     * The stamp's own question (SettingsVersionStamp::isStale) against the autoloaded settings row: the upgrade
+     * service graph does not load to learn that nothing is due.
+     *
+     * @return bool
+     */
+    private static function versionStampLags(): bool {
+        $stored = ABJ404_Solution_StoredSettingsRow::read();
+        if (!is_array($stored)) {
+            return true;
+        }
+        return ABJ404_Solution_DatabaseSchemaRevision::isSettingsStampStale($stored);
+    }
+
+    /**
+     * Start the full boot (the plugin's whole request setup). Safe to call more than once.
+     *
+     * @return void
+     */
+    public static function bootFully(): void {
+        if (!empty($GLOBALS['abj404_full_boot_started']) || ABJ404_Solution_ReleaseBoundary::replaced()) {
+            return;
+        }
+        if (!function_exists('abj404_full_boot')) {
+            self::prepareBootstrap();
+            ABJ404_Solution_ReleaseBoundary::requireOnce(__DIR__ . '/includes/root-boot/FullBoot.php');
+        }
+        if (function_exists('abj404_full_boot')) {
+            abj404_full_boot();
+        }
+    }
+
+    /**
+     * An action whose firing means the plugin has work: start the full boot, whose real handlers register after this one.
+     *
+     * @return void
+     */
+    public static function bootOnAction(): void {
+        self::bootFully();
+    }
+
+    /**
+     * An initial insert for WordPress's editor has no prior URL. A later update
+     * can affect a live redirect and continues through the content listeners.
+     *
+     * @param string $newStatus
+     * @param string $oldStatus
+     * @param mixed $post
+     */
+    public static function bootOnPostTransition($newStatus, $oldStatus, $post): void {
+        if ($oldStatus === 'new' && self::isEditorInsert($post)) {
+            return;
+        }
+        self::bootFully();
+    }
+
+    /**
+     * WordPress fires save_post on the same initial insert as transition_post_status.
+     *
+     * @param int $postId
+     * @param mixed $post
+     * @param bool $updated
+     */
+    public static function bootOnPostSave($postId, $post, $updated): void {
+        if ($updated === false && self::isEditorInsert($post)) {
+            return;
+        }
+        self::bootFully();
+    }
+
+    /** @param mixed $post */
+    private static function isEditorInsert($post): bool {
+        // Core creates these records just by opening the Dashboard or block editor.
+        return $post instanceof \WP_Post && ($post->post_status === 'auto-draft' || $post->post_type === 'wp_global_styles');
+    }
+
+    /**
+     * The block editor also creates an internal theme term for its global styles record.
+     *
+     * @param int $termId
+     * @param int $termTaxonomyId
+     * @param string $taxonomy
+     */
+    public static function bootOnTermCreate($termId, $termTaxonomyId, $taxonomy): void {
+        if ($taxonomy !== 'wp_theme') {
+            self::bootFully();
+        }
+    }
+
+    /**
+     * template_redirect: WordPress has decided what this request is. A 404, custom landing, or due work starts the app.
+     *
+     * @return void
+     */
+    public static function onTemplateRedirect(): void {
+        if (is_404() || self::frontEndNeedsPlugin()) {
+            self::bootFully();
+        }
+    }
+
+    /** Admit the opted-in benchmark in time for the full boot to register its response header. */
+    public static function onBenchmarkRequest(): void {
+        $route = self::currentRoute();
+        if (($route['query']['abj404_bench'] ?? null) === '1') {
+            self::bootFully();
+        }
+    }
+
+    /**
+     * WordPress supplies the current route, including the query for plain permalinks.
+     * @return array{path: string, query: array<mixed>}|null
+     */
+    private static function currentRoute(): ?array {
+        $route = wp_parse_url(add_query_arg(array()));
+        if (!is_array($route)) {
+            return null;
+        }
+        wp_parse_str($route['query'] ?? '', $query);
+        return array('path' => $route['path'] ?? '/', 'query' => $query);
+    }
+
+    /**
+     * Check the saved redirect setting and maintenance due time before looking for a custom landing.
+     *
+     * @return bool
+     */
+    private static function frontEndNeedsPlugin(): bool {
+        $stored = ABJ404_Solution_StoredSettingsRow::read();
+        $settings = is_array($stored) ? $stored : array();
+        $redirectAll = $settings['redirect_all_requests'] ?? null;
+        if (is_scalar($redirectAll) && (string)$redirectAll === '1') {
+            return true;
+        }
+        return self::maintenanceDue() || self::isCustom404Landing($settings);
+    }
+
+    /**
+     * The listener reads the redirect cookies on pages the plugin can use as a custom 404 response.
+     * @param array<string, mixed> $settings
+     */
+    private static function isCustom404Landing(array $settings): bool {
+        $stored = $settings['dest404page'] ?? '';
+        $parts = is_string($stored) ? explode('|', $stored) : array();
+        $type = ABJ404_Solution_ExactInteger::readOr($parts[1] ?? null, 0, ABJ404_TYPE_404_DISPLAYED);
+        if (self::queriedObjectIsLanding($type, (int)($parts[0] ?? 0))) {
+            return true;
+        }
+        $route = self::currentRoute();
+        if ($route === null) {
+            return false;
+        }
+        // A manual redirect's existing reference also identifies a landing whose URL was translated or filtered.
+        $reference = $route['query'][ABJ404_PP . '_ref'] ?? null;
+        if (is_string($reference) && $reference !== '') {
+            return true;
+        }
+        if ($type !== ABJ404_TYPE_EXTERNAL) {
+            return false;
+        }
+        $url = $parts[0] ?? '';
+        if ($url === (string)ABJ404_TYPE_EXTERNAL) {
+            $url = is_string($settings['dest404pageURL'] ?? null) ? $settings['dest404pageURL'] : '';
+        }
+        return self::routeIsAt($route, $url);
+    }
+
+    /** Whether the page WordPress resolved is the configured landing, or one that shows our suggestions. */
+    private static function queriedObjectIsLanding(int $type, int $id): bool {
+        $queried = get_queried_object();
+        // A stored redirect can mark the configured post or any post with our suggestions shortcode.
+        if ($queried instanceof WP_Post && (($id > 0 && (int)$queried->ID === $id)
+                || has_shortcode($queried->post_content, ABJ404_SHORTCODE_NAME))) {
+            return true;
+        }
+        if ($type === ABJ404_TYPE_HOME && is_front_page()) {
+            return true;
+        }
+        return ($type === ABJ404_TYPE_CAT || $type === ABJ404_TYPE_TAG)
+            && $queried instanceof WP_Term && (int)$queried->term_id === $id;
+    }
+
+    /**
+     * Whether the requested path and query are those of a landing URL on this site.
+     * @param array{path: string, query: array<mixed>} $route
+     */
+    private static function routeIsAt(array $route, string $url): bool {
+        $target = wp_parse_url($url);
+        if (!is_array($target) || (isset($target['host'])
+                && strcasecmp($target['host'], (string)wp_parse_url(home_url('/'), PHP_URL_HOST)) !== 0)
+                || untrailingslashit(rawurldecode($target['path'] ?? '/')) !== untrailingslashit(rawurldecode($route['path']))) {
+            return false;
+        }
+        wp_parse_str($target['query'] ?? '', $targetQuery);
+        return array_intersect_key($route['query'], $targetQuery) == $targetQuery;
+    }
+
+    /**
+     * The committed maintenance pass decides whether an ordinary public visit needs the maintenance services.
+     * Full boot rechecks the same eligibility rule under the maintenance lease.
+     *
+     * @return bool
+     */
+    private static function maintenanceDue(): bool {
+        try {
+            return ABJ404_Solution_MaintenanceCheckpoint::isPublicDue(
+                ABJ404_Solution_CommittedMaintenanceCheckpoint::read()
+            );
+        } catch (Throwable $error) {
+            ABJ404_Solution_ReleaseBoundary::requireOnce(__DIR__ . '/includes/core/PhpErrorLogFallback.php');
+            if (function_exists('abj404_logPhpFallback')) {
+                abj404_logPhpFallback('early-boot', 'Maintenance admission failed (' . get_class($error) . ' code '
+                    . $error->getCode() . '): ' . $error->getMessage());
+            }
+            return false;
+        }
+    }
+
+    /**
+     * rest_api_init: our namespace needs the application. Core requests receive the separate editor metadata schema.
+     *
+     * @return void
+     */
+    public static function onRestApiInit(): void {
+        $wp = isset($GLOBALS['wp']) && is_object($GLOBALS['wp']) ? $GLOBALS['wp'] : null;
+        $route = $wp !== null && isset($wp->query_vars['rest_route']) && is_string($wp->query_vars['rest_route'])
+            ? $wp->query_vars['rest_route'] : '';
+        $namespace = '/' . ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE;
+        if ($route === $namespace || strpos($route, $namespace . '/') === 0) {
+            self::bootFully();
+        }
+    }
+
+    /**
+     * wp_robots: only the page the plugin shows suggestions on needs the plugin (it marks that page noindex).
+     *
+     * @param mixed $robots The robots directives.
+     * @return mixed
+     */
+    public static function onRobots($robots) {
+        if (is_page() && get_post_meta((int)get_queried_object_id(),
+                ABJ404_Solution_WordPressRequestHooks::SYSTEM_PAGE_META, true) === '1') {
+            self::bootFully();
+        }
+        return $robots;
+    }
+
+    /**
+     * Hide the system page when a classic theme builds navigation from published pages.
+     * @param array<string,mixed> $args
+     * @return array<string,mixed>
+     */
+    public static function onPageMenuArgs(array $args): array {
+        if (!empty($GLOBALS['abj404_full_boot_started'])) {
+            return $args;
+        }
+        $pageId = ABJ404_Solution_WordPressRequestHooks::systemPageId();
+        $existing = $args['exclude'] ?? '';
+        if ($pageId > 0 && is_scalar($existing)) {
+            $args['exclude'] = (string)$existing !== '' ? $existing . ',' . $pageId : (string)$pageId;
+        }
+        return $args;
+    }
+
+    /**
+     * The shortcode that lists suggestions: the plugin loads when a page actually shows it.
+     *
+     * @param mixed ...$arguments The shortcode's attributes, content and tag.
+     * @return string
+     */
+    public static function renderShortcode(...$arguments): string {
+        self::bootFully();
+        if (!function_exists('abj404_shortCodeListener')) {
+            return '';
+        }
+        $given = $arguments[0] ?? array();
+        $atts = array();
+        if (is_string($given)) {
+            $atts = $given;
+        } elseif (is_array($given)) {
+            foreach ($given as $key => $value) {
+                if (is_string($key)) {
+                    $atts[$key] = $value;
+                }
+            }
+        }
+        $rendered = abj404_shortCodeListener($atts);
+        return is_string($rendered) ? $rendered : '';
+    }
+
+    /**
+     * init: register the "404 Suggestions" block on the WordPress 5.0 floor (block.json needs 5.5). Registering it
+     * costs no plugin class: the renderer starts the full boot when a page shows the block, and the editor's script
+     * translations register when an editor loads. Its title and description are translated only where a block
+     * inserter can show them (wp-admin and REST), so a public page never loads the plugin's translation catalog for it.
+     *
+     * @return void
+     */
+    public static function registerSuggestionsBlock(): void {
+        if (!function_exists('register_block_type') || !function_exists('wp_register_script')) {
+            return;
+        }
+        wp_register_script(
+            'abj404-page-suggestions-block',
+            plugin_dir_url(ABJ404_FILE) . 'includes/js/pageSuggestionsBlock.js',
+            array('wp-blocks', 'wp-element', 'wp-components', 'wp-i18n'),
+            ABJ404_VERSION,
+            true
+        );
+        ABJ404_Solution_LeanHookRegistration::registerHook('enqueue_block_editor_assets', array(self::class, 'registerEditorScriptTranslations'), 5, 0);
+        $arguments = array(
+            'category' => 'widgets',
+            'editor_script' => 'abj404-page-suggestions-block',
+            'render_callback' => ABJ404_Solution_LeanHookRegistration::renderer(array(self::class, 'renderShortcode'), 'page suggestions block'),
+        );
+        if (is_admin()) {
+            $arguments += self::suggestionsBlockText();
+        } else {
+            // REST_REQUEST is not set yet at init, so a REST block list gets its text at rest_api_init.
+            ABJ404_Solution_LeanHookRegistration::registerHook('rest_api_init', array(self::class, 'labelSuggestionsBlockForRest'), 10, 0);
+        }
+        register_block_type('abj404/page-suggestions', $arguments);
+    }
+
+    /**
+     * rest_api_init: the block's inserter text, for a real REST request only. A public page that merely starts the REST
+     * server keeps the translation catalog unloaded. Another plugin's REST request runs this too, so it loads no file.
+     *
+     * @return void
+     */
+    public static function labelSuggestionsBlockForRest(): void {
+        if (!defined('REST_REQUEST') || !REST_REQUEST || !class_exists('WP_Block_Type_Registry')) {
+            return;
+        }
+        $block = WP_Block_Type_Registry::get_instance()->get_registered('abj404/page-suggestions');
+        if ($block === null) {
+            return;
+        }
+        $text = self::suggestionsBlockText();
+        $block->title = $text['title'];
+        $block->description = $text['description'];
+    }
+
+    /** @return array{title: string, description: string} What a block inserter shows for the suggestions block. */
+    public static function suggestionsBlockText(): array {
+        return array(
+            'title' => __('404 Suggestions', '404-solution'),
+            'description' => __('Shows visitors a list of pages matching the URL they were looking for', '404-solution'),
+        );
+    }
+
+    /**
+     * enqueue_block_editor_assets: the block editor is about to print the block's script, so its translations register.
+     *
+     * @return void
+     */
+    public static function registerEditorScriptTranslations(): void {
+        ABJ404_Solution_WPUtils::registerScriptTranslations();
+    }
+
+    /**
+     * plugin_locale: run the plugin in the language its settings ask for, when they ask for one.
+     * The filter runs for every plugin's text domain, so the settings row is read only for ours.
+     *
+     * @param mixed $locale The locale WordPress picked.
+     * @param mixed $domain The text domain being loaded.
+     * @return mixed
+     */
+    public static function overridePluginLocale($locale, $domain) {
+        if ($domain !== '404-solution') {
+            return $locale;
+        }
+        $settings = ABJ404_Solution_StoredSettingsRow::read();
+        $override = is_array($settings) && isset($settings['plugin_language_override']) && is_string($settings['plugin_language_override'])
+            ? $settings['plugin_language_override'] : '';
+        return $override !== '' ? $override : $locale;
+    }
+}
+}
+
+ABJ404_Solution_ReleaseBoundary::captureAtBoot();
+spl_autoload_register(array(ABJ404_Solution_LeanBootRegistrar::class, 'autoload'));
+
+$GLOBALS['abj404_boot_ok'] = false;
+$GLOBALS['abj404_missing_files'] = array();
+$GLOBALS['abj404_boot_error'] = '';
+
+ABJ404_Solution_LeanBootRegistrar::register();

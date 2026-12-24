@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Converts stored redirect matching engine class names into admin-facing labels.
  */
-class ABJ_404_Solution_RedirectEngineLabeler {
+class ABJ404_Solution_RedirectEngineLabeler {
 
     /**
      * Convert a raw engine class name to a human-readable label.
@@ -16,7 +21,7 @@ class ABJ_404_Solution_RedirectEngineLabeler {
      * @return string
      */
     public function humanize(string $rawName): string {
-        $name = preg_replace('/^ABJ_404_Solution_/', '', $rawName);
+        $name = preg_replace('/^ABJ404_Solution_/', '', $rawName);
         if (!is_string($name)) {
             $name = $rawName;
         }
@@ -30,4 +35,8 @@ class ABJ_404_Solution_RedirectEngineLabeler {
 
         return $name !== '' ? $name : $rawName;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectEngineLabeler::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Request-scoped boundary instrumentation for foreground status-count work.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * the live object cache, while StatusCountOperationJournal owns the durable
  * operation protocol and privacy-safe record content.
  */
-final class ABJ_404_Solution_StatusCountsForegroundTracer {
+final class ABJ404_Solution_StatusCountsForegroundTracer {
 
     /** @var self|null */
     private static $active = null;
@@ -23,14 +28,14 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
     private $suspended = false;
     /** @var object|null */
     private $originalCache;
-    /** @var ABJ_404_Solution_InstrumentedObjectCache|null */
+    /** @var ABJ404_Solution_InstrumentedObjectCache|null */
     private $cacheProxy;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
-    /** @var ABJ_404_Solution_StatusCountOperationJournal */
+    /** @var ABJ404_Solution_StatusCountOperationJournal */
     private $operationJournal;
     /**
-     * @var ABJ_404_Solution_HookCallbackInstrumenter<array{
+     * @var ABJ404_Solution_HookCallbackInstrumenter<array{
      *     mode:string,
      *     identity:array<string,mixed>,
      *     started_at?:float
@@ -71,14 +76,14 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
     }
 
     private function __construct(string $requestId) {
-        $this->operationJournal = new ABJ_404_Solution_StatusCountOperationJournal(
+        $this->operationJournal = new ABJ404_Solution_StatusCountOperationJournal(
             $requestId
         );
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'status_count'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -110,10 +115,10 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
                 $allCounts = $this->hookInstrumenter->instrument('all');
                 if ($allCounts['registry_status'] !== 'unavailable') {
                     $this->lifecycleTracer->traceBoundary(
-                        ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+                        ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
                         'all',
                         function (): void {
-                            add_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
+                            ABJ404_Solution_GuardedHooks::addFilter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
                         }
                     );
                     $hookBoundary = 'ready';
@@ -125,9 +130,9 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
 
         $cacheBoundary = 'unavailable';
         $cache = $GLOBALS['wp_object_cache'] ?? null;
-        if (is_object($cache) && !$cache instanceof ABJ_404_Solution_InstrumentedObjectCache) {
+        if (is_object($cache) && !$cache instanceof ABJ404_Solution_InstrumentedObjectCache) {
             $this->originalCache = $cache;
-            $this->cacheProxy = new ABJ_404_Solution_InstrumentedObjectCache(
+            $this->cacheProxy = new ABJ404_Solution_InstrumentedObjectCache(
                 $cache,
                 $this->operationJournal
             );
@@ -157,8 +162,8 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
         if (!$this->scopeActive || $this->suspended
                 || $this->operationJournal->isRecording()
                 || $this->lifecycleTracer->isRecording()
-                || (class_exists('ABJ_404_Solution_AjaxCheckpointLogger')
-                    && ABJ_404_Solution_AjaxCheckpointLogger::isRecording())
+                || (class_exists('ABJ404_Solution_AjaxCheckpointLogger')
+                    && ABJ404_Solution_AjaxCheckpointLogger::isRecording())
                 || !is_string($hookName) || $hookName === 'all') {
             return $hookName;
         }
@@ -172,7 +177,7 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
         if (function_exists('remove_filter')) {
             try {
                 $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
                     'all',
                     function (): void {
                         remove_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN);
@@ -190,13 +195,17 @@ final class ABJ_404_Solution_StatusCountsForegroundTracer {
     }
 
     private static function requestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->measured();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->measured();
     }
 
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('status-count-foreground', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountsForegroundTracer::class);
 }

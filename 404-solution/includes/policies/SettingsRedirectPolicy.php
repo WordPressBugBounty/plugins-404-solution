@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies redirect-destination settings from the settings form payload.
  *
  * Owns validation for redirect status codes, 404 behavior selection,
  * custom/legacy destination fields, and template_redirect hook priority.
  */
-class ABJ_404_Solution_SettingsRedirectPolicy {
+class ABJ404_Solution_SettingsRedirectPolicy {
 
     /**
      * Apply the initial 404 destination for a fresh install or setup submission.
@@ -25,7 +30,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
         // during WP-CLI's plugin sandbox load before the activation hook.
         // Prepare their tables for every suggestion-initialization caller;
         // full activation/upgrade still owns schema convergence.
-        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()
+        ABJ404_Solution_ServiceLocator::get('database_upgrades')->components()
             ->bootstrapUpgrade()->repairMissingTables();
         $policy = new self();
         $message = $policy->apply($options, array('dest404_behavior' => 'suggest'));
@@ -60,7 +65,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
 
         $parts = explode('|', $dest);
         $pageId = isset($parts[0]) ? (int)$parts[0] : 0;
-        if ($pageId > 0 && ABJ_404_Solution_SystemPage::isSystemPage($pageId)) {
+        if ($pageId > 0 && ABJ404_Solution_SystemPage::isSystemPage($pageId)) {
             return 'suggest';
         }
         return 'custom';
@@ -97,8 +102,8 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
      */
     private function applyDefaultRedirect(array &$options, $rawDefaultRedirect): string {
         // The default applies to automatic redirects, which always send a Location header, so only those codes qualify.
-        $redirectCode = ABJ_404_Solution_RedirectCodePolicy::read($rawDefaultRedirect);
-        if ($redirectCode !== null && in_array($redirectCode, ABJ_404_Solution_RedirectCodePolicy::locationCodes(), true)) {
+        $redirectCode = ABJ404_Solution_RedirectCodePolicy::read($rawDefaultRedirect);
+        if ($redirectCode !== null && in_array($redirectCode, ABJ404_Solution_RedirectCodePolicy::locationCodes(), true)) {
             $options['default_redirect'] = $redirectCode;
             return "";
         }
@@ -174,10 +179,10 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
         $title = is_string($postData['redirect_to_data_field_title']) ? $postData['redirect_to_data_field_title'] : '';
         $selectedId = isset($postData['redirect_to_data_field_id']) && is_string($postData['redirect_to_data_field_id'])
             ? sanitize_text_field($postData['redirect_to_data_field_id']) : '';
-        if (!ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($selectedId)) {
+        if (!ABJ404_Solution_ExternalDestinationPolicy::isExternalChoice($selectedId)) {
             return array('dest' => sanitize_text_field($title), 'message' => '');
         }
-        return (new ABJ_404_Solution_ExternalDestinationPolicy(ABJ_404_Solution_ServiceLocator::get('functions')))
+        return (new ABJ404_Solution_ExternalDestinationPolicy(ABJ404_Solution_ServiceLocator::get('functions')))
             ->validate($title);
     }
 
@@ -203,7 +208,7 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
     private function applyBehaviorToDest404Page(array &$options, string $behavior, array $postData): string {
         switch ($behavior) {
             case 'suggest':
-                $systemPage = ABJ_404_Solution_SystemPage::getInstance();
+                $systemPage = ABJ404_Solution_SystemPage::getInstance();
                 $pageId = $systemPage->ensureSystemPage();
                 if ($pageId > 0) {
                     $options['dest404page'] = $pageId . '|' . ABJ404_TYPE_POST;
@@ -227,10 +232,14 @@ class ABJ_404_Solution_SettingsRedirectPolicy {
 
     /** @param array<string, mixed> $options */
     private function rewriteExternalDestinationOption(array &$options): void {
-        if (ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($options['dest404page'])) {
+        if (ABJ404_Solution_ExternalDestinationPolicy::isExternalChoice($options['dest404page'])) {
             $destinationUrl = isset($options['dest404pageURL']) && is_scalar($options['dest404pageURL']) ?
                 (string)$options['dest404pageURL'] : '';
             $options['dest404page'] = $destinationUrl . '|' . ABJ404_TYPE_EXTERNAL;
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsRedirectPolicy::class);
 }

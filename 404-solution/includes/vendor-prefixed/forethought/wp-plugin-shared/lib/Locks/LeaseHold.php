@@ -3,21 +3,22 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner as DatabaseRunner;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\WpdbConnection;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner as DatabaseRunner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\WpdbConnection;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /**
  * GET_LOCK cannot exclude on a multi-primary cluster: Percona XtraDB Cluster refuses it in its default ENFORCING mode,
  * and on MariaDB Galera the lock lives on one node, so two requests on two nodes both hold it. A row write is
  * replicated, and the cluster certifies concurrent writes of one row so exactly one wins on every node, which is the
- * compare-and-swap lease() already uses. This class holds the named scope on such a lease for the length of the body.
+ * compare-and-swap lease() already uses. SQLite has no named locks either (its GET_LOCK is a stub). This class holds the
+ * named scope on such a lease for the length of the body.
  *
  * The cost against a session lock is the lease's lifetime: a request killed without running shutdown leaves the name
  * busy until its ttl, and a body that outlives its ttl loses exclusion (reported at release, refused by the fence).
@@ -70,7 +71,7 @@ final class LeaseHold
         }
         // A borrow is decided on the server at this moment, as a session lock's is: a lost outer lease acquires anew.
         if ($nested !== null && $nested->isLive()) {
-            return new Held($name, [$body(Lock::leased($this->database, $name, $nested))]);
+            return new Held($name, [$body(Lock::leased($this->database, $name, $nested, true))]);
         }
         $lease = $this->acquire($name, $wait, $ttl);
         if ($lease === null) {

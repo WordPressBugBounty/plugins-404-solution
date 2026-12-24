@@ -4,7 +4,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_DatabaseUpgradeComponent {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_DatabaseUpgradeSchemaDiff extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** Lists every getTableDifferences() result carries; the sink applies nothing without all of them. */
     private const REQUIRED_DIFFERENCE_KEYS = array('dropTheseColumns', 'updateTheseColumns',
@@ -14,9 +19,10 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
     /**
      * @param string $tableName
      * @param string $createTableStatementGoal
+     * @param string|null $bundledLogsDdl Unfiltered log schema for the backfill's composite index check.
      * @return void
      */
-    function verifyColumns($tableName, $createTableStatementGoal) {
+    function verifyColumns($tableName, $createTableStatementGoal, ?string $bundledLogsDdl = null) {
 	$tableName = is_scalar($tableName) ? (string)$tableName : '';
 	$updatesWereNeeded = false;
 
@@ -39,12 +45,13 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	$updateCols = is_array($tableDifferences['updateTheseColumns']) ? $tableDifferences['updateTheseColumns'] : [];
 	$createCols = is_array($tableDifferences['createTheseColumns']) ? $tableDifferences['createTheseColumns'] : [];
 	$this->runPendingColumnBackfills(array('tableName' => $tableName, 'goalDDL' => $createTableStatementGoal,
-		'initiallyMissing' => $columnsInitiallyMissing, 'currentlyMissing' => $createCols));
+		'initiallyMissing' => $columnsInitiallyMissing, 'currentlyMissing' => $createCols,
+		'bundledLogsDdl' => $bundledLogsDdl));
 
 	if (count($updateCols) > 0 ||
 		count($createCols) > 0) {
 
-		if (count($createCols) === 0 && ABJ_404_Solution_SchemaHighWaterMark::isNewerThan(ABJ404_VERSION)) {
+		if (count($createCols) === 0 && ABJ404_Solution_SchemaHighWaterMark::isNewerThan(ABJ404_VERSION)) {
 			// An older build deliberately leaves existing columns as the newer
 			// build shaped them, so their remaining differences are expected.
 			// Every MISSING column is still created, so a missing column that
@@ -68,18 +75,21 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	}
     }
 
-    /** @param array{tableName:string,goalDDL:string,initiallyMissing:array<mixed>,currentlyMissing:array<mixed>} $context */
+    /**
+     * @param array{tableName:string,goalDDL:string,initiallyMissing:array<mixed>,
+     *     currentlyMissing:array<mixed>,bundledLogsDdl:string|null} $context
+     */
     private function runPendingColumnBackfills(array $context): void {
         // Retry only after metadata confirms presence. A fresh url_length ADD
         // already attempted invalidation and must not deliberately retry it.
         $table = $context['tableName'];
-        $goals = ABJ_404_Solution_CreateTableColumnParser::columnNames($context['goalDDL']);
+        $goals = ABJ404_Solution_CreateTableColumnParser::columnNames($context['goalDDL']);
         if ((strpos($table, 'abj404_logsv2') !== false && in_array('min_log_id', $goals, true)
                 && !in_array('min_log_id', $context['currentlyMissing'], true))
             || (strpos($table, 'abj404_permalink_cache') !== false && in_array('url_length', $goals, true)
                 && !in_array('url_length', $context['currentlyMissing'], true)
                 && !in_array('url_length', $context['initiallyMissing'], true))) {
-            $this->upgrades()->addedColumnBackfillUpgrade()->runPendingBackfills($table);
+            $this->upgrades()->addedColumnBackfillUpgrade()->runPendingBackfills($table, $context['bundledLogsDdl']);
         }
     }
 
@@ -147,7 +157,7 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	// plugin deliberately retired it. Any other one is unknown -- a newer plugin
 	// version or the site owner may have added it -- so it is reported under
 	// keepTheseUnknownColumns and left alone.
-	$extraColumns = ABJ_404_Solution_RetiredColumns::partition($tableName,
+	$extraColumns = ABJ404_Solution_RetiredColumns::partition($tableName,
 		array_diff($existingTableMatchesColumnNames, $goalTableMatchesColumnNames));
 	$dropTheseColumns = $extraColumns['retired'];
 	$keepTheseUnknownColumns = $extraColumns['unknown'];
@@ -198,7 +208,7 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
      */
     private function columnMatchGroups($createTableSql) {
 	$groups = array(array(), array(), array(), array());
-	foreach (ABJ_404_Solution_CreateTableColumnParser::fromCreateTableSql($createTableSql)
+	foreach (ABJ404_Solution_CreateTableColumnParser::fromCreateTableSql($createTableSql)
 		as $column) {
 		$groups[0][] = $column['definition'];
 		$groups[1][] = $column['definition'];
@@ -240,7 +250,7 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	// dropTheseColumns list is re-filtered here rather than trusted, so no caller
 	// can turn an unknown column into a drop. Anything not retired is unknown (a
 	// newer plugin version or the site owner may own it) and is kept.
-	$dropColumns = ABJ_404_Solution_RetiredColumns::partition($tableName,
+	$dropColumns = ABJ404_Solution_RetiredColumns::partition($tableName,
 		$this->differenceList($tableDifferences, 'dropTheseColumns'));
 	$this->logKeptUnknownColumns($tableName, array_merge(
 		$this->differenceList($tableDifferences, 'keepTheseUnknownColumns'),
@@ -249,7 +259,7 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	// An older build must not reshape a schema a newer build already shaped: it
 	// would drop or rewrite columns the newer build relies on. Missing columns are
 	// still created below, so the older build can still run.
-	$isOlderBuild = ABJ_404_Solution_SchemaHighWaterMark::isNewerThan(ABJ404_VERSION);
+	$isOlderBuild = ABJ404_Solution_SchemaHighWaterMark::isNewerThan(ABJ404_VERSION);
 	$skippedByOlderBuildGuard = [];
 	if ($isOlderBuild) {
 		$skippedByOlderBuildGuard = array_map(
@@ -316,7 +326,7 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	if (count($skippedByOlderBuildGuard) > 0) {
 		$this->logger->infoMessage("This plugin version (" . ABJ404_VERSION . ") is older than " .
 			"the newest version that shaped this database (" .
-			(ABJ_404_Solution_SchemaHighWaterMark::read() ?? 'an unreadable record') .
+			(ABJ404_Solution_SchemaHighWaterMark::read() ?? 'an unreadable record') .
 			"), so it left the existing columns of " . $tableName . " unchanged. Skipped: " .
 			implode(', ', $skippedByOlderBuildGuard));
 	}
@@ -454,14 +464,15 @@ class ABJ_404_Solution_DatabaseUpgradeSchemaDiff extends ABJ_404_Solution_Databa
 	$normalized = preg_replace("/default '(\d+)'/", 'default $1', $normalized) ?? $normalized;
 	// Explicit NULL and DEFAULT NULL spell implicit nullability. Preserve
 	// NOT NULL and quoted SQL text while comparing native engine spellings.
-	$nullablePattern = <<<'SQL'
-~'(?:''|\\.|[^'\\])*'(*SKIP)(*F)|"(?:""|\\.|[^"\\])*"(*SKIP)(*F)|\bnot\s+null\b(*SKIP)(*F)|\s+(?:default\s+)?null\b~i
-SQL;
+	$nullablePattern = '~\'(?:\'\'|\\\\.|[^\'\\\\])*\'(*SKIP)(*F)'
+	    . '|"(?:""|\\\\.|[^"\\\\])*"(*SKIP)(*F)'
+	    . '|\\bnot\\s+null\\b(*SKIP)(*F)'
+	    . '|\\s+(?:default\\s+)?null\\b~i';
 	$normalized = preg_replace($nullablePattern, '', $normalized) ?? $normalized;
 	// MariaDB spells zero-precision CURRENT_TIMESTAMP with parentheses; quoted SQL text and fractional precision stay significant.
-	$timestampPattern = <<<'SQL'
-~'(?:''|\\.|[^'\\])*'(*SKIP)(*F)|"(?:""|\\.|[^"\\])*"(*SKIP)(*F)|\bcurrent_timestamp\s*\(\s*(?:0\s*)?\)~i
-SQL;
+	$timestampPattern = '~\'(?:\'\'|\\\\.|[^\'\\\\])*\'(*SKIP)(*F)'
+	    . '|"(?:""|\\\\.|[^"\\\\])*"(*SKIP)(*F)'
+	    . '|\\bcurrent_timestamp\\s*\\(\\s*(?:0\\s*)?\\)~i';
 	$normalized = preg_replace($timestampPattern, 'current_timestamp', $normalized) ?? $normalized;
 	return $normalized;
     }
@@ -480,4 +491,8 @@ SQL;
 	return $result;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeSchemaDiff::class);
 }

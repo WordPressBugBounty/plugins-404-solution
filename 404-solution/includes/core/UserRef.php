@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for a WordPress user as returned by
  * `wp_get_current_user()`, `get_user_by()`, and `get_userdata()`.
@@ -42,7 +47,7 @@ if (!defined('ABSPATH')) {
  *
  * This VO collapses them into one boundary:
  *
- *   $ref = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+ *   $ref = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
  *   if ($ref === null || !$ref->exists()) { return; }
  *   if ($ref->isAdministrator()) { ... }
  *   $login = $ref->getLogin();           // always a string, never null
@@ -62,7 +67,7 @@ if (!defined('ABSPATH')) {
  * An object with `ID = 0` is *not* null. It is a real anonymous user
  * VO whose `exists()` returns false, matching `WP_User::exists()`.
  */
-final class ABJ_404_Solution_UserRef {
+final class ABJ404_Solution_UserRef {
 
     /** @var int */
     private $id;
@@ -272,6 +277,10 @@ final class ABJ_404_Solution_UserRef {
      * @param mixed $v
      */
     private static function scalarToInt($v): int {
-        return ABJ_404_Solution_ExactInteger::readOr($v, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($v, 0, 0);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UserRef::class);
 }

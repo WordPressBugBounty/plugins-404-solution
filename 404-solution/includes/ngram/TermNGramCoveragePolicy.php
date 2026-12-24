@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether the per-type (category/tag) n-gram prefilter is trustworthy
  * enough to use on a given 404 request, or whether the caller should fall back
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * and a published-content repository exposing getPublishedCategoryCount() /
  * getPublishedTagCount(), then call isReady($type).
  */
-class ABJ_404_Solution_TermNGramCoveragePolicy {
+class ABJ404_Solution_TermNGramCoveragePolicy {
 
     /** Minimum cached term n-grams of a type before the prefilter is trusted. */
     const TERM_MIN_CACHE_ENTRIES = 50;
@@ -34,19 +39,19 @@ class ABJ_404_Solution_TermNGramCoveragePolicy {
     /** N-gram cache type for tag archives. */
     const TYPE_TAG = 'tag';
 
-    /** @var ABJ_404_Solution_NGramFilter */
+    /** @var ABJ404_Solution_NGramFilter */
     private $ngramFilter;
 
     /** @var mixed Object exposing getPublishedCategoryCount() and getPublishedTagCount(). */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_NGramFilter $ngramFilter Source of getCacheCountForType().
+     * @param ABJ404_Solution_NGramFilter $ngramFilter Source of getCacheCountForType().
      * @param mixed $contentRepo Object exposing getPublishedCategoryCount() / getPublishedTagCount().
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($ngramFilter, $contentRepo, $logger) {
         $this->ngramFilter = $ngramFilter;
@@ -114,4 +119,8 @@ class ABJ_404_Solution_TermNGramCoveragePolicy {
         }
         return 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TermNGramCoveragePolicy::class);
 }

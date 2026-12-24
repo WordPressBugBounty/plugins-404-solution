@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Ordered record of (step, outcome, detail) tuples produced by one frontend
  * request pipeline execution. The trace is attached to redirect-hit log rows
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * Mutable; created per request. Helpers receive the same instance and append
  * to it as they make decisions.
  */
-class ABJ_404_Solution_FrontendPipelineTrace {
+class ABJ404_Solution_FrontendPipelineTrace {
 
     /** @var list<array{step: string, outcome: string, detail: string}> */
     private $steps = array();
@@ -29,4 +34,8 @@ class ABJ_404_Solution_FrontendPipelineTrace {
     function reset(): void {
         $this->steps = array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendPipelineTrace::class);
 }

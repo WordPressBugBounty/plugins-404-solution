@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parses the KEY / UNIQUE KEY declarations out of the plugin's own
  * create*Table.sql templates into structured index specs.
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * out, with no database connection and no knowledge of what any engine
  * currently reports. The live-metadata half, and the comparison that decides
  * whether the two agree, belong to
- * {@see ABJ_404_Solution_TableIndexDefinitions}, which is where they can be
+ * {@see ABJ404_Solution_TableIndexDefinitions}, which is where they can be
  * compared as one operation.
  *
  * The parser's governing rule, and the reason it refuses rather than guesses:
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  * deliberate data-structure damage. Every caller already reads an empty result
  * as "cannot describe this index", never as "this index has no columns".
  */
-class ABJ_404_Solution_CreateTableIndexParser {
+class ABJ404_Solution_CreateTableIndexParser {
 
     /**
      * Extract index specs from a CREATE TABLE statement (plugin SQL templates),
@@ -135,4 +140,8 @@ class ABJ_404_Solution_CreateTableIndexParser {
 
         return $columns;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CreateTableIndexParser::class);
 }

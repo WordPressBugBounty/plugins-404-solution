@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,10 +18,10 @@ if (!defined('ABSPATH')) {
  * HTTP send is in flight. Compare-and-swap protects writes across concurrent
  * requests, and an unsuccessful send leaves its pending window intact.
  *
- * @phpstan-import-type HeartbeatAggregate from ABJ_404_Solution_HeartbeatFailureCounts
- * @phpstan-import-type HeartbeatWirePayload from ABJ_404_Solution_HeartbeatFailureCounts
+ * @phpstan-import-type HeartbeatAggregate from ABJ404_Solution_HeartbeatFailureCounts
+ * @phpstan-import-type HeartbeatWirePayload from ABJ404_Solution_HeartbeatFailureCounts
  */
-final class ABJ_404_Solution_HeartbeatWindowAggregate {
+final class ABJ404_Solution_HeartbeatWindowAggregate {
 
     /** The non-autoloaded option holding the active and pending counts. */
     public const OPTION_NAME = 'abj404_heartbeat_failure_counts';
@@ -31,7 +36,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
      * @return bool Whether the event was durably added.
      */
     public static function record(array $event): bool {
-        $normalized = ABJ_404_Solution_HeartbeatFailureCounts::normalizeEvent($event);
+        $normalized = ABJ404_Solution_HeartbeatFailureCounts::normalizeEvent($event);
         if ($normalized === null) {
             return false;
         }
@@ -39,7 +44,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
         try {
             $now = self::now();
             $initialStart = self::initialWindowStart($now);
-            $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+            $result = ABJ404_Solution_OptionRowCompareAndSwap::update(array(
                 'optionName' => self::OPTION_NAME,
                 'compute' => static function (?string $current) use ($normalized, $now, $initialStart, &$decodeError): ?string {
                     $state = self::decodeState($current, $now, $initialStart, $decodeError);
@@ -47,7 +52,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                         return null;
                     }
                     $activeCounts = self::stateCounts($state, 'active');
-                    ABJ_404_Solution_HeartbeatFailureCounts::addEvent($activeCounts, $normalized);
+                    ABJ404_Solution_HeartbeatFailureCounts::addEvent($activeCounts, $normalized);
                     $state['active'] = $activeCounts;
                     self::markUpdated($state, $now);
                     return self::encodeState($state);
@@ -57,7 +62,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                 self::logFailure('record refused malformed stored state', new UnexpectedValueException($decodeError));
                 return false;
             }
-            if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
+            if ($result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
                 return true;
             }
             self::logFailure('record could not persist event after compare-and-swap returned ' . $result,
@@ -84,7 +89,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
         try {
             $now = self::now();
             $initialStart = self::initialWindowStart($now);
-            $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+            $result = ABJ404_Solution_OptionRowCompareAndSwap::update(array(
                 'optionName' => self::OPTION_NAME,
                 'compute' => static function (?string $current) use (&$snapshot, &$decodeError, $now, $initialStart, $replaceToken): ?string {
                     $state = self::decodeState($current, $now, $initialStart, $decodeError);
@@ -95,11 +100,11 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                         $snapshot = self::wireSnapshot($state, $now);
                         return null;
                     }
-                    $pendingCounts = ABJ_404_Solution_HeartbeatFailureCounts::merge(
+                    $pendingCounts = ABJ404_Solution_HeartbeatFailureCounts::merge(
                         self::stateCounts($state, 'pending'), self::stateCounts($state, 'active'));
                     $state['pending'] = $pendingCounts;
-                    $state['active'] = ABJ_404_Solution_HeartbeatFailureCounts::empty();
-                    $token = self::nextToken(ABJ_404_Solution_ExactInteger::readOr(
+                    $state['active'] = ABJ404_Solution_HeartbeatFailureCounts::empty();
+                    $token = self::nextToken(ABJ404_Solution_ExactInteger::readOr(
                         $state['next_token'] ?? null, 0, 0));
                     $state['next_token'] = $token;
                     $state['pending_token'] = $token;
@@ -115,8 +120,8 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                 return self::emptySnapshot($now);
             }
             if (in_array($result, [
-                ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
-                ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
+                ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
+                ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
             ], true)) {
                 return is_array($snapshot) ? $snapshot : self::emptySnapshot($now);
             }
@@ -131,7 +136,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
 
     /** @return array{token: int, report: array<mixed, mixed>}|null The frozen pending delivery. */
     public static function pendingReport(): ?array {
-        $raw = ABJ_404_Solution_OptionRowCompareAndSwap::read(self::OPTION_NAME);
+        $raw = ABJ404_Solution_OptionRowCompareAndSwap::read(self::OPTION_NAME);
         if ($raw === null) {
             return null;
         }
@@ -160,7 +165,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
         $chosen = null;
         $error = '';
         $now = self::now();
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update([
+        $result = ABJ404_Solution_OptionRowCompareAndSwap::update([
             'optionName' => self::OPTION_NAME,
             'compute' => static function (?string $current) use ($token, $report, $now, &$chosen, &$error): ?string {
                 $chosen = null;
@@ -185,8 +190,8 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             self::logFailure('could not attach pending report', new UnexpectedValueException($error));
         }
         return in_array($result, [
-            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
-            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
+            ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
+            ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
         ], true) ? $chosen : null;
     }
 
@@ -205,14 +210,14 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
         try {
             $now = self::now();
             $initialStart = self::initialWindowStart($now);
-            $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+            $result = ABJ404_Solution_OptionRowCompareAndSwap::update(array(
                 'optionName' => self::OPTION_NAME,
                 'compute' => static function (?string $current) use ($token, $now, $initialStart, &$decodeError): ?string {
                     $state = self::decodeState($current, $now, $initialStart, $decodeError);
                     if ($state === null || $state['pending_token'] !== $token) {
                         return null;
                     }
-                    $state['pending'] = ABJ_404_Solution_HeartbeatFailureCounts::empty();
+                    $state['pending'] = ABJ404_Solution_HeartbeatFailureCounts::empty();
                     $state['pending_token'] = 0;
                     unset($state['pending_report']);
                     $state['window_started_at'] = $now;
@@ -225,7 +230,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
                     new UnexpectedValueException($decodeError));
                 return false;
             }
-            return $result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED;
+            return $result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED;
         } catch (Throwable $e) {
             self::logFailure('heartbeat completion failed', $e);
             return false;
@@ -238,11 +243,11 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
      */
     private static function wireSnapshot(array $state, int $now): array {
         return [
-            'payload' => ['ajax_failure_counts' => ABJ_404_Solution_HeartbeatFailureCounts::toWire(
+            'payload' => ['ajax_failure_counts' => ABJ404_Solution_HeartbeatFailureCounts::toWire(
                 self::stateCounts($state, 'pending'), $now,
-                ABJ_404_Solution_ExactInteger::readOr($state['window_started_at'] ?? null, 0, 0)
+                ABJ404_Solution_ExactInteger::readOr($state['window_started_at'] ?? null, 0, 0)
             )],
-            'token' => ABJ_404_Solution_ExactInteger::readOr($state['pending_token'] ?? null, 0, 0),
+            'token' => ABJ404_Solution_ExactInteger::readOr($state['pending_token'] ?? null, 0, 0),
         ];
     }
 
@@ -250,8 +255,8 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
     private static function emptySnapshot(int $now): array {
         return array(
             'payload' => array('ajax_failure_counts' =>
-                ABJ_404_Solution_HeartbeatFailureCounts::toWire(
-                    ABJ_404_Solution_HeartbeatFailureCounts::empty(), $now, 0)),
+                ABJ404_Solution_HeartbeatFailureCounts::toWire(
+                    ABJ404_Solution_HeartbeatFailureCounts::empty(), $now, 0)),
             'token' => 0,
         );
     }
@@ -299,14 +304,14 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             'next_token' => 0,
             'pending_token' => 0,
             'window_started_at' => $initialStart,
-            'pending' => ABJ_404_Solution_HeartbeatFailureCounts::empty(),
-            'active' => ABJ_404_Solution_HeartbeatFailureCounts::empty(),
+            'pending' => ABJ404_Solution_HeartbeatFailureCounts::empty(),
+            'active' => ABJ404_Solution_HeartbeatFailureCounts::empty(),
         );
     }
 
     /** @param array<mixed, mixed> $decoded */
     private static function hasSupportedSchemaVersion(array $decoded, string &$error): bool {
-        $version = ABJ_404_Solution_ExactInteger::read($decoded['schema_version'] ?? null, 1);
+        $version = ABJ404_Solution_ExactInteger::read($decoded['schema_version'] ?? null, 1);
         if ($version !== self::SCHEMA_VERSION) {
             $error = 'stored schema_version is ' . ($version === null ? 'unreadable' : $version)
                 . ', expected ' . self::SCHEMA_VERSION;
@@ -325,14 +330,14 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
             $error = 'stored metadata, state fields, or count maps are malformed';
             return null;
         }
-        $nextToken = ABJ_404_Solution_ExactInteger::read($decoded['next_token'] ?? null, 0);
-        $pendingToken = ABJ_404_Solution_ExactInteger::read($decoded['pending_token'] ?? null, 0);
-        $windowStart = ABJ_404_Solution_ExactInteger::read($decoded['window_started_at'] ?? null, 1);
+        $nextToken = ABJ404_Solution_ExactInteger::read($decoded['next_token'] ?? null, 0);
+        $pendingToken = ABJ404_Solution_ExactInteger::read($decoded['pending_token'] ?? null, 0);
+        $windowStart = ABJ404_Solution_ExactInteger::read($decoded['window_started_at'] ?? null, 1);
         $pending = $decoded['pending'] ?? null;
         $active = $decoded['active'] ?? null;
         if ($nextToken === null || $pendingToken === null || $windowStart === null
-                || !is_array($pending) || !ABJ_404_Solution_HeartbeatFailureCounts::isValid($pending)
-                || !is_array($active) || !ABJ_404_Solution_HeartbeatFailureCounts::isValid($active)) {
+                || !is_array($pending) || !ABJ404_Solution_HeartbeatFailureCounts::isValid($pending)
+                || !is_array($active) || !ABJ404_Solution_HeartbeatFailureCounts::isValid($active)) {
             $error = 'stored metadata, state fields, or count maps are malformed';
             return null;
         }
@@ -353,9 +358,9 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
      * @return array{created_at: int, updated_at: int, version: int}|null
      */
     private static function readRecordMetadata(array $decoded): ?array {
-        $createdAt = ABJ_404_Solution_ExactInteger::read($decoded['created_at'] ?? null, 1);
-        $updatedAt = ABJ_404_Solution_ExactInteger::read($decoded['updated_at'] ?? null, 1);
-        $versionNumber = ABJ_404_Solution_ExactInteger::read($decoded['version'] ?? null, 1);
+        $createdAt = ABJ404_Solution_ExactInteger::read($decoded['created_at'] ?? null, 1);
+        $updatedAt = ABJ404_Solution_ExactInteger::read($decoded['updated_at'] ?? null, 1);
+        $versionNumber = ABJ404_Solution_ExactInteger::read($decoded['version'] ?? null, 1);
         if ($createdAt === null || $updatedAt === null || $versionNumber === null
                 || ($decoded['type'] ?? null) !== 'heartbeat_failure_counts'
                 || !array_key_exists('deleted_at', $decoded) || $decoded['deleted_at'] !== null) {
@@ -370,13 +375,13 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
      * @return HeartbeatAggregate
      */
     private static function stateCounts(array $state, string $key): array {
-        return ABJ_404_Solution_HeartbeatFailureCounts::normalize($state[$key] ?? null);
+        return ABJ404_Solution_HeartbeatFailureCounts::normalize($state[$key] ?? null);
     }
 
     /** @param array<mixed, mixed> $state */
     private static function markUpdated(array &$state, int $now): void {
         $state['updated_at'] = $now;
-        $version = ABJ_404_Solution_ExactInteger::readOr($state['version'] ?? null, 0, 0);
+        $version = ABJ404_Solution_ExactInteger::readOr($state['version'] ?? null, 0, 0);
         $state['version'] = $version >= PHP_INT_MAX ? PHP_INT_MAX : $version + 1;
     }
 
@@ -388,7 +393,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
 
     private static function initialWindowStart(int $now): int {
         if (function_exists('get_option')) {
-            $installedAt = ABJ_404_Solution_ExactInteger::read(ABJ_404_Solution_OptionShapeRead::scalar('abj404_installed_time', null), 1);
+            $installedAt = ABJ404_Solution_ExactInteger::read(ABJ404_Solution_OptionShapeRead::scalar('abj404_installed_time', null), 1);
             if ($installedAt !== null) {
                 return $installedAt;
             }
@@ -397,7 +402,7 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
     }
 
     private static function now(): int {
-        $clockNow = ABJ_404_Solution_ExactInteger::read(ABJ_404_Solution_ServiceLocator::clock()->now(), 1);
+        $clockNow = ABJ404_Solution_ExactInteger::read(ABJ404_Solution_ServiceLocator::clock()->now(), 1);
         if ($clockNow === null) {
             throw new UnexpectedValueException('injected clock returned an invalid Unix timestamp');
         }
@@ -417,4 +422,8 @@ final class ABJ_404_Solution_HeartbeatWindowAggregate {
         PhpRuntime::writeErrorLog(
             '404 Solution heartbeat-failure-aggregate: ' . $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HeartbeatWindowAggregate::class);
 }

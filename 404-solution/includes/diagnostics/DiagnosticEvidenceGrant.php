@@ -4,17 +4,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The running account of one support-excerpt allocation: which journal lines
  * have been granted, which requests have any line granted, and how many bytes
  * of the hard ceiling are left.
  *
- * ABJ_404_Solution_DiagnosticEvidenceBudget decides the order and the
+ * ABJ404_Solution_DiagnosticEvidenceBudget decides the order and the
  * policy; this owns the bookkeeping, so the rule that a kept line costs its
  * bytes plus one newline exists in exactly one place. A drifted copy of that
  * rule would break the "hard budget" promise the excerpt makes.
  */
-final class ABJ_404_Solution_DiagnosticEvidenceGrant {
+final class ABJ404_Solution_DiagnosticEvidenceGrant {
 
     /** @var array<int, string> */
     private $lines;
@@ -152,4 +157,8 @@ final class ABJ_404_Solution_DiagnosticEvidenceGrant {
         }
         return $last;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticEvidenceGrant::class);
 }

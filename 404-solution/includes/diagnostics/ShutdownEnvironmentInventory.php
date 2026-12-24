@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Describes the process's shutdown-time environment for the AJAX trace's
  * once-per-rotation inventory record: the WordPress $wp_filter['shutdown']
  * callback roster and the loaded PHP extension list.
  *
- * This is the shutdown-time analog of ABJ_404_Solution_RequestEnvironmentFingerprint
+ * This is the shutdown-time analog of ABJ404_Solution_RequestEnvironmentFingerprint
  * (which describes the request-start environment): pure runtime introspection
  * that turns "something in shutdown was slow" into a list of named candidates.
  * It holds no request state, so it is safe to call from any diagnostic that
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * Everything it returns is a callback name, a hook priority, or an extension
  * name -- it carries no value from the site's data.
  */
-final class ABJ_404_Solution_ShutdownEnvironmentInventory {
+final class ABJ404_Solution_ShutdownEnvironmentInventory {
 
     /** Enumerated extensions are bounded; a truncation is stated, never silent. */
     const MAX_EXTENSIONS = 200;
@@ -71,6 +76,7 @@ final class ABJ_404_Solution_ShutdownEnvironmentInventory {
 
     /** @param mixed $function */
     private static function describeCallable($function): string {
+        $function = ABJ404_Solution_GuardedCallback::unwrap($function);
         if (is_string($function)) {
             return $function;
         }
@@ -113,4 +119,8 @@ final class ABJ_404_Solution_ShutdownEnvironmentInventory {
         }
         return $described;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShutdownEnvironmentInventory::class);
 }

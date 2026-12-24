@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads periodic counters directly from the log table.
  *
  * This repository owns the raw periodic SQL, coherent multi-period batch
  * normalization, and the previous per-period recovery path. Dashboard/cache
- * assembly remains in ABJ_404_Solution_StatsReadRepository.
+ * assembly remains in ABJ404_Solution_StatsReadRepository.
  */
-class ABJ_404_Solution_PeriodicStatsRepository {
+class ABJ404_Solution_PeriodicStatsRepository {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_Logging $logging
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_Logging $logging
      */
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $dbCore, $logging) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $dbCore, $logging) {
         $this->dbCore = $dbCore;
         $this->logger = $logging;
     }
@@ -301,7 +306,7 @@ class ABJ_404_Solution_PeriodicStatsRepository {
         if (!is_int($value) && !is_string($value)) {
             return null;
         }
-        return ABJ_404_Solution_ExactInteger::read($value, 0);
+        return ABJ404_Solution_ExactInteger::read($value, 0);
     }
 
 
@@ -315,4 +320,8 @@ class ABJ_404_Solution_PeriodicStatsRepository {
         }
         return $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PeriodicStatsRepository::class);
 }

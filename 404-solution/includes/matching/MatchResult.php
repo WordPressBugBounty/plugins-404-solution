@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Value object representing a successful match from a matching engine.
  *
  * Immutable after construction. Provides toLegacyArray() for backward compatibility
  * with code that expects the old associative array shape.
  */
-class ABJ_404_Solution_MatchResult {
+class ABJ404_Solution_MatchResult {
 
     /** @var string */
     private $id;
@@ -99,4 +104,8 @@ class ABJ_404_Solution_MatchResult {
             'engine' => $this->engineName,
         ];
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MatchResult::class);
 }

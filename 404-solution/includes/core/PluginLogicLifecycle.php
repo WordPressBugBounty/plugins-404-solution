@@ -5,11 +5,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Plugin activation, deactivation, multisite lifecycle, and cron registration.
  * Standalone class extracted from PluginLogicTrait_Lifecycle.
  */
-class ABJ_404_Solution_PluginLogicLifecycle {
+class ABJ404_Solution_PluginLogicLifecycle {
 
     /**
      * Create database tables. Register crons. etc.
@@ -20,25 +25,25 @@ class ABJ_404_Solution_PluginLogicLifecycle {
     static function runOnPluginActivation(bool $network_wide = false): void {
         if (is_multisite() && $network_wide) {
             // Each site's own choice is discarded as its activation runs.
-            delete_site_option(ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES);
+            delete_site_option(ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES);
             $sites = get_sites(array('fields' => 'ids', 'number' => 0));
 
             update_site_option('abj404_pending_network_activation', $sites);
             update_site_option('abj404_network_activation_total', count($sites));
 
-            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
-                ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION
+            ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleNetworkMaintenanceWake(
+                ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION
             );
 
-            add_action('network_admin_notices', function() {
-                $pendingRaw = ABJ_404_Solution_OptionShapeRead::networkArrayValue('abj404_pending_network_activation', array());
+            ABJ404_Solution_GuardedHooks::addAction('network_admin_notices', function() {
+                $pendingRaw = ABJ404_Solution_OptionShapeRead::networkArrayValue('abj404_pending_network_activation', array());
                 $pending = is_array($pendingRaw) ? $pendingRaw : array();
-                $totalRaw = ABJ_404_Solution_OptionShapeRead::networkScalar('abj404_network_activation_total', 0);
+                $totalRaw = ABJ404_Solution_OptionShapeRead::networkScalar('abj404_network_activation_total', 0);
                 $total = is_scalar($totalRaw) ? (int)$totalRaw : 0;
                 $completed = $total - count($pending);
 
                 if (!empty($pending)) {
-                    $template = ABJ_404_Solution_FileSystemService::readFileContents(
+                    $template = ABJ404_Solution_FileSystemService::readFileContents(
                         dirname(__DIR__) . '/html/networkActivationNotice.html',
                         false
                     );
@@ -62,15 +67,15 @@ class ABJ_404_Solution_PluginLogicLifecycle {
         // delete, a site's own choice ahead of the network's, so a choice
         // left over from an earlier deactivation must not survive into this
         // activation and outvote the next one.
-        delete_option(ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES);
-        $upgradesEtc = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
+        delete_option(ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES);
+        $upgradesEtc = ABJ404_Solution_ServiceLocator::get('database_upgrades');
         $upgradesEtc->components()->bootstrapUpgrade()->createDatabaseTables();
 
         $upgradesEtc->components()->selfHealUpgrade()->runSelfHealPrologue();
 
         self::doRegisterCrons();
 
-        ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
+        ABJ404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
     }
 
     /**
@@ -78,7 +83,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
      * @return void
      */
     static function networkActivationCronHandler(): void {
-        $pendingRaw = ABJ_404_Solution_OptionShapeRead::networkArrayValue('abj404_pending_network_activation', array());
+        $pendingRaw = ABJ404_Solution_OptionShapeRead::networkArrayValue('abj404_pending_network_activation', array());
         $pending = is_array($pendingRaw) ? $pendingRaw : array();
 
         if (empty($pending)) {
@@ -99,7 +104,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             $errorLine = '404 Solution: Network activation failed for site ' . $blog_id_int .
                 ': ' . $e->getMessage() . '. Remaining sites=' . $remaining .
                 '. Action: skipping this site, continuing with next.';
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->errorMessage($errorLine, $e);
             }
@@ -109,8 +114,8 @@ class ABJ_404_Solution_PluginLogicLifecycle {
         update_site_option('abj404_pending_network_activation', $pending);
 
         if (!empty($pending)) {
-            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle(
-                ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION,
+            ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleNetworkMaintenanceWake(
+                ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION,
                 10
             );
         } else {
@@ -139,7 +144,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             try {
                 self::activateSingleSite();
             } catch (\Throwable $e) {
-                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+                $logger = ABJ404_Solution_ServiceLocator::get('logging');
                 if ($logger !== null && method_exists($logger, 'warn')) {
                     $logger->warn(sprintf(
                         '404 Solution: subsite activation failed for blog_id=%d: %s',
@@ -165,7 +170,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             return;
         }
         if (is_plugin_active_for_network(plugin_basename(ABJ404_FILE))) {
-            $siteRef = ABJ_404_Solution_SiteRef::fromWpSite($site);
+            $siteRef = ABJ404_Solution_SiteRef::fromWpSite($site);
             if ($siteRef === null) {
                 return;
             }
@@ -174,7 +179,7 @@ class ABJ_404_Solution_PluginLogicLifecycle {
             try {
                 self::activateSingleSite();
             } catch (\Throwable $e) {
-                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+                $logger = ABJ404_Solution_ServiceLocator::get('logging');
                 if ($logger !== null && method_exists($logger, 'warn')) {
                     $logger->warn(sprintf(
                         '404 Solution: subsite activation failed for blog_id=%d: %s',
@@ -195,11 +200,11 @@ class ABJ_404_Solution_PluginLogicLifecycle {
      * @return void
      */
     static function runOnPluginDeactivation(bool $network_wide = false): void {
-        $runtime = ABJ_404_Solution_SharedRuntime::get();
+        $runtime = ABJ404_Solution_SharedRuntime::get();
         if ($runtime !== null) {
             $runtime->clearVolatile($network_wide);
             $outbox = $runtime->outbox();
-            add_action('shutdown', static function () use ($network_wide, $outbox): void {
+            ABJ404_Solution_GuardedHooks::addAction('shutdown', static function () use ($network_wide, $outbox): void {
                 self::finishReportDelivery($network_wide, $outbox);
             }, PHP_INT_MAX, 0);
         }
@@ -211,24 +216,23 @@ class ABJ_404_Solution_PluginLogicLifecycle {
      */
     private static function finishReportDelivery(
         bool $networkWide,
-        \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox $outbox
+        \ABJ404_Solution_Vendor\Forethought\WpPluginShared\Outbox $outbox
     ): void {
         try {
-            try {
-                $option = ABJ_404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES;
-                $prefs = $networkWide ? ABJ_404_Solution_OptionShapeRead::networkArrayValue($option)
-                    : ABJ_404_Solution_OptionShapeRead::arrayValue($option);
-                if (is_array($prefs) && ($prefs['send_feedback'] ?? false) === true) {
-                    ABJ_404_Solution_ResponseDetach::detach();
+            $option = ABJ404_Solution_StorageOptionContracts::OPTION_UNINSTALL_PREFERENCES;
+            $prefs = $networkWide ? ABJ404_Solution_OptionShapeRead::networkArrayValue($option)
+                : ABJ404_Solution_OptionShapeRead::arrayValue($option);
+            if (is_array($prefs) && ($prefs['send_feedback'] ?? false) === true) {
+                try {
+                    ABJ404_Solution_ResponseDetach::detach();
                     $outbox->drain();
+                } finally {
+                    // This explicit drain can leave a wake. The inactive site retains its records until reactivation.
+                    ABJ404_Solution_ServiceLocator::cronScheduler()->clearHook(ABJ404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT);
                 }
-            } finally {
-                // The package can rearm on shutdown even when no attempt ran.
-                // The inactive site keeps the rows, and can retry on reactivation.
-                ABJ_404_Solution_ServiceLocator::cronScheduler()->clearHook(ABJ_404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT);
             }
         } catch (Throwable $failure) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'abj404_transport: deactivation report drain failed (deactivation_drain_failed; '
                     . get_class($failure) . ' code ' . $failure->getCode() . ').'
             );
@@ -237,8 +241,19 @@ class ABJ_404_Solution_PluginLogicLifecycle {
 
     /** @return void */
     static function doRegisterCrons(): void {
-        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
-        $scheduler->scheduleDailyInWindowIfMissing(ABJ_404_Solution_CronScheduler::HOOK_CLEANUP, 0, 5);
-        $scheduler->scheduleDailyInWindowIfMissing(ABJ_404_Solution_CronScheduler::HOOK_GSC_FETCH, 1, 4);
+        $runtime = ABJ404_Solution_SharedRuntime::get();
+        if ($runtime === null) {
+            return;
+        }
+        $cron = $runtime->cron();
+        $cron->ensure(ABJ404_Solution_CronScheduler::HOOK_CLEANUP);
+        $cron->ensure(ABJ404_Solution_CronScheduler::HOOK_GSC_FETCH);
+        if (ABJ404_Solution_EmailDigest::hasDigestSchedule()) {
+            $cron->ensure(ABJ404_Solution_CronScheduler::HOOK_SEND_DIGEST);
+        }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicLifecycle::class);
 }

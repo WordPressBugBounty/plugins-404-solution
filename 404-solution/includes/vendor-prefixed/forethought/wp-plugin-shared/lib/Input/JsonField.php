@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input;
 
 /**
  * A bounded JSON read: the decoded array, or the reason there is none.

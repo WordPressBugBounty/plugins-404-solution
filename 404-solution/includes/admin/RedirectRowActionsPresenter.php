@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents the edit, logs, trash, restore, and delete actions for a redirect row.
  */
-class ABJ_404_Solution_RedirectRowActionsPresenter {
+class ABJ404_Solution_RedirectRowActionsPresenter {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
 
-    public function __construct(ABJ_404_Solution_Functions $functions, ABJ_404_Solution_View_Shared $shared) {
+    public function __construct(ABJ404_Solution_Functions $functions, ABJ404_Solution_View_Shared $shared) {
         $this->functions = $functions;
         $this->shared = $shared;
     }
@@ -139,7 +144,11 @@ class ABJ_404_Solution_RedirectRowActionsPresenter {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectRowActionsPresenter::class);
 }

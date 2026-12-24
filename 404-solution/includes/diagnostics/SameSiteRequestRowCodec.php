@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The stored value of one same-site request row: a versioned, delimited
  * string, and the only code that writes or reads that layout.
@@ -11,14 +16,14 @@ if (!defined('ABSPATH')) {
  * A persisted format is a forward-compatibility contract (a 4.3.5 worker, or a
  * rolled-back site, reads what this build writes), which is why the layout,
  * its marker and its bounds live apart from the statements that store the row
- * (ABJ_404_Solution_SameSiteRequestRegistry): the storage can change without
+ * (ABJ404_Solution_SameSiteRequestRegistry): the storage can change without
  * touching the format, and the format cannot be changed by accident while
  * editing a query.
  *
  * @phpstan-type Row array{started_at_ms: int, channel: string, action: string, pid: int|null, phase?: string, timeline?: string}
  * @phpstan-type Entry array{option_name: string, raw_value: string, started_at_ms: int, channel: string, action: string, pid: int|null, phase: string, timeline: string}
  */
-final class ABJ_404_Solution_SameSiteRequestRowCodec {
+final class ABJ404_Solution_SameSiteRequestRowCodec {
 
     /**
      * Cap on the encoded timeline carried as the row's last field. A full
@@ -69,7 +74,7 @@ final class ABJ_404_Solution_SameSiteRequestRowCodec {
      * @return string
      */
     public static function encode(array $row): string {
-        $timeline = str_replace('|', '', ABJ_404_Solution_RequestPhaseTimeline::bound($row['timeline'] ?? ''));
+        $timeline = str_replace('|', '', ABJ404_Solution_RequestPhaseTimeline::bound($row['timeline'] ?? ''));
         $pid = $row['pid'];
         $fields = $row['started_at_ms'] . '|' . $row['channel'] . '|' . $row['action'] . '|'
             . ($pid !== null ? (string)$pid : '')
@@ -158,4 +163,8 @@ final class ABJ_404_Solution_SameSiteRequestRowCodec {
             'timeline' => $parts[5],
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SameSiteRequestRowCodec::class);
 }

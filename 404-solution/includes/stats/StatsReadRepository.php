@@ -4,45 +4,50 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Background aggregate SQL and legacy diagnostics. Request callers use the
  * published-only StatsRepository facade; its cache never invokes these scans.
  */
-class ABJ_404_Solution_StatsReadRepository {
+class ABJ404_Solution_StatsReadRepository {
 
     /** @var int Max age for cached stats-periodic aggregates. */
     const PERIODIC_STATS_CACHE_TTL_SECONDS = 300;
     /** @var int Minimum interval before recalculating expensive stats aggregates. */
     const PERIODIC_STATS_REFRESH_COOLDOWN_SECONDS = 30;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ404_Solution_LogsRepositoryInterface */
     private $logsRepo;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
-    /** @var ABJ_404_Solution_StatsRefreshLock */
+    /** @var ABJ404_Solution_StatsRefreshLock */
     private $refreshLock;
-    /** @var ABJ_404_Solution_PeriodicStatsRepository */
+    /** @var ABJ404_Solution_PeriodicStatsRepository */
     private $periodicStatsRepository;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_LogsRepositoryInterface $logsRepo
-     * @param ABJ_404_Solution_Logging $logging
-     * @param ABJ_404_Solution_StatsRefreshLock $refreshLock
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_LogsRepositoryInterface $logsRepo
+     * @param ABJ404_Solution_Logging $logging
+     * @param ABJ404_Solution_StatsRefreshLock $refreshLock
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseQueryInterface $dbCore,
-        ABJ_404_Solution_LogsRepositoryInterface $logsRepo,
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        ABJ404_Solution_LogsRepositoryInterface $logsRepo,
         $logging,
-        ABJ_404_Solution_StatsRefreshLock $refreshLock
+        ABJ404_Solution_StatsRefreshLock $refreshLock
     ) {
         $this->dbCore = $dbCore;
         $this->logsRepo = $logsRepo;
         $this->logger = $logging;
         $this->refreshLock = $refreshLock;
-        $this->periodicStatsRepository = new ABJ_404_Solution_PeriodicStatsRepository($dbCore, $logging);
+        $this->periodicStatsRepository = new ABJ404_Solution_PeriodicStatsRepository($dbCore, $logging);
     }
 
     /**
@@ -90,14 +95,14 @@ class ABJ_404_Solution_StatsReadRepository {
      * @return array{today:array<string,int>,month:array<string,int>,year:array<string,int>,all:array<string,int>}
      */
     public function getPeriodicStatsSummariesCached($notFoundDest = '404') {
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         $thresholds = $this->computePeriodicThresholds($now);
 
         $emptyPayload = $this->emptyPeriodicPayload();
         $cacheKey = 'abj404_stats_periodic_v1_' . $this->currentBlogId() . '_' . md5(
             $notFoundDest . '|' . $thresholds['today'] . '|' . $thresholds['month'] . '|' . $thresholds['year']
         );
-        $cached = function_exists('get_transient') ? get_transient($cacheKey) : null;
+        $cached = ABJ404_Solution_ExpiringKeyStore::get($cacheKey);
 
         $isCachedValid = (is_array($cached) && isset($cached['periods']) && is_array($cached['periods']));
         $cachedPeriods = $isCachedValid ? $this->normalizePeriodicPayload($cached['periods']) : $emptyPayload;
@@ -110,7 +115,7 @@ class ABJ_404_Solution_StatsReadRepository {
 
         if ($isCachedValid) {
             $refreshedAt = $this->toInt($cached['refreshed_at'] ?? 0, 0);
-            $ageSeconds = max(0, ABJ_404_Solution_ServiceLocator::clock()->now() - $refreshedAt);
+            $ageSeconds = max(0, ABJ404_Solution_ServiceLocator::clock()->now() - $refreshedAt);
             $cachedMaxLogId = $this->toInt($cached['max_log_id'] ?? -1, -1);
             if ($currentMaxLogId >= 0 && $cachedMaxLogId === $currentMaxLogId) {
                 return $cachedPeriods;
@@ -129,17 +134,15 @@ class ABJ_404_Solution_StatsReadRepository {
         try {
             $result = $this->periodicStatsRepository->readSummariesWithRecovery($thresholds, $notFoundDest);
 
-            if (function_exists('set_transient')) {
-                set_transient(
-                    $cacheKey,
-                    array(
-                        'refreshed_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
-                        'max_log_id' => $currentMaxLogId,
-                        'periods' => $result,
-                    ),
-                    self::PERIODIC_STATS_CACHE_TTL_SECONDS
-                );
-            }
+            ABJ404_Solution_ExpiringKeyStore::set(
+                $cacheKey,
+                array(
+                    'refreshed_at' => ABJ404_Solution_ServiceLocator::clock()->now(),
+                    'max_log_id' => $currentMaxLogId,
+                    'periods' => $result,
+                ),
+                self::PERIODIC_STATS_CACHE_TTL_SECONDS
+            );
 
             return $result;
         } finally {
@@ -179,7 +182,7 @@ class ABJ_404_Solution_StatsReadRepository {
      *
      * A NULL score is the "manual" band (no automated scoring took place);
      * scored rows fall into high/medium/low per
-     * {@see ABJ_404_Solution_ScoreThresholds}. Disabled rows and rows with
+     * {@see ABJ404_Solution_ScoreThresholds}. Disabled rows and rows with
      * status 0 are excluded. Routed through queryAndGetResults() so the
      * 5x SUM(CASE...) aggregate inherits the centralized 60s SELECT timeout
      * (the redirects table can be very large on busy sites).
@@ -195,8 +198,8 @@ class ABJ_404_Solution_StatsReadRepository {
     public function getConfidenceBandCounts() {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
 
-        $high = ABJ_404_Solution_ScoreThresholds::HIGH;
-        $medium = ABJ_404_Solution_ScoreThresholds::MEDIUM;
+        $high = ABJ404_Solution_ScoreThresholds::HIGH;
+        $medium = ABJ404_Solution_ScoreThresholds::MEDIUM;
         $sql = "SELECT
                SUM(CASE WHEN score IS NULL THEN 1 ELSE 0 END) AS manual_count,
                SUM(CASE WHEN score >= {$high} THEN 1 ELSE 0 END) AS high_count,
@@ -221,24 +224,24 @@ class ABJ_404_Solution_StatsReadRepository {
     public function buildStatsDashboardSnapshotData() {
         $redirectsTable = $this->dbCore->doTableNameReplacements("{wp_abj404_redirects}");
         $aggregate = $this->readDashboardRedirectAggregate($redirectsTable);
-        $thresholds = $this->computePeriodicThresholds(ABJ_404_Solution_ServiceLocator::clock()->now());
+        $thresholds = $this->computePeriodicThresholds(ABJ404_Solution_ServiceLocator::clock()->now());
         $aggregate['periods'] = $this->periodicStatsRepository->readSummariesWithRecovery($thresholds, '404');
         return $aggregate;
     }
 
     /** @return array{redirects:array<string,int>,captured:array<string,int>,confidence:array{high:int,medium:int,low:int,manual:int,avg:float|null,total:int}} */
     public function readDashboardRedirectAggregate(string $redirectsTable): array {
-        $budget = new ABJ_404_Solution_LogsHitsRebuildBudget(ABJ_404_Solution_ServiceLocator::clock());
+        $budget = new ABJ404_Solution_LogsHitsRebuildBudget(ABJ404_Solution_ServiceLocator::clock());
         $after = 0;
-        $limit = ABJ_404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE;
+        $limit = ABJ404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE;
         $sums = array();
         while ($budget->canStart()) {
-            $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            $started = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
             try {
                 $window = $this->readDashboardRedirectWindow($redirectsTable, array(
-                    'after_id' => $after, 'rows' => $limit, 'timeout' => ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget),
+                    'after_id' => $after, 'rows' => $limit, 'timeout' => ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget),
                 ));
-            } catch (ABJ_404_Solution_DatabaseQueryTimeoutException $error) {
+            } catch (ABJ404_Solution_DatabaseQueryTimeoutException $error) {
                 if ($limit <= 100) { throw $error; }
                 $limit = max(100, intdiv($limit, 2));
                 continue;
@@ -247,7 +250,7 @@ class ABJ_404_Solution_StatsReadRepository {
             if ($window['rows'] < $limit) { return $this->dashboardRedirectAggregateFromSums($sums); }
             if ($window['last_id'] <= $after) { throw new UnexpectedValueException('Dashboard redirect scan did not advance.'); }
             $after = $window['last_id'];
-            $limit = $budget->nextLogChunkSize($limit, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started);
+            $limit = $budget->nextLogChunkSize($limit, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $started);
             $budget->completeUnit();
         }
         // The live dashboard already reads a published snapshot and lets the
@@ -261,7 +264,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * is read one window at a time, and the totals of the windows add up to the
      * totals of the table (KD-276). A window with fewer rows than asked for is the last.
      *
-     * @param array{after_id:int,rows:int,timeout:ABJ_404_Solution_StatementTimeout} $window
+     * @param array{after_id:int,rows:int,timeout:ABJ404_Solution_StatementTimeout} $window
      * @return array{sums:array<string,int>,rows:int,last_id:int} The totals, how many rows the window held, and its highest id.
      */
     public function readDashboardRedirectWindow(string $redirectsTable, array $window): array {
@@ -283,9 +286,9 @@ class ABJ_404_Solution_StatsReadRepository {
      * @param array<int,int> $sourceParams Values for the placeholders in $source.
      * @return array<string,int>
      */
-    private function dashboardRedirectSums(string $source, array $sourceParams, ABJ_404_Solution_StatementTimeout $timeout): array {
-        $high = ABJ_404_Solution_ScoreThresholds::HIGH;
-        $medium = ABJ_404_Solution_ScoreThresholds::MEDIUM;
+    private function dashboardRedirectSums(string $source, array $sourceParams, ABJ404_Solution_StatementTimeout $timeout): array {
+        $high = ABJ404_Solution_ScoreThresholds::HIGH;
+        $medium = ABJ404_Solution_ScoreThresholds::MEDIUM;
         $sql = "SELECT
                 SUM(CASE WHEN disabled = 0 AND code = 301 AND status = %d THEN 1 ELSE 0 END) AS auto301_count,
                 SUM(CASE WHEN disabled = 0 AND code = 302 AND status = %d THEN 1 ELSE 0 END) AS auto302_count,
@@ -320,9 +323,9 @@ class ABJ_404_Solution_StatsReadRepository {
      * @param array<int,int> $params
      * @return array<int,mixed>
      */
-    private function dashboardRedirectRows(string $sql, array $params, ABJ_404_Solution_StatementTimeout $timeout): array {
+    private function dashboardRedirectRows(string $sql, array $params, ABJ404_Solution_StatementTimeout $timeout): array {
         $result = $this->dbCore->queryAndGetResults($sql, array('timeout' => $timeout, 'query_params' => $params));
-        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Dashboard redirect window');
+        ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Dashboard redirect window');
         if (!empty($result['timed_out']) || (isset($result['last_error']) && $result['last_error'] != '')) {
             $failure = new RuntimeException('Dashboard redirect aggregate failed: '
                 . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
@@ -382,7 +385,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * 'today'/'month'/'year' period-start boundaries, anchored to the WP
      * site's configured timezone (SiteTimezone) rather than PHP's implicit
      * default timezone -- matching the convention established by
-     * RedirectScheduleTimezone and CronScheduler::scheduleDailyInWindowIfMissing().
+     * RedirectScheduleTimezone and CronScheduler::dailyWindowTimestamp().
      * getPeriodicStatsSummary() compares these thresholds against `timestamp`,
      * a true-UTC DB column, so deriving them with date()/mktime() (which read
      * and reconstruct calendar fields using PHP's default timezone) silently
@@ -393,7 +396,7 @@ class ABJ_404_Solution_StatsReadRepository {
      * @return array{today:int,month:int,year:int,all:int}
      */
     public function computePeriodicThresholds(int $now): array {
-        $siteTimezone = ABJ_404_Solution_SiteTimezone::resolve();
+        $siteTimezone = ABJ404_Solution_SiteTimezone::resolve();
         try {
             $siteNow = (new DateTimeImmutable('@' . $now))->setTimezone($siteTimezone);
             $today = (new DateTimeImmutable($siteNow->format('Y-m-d') . ' 00:00:00', $siteTimezone))->getTimestamp();
@@ -487,4 +490,8 @@ class ABJ_404_Solution_StatsReadRepository {
         }
         return $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatsReadRepository::class);
 }

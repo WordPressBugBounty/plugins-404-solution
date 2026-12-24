@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * JOIN-shape decisions for the logs-hits rebuild pipeline, scoped to
  * canonical_url backfill state and column-level collations.
@@ -29,11 +34,11 @@ if (!defined('ABSPATH')) {
  * column in COALESCE/CONCAT/TRIM with an explicit COLLATE, defeating
  * idx_canonical_url. This helper owns the dynamic decision to drop both
  * once their preconditions hold.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
+class ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
@@ -62,7 +67,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      */
     private $columnCollationsThisSlice = array();
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -91,7 +96,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      * @param string $table Fully-qualified table name.
      * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string Sanitized collation identifier.
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     private function canonicalUrlCollation(string $table, ?callable $queryOptionsFactory): string {
         $collationHelper = $this->dbCore->collationHelper();
@@ -112,7 +117,7 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
      *
      * @param (callable(): QueryOptions)|null $queryOptionsFactory Per-query admission policy.
      * @return string Sanitized collation identifier.
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function resolveHitsJoinCollation(?callable $queryOptionsFactory = null): string {
         return $this->canonicalUrlCollation(
@@ -189,12 +194,12 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
         if ($cache !== null) {
             return $cache;
         }
-        if (!function_exists('get_option') || !(bool) ABJ_404_Solution_OptionShapeRead::scalar($optionName)) {
+        if (!function_exists('get_option') || !(bool) ABJ404_Solution_OptionShapeRead::scalar($optionName)) {
             return $cache = false;
         }
         $table = $this->dbCore->doTableNameReplacements($tableToken);
         $cursorOption = str_replace('_complete', '_cursor', $optionName);
-        $cursor = ABJ_404_Solution_ExactInteger::read(ABJ_404_Solution_OptionShapeRead::scalar($cursorOption, 0), 0) ?? 0;
+        $cursor = ABJ404_Solution_ExactInteger::read(ABJ404_Solution_OptionShapeRead::scalar($cursorOption, 0), 0) ?? 0;
         return $cache = $this->canonicalUrlBacklogIsEmpty(array(
             'table' => $table, 'after_id' => $cursor, 'quiet_schema_probe' => true,
         ), $queryOptionsFactory) === true;
@@ -326,4 +331,8 @@ class ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper {
             $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $queryOptionsFactory);
         return $logsv2Collation === $resolvedCollation && $redirectsCollation === $resolvedCollation;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper::class);
 }

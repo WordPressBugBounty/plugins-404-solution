@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads and updates permalink-cache content keyword payloads.
  */
-class ABJ_404_Solution_ContentKeywordsRepository {
+class ABJ404_Solution_ContentKeywordsRepository {
 
     /**
      * Hard upper bound on rows returned per batch. Caller-supplied limits
@@ -17,23 +22,23 @@ class ABJ_404_Solution_ContentKeywordsRepository {
      */
     const MAX_LIMIT = 5000;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
     private bool $lastOperationSucceeded = true;
 
     public function lastKeywordOperationSucceeded(): bool { return $this->lastOperationSucceeded; }
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logging
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $functions,
         $logging
     ) {
@@ -49,7 +54,7 @@ class ABJ_404_Solution_ContentKeywordsRepository {
     public function getPostsNeedingContentKeywords(int $limit = 500): array {
         $clampedLimit = min(self::MAX_LIMIT, max(1, absint($limit)));
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPostsNeedingContentKeywords.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPostsNeedingContentKeywords.sql");
         $query = $this->functions->str_replace('{limit-results}', (string) $clampedLimit, $query);
 
         $result = $this->dbCore->queryAndGetResults($query, array(
@@ -72,7 +77,7 @@ class ABJ_404_Solution_ContentKeywordsRepository {
         $rawRows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : array();
         $rows = array();
         foreach ($rawRows as $row) {
-            if (!is_object($row) || ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) === null
+            if (!is_object($row) || ABJ404_Solution_ExactInteger::read($row->id ?? null, 1) === null
                 || !isset($row->post_content) || !is_string($row->post_content)) {
                 $this->lastOperationSucceeded = false;
                 continue;
@@ -119,4 +124,8 @@ class ABJ_404_Solution_ContentKeywordsRepository {
             $this->logger->warn("content_keywords column not yet available (DB migration pending): " . $lastError);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentKeywordsRepository::class);
 }

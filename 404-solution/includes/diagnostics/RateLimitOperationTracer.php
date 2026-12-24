@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable, request-scoped attribution for rate-limit cache operations.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * object hash; endpoint properties and connection methods are never read.
  * Thrown errors are summarized safely in the journal and rethrown unchanged.
  */
-final class ABJ_404_Solution_RateLimitOperationTracer {
+final class ABJ404_Solution_RateLimitOperationTracer {
 
     /** The limiter has one selection plus at most three cache commands. */
     const MAX_OPERATIONS_PER_CALL = 4;
@@ -74,7 +79,7 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
         }
 
         $fields = self::operationFields($requestId, $operation, $key, $group);
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $requestId,
             'rate_limit_operation_start',
             $fields
@@ -83,7 +88,7 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
         try {
             $result = $work();
         } catch (Throwable $e) {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'rate_limit_operation_end',
                 array_merge($fields, array(
@@ -94,7 +99,7 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
             );
             throw $e;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $requestId,
             'rate_limit_operation_end',
             array_merge($fields, array(
@@ -107,10 +112,10 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
     }
 
     private static function requestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
     }
 
     private static function beginOperationBudget(): void {
@@ -302,11 +307,11 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -320,4 +325,8 @@ final class ABJ_404_Solution_RateLimitOperationTracer {
             ? null
             : max(0, (int)round(($finishedAt - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RateLimitOperationTracer::class);
 }

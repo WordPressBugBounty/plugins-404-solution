@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The instrumenter's memory of what it changed, indexed for O(1) answers.
  *
- * ABJ_404_Solution_HookCallbackInstrumenter owns registry MUTATION: wrapping a
+ * ABJ404_Solution_HookCallbackInstrumenter owns registry MUTATION: wrapping a
  * callback, marking one it must not wrap, putting the original back. This
  * collaborator owns the bookkeeping that mutation needs to be reversible, and
  * the three questions asked of it on the hot path:
@@ -29,11 +34,11 @@ if (!defined('ABSPATH')) {
  * is one definition of what a registration IS and a `mode` discriminator that
  * tells wrapper and marker apart wherever one is read.
  *
- * @phpstan-type WrapperRegistration array{mode: 'wrapper', hook: string, priority: int, ordinal: int, id: string, original: callable, wrapper: callable}
- * @phpstan-type MarkerRegistration array{mode: 'marker', hook: string, priority: int, ordinal: int, id: string, original: callable, before_id: string, before: callable}
+ * @phpstan-type WrapperRegistration array{mode: 'wrapper', hook: string, priority: array-key, ordinal: int, id: string, original: callable, wrapper: callable}
+ * @phpstan-type MarkerRegistration array{mode: 'marker', hook: string, priority: array-key, ordinal: int, id: string, original: callable, before_id: string, before: callable}
  * @phpstan-type Registration WrapperRegistration|MarkerRegistration
  */
-final class ABJ_404_Solution_HookInstrumentationRegistry {
+final class ABJ404_Solution_HookInstrumentationRegistry {
 
     /** @var array<string, Registration> Registration by collision-safe key. */
     private $registrations = array();
@@ -143,4 +148,8 @@ final class ABJ_404_Solution_HookInstrumentationRegistry {
         $this->keysByHook = array();
         $this->ownedCallbackIds = array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookInstrumentationRegistry::class);
 }

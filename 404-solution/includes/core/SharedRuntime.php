@@ -3,14 +3,20 @@
 
 declare(strict_types=1);
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Runtime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Runtime;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Resolve the runtime from either the initial boot or an incoming class during an update. */
-final class ABJ_404_Solution_SharedRuntime {
+final class ABJ404_Solution_SharedRuntime {
 
     /**
      * Whether this request has required the bundle's generated autoloader (see bundleLoaded()).
@@ -26,6 +32,9 @@ final class ABJ_404_Solution_SharedRuntime {
         if ($runtime !== false) {
             return $runtime;
         }
+        if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+            return null;
+        }
         $runtime = null;
 
         $includes = dirname(__DIR__);
@@ -38,8 +47,9 @@ final class ABJ_404_Solution_SharedRuntime {
 
         $code = 'SHARED_RUNTIME_AUTOLOAD_FAILED';
         try {
-            require_once $autoload;
+            $loader = require_once $autoload;
             self::$autoloaderLoaded = true;
+            self::stopBundleLoadingAfterAReplacement($loader);
             $code = 'SHARED_RUNTIME_CONFIG_INVALID';
             $config = require $includes . '/runtime-config.php';
             if (!is_array($config)) {
@@ -48,6 +58,7 @@ final class ABJ_404_Solution_SharedRuntime {
             }
             $code = 'SHARED_RUNTIME_BOOT_FAILED';
             $runtime = Runtime::boot($config);
+            ABJ404_Solution_GuardedHooks::containBundle('ABJ404_Solution_Vendor\\');
         } catch (Throwable $cause) {
             abj404_logPhpFallback('early-boot', '[' . $code . '] Shared runtime unavailable ('
                 . get_class($cause) . ' code ' . $cause->getCode() . '). Check the installed runtime files.');
@@ -57,8 +68,29 @@ final class ABJ_404_Solution_SharedRuntime {
     }
 
     /**
+     * Put the bundle's generated autoloader behind the same rule as the plugin's own: no class of the incoming release
+     * joins a request once the files have been replaced (ABJ404_Solution_ReleaseBoundary).
+     *
+     * @param mixed $loader What the generated autoload file returned; not a loader when it was required before.
+     */
+    private static function stopBundleLoadingAfterAReplacement($loader): void {
+        if (!is_object($loader) || !method_exists($loader, 'loadClass') || !method_exists($loader, 'unregister')) {
+            return;
+        }
+        $loader->unregister();
+        spl_autoload_register(static function (string $class) use ($loader): void {
+            // Registered ahead of everyone else's autoloaders: other plugins' classes cost only this comparison.
+            if (strncmp($class, 'ABJ404_Solution_Vendor\\', strlen('ABJ404_Solution_Vendor\\')) === 0
+                    && !ABJ404_Solution_ReleaseBoundary::replaced()) {
+                $loader->loadClass($class);
+            }
+        }, true, true);
+    }
+
+    /**
      * Whether the shared bundle is loaded in this request: its generated
-     * autoloader was required and the runtime class resolves.
+     * autoloader was required, and the runtime class and the request reader
+     * (which the lean registrar's gates ask about first) both resolve.
      *
      * The bundle is a required part of the plugin: request input, capture and
      * the phase timeline are built on it. A missing or unloadable bundle keeps
@@ -72,6 +104,10 @@ final class ABJ_404_Solution_SharedRuntime {
      */
     public static function bundleLoaded(): bool {
         self::get();
-        return self::$autoloaderLoaded && class_exists(Runtime::class);
+        return self::$autoloaderLoaded && class_exists(Runtime::class) && class_exists(RequestInput::class);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SharedRuntime::class);
 }

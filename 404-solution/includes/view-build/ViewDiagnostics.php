@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Failure message formatting and diagnostic probing for view queries.
  *
@@ -11,33 +16,33 @@ if (!defined('ABSPATH')) {
  * or time out, giving support enough evidence in a single debug zip to
  * identify the root cause without a follow-up round trip to the user.
  */
-class ABJ_404_Solution_ViewDiagnostics {
+class ABJ404_Solution_ViewDiagnostics {
 
     private const DIAGNOSTIC_BUDGET_EXHAUSTED = 'error: diagnostic budget exhausted';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_DatabaseQueryDiagnostics */
+    /** @var ABJ404_Solution_DatabaseQueryDiagnostics */
     private $queryDiagnostics;
 
-    /** @var ABJ_404_Solution_ViewQueryExplainDiagnostics */
+    /** @var ABJ404_Solution_ViewQueryExplainDiagnostics */
     private $explainDiagnostics;
 
     /** @var float|null Shared deadline for a bounded diagnostics capture. */
     private $diagnosticDeadline;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_DatabaseQueryDiagnostics|null $queryDiagnostics
-     * @param ABJ_404_Solution_ViewQueryExplainDiagnostics|null $explainDiagnostics
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseQueryDiagnostics|null $queryDiagnostics
+     * @param ABJ404_Solution_ViewQueryExplainDiagnostics|null $explainDiagnostics
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $queryDiagnostics = null, $explainDiagnostics = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $queryDiagnostics = null, $explainDiagnostics = null) {
         $this->dbCore = $dbCore;
         $this->queryDiagnostics = $queryDiagnostics !== null ? $queryDiagnostics : $dbCore->queryDiagnostics();
         $this->explainDiagnostics = $explainDiagnostics !== null
             ? $explainDiagnostics
-            : new ABJ_404_Solution_ViewQueryExplainDiagnostics($dbCore);
+            : new ABJ404_Solution_ViewQueryExplainDiagnostics($dbCore);
     }
 
     /**
@@ -93,7 +98,7 @@ class ABJ_404_Solution_ViewDiagnostics {
         );
 
         $diag['failed_query_label'] = $this->resolveViewQueryDiagnosticLabel($failedQuery, $sub);
-        $diag['failed_query_redacted'] = $this->redactQueryShapeForDiagnostics($failedQuery);
+        $diag['failed_query_redacted'] = (new ABJ404_Solution_AjaxFailureLogger())->redactSqlShape($failedQuery);
 
         $lastError = is_string($queryResult['last_error'] ?? null) ? $queryResult['last_error'] : '';
         $diag['last_error'] = $lastError;
@@ -104,8 +109,8 @@ class ABJ_404_Solution_ViewDiagnostics {
 
         $budget = $tableOptions['_abj404_diagnostics_budget'] ?? null;
         $this->diagnosticDeadline = null;
-        if (is_numeric($budget) && (float)$budget > 0 && class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            $this->diagnosticDeadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + (float)$budget;
+        if (is_numeric($budget) && (float)$budget > 0 && class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            $this->diagnosticDeadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + (float)$budget;
         }
 
         try {
@@ -175,36 +180,15 @@ class ABJ_404_Solution_ViewDiagnostics {
     }
 
     /**
-     * @param string $sql
-     * @return string
-     */
-    private function redactQueryShapeForDiagnostics(string $sql): string {
-        if ($sql === '') {
-            return '';
-        }
-        $out = $sql;
-        $out = preg_replace("~'(?:\\\\'|''|[^'])*'~", "?", $out) ?? $out;
-        $out = preg_replace('~"(?:\\\\"|""|[^"])*"~', "?", $out) ?? $out;
-        $out = preg_replace('~\\b0x[0-9A-Fa-f]+\\b~', '?', $out) ?? $out;
-        $out = preg_replace('~\\b\\d+(?:\\.\\d+)?\\b~', '?', $out) ?? $out;
-        $out = preg_replace('~\\(\\s*\\?\\s*(?:,\\s*\\?\\s*)+\\)~', '(?)', $out) ?? $out;
-        $out = preg_replace('~\\s+~', ' ', trim($out)) ?? $out;
-        if (strlen($out) > 4000) {
-            $out = substr($out, 0, 4000);
-        }
-        return $out;
-    }
-
-    /**
      * Run one diagnostic query under the capture-wide deadline.
      *
      * @param string $query
      * @return array<string, mixed>
      */
     private function runDiagnosticProbe(string $query): array {
-        $timeout = ABJ_404_Solution_StatementTimeout::diagnostic(5);
+        $timeout = ABJ404_Solution_StatementTimeout::diagnostic(5);
         if ($this->diagnosticDeadline !== null) {
-            $timeout = $timeout->beforeDeadline($this->diagnosticDeadline, ABJ_404_Solution_ServiceLocator::clock());
+            $timeout = $timeout->beforeDeadline($this->diagnosticDeadline, ABJ404_Solution_ServiceLocator::clock());
             if ($timeout === null) {
                 return array(
                     'rows' => array(),
@@ -383,7 +367,7 @@ class ABJ_404_Solution_ViewDiagnostics {
                 return $out;
             }
             $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
-            $definitions = ABJ_404_Solution_TableIndexDefinitions::fromShowIndexRows($rows);
+            $definitions = ABJ404_Solution_TableIndexDefinitions::fromShowIndexRows($rows);
             if ($definitions === null) {
                 // The engine answered with rows this version cannot read, so
                 // this is not a description of the table. Reporting the indexes
@@ -425,14 +409,14 @@ class ABJ_404_Solution_ViewDiagnostics {
         if ($ddlFileName === '') {
             return array();
         }
-        $ddl = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/' . $ddlFileName);
+        $ddl = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/' . $ddlFileName);
         $drifted = array();
-        foreach (ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql((string)$ddl) as $name => $spec) {
+        foreach (ABJ404_Solution_CreateTableIndexParser::fromCreateTableSql((string)$ddl) as $name => $spec) {
             $live = $definitions[strtolower((string)$name)] ?? null;
             if (!is_array($live)) {
                 continue;
             }
-            if (!ABJ_404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
+            if (!ABJ404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
                 // Either the index matches its DDL, or one of the two sides was
                 // never fully read (the engine describes the index in a form
                 // this version cannot compare, or our own SQL template did not
@@ -441,7 +425,7 @@ class ABJ_404_Solution_ViewDiagnostics {
                 continue;
             }
             $drifted[(string)$name] = 'has (' .
-                ABJ_404_Solution_TableIndexDefinitions::describeColumns($live) .
+                ABJ404_Solution_TableIndexDefinitions::describeColumns($live) .
                 '), schema says ' . trim((string)$spec['columns']);
         }
         return $drifted;
@@ -491,4 +475,8 @@ class ABJ_404_Solution_ViewDiagnostics {
         }
         return $out;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewDiagnostics::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: real-entry coverage is in tests/AjaxPaginationOptionAttributionTest.php
 /**
  * Durable, privacy-safe evidence for option I/O reached during render scopes.
@@ -13,8 +18,8 @@ if (!defined('ABSPATH')) {
  * RenderOptionIoTracer.
  *
  */
-final class ABJ_404_Solution_RenderOptionIoOperationJournal
-    implements ABJ_404_Solution_CacheOperationTraceSink {
+final class ABJ404_Solution_RenderOptionIoOperationJournal
+    implements ABJ404_Solution_CacheOperationTraceSink {
 
     const MAX_RECORDS = 48;
 
@@ -145,7 +150,7 @@ final class ABJ_404_Solution_RenderOptionIoOperationJournal
         }
         if ($this->recordCount + 2 > self::MAX_RECORDS) {
             $this->recordCapOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'render_option_io',
                 'active',
@@ -166,7 +171,7 @@ final class ABJ_404_Solution_RenderOptionIoOperationJournal
             return;
         }
         if (($token['mode'] ?? '') === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'render_option_io',
                 'complete',
@@ -182,7 +187,7 @@ final class ABJ_404_Solution_RenderOptionIoOperationJournal
         if (($token['mode'] ?? '') !== 'active') {
             return;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+        ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
             $this->requestId,
             'render_option_io',
             'active',
@@ -257,7 +262,7 @@ final class ABJ_404_Solution_RenderOptionIoOperationJournal
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 $event,
                 $fields
@@ -277,15 +282,19 @@ final class ABJ_404_Solution_RenderOptionIoOperationJournal
     }
 
     private static function nowFloat(): float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        return class_exists('ABJ_404_Solution_SystemClock')
-            ? (new ABJ_404_Solution_SystemClock())->nowFloat()
+        return class_exists('ABJ404_Solution_SystemClock')
+            ? (new ABJ404_Solution_SystemClock())->nowFloat()
             : 0.0;
     }
 
     private static function elapsedMilliseconds(float $startedAt): int {
         return max(0, (int)round((self::nowFloat() - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RenderOptionIoOperationJournal::class);
 }

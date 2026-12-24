@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admin list-table chrome shared by the Page Redirects, Captured 404 URLs and Logs
  * admin tables. Owns the widgets that surround the data rows: subsubsub filter
  * row, per-page selector, score-range filter, bulk-action form URL/options,
  * empty-trash form, and the i18n strings for the pagination auto-refresh
- * indicator. Pagination itself is rendered by ABJ_404_Solution_AdminPaginationLinks
+ * indicator. Pagination itself is rendered by ABJ404_Solution_AdminPaginationLinks
  * (single source of truth) and reaches the page over the same AJAX warmup channel.
  */
-class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_ListTableChrome extends ABJ404_Solution_ViewComponent {
 
     /** Load a template file from includes/html/ and trim its trailing newline. */
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -146,7 +151,7 @@ class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewCompone
      */
     public function buildSubsubsubFilters(string $sub, array $items, array $tableOptions): string {
         $currentFilter = isset($tableOptions['filter']) ? $tableOptions['filter'] : 0;
-        $itemTpl = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/listTableSubsubsubItem.html");
+        $itemTpl = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/listTableSubsubsubItem.html");
         $itemsHtml = '';
         $lastIndex = count($items) - 1;
         foreach ($items as $i => $pair) {
@@ -169,7 +174,7 @@ class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewCompone
             $itemsHtml .= $row;
         }
 
-        $outer = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/listTableSubsubsub.html");
+        $outer = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/listTableSubsubsub.html");
         return str_replace('{items}', $itemsHtml, $outer);
     }
 
@@ -191,4 +196,8 @@ class ABJ_404_Solution_View_ListTableChrome extends ABJ_404_Solution_ViewCompone
         return $url;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_ListTableChrome::class);
 }

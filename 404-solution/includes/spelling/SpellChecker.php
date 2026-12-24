@@ -5,10 +5,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* Finds similar pages.
  * Finds search suggestions. */
 
-class ABJ_404_Solution_SpellChecker {
+class ABJ404_Solution_SpellChecker {
 
 	/** @var array<int, string> */
 	private array $separatingCharacters = array("-","_",".","~",'%20');
@@ -37,90 +42,81 @@ class ABJ_404_Solution_SpellChecker {
 
 	private static ?self $instance = null;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-	/** @var ABJ_404_Solution_NotFoundResponseService|null */
-	private $notFoundResponse;
-
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
-	/** @var ABJ_404_Solution_SpellLevenshteinEngine */
+	/** @var ABJ404_Solution_SpellLevenshteinEngine */
 	private $levenshteinEngine;
 
-	/** @var ABJ_404_Solution_SpellCandidateFilter */
+	/** @var ABJ404_Solution_SpellCandidateFilter */
 	private $candidateFilter;
 
-	/** @var ABJ_404_Solution_SpellPostListeners */
+	/** @var ABJ404_Solution_SpellPostListeners */
 	private $postListeners;
 
-	/** @var ABJ_404_Solution_SuggestionPublisher */
+	/** @var ABJ404_Solution_SuggestionPublisher */
 	private $suggestionPublisher;
 
 	/**
-	 * @param ABJ_404_Solution_SpellCheckerDependencies|null $deps
+	 * @param ABJ404_Solution_SpellCheckerDependencies|null $deps
 	 */
-	public function __construct(?ABJ_404_Solution_SpellCheckerDependencies $deps = null) {
-		$deps = $deps ?? new ABJ_404_Solution_SpellCheckerDependencies();
+	public function __construct(?ABJ404_Solution_SpellCheckerDependencies $deps = null) {
+		$deps = $deps ?? new ABJ404_Solution_SpellCheckerDependencies();
 		$contentRepository = $deps->contentRepository;
-		$this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
-		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-		$resolvedNotFoundResponse = class_exists('ABJ_404_Solution_ServiceLocator')
-			? ABJ_404_Solution_ServiceLocator::optional('not_found_response') : null;
-		$this->notFoundResponse = $resolvedNotFoundResponse instanceof ABJ_404_Solution_NotFoundResponseService
-			? $resolvedNotFoundResponse : null;
-		$this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
-		$this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
-		$permalinkCacheResolved = $deps->permalinkCache !== null ? $deps->permalinkCache : ABJ_404_Solution_ServiceLocator::get('permalink_cache');
-		$ngramFilterResolved = $deps->ngramFilter !== null ? $deps->ngramFilter : ABJ_404_Solution_ServiceLocator::get('ngram_filter');
+		$this->f = $deps->functions !== null ? $deps->functions : ABJ404_Solution_ServiceLocator::get('functions');
+		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : ABJ404_Solution_ServiceLocator::get('plugin_logic');
+		$resolvedNotFoundResponse = class_exists('ABJ404_Solution_ServiceLocator')
+			? ABJ404_Solution_ServiceLocator::optional('not_found_response') : null;
+		$this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ404_Solution_ServiceLocator::get('content_repository');
+		$this->logger = $deps->logging !== null ? $deps->logging : ABJ404_Solution_ServiceLocator::get('logging');
+		$permalinkCacheResolved = $deps->permalinkCache !== null ? $deps->permalinkCache : ABJ404_Solution_ServiceLocator::get('permalink_cache');
+		$ngramFilterResolved = $deps->ngramFilter !== null ? $deps->ngramFilter : ABJ404_Solution_ServiceLocator::get('ngram_filter');
 		$viewReadServiceResolved = $deps->viewReadService !== null ? $deps->viewReadService :
-			(is_object($contentRepository) && method_exists($contentRepository, 'getRedirectsWithRegEx') ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('view_read_service'));
+			(is_object($contentRepository) && method_exists($contentRepository, 'getRedirectsWithRegEx') ? $contentRepository : ABJ404_Solution_ServiceLocator::get('view_read_service'));
 
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
-		$custom404PageIDRaw =
-			(is_array($options) && isset($options['dest404page']) ?
-			$options['dest404page'] : null);
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+		$custom404PageIDRaw = is_array($options) ? ($options['dest404page'] ?? null) : null;
 		$custom404PageID = is_string($custom404PageIDRaw) ? $custom404PageIDRaw : (is_int($custom404PageIDRaw) ? (string)$custom404PageIDRaw : null);
-		$custom404PageIDResolved = null;
-		if ($this->notFoundResponse instanceof ABJ_404_Solution_NotFoundResponseService
-				&& $this->notFoundResponse->thereIsAUserSpecified404Page($custom404PageID)) {
-			$custom404PageIDResolved = $custom404PageID;
-		}
+		$hasCustom404Page = $resolvedNotFoundResponse instanceof ABJ404_Solution_NotFoundResponseService
+			&& $resolvedNotFoundResponse->thereIsAUserSpecified404Page($custom404PageID);
+		$custom404PageIDResolved = $hasCustom404Page ? $custom404PageID : null;
 
-		$this->urlMatcher = new ABJ_404_Solution_SpellURLMatcher(
+		$this->urlMatcher = new ABJ404_Solution_SpellURLMatcher(
 			$this->f, $this->logger, $this->contentRepository,
 			$viewReadServiceResolved, $custom404PageIDResolved
 		);
 
-		$this->postListeners = new ABJ_404_Solution_SpellPostListeners(
+		$this->postListeners = new ABJ404_Solution_SpellPostListeners(
 			$this->f, $this->logger, $this->contentRepository,
 			$permalinkCacheResolved, $ngramFilterResolved
 		);
 
-		$this->levenshteinEngine = new ABJ_404_Solution_SpellLevenshteinEngine(
-			new ABJ_404_Solution_SpellLevenshteinEngineDependencies(
+		$this->levenshteinEngine = new ABJ404_Solution_SpellLevenshteinEngine(
+			new ABJ404_Solution_SpellLevenshteinEngineDependencies(
 				$this->f, $this->logic, $this->logger, $this->contentRepository,
 				$ngramFilterResolved, $this->urlMatcher, $this->separatingCharacters
 			)
 		);
 
-		$this->candidateFilter = new ABJ_404_Solution_SpellCandidateFilter(
+		$this->candidateFilter = new ABJ404_Solution_SpellCandidateFilter(
 			$this->f, $this->logic, $this->logger, $this->contentRepository,
 			$this->urlMatcher, $this->levenshteinEngine, $this->postListeners,
 			$custom404PageIDResolved, $this->separatingCharacters, $this->separatingCharactersForImages
 		);
 
-		$this->suggestionPublisher = new ABJ_404_Solution_SuggestionPublisher($this->logger);
+		$this->suggestionPublisher = new ABJ404_Solution_SuggestionPublisher($this->logger);
 	}
 
 	/**
@@ -147,15 +143,15 @@ class ABJ_404_Solution_SpellChecker {
 			return self::$instance;
 		}
 
-		if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-			$resolved = ABJ_404_Solution_ServiceContainer::safeGet('spell_checker');
+		if (class_exists('ABJ404_Solution_ServiceContainer')) {
+			$resolved = ABJ404_Solution_ServiceContainer::safeGet('spell_checker');
 			if ($resolved instanceof self) {
 				self::$instance = $resolved;
 				return self::$instance;
 			}
 		}
 
-		self::$instance = new ABJ_404_Solution_SpellChecker();
+		self::$instance = new ABJ404_Solution_SpellChecker();
 
 		return self::$instance;
 	}
@@ -199,7 +195,7 @@ class ABJ_404_Solution_SpellChecker {
 	}
 
 	/** @return array<int|string, mixed> */
-	function getFromPermalinkCache(string $requestedURL, ?ABJ_404_Solution_SpellingMatchScope $scope = null): array {
+	function getFromPermalinkCache(string $requestedURL, ?ABJ404_Solution_SpellingMatchScope $scope = null): array {
 		return $this->urlMatcher->getFromPermalinkCache($requestedURL, $scope);
 	}
 
@@ -289,20 +285,20 @@ class ABJ_404_Solution_SpellChecker {
 
 	/** Register content hooks without constructing the matching service. */
 	static function init(): void {
-		add_action('updated_option', array(self::class, 'dispatchPermalinkStructureChanged'), 10, 3);
-		add_action('save_post', array(self::class, 'dispatchSavedPost'), 10, 3);
-		add_action('delete_post', array(ABJ_404_Solution_SpellPostListeners::class, 'captureDeletingPost'), 10, 2);
-		add_action('deleted_post', array(self::class, 'dispatchDeletedPost'), 10, 2);
+		ABJ404_Solution_GuardedHooks::addAction('updated_option', array(self::class, 'dispatchPermalinkStructureChanged'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addAction('save_post', array(self::class, 'dispatchSavedPost'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addAction('delete_post', array(ABJ404_Solution_SpellPostListeners::class, 'captureDeletingPost'), 10, 2);
+		ABJ404_Solution_GuardedHooks::addAction('deleted_post', array(self::class, 'dispatchDeletedPost'), 10, 2);
 		// A category/tag create/rename/delete changes spelling-match results, so
 		// invalidate the spelling cache (including memoized no-match entries).
-		add_action('created_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
-		add_action('edited_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
-		add_action('delete_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addAction('created_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addAction('edited_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
+		ABJ404_Solution_GuardedHooks::addAction('delete_term', array(self::class, 'dispatchChangedTerm'), 10, 3);
 	}
 
 	/** Keep re-entrant content hooks outside matching services until settings exist. */
 	private static function shouldDeferContentHooks(): bool {
-		$optionsRepository = ABJ_404_Solution_ServiceLocator::get('options_repository');
+		$optionsRepository = ABJ404_Solution_ServiceLocator::get('options_repository');
 		// A collaborator loaded before an in-flight update can lack this API.
 		return method_exists($optionsRepository, 'isInitializingSettings')
 			&& $optionsRepository->isInitializingSettings();
@@ -322,7 +318,7 @@ class ABJ_404_Solution_SpellChecker {
 			return;
 		}
 		// @hook-lifecycle: opt-out - SpellPostListeners::save_postListener owns request-level dedup.
-		ABJ_404_Solution_ServiceLocator::get('spell_checker')->save_postListener($post_id, $post, $update);
+		ABJ404_Solution_ServiceLocator::get('spell_checker')->save_postListener($post_id, $post, $update);
 	}
 
 	/**
@@ -331,11 +327,11 @@ class ABJ_404_Solution_SpellChecker {
 	 * @param \WP_Post|null $post
 	 */
 	public static function dispatchDeletedPost($post_id, $post = null): void {
-		$post = ABJ_404_Solution_SpellPostListeners::consumeDeletedPostContext($post_id, $post);
+		$post = ABJ404_Solution_SpellPostListeners::consumeDeletedPostContext($post_id, $post);
 		if (self::shouldDeferContentHooks()) {
 			return;
 		}
-		ABJ_404_Solution_ServiceLocator::get('spell_checker')->delete_postListener($post_id, $post);
+		ABJ404_Solution_ServiceLocator::get('spell_checker')->delete_postListener($post_id, $post);
 	}
 
 	/**
@@ -350,7 +346,7 @@ class ABJ_404_Solution_SpellChecker {
 		if (self::shouldDeferContentHooks()) {
 			return;
 		}
-		ABJ_404_Solution_ServiceLocator::get('spell_checker')->term_changedListener($term_id, $tt_id, $taxonomy);
+		ABJ404_Solution_ServiceLocator::get('spell_checker')->term_changedListener($term_id, $tt_id, $taxonomy);
 	}
 
 	/**
@@ -360,7 +356,7 @@ class ABJ_404_Solution_SpellChecker {
 	 */
 	public static function dispatchPermalinkStructureChanged($option, $oldStructure, $newStructure): void {
 		if ($option === 'permalink_structure' && !self::shouldDeferContentHooks()) {
-			ABJ_404_Solution_ServiceLocator::get('spell_checker')->permalinkStructureChanged($option, $newStructure);
+			ABJ404_Solution_ServiceLocator::get('spell_checker')->permalinkStructureChanged($option, $newStructure);
 		}
 	}
 
@@ -383,13 +379,19 @@ class ABJ_404_Solution_SpellChecker {
 	 * @return array<string, mixed>|null
 	 */
 	function getPermalinkUsingSpelling(string $requestedURL, ?string $fullRequestedURL = null, $optionsOverride = null) {
-		$abj404spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
+		$abj404spellChecker = ABJ404_Solution_ServiceLocator::get('spell_checker');
 
-		$options = is_array($optionsOverride) ? $optionsOverride : ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$options = is_array($optionsOverride) ? $optionsOverride : ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 
 		if (@$options['auto_redirects'] == '1') {
-            $autoCats = isset($options['auto_cats']) && is_string($options['auto_cats']) ? $options['auto_cats'] : '1';
-            $autoTags = isset($options['auto_tags']) && is_string($options['auto_tags']) ? $options['auto_tags'] : '1';
+            // The settings form saves a ticked box as the integer 1 and older rows hold the string '1';
+            // the scope reads both the same way. A key that was never stored means "on", as the default does.
+            $autoScope = ABJ404_Solution_SpellingMatchScope::fromFlags(
+                isset($options['auto_cats']) ? $options['auto_cats'] : '1',
+                isset($options['auto_tags']) ? $options['auto_tags'] : '1'
+            );
+            $autoCats = $autoScope->includesCategories() ? '1' : '0';
+            $autoTags = $autoScope->includesTags() ? '1' : '0';
 
             // Negative-result memoization. A repeated 404 to a URL with no
             // spelling match would otherwise re-run the full Levenshtein scan
@@ -412,7 +414,6 @@ class ABJ_404_Solution_SpellChecker {
             // The memo is read for the scope this automatic match uses. A "no match" computed
             // for another scope (the 404 page's suggestions with categories off, say) says
             // nothing about this one and must not hide a category or tag from the redirect.
-            $autoScope = ABJ_404_Solution_SpellingMatchScope::fromFlags($autoCats, $autoTags);
             $cachedPacket = $abj404spellChecker->getFromPermalinkCache($requestedURL, $autoScope);
             if ($this->isCachedNoMatchResult($cachedPacket)) {
                 return null;
@@ -424,7 +425,7 @@ class ABJ_404_Solution_SpellChecker {
 			$permalinks = $permalinksPacket[0];
 			$rowType = $permalinksPacket[1];
 
-			$minScore = ABJ_404_Solution_MinimumAutoRedirectScore::asFloat($options);
+			$minScore = ABJ404_Solution_MinimumAutoRedirectScore::asFloat($options);
 
 			if (!is_array($permalinks) || empty($permalinks)) {
 				return null;
@@ -433,7 +434,7 @@ class ABJ_404_Solution_SpellChecker {
 			$idAndType = key($permalinks);
 			$idAndTypeStr = is_string($idAndType) ? $idAndType : (string)$idAndType;
 			$linkScoreInt = is_scalar($linkScore) ? (int)$linkScore : 0;
-            $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($idAndTypeStr, $linkScoreInt,
+            $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($idAndTypeStr, $linkScoreInt,
             	is_string($rowType) ? $rowType : null, $options);
 
 			if ($permalink['score'] >= $minScore) {
@@ -461,10 +462,10 @@ class ABJ_404_Solution_SpellChecker {
 			// URL (nothing in the frontend pipeline does) fall back to the slug,
 			// which simply will not match at read time: no score, never a wrong
 			// one.
-			ABJ_404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
+			ABJ404_Solution_ServiceLocator::get('near_miss_recorder')->record(array(
 				'requestedURL' => $fullRequestedURL !== null ? $fullRequestedURL : $requestedURL,
 				'score' => is_numeric($permalink['score']) ? (float)$permalink['score'] : 0.0,
-				'engineName' => ABJ_404_Solution_SpellingMatchingEngine::engineName(),
+				'engineName' => ABJ404_Solution_SpellingMatchingEngine::engineName(),
 			));
 
 			if ($fullRequestedURL !== null) {
@@ -490,4 +491,8 @@ class ABJ_404_Solution_SpellChecker {
 		return false;
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellChecker::class);
 }

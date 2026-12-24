@@ -7,7 +7,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_FeedbackDeliveryOutcome {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_FeedbackDeliveryOutcome {
 
     private static ?string $reportId = null;
     private static ?bool $emailOk = null;
@@ -32,4 +37,8 @@ final class ABJ_404_Solution_FeedbackDeliveryOutcome {
         self::$emailOk = null;
         return $emailOk;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackDeliveryOutcome::class);
 }

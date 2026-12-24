@@ -1,10 +1,16 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\HostPathRedactor;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/FeedbackTransportLog.php';
@@ -25,11 +31,11 @@ require_once dirname(__DIR__) . '/services/PostResponseWorkerBudget.php';
  * change for the life of the install and are kept together so the
  * marker tables evolve as a single editorial concern.
  *
- * Owned by ABJ_404_Solution_FeedbackEnvironmentExtras via composition;
+ * Owned by ABJ404_Solution_FeedbackEnvironmentExtras via composition;
  * see that class's collect() method for the keyed probe registry that
  * wraps each call below in recordProbe() for failure isolation.
  */
-class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
+class ABJ404_Solution_FeedbackEnvironmentExtras_HostProbes {
 
     /** @var array{values: array<string, mixed>, absent: array<int, array<string, string>>}|null */
     private $iniRunbook = null;
@@ -100,7 +106,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
     }
 
     private function diskBytesOrThrow(string $function, string $path): int {
-        $captured = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $captured = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($function, $path) {
                 return $function === 'disk_free_space'
                     ? PhpRuntime::diskFreeSpace($path)
@@ -108,7 +114,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
             }
         );
         if ($captured['warning'] !== null && $captured['warning'] !== '') {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', $function . ' failed for ' . $path . ': ' . $captured['warning']
             );
             $failure = new \RuntimeException($function . ' warning for ' . $path . ': ' . $captured['warning']);
@@ -186,12 +192,12 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         }
         try {
             $tz = new \DateTimeZone($out['php_timezone'] !== '' ? $out['php_timezone'] : 'UTC');
-            $dt = new \DateTime('@' . ABJ_404_Solution_ServiceLocator::clock()->now());
+            $dt = new \DateTime('@' . ABJ404_Solution_ServiceLocator::clock()->now());
             $dt->setTimezone($tz);
             $out['server_utc_offset_seconds'] = (int)$tz->getOffset($dt);
         } catch (\Throwable $e) {
             // allow-silent-catch: server_utc_offset is best-effort; an invalid tz string leaves the default zero in place
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probeTimezone offset probe failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'probeTimezone offset probe failed: ' . $e->getMessage());
         }
         return $out;
     }
@@ -220,13 +226,13 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
             'db_version_option' => null,
         );
         if (function_exists('get_option')) {
-            $t = ABJ_404_Solution_OptionShapeRead::scalar('abj404_installed_time', null);
-            $installedAt = ABJ_404_Solution_ExactInteger::read($t, 0);
+            $t = ABJ404_Solution_OptionShapeRead::scalar('abj404_installed_time', null);
+            $installedAt = ABJ404_Solution_ExactInteger::read($t, 0);
             if ($installedAt !== null) {
                 $out['installed_at'] = $installedAt;
             }
         }
-        $optionsRepository = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('options_repository') : null;
+        $optionsRepository = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('options_repository') : null;
         if (is_object($optionsRepository) && method_exists($optionsRepository, 'getOptions')) {
             try {
                 $settings = $optionsRepository->getOptions(true);
@@ -234,7 +240,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
                     $out['db_version_option'] = (string)$settings['DB_VERSION'];
                 }
             } catch (\Throwable $e) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probePluginLifecycle options_repository probe failed: ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'probePluginLifecycle options_repository probe failed: ' . $e->getMessage());
             }
         }
         return $out;
@@ -263,10 +269,9 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         if (!function_exists('ini_get')) {
             return $out;
         }
-        $rf = ini_get('opcache.revalidate_freq');
-        if ($rf !== false) {
-            $out['revalidate_freq'] = (int)$rf;
-        }
+        $rf = filter_var(ini_get('opcache.revalidate_freq'), FILTER_VALIDATE_INT,
+            FILTER_FLAG_ALLOW_OCTAL | FILTER_FLAG_ALLOW_HEX);
+        $out['revalidate_freq'] = is_int($rf) && $rf >= 0 ? $rf : null;
         $vt = ini_get('opcache.validate_timestamps');
         if ($vt !== false) {
             $out['validate_timestamps'] = ((int)$vt === 1 || strtolower((string)$vt) === 'on');
@@ -279,11 +284,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
     }
 
     /**
-     * open_basedir restriction string, or null when not configured.
-     * Returned wholesale (path list) so the server side can match it
-     * against the plugin's known write targets; the value is not PII
-     * and the per-host shapes vary enough that any normalization here
-     * would lose signal.
+     * Masked open_basedir restriction list, or null when not configured.
+     * List separators and dot entries retain the shape of the restriction.
      *
      * @return string|null
      */
@@ -295,7 +297,13 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         if (!is_string($v) || $v === '') {
             return null;
         }
-        return $v;
+        // Use the delimiters PHP emits in warnings so the shared redactor
+        // takes each whole entry, including directory names with spaces.
+        $masked = HostPathRedactor::redact('(' . $v . ')');
+        if ($masked !== null && preg_match('/^\(((?:\[path\]|[.:;])+)\)$/D', $masked, $list) === 1) {
+            return $list[1];
+        }
+        return '[path]';
     }
 
     /**
@@ -332,7 +340,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
                 $networkActivated = (bool) is_plugin_active_for_network(plugin_basename(ABJ404_FILE));
             } catch (\Throwable $e) {
                 // allow-silent-catch: best-effort multisite probe; is_plugin_active_for_network requires wp-admin context that may not be loaded on front-end / cron paths, leave null
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probeMultisiteRole network-activated check failed: ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'probeMultisiteRole network-activated check failed: ' . $e->getMessage());
                 $networkActivated = null;
             }
         }
@@ -358,11 +366,11 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
         // which matches the install-method intent: if the file does
         // not yet exist and we cannot write the directory either, the
         // Apache-rule path cannot succeed.
-        $writable = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $writable = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) { return is_writable($path); }
         );
         if ($writable['warning'] !== null) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn',
                 'probeHtaccessWritable failed for ' . $path . ': ' . $writable['warning']
             );
@@ -448,7 +456,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
             'php_disable_functions' => function_exists('ini_get')
                 ? (string)ini_get('disable_functions') : '',
             'php_post_response_budget_armable' =>
-                ABJ_404_Solution_PostResponseWorkerBudget::isSupported(),
+                ABJ404_Solution_PostResponseWorkerBudget::isSupported(),
             'php_memory_peak_bytes' => function_exists('memory_get_peak_usage')
                 ? (int)memory_get_peak_usage(true) : 0,
             'php_opcache_enabled' => $this->opcacheEnabled(),
@@ -472,4 +480,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_HostProbes {
                 ? (int)realpath_cache_size() : 0,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEnvironmentExtras_HostProbes::class);
 }

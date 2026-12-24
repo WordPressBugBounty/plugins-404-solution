@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
 
 /** Adapt the 5.2+ recovery filter without changing its response. */
 final class WpPhpErrorMessageFilter

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/RedirectUpdateStatement.php';
 require_once __DIR__ . '/RedirectLifecycleService.php';
 
@@ -21,24 +26,24 @@ require_once __DIR__ . '/RedirectLifecycleService.php';
  * supplies the lock's ownership predicate and still-owned check; this class
  * never takes or releases the lock itself.
  */
-final class ABJ_404_Solution_RedirectEditWriter {
+final class ABJ404_Solution_RedirectEditWriter {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_RedirectWriteAdmissionPolicy */
+    /** @var ABJ404_Solution_RedirectWriteAdmissionPolicy */
     private $admission;
 
-    /** @var ABJ_404_Solution_StatusCountsMutationSync */
+    /** @var ABJ404_Solution_StatusCountsMutationSync */
     private $counts;
 
-    /** @var ABJ_404_Solution_RedirectLifecycleService */
+    /** @var ABJ404_Solution_RedirectLifecycleService */
     private $lifecycle;
 
-    /** @var callable(): ABJ_404_Solution_PluginLogicUrlNormalization Resolved only when an edit reaches canonicalization. */
+    /** @var callable(): ABJ404_Solution_PluginLogicUrlNormalization Resolved only when an edit reaches canonicalization. */
     private $urlNormalization;
 
     /** @var callable(): bool Whether the live redirects table has the query_mode column. */
@@ -57,11 +62,11 @@ final class ABJ_404_Solution_RedirectEditWriter {
     private $recordFailure;
 
     /**
-     * @param array{core: ABJ_404_Solution_DatabaseCore, functions: ABJ_404_Solution_Functions,
-     *   admission: ABJ_404_Solution_RedirectWriteAdmissionPolicy,
-     *   counts: ABJ_404_Solution_StatusCountsMutationSync,
-     *   lifecycle: ABJ_404_Solution_RedirectLifecycleService,
-     *   urlNormalization: callable(): ABJ_404_Solution_PluginLogicUrlNormalization,
+     * @param array{core: ABJ404_Solution_DatabaseCore, functions: ABJ404_Solution_Functions,
+     *   admission: ABJ404_Solution_RedirectWriteAdmissionPolicy,
+     *   counts: ABJ404_Solution_StatusCountsMutationSync,
+     *   lifecycle: ABJ404_Solution_RedirectLifecycleService,
+     *   urlNormalization: callable(): ABJ404_Solution_PluginLogicUrlNormalization,
      *   hasQueryModeColumn: callable(): bool, hasCanonicalUrlColumn: callable(): bool, ownershipPredicate: callable(): string,
      *   isOwned: callable(): bool, recordFailure: callable(string): string} $dependencies
      */
@@ -82,10 +87,10 @@ final class ABJ_404_Solution_RedirectEditWriter {
     /**
      * Admit and persist the edit while the caller holds the graph lock.
      *
-     * @param ABJ_404_Solution_RedirectUpdate $update
+     * @param ABJ404_Solution_RedirectUpdate $update
      * @return string Empty on success, otherwise the refusal cause.
      */
-    public function write(ABJ_404_Solution_RedirectUpdate $update): string {
+    public function write(ABJ404_Solution_RedirectUpdate $update): string {
         $idForUpdate = $update->getId();
 
         $statusType = $update->getStatusType();
@@ -97,7 +102,7 @@ final class ABJ_404_Solution_RedirectEditWriter {
         // The stored row is also the page-cache purge target: its old source
         // stops answering once the update lands. A refused read is not "no
         // row": the query mode and purge target are unknown, so refuse.
-        $lookup = new ABJ_404_Solution_RedirectLookupRepository($this->core, $this->functions);
+        $lookup = new ABJ404_Solution_RedirectLookupRepository($this->core, $this->functions);
         $storedRead = $lookup->readRedirectsByIDs(array($idForUpdate));
         if ($storedRead['last_error'] !== '') { return $storedRead['last_error']; }
         $storedRow = $storedRead['rows'][0] ?? array();
@@ -115,12 +120,12 @@ final class ABJ_404_Solution_RedirectEditWriter {
                 'destination' => $update->getDestination(),
                 // An edit keeps the row where it is: a trashed row stays trashed, and a row out of service
                 // cannot close a cycle (Restore admits it again when it comes back).
-                'disabled' => ABJ_404_Solution_ExactInteger::readOr($storedRow['disabled'] ?? null, 0, 0),
+                'disabled' => ABJ404_Solution_ExactInteger::readOr($storedRow['disabled'] ?? null, 0, 0),
                 'code' => (int)$update->getCode(),
                 'excludedRedirectId' => $idForUpdate,
                 'queryMode' => $prepared['queryMode'],
             ));
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return ($this->recordFailure)($e->getMessage());
         }
 
@@ -129,32 +134,36 @@ final class ABJ_404_Solution_RedirectEditWriter {
 
         $other = $lookup->getExistingRedirectForNormalizedUrl($prepared['sourceURL'], $idForUpdate);
         if (isset($other['last_error']) && is_string($other['last_error']) && $other['last_error'] !== '') { return $other['last_error']; }
-        if (ABJ_404_Solution_ExactInteger::readOr($other['id'] ?? null, 1, 0) > 0) {
-            return ABJ_404_Solution_RedirectWriteAdmissionPolicy::sourceConflictMessage($prepared['sourceURL']);
+        if (ABJ404_Solution_ExactInteger::readOr($other['id'] ?? null, 1, 0) > 0) {
+            return ABJ404_Solution_RedirectWriteAdmissionPolicy::sourceConflictMessage($prepared['sourceURL']);
         }
-        $statement = ABJ_404_Solution_RedirectUpdateStatement::fromUpdate(
-            $update, array(
-                'sourceURL' => $prepared['sourceURL'],
-                'table' => $redirectsTable,
-                'changes' => $prepared['changes'],
-                'canonicalUrl' => $this->canonicalUrlForLiveSchema($prepared['sourceURL']),
-                // The locked row came from SELECT *, including nullable live columns.
-                'hasRegexScope' => array_key_exists('regex_scope', $storedRow),
-            )
+        $context = array(
+            'sourceURL' => $prepared['sourceURL'],
+            'table' => $redirectsTable,
+            'changes' => $prepared['changes'],
+            'canonicalUrl' => $this->canonicalUrlForLiveSchema($prepared['sourceURL']),
+            // The locked row came from SELECT *, including nullable live columns.
+            'hasRegexScope' => array_key_exists('regex_scope', $storedRow),
         );
+        if (array_key_exists('query_order_key', $storedRow)) {
+            $key = ABJ404_Solution_RedirectQueryKeyStore::keyForWrite($this->core, $prepared['sourceURL'], (int)$statusType, $prepared['queryMode']);
+            if ($key['last_error'] !== '') { return $key['last_error']; }
+            $context['queryOrderKey'] = $key['key'];
+        }
+        $statement = ABJ404_Solution_RedirectUpdateStatement::fromUpdate($update, $context);
         $updateResult = $this->core->queryAndGetResults($statement->sql() . ' AND ' . ($this->ownershipPredicate)(), array('query_params' => $statement->params()));
-        if (ABJ_404_Solution_DatabaseMutationResultValidator::databaseErrorOf($updateResult) !== '') {
+        if (ABJ404_Solution_DatabaseMutationResultValidator::databaseErrorOf($updateResult) !== '') {
             // queryAndGetResults() already logged this (centralized DAO error
             // handler) -- reject before any downstream cache invalidation /
             // denorm recompute runs against a row that may not have changed.
             return 'db_update_failed';
         }
-        if (!ABJ_404_Solution_DatabaseMutationResultValidator::confirms($updateResult)) {
+        if (!ABJ404_Solution_DatabaseMutationResultValidator::confirms($updateResult)) {
             // A native false return can follow a committed write. Invalidate
             // conservatively, but do not acknowledge the edit or run count /
             // denormalization work from an unconfirmed mutation.
             $this->lifecycle->invalidateCaches();
-            ABJ_404_Solution_RedirectPageCachePurge::queueRows(array($storedRow));
+            ABJ404_Solution_RedirectPageCachePurge::queueRows(array($storedRow));
             return 'db_update_failed';
         }
         if (!($this->isOwned)()) {
@@ -176,18 +185,18 @@ final class ABJ_404_Solution_RedirectEditWriter {
      * to keep in step with it (a schema-drifted install must still store the edit).
      */
     private function canonicalUrlForLiveSchema(string $sourceURL): ?string {
-        return ($this->hasCanonicalUrlColumn)() ? ABJ_404_Solution_RedirectCanonicalUrl::compute($sourceURL) : null;
+        return ($this->hasCanonicalUrlColumn)() ? ABJ404_Solution_RedirectCanonicalUrl::compute($sourceURL) : null;
     }
 
     /**
      * Prepare the one source identity and query policy an edit will use for
      * cycle admission, source ownership, and the eventual UPDATE statement.
      *
-     * @param ABJ_404_Solution_RedirectUpdate $update
+     * @param ABJ404_Solution_RedirectUpdate $update
      * @param array<string, mixed> $storedRow
      * @return array{sourceURL: string, changes: array<string, string|null>, queryMode: string|null, error: string}
      */
-    private function prepareCanonicalUpdateSource(ABJ_404_Solution_RedirectUpdate $update, array $storedRow): array {
+    private function prepareCanonicalUpdateSource(ABJ404_Solution_RedirectUpdate $update, array $storedRow): array {
         $queryModeChanges = $update->getQueryModeChange();
         $existingRow = $queryModeChanges === array() ? $storedRow : array();
         $sourceURL = ($this->urlNormalization)()->normalizeRedirectSourceForStatus(
@@ -204,9 +213,13 @@ final class ABJ_404_Solution_RedirectEditWriter {
             'sourceURL' => $queryPolicy['sourceURL'],
             'changes' => $queryPolicy['changes'],
             'queryMode' => $queryModeChanges === array()
-                ? ABJ_404_Solution_QueryStringHelper::storedQueryMode($existingRow)
+                ? ABJ404_Solution_QueryStringHelper::storedQueryMode($existingRow)
                 : ($queryModeChanges['query_mode'] ?? null),
             'error' => $queryPolicy['error'],
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectEditWriter::class);
 }

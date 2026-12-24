@@ -1,15 +1,22 @@
 <?php
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once dirname(__DIR__) . '/feedback/SupportLogExcerpt.php';
 
 /* Static functions that can be used from anywhere.  */
 
-class ABJ_404_Solution_Logging {
+class ABJ404_Solution_Logging {
 
     /** If an error happens then we will also output these.
      * @var array<int, string|callable(): string>
@@ -38,7 +45,7 @@ class ABJ_404_Solution_Logging {
     }
     /**
      * Return the current singleton instance without consulting the container
-     * or building a new one. Used by `ABJ_404_Solution_ServiceLocator::get()` to honor a test-installed
+     * or building a new one. Used by `ABJ404_Solution_ServiceLocator::get()` to honor a test-installed
      * singleton override (or any other code that has populated `$instance`
      * directly) without forcing the container to cache a stale binding.
      * Mirrors the `peekInstance()` pattern on PluginLogic.
@@ -54,16 +61,16 @@ class ABJ_404_Solution_Logging {
      *
      * This avoids recursion when the container's 'logging' service is defined in terms of getInstance().
      *
-     * @return ABJ_404_Solution_Logging
+     * @return ABJ404_Solution_Logging
      */
     public static function createForContainer() {
         // Honor a pre-existing singleton override only when it satisfies the
         // canonical Logging contract. Sibling factories that bind
         // `$c->get('logging')` are strictly typed against
-        // ABJ_404_Solution_Logging; returning an anonymous double from here
+        // ABJ404_Solution_Logging; returning an anonymous double from here
         // would violate that contract and fatal at the call site. Anonymous
-        // doubles still take effect via the ABJ_404_Solution_ServiceLocator::get() override gate for
-        // callers that route through ABJ_404_Solution_ServiceLocator::get('logging') directly.
+        // doubles still take effect via the ABJ404_Solution_ServiceLocator::get() override gate for
+        // callers that route through ABJ404_Solution_ServiceLocator::get('logging') directly.
         if (self::$instance instanceof self) {
             // Drain any pending-errors buffer through the existing logger
             // before returning it, so the textdomain-too-early closure
@@ -74,7 +81,7 @@ class ABJ_404_Solution_Logging {
         }
 
         // Create a fresh instance without consulting the container.
-        $logger = new ABJ_404_Solution_Logging();
+        $logger = new ABJ404_Solution_Logging();
 
         // Set the singleton before flushing so a recursive resolution
         // through this same factory does not build a second instance and
@@ -113,15 +120,15 @@ class ABJ_404_Solution_Logging {
         }
 
         // If the DI container is initialized, prefer it.
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $service = ABJ_404_Solution_ServiceContainer::safeGet('logging');
-            if ($service instanceof ABJ_404_Solution_Logging) {
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $service = ABJ404_Solution_ServiceContainer::safeGet('logging');
+            if ($service instanceof ABJ404_Solution_Logging) {
                 self::$instance = $service;
                 return self::$instance;
             }
         }
 
-        $fresh = new ABJ_404_Solution_Logging();
+        $fresh = new ABJ404_Solution_Logging();
         self::$instance = $fresh;
 
         // log any errors that were stored before the logger existed.
@@ -132,81 +139,81 @@ class ABJ_404_Solution_Logging {
     private function __construct() {
     }
 
-    /** @var ABJ_404_Solution_DebugLogFileStore|null */
+    /** @var ABJ404_Solution_DebugLogFileStore|null */
     private $debugLogFileStore = null;
-    /** @var ABJ_404_Solution_DebugLogReader|null */
+    /** @var ABJ404_Solution_DebugLogReader|null */
     private $debugLogReader = null;
-    /** @var ABJ_404_Solution_LoggingMessageWriter|null */
+    /** @var ABJ404_Solution_LoggingMessageWriter|null */
     private $messageWriter = null;
-    /** @var ABJ_404_Solution_LoggingCapabilityDiagnostics|null */
+    /** @var ABJ404_Solution_LoggingCapabilityDiagnostics|null */
     private $capabilityDiagnostics = null;
-    /** @var ABJ_404_Solution_LoggingFeedbackDispatcher|null */
+    /** @var ABJ404_Solution_LoggingFeedbackDispatcher|null */
     private $feedbackDispatcher = null;
-    /** @var ABJ_404_Solution_LogTimestampFormatter|null */
+    /** @var ABJ404_Solution_LogTimestampFormatter|null */
     private $timestampFormatter = null;
-    /** @var ABJ_404_Solution_LogDebugModeResolver|null */
+    /** @var ABJ404_Solution_LogDebugModeResolver|null */
     private $debugModeResolver = null;
 
-    /** @return ABJ_404_Solution_DebugLogFileStore */
-    private function getDebugLogFileStore(): ABJ_404_Solution_DebugLogFileStore {
+    /** @return ABJ404_Solution_DebugLogFileStore */
+    private function getDebugLogFileStore(): ABJ404_Solution_DebugLogFileStore {
         if ($this->debugLogFileStore === null) {
-            $this->debugLogFileStore = new ABJ_404_Solution_DebugLogFileStore(
-                ABJ_404_Solution_LoggingStateStore::resolve());
+            $this->debugLogFileStore = new ABJ404_Solution_DebugLogFileStore(
+                ABJ404_Solution_LoggingStateStore::resolve());
         }
         return $this->debugLogFileStore;
     }
 
-    /** @return ABJ_404_Solution_DebugLogReader */
-    private function getDebugLogReader(): ABJ_404_Solution_DebugLogReader {
+    /** @return ABJ404_Solution_DebugLogReader */
+    private function getDebugLogReader(): ABJ404_Solution_DebugLogReader {
         if ($this->debugLogReader === null) {
-            $this->debugLogReader = new ABJ_404_Solution_DebugLogReader(
+            $this->debugLogReader = new ABJ404_Solution_DebugLogReader(
                 array($this, 'errorMessage'));
         }
         return $this->debugLogReader;
     }
 
-    /** @return ABJ_404_Solution_LoggingMessageWriter */
-    private function getMessageWriter(): ABJ_404_Solution_LoggingMessageWriter {
+    /** @return ABJ404_Solution_LoggingMessageWriter */
+    private function getMessageWriter(): ABJ404_Solution_LoggingMessageWriter {
         if ($this->messageWriter === null) {
-            $this->messageWriter = new ABJ_404_Solution_LoggingMessageWriter(
+            $this->messageWriter = new ABJ404_Solution_LoggingMessageWriter(
                 array($this, 'getTimestamp'),
                 array($this, 'isDebug'),
                 array($this, 'writeStructuredLine'),
                 self::$storedDebugMessages,
-                array('ABJ_404_Solution_RoutineLoggingBridge', 'trace')
+                array('ABJ404_Solution_RoutineLoggingBridge', 'trace')
             );
         }
         return $this->messageWriter;
     }
 
-    /** @return ABJ_404_Solution_LoggingCapabilityDiagnostics */
-    private function getCapabilityDiagnostics(): ABJ_404_Solution_LoggingCapabilityDiagnostics {
+    /** @return ABJ404_Solution_LoggingCapabilityDiagnostics */
+    private function getCapabilityDiagnostics(): ABJ404_Solution_LoggingCapabilityDiagnostics {
         if ($this->capabilityDiagnostics === null) {
-            $this->capabilityDiagnostics = new ABJ_404_Solution_LoggingCapabilityDiagnostics();
+            $this->capabilityDiagnostics = new ABJ404_Solution_LoggingCapabilityDiagnostics();
         }
         return $this->capabilityDiagnostics;
     }
 
-    /** @return ABJ_404_Solution_LoggingFeedbackDispatcher */
-    private function getFeedbackDispatcher(): ABJ_404_Solution_LoggingFeedbackDispatcher {
+    /** @return ABJ404_Solution_LoggingFeedbackDispatcher */
+    private function getFeedbackDispatcher(): ABJ404_Solution_LoggingFeedbackDispatcher {
         if ($this->feedbackDispatcher === null) {
-            $this->feedbackDispatcher = new ABJ_404_Solution_LoggingFeedbackDispatcher($this);
+            $this->feedbackDispatcher = new ABJ404_Solution_LoggingFeedbackDispatcher($this);
         }
         return $this->feedbackDispatcher;
     }
 
-    /** @return ABJ_404_Solution_LogTimestampFormatter */
-    private function getTimestampFormatter(): ABJ_404_Solution_LogTimestampFormatter {
+    /** @return ABJ404_Solution_LogTimestampFormatter */
+    private function getTimestampFormatter(): ABJ404_Solution_LogTimestampFormatter {
         if ($this->timestampFormatter === null) {
-            $this->timestampFormatter = new ABJ_404_Solution_LogTimestampFormatter();
+            $this->timestampFormatter = new ABJ404_Solution_LogTimestampFormatter();
         }
         return $this->timestampFormatter;
     }
 
-    /** @return ABJ_404_Solution_LogDebugModeResolver */
-    private function getDebugModeResolver(): ABJ_404_Solution_LogDebugModeResolver {
+    /** @return ABJ404_Solution_LogDebugModeResolver */
+    private function getDebugModeResolver(): ABJ404_Solution_LogDebugModeResolver {
         if ($this->debugModeResolver === null) {
-            $this->debugModeResolver = new ABJ_404_Solution_LogDebugModeResolver();
+            $this->debugModeResolver = new ABJ404_Solution_LogDebugModeResolver();
         }
         return $this->debugModeResolver;
     }
@@ -259,7 +266,7 @@ class ABJ_404_Solution_Logging {
      * @param string $context What was attempted and what the code did instead.
      * @param \Throwable $e The caught failure. */
     function warnCaught(string $context, \Throwable $e): void {
-        $this->warn(ABJ_404_Solution_LoggingMessageWriter::describeCaught($context, $e));
+        $this->warn(ABJ404_Solution_LoggingMessageWriter::describeCaught($context, $e));
     }
 
     /** Always send a message to the error_log.
@@ -304,14 +311,14 @@ class ABJ_404_Solution_Logging {
 
     /** @param array{legacy_import?: true} $context */
     private function writeLogRecord(string $level, string $event, array $context): bool {
-        return ABJ_404_Solution_RoutineLoggingBridge::traceAuthorized(
+        return ABJ404_Solution_RoutineLoggingBridge::traceAuthorized(
             'write',
             'write_flush_return',
             static function () use ($level, $event, $context): bool {
                 $cause = 'shared runtime log unavailable';
                 $loggingFailure = null;
                 try {
-                    $runtime = ABJ_404_Solution_SharedRuntime::get();
+                    $runtime = ABJ404_Solution_SharedRuntime::get();
                     if ($runtime !== null) {
                         $result = $runtime->log()->write($level, $event, $context);
                         if ($result->durable()) {
@@ -336,7 +343,7 @@ class ABJ_404_Solution_Logging {
      * @return array{string, array{legacy_import?: true}}
      */
     private function structuredFieldsFromLegacyLine(string $line): array {
-        if (preg_match(ABJ_404_Solution_LegacyLogHeader::PATTERN, $line, $parts) === 1) {
+        if (preg_match(ABJ404_Solution_LegacyLogHeader::PATTERN, $line, $parts) === 1) {
             return [strtolower($parts[2]), ['legacy_import' => true]];
         }
         return ['info', []];
@@ -344,14 +351,17 @@ class ABJ_404_Solution_Logging {
     
     /** When primary logging fails, keep a redacted line or fixed marker within the usual database bounds. */
     public static function recordEmergencyLine(string $line, string $cause): bool {
+        return ABJ404_Solution_DebugLogFileStore::recordFallbackLine(self::redactedLine($line), $cause);
+    }
+
+    /** The masked line, or a notice naming why it is withheld. Never the unmasked line, never a throw. */
+    private static function redactedLine(string $line): string {
         try {
-            $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
-            $safeLine = $redactor instanceof ABJ_404_Solution_PiiRedactor ? $redactor->redact($line) : null;
-        } catch (Throwable $error) { // allow-silent-catch: only the fixed redaction failure marker can be persisted when masking fails
-            $safeLine = null;
+            return (new Redactor())->redact($line);
+        } catch (Throwable $error) {
+            $code = $error instanceof PackageError ? $error->getCode() : get_class($error);
+            return '(ERROR): Log details omitted because PII redaction failed (' . $code . ').';
         }
-        return ABJ_404_Solution_DebugLogFileStore::recordFallbackLine(
-            $safeLine ?? '(ERROR): Emergency log details omitted because PII redaction was unavailable.', $cause);
     }
 
     /**
@@ -360,7 +370,7 @@ class ABJ_404_Solution_Logging {
      * @return bool True when the migration can remove its source file.
      */
     public function importFallbackLines(array $lines): bool {
-        return ABJ_404_Solution_DebugLogFileStore::importFallbackLines($lines);
+        return ABJ404_Solution_DebugLogFileStore::importFallbackLines($lines);
     }
 
     /**
@@ -405,30 +415,24 @@ class ABJ_404_Solution_Logging {
 
     /** @return list<string> Lines held in the database after a log-file write failure. */
     public function getBufferedDebugLines(): array {
-        return ABJ_404_Solution_DebugLogReader::bufferedLines();
+        return ABJ404_Solution_DebugLogReader::bufferedLines();
     }
 
     /** @return string Sanitized support excerpt from the same snapshot. */
     function getSanitizedLogExcerptForSupport() {
-        return ABJ_404_Solution_SupportLogExcerpt::formatSnapshot(
+        return ABJ404_Solution_SupportLogExcerpt::formatSnapshot(
             $this->getDebugLogReader()->getSnapshot($this->getDebugFilePath())
         );
     }
 
     /**
      * Sanitize a single log line for privacy (GDPR compliance).
-     * Delegates to PiiRedactor for all pattern matching and masking.
      *
      * @param string $line Log line to sanitize
-     * @return string Sanitized line with PII masked adaptively
+     * @return string The masked line, or a notice when it could not be masked
      */
     public function sanitizeLogLine($line) {
-        /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('pii_redactor') : null;
-        if (!$redactor instanceof ABJ_404_Solution_PiiRedactor) {
-            return $line;
-        }
-        return $redactor->redact($line);
+        return self::redactedLine((string)$line);
     }
 
     /** Return the path to the debug file.
@@ -486,4 +490,8 @@ class ABJ_404_Solution_Logging {
         );
     }
     
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Logging::class);
 }

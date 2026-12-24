@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads observed same-site referrer evidence for the visible captured 404 rows.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * already visible on the current table page, and this class bounds the logsv2
  * aggregate to those URLs.
  */
-class ABJ_404_Solution_InternalSourceEvidenceRepository {
+class ABJ404_Solution_InternalSourceEvidenceRepository {
 
     /**
      * Hard upper bound on aggregate rows returned per queryAggregateRows()
@@ -21,7 +26,7 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
      * Referer values at one captured URL); this caps the SQL-level result
      * set so the query itself cannot pull unbounded rows into memory before
      * the PHP-side $maxSources slice in getEvidenceForCapturedUrls() runs.
-     * Matches ABJ_404_Solution_ContentKeywordsRepository::MAX_LIMIT.
+     * Matches ABJ404_Solution_ContentKeywordsRepository::MAX_LIMIT.
      */
     const MAX_AGGREGATE_ROWS = 5000;
 
@@ -40,10 +45,10 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
      */
     const MAX_CAPTURED_URLS = 200;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $db;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
     /**
@@ -59,8 +64,8 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
     private $homeHost;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $db
-     * @param ABJ_404_Solution_Functions|null $functions UTF-8 sanitizer source.
+     * @param ABJ404_Solution_DatabaseQueryInterface $db
+     * @param ABJ404_Solution_Functions|null $functions UTF-8 sanitizer source.
      *     Defaults to the `functions` service so every call site (including
      *     tests that omit this argument) still gets real UTF-8 sanitization
      *     before values reach $wpdb->prepare() -- see queryAggregateRows()
@@ -69,9 +74,9 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
      *     percent characters but does not validate or repair encoding, so
      *     sanitization must still happen before values become bound params.
      */
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $db, $functions = null) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $db, $functions = null) {
         $this->db = $db;
-        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->functions = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
         $this->homeHost = $this->resolveHomeHost();
     }
 
@@ -202,9 +207,9 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
         return $typedRows;
     }
 
-    /** @return ABJ_404_Solution_Logging */
+    /** @return ABJ404_Solution_Logging */
     private function logger() {
-        return ABJ_404_Solution_ServiceLocator::get('logging');
+        return ABJ404_Solution_ServiceLocator::get('logging');
     }
 
     /**
@@ -309,7 +314,7 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
      * -- a data-access repository must not make authorization decisions or
      * build admin-link HTML (CLAUDE.md "Strict layer separation"). The
      * caller that renders source-evidence rows
-     * (ABJ_404_Solution_CapturedSourceEvidenceRenderer::editLinkHtml()) owns
+     * (ABJ404_Solution_CapturedSourceEvidenceRenderer::editLinkHtml()) owns
      * that decision, using the post_id returned here (c308).
      *
      * @param array<string, array<string, mixed>> $resolvedSources Call-scoped
@@ -382,7 +387,7 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
 
     /** @param array<string, mixed> $row */
     private function intField(array $row, string $key): int {
-        return ABJ_404_Solution_ExactInteger::readOr($row[$key] ?? null, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($row[$key] ?? null, 0, 0);
     }
 
     /**
@@ -398,4 +403,8 @@ class ABJ_404_Solution_InternalSourceEvidenceRepository {
         }
         return $stringKeyed;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_InternalSourceEvidenceRepository::class);
 }

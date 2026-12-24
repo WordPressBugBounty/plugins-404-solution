@@ -4,8 +4,8 @@ Website: https://www.ajexperience.com/404-solution/
 Tags: 404, redirect, 404 redirect, 301 redirect, spell check
 Requires at least: 5.0
 Requires PHP: 7.4
-Tested up to: 7.1
-Stable tag: 4.4.3
+Tested up to: 7.2
+Stable tag: 4.4.4
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -68,7 +68,7 @@ The whole process adds no perceptible latency for visitors on non-404 pages. The
 * .htaccess and Nginx server-level export
 * Per-post and per-term exclusion via meta box
 * HTTP status codes: 301, 302, 307 (method-preserving temporary), 308 (method-preserving permanent), 410 Gone, 451 Unavailable For Legal Reasons, and Meta Refresh
-* GDPR-compliant: IP addresses are hashed before storage — never written to disk in plain text
+* Visitor IP addresses are replaced with a keyed hash by default. Turn on "Log raw IPs" to store full addresses.
 
 **404 Monitoring and Logging**
 
@@ -81,7 +81,7 @@ The whole process adds no perceptible latency for visitors on non-404 pages. The
 * Stats dashboard with traffic trend charts (404s, redirects, captures over time)
 * Email digest reports
 * Debug logging — see which engine fired and why
-* Google Search Console integration — import crawl errors and push fixes
+* Google Search Console search analytics in your WordPress admin
 * Internal link scanner to find broken links before visitors do
 
 **Developer and Integrator Tools**
@@ -130,7 +130,7 @@ The two plugins are complementary. Many sites run both: Redirection for planned 
 
 WP 404 Auto Redirect uses keyword matching, which works when the URL contains recognizable words from a post title. It fails on character-level typos — a URL like `/prodcut/` has no keyword that matches "product."
 
-404 Solution adds Levenshtein spell-checking, which catches transpositions and typos regardless of whether the keywords match. It also includes: full 404 logging, manual redirect management, CSV import/export, 410/451 status codes, GDPR IP hashing, debug logging, REST API, and WP-CLI support.
+404 Solution adds Levenshtein spell-checking, which catches transpositions and typos regardless of whether the keywords match. It also includes: full 404 logging, manual redirect management, CSV import/export, 410/451 status codes, keyed IP hashing, debug logging, REST API, and WP-CLI support.
 
 = What HTTP status codes are supported? =
 
@@ -154,9 +154,11 @@ Yes. 404 Solution indexes WooCommerce products, product variations, product cate
 
 Yes. 404 Solution imports CSV and JSON in the Redirection plugin's export format. It can also directly import from Rank Math, Yoast SEO, AIOSEO, and Safe Redirect Manager's database tables from the Tools tab.
 
-= Is it GDPR compliant? =
+= How does 404 Solution handle visitor IP addresses? =
 
-Yes. IP addresses are hashed using a one-way algorithm before storage; the original IP is never written to disk. Log retention limits are configurable. By default no data is transmitted to external servers. The "Help the developer by sending error logs" admin checkbox (default off) and the uninstall feedback modal are the only opt-in paths that send data to the plugin author's reports server. See the plugin's privacy policy stub at `docs/privacy.md` for the retention period for rows keyed by site_url, the data-subject erasure path, and the processing region for the reports endpoint.
+By default, 404 Solution records a 16-character keyed hash in place of each visitor IP address in its logs. Each WordPress site has its own secret key, stored in the site's options separately from the logs. The hash contains no readable part of the address. The same address produces the same value, which lets the plugin count distinct visitors. Daily maintenance converts older log entries that kept part of the address readable. These records are pseudonymised personal data. If you enable "Log raw IPs" in the advanced logging settings, the plugin stores full addresses. You can set log retention limits.
+
+Error reports and usage stats are off by default. Deactivation feedback and support requests are sent only when you submit them. See the Privacy section for report retention, access and deletion, and Google Search Console.
 
 = Does it support regex? =
 
@@ -181,7 +183,7 @@ Yes. Go to **Settings → 404 Solution → Redirect all unhandled 404s to** and 
 
 = How do I manage log files and disk usage? =
 
-Log cleanup is automatic. Configure maximum log size under **Options → General Settings → Maximum log disk usage**. You can also manually clear logs from the Logs page.
+Log cleanup is automatic. Configure maximum log size under **Options → General Settings → Maximum log table size**. You can also manually clear logs from the Logs page.
 
 = What happens when I uninstall 404 Solution? =
 
@@ -193,6 +195,8 @@ The `uploads/temp_abj404_solution` directory is intentionally retained because i
 
 Yes. Use **Options → Advanced Settings → Files and Folders Ignore Strings** to add paths to ignore. Per-post and per-term exclusion is also available via the edit screen checkbox.
 
+Settings textareas save punctuation such as `&`, `<`, and `>` as typed and normalize line endings to LF. Existing entity spellings such as `&amp;` are read as literal text. If an earlier version altered a pattern, edit the field and save the intended value.
+
 = How do I exclude a specific post or page? =
 
 Edit the post/page and check the "Exclude from 404 Solution redirects" checkbox in the sidebar. Category and tag terms can also be excluded via term meta on the edit screen.
@@ -200,6 +204,28 @@ Edit the post/page and check the "Exclude from 404 Solution redirects" checkbox 
 = Have you written any other programs? =
 
 Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools and resources.
+
+== Privacy ==
+
+Our reports server is hosted by Hetzner Online in Nuremberg, Germany, where it processes and stores reports. Requests pass through Cloudflare. The server records the sender's IP address with each report. Every night at 03:00 UTC, the server deletes reports older than 120 days. Deleted reports can remain in backups for up to five weeks.
+
+Review feedback is sent by email. Deactivation feedback, error reports, and support requests can also be sent by email if delivery to the reports server fails. Our support mailbox receives email through Amazon Web Services in Ireland and keeps it until deleted.
+
+For reports on our server, use **Download my data** or **Delete my data** under **Your Diagnostic Data** in the plugin's **Options** tab when those controls are available. To ask for a copy or deletion of reports or feedback, use the [contact form](https://forethought-studio.com/contact.html) and include your site's address.
+
+If you connect Google Search Console, 404 Solution reads search analytics for the connected property and shows them in your WordPress admin. To look them up, it sends Google the addresses of up to 500 recently logged requests on your site. The results stay on your site in the WordPress database or its configured cache. With one-click connection, the plugin developer's authorization service exchanges the sign-in code and refresh token with Google and returns tokens to your site. The service does not store tokens or Search Console data. Disconnecting removes the stored tokens from your site.
+
+== Source and Licences ==
+
+The plugin ZIP contains the complete readable PHP, JavaScript and CSS for `forethought/wp-plugin-shared` in `includes/vendor-prefixed/forethought/wp-plugin-shared/lib/`. The `dist.reference` for that package in `includes/vendor-prefixed/composer/installed.json` identifies the exact source revision.
+
+The production build stages the shared package's `composer.json` and `lib/` from that revision and runs `composer install --no-dev`. Then `wp-plugin-prefix` runs Strauss 0.32.0 with the settings below and copies only `lib/` from this package. [Strauss source](https://github.com/BrianHenryIE/strauss/tree/def485f4b00c34ca3ee1c3c5cba93a077282804d)
+
+* `namespace_prefix` is `ABJ_404_Solution_Vendor\`.
+* `classmap_prefix` is `ABJ_404_Solution_Vendor_`.
+* `target_directory` is `includes/vendor-prefixed`.
+
+404 Solution is licensed under GPL-3.0-or-later. The shared runtime's `lib/` is licensed under GPL-2.0-or-later. Its copyright notice and licence text are in `includes/vendor-prefixed/forethought/wp-plugin-shared/lib/LICENSE.txt`. Chart.js and its bundled `@kurkle/color` code carry their MIT licence notices in `includes/js/lib/chart.umd.min.js`.
 
 == Screenshots ==
 
@@ -211,6 +237,33 @@ Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools 
 6. **Email Digest** — Weekly HTML email summarizing captured 404s, resolution rate, and a ranked table of top 404 URLs with color-coded hit badges.
 
 == Changelog ==
+
+= Version 4.4.4 (December 16, 2026) =
+
+**Bug Fixes**
+
+* Fixed errors in requests that overlap plugin updates and restored normal page output after the updater runs.
+* Fixed file-opening errors during upgrades, debug log viewing and CSV imports and exports on hosts that disable PHP's `fopen`.
+* Fixed older debug logs and archives getting stuck in their previous folder on hosts that disallow hard links. Maintenance can now move them to the plugin's uploads folder.
+* Saved manual redirects using default or exact query matching now also match when differently named parameters arrive in a different order. The match still respects the order of repeated values for the same parameter.
+* Redirect downloads now report incomplete CSV writes, early output that blocks the download, and database failures when generating server rules. Netlify, Cloudflare and Vercel exports report how many regex redirects they skipped.
+* Fixed filtered admin lists that left later pages inaccessible and saved date sort directions that reset.
+* Fixed category, tag and archive matching that ignored some saved settings. Old permalink matching now respects an empty list of recognized post types.
+* Fixed due jobs failing to run with WordPress's alternate cron enabled, and maintenance recovery missing an unfinished pass.
+* Search Console keeps the last successful report if a new fetch is incomplete. An unusable renewal response shows the cause and preserves the saved connection.
+* Prevented duplicate digest emails when multiple requests start the same scheduled send.
+* Fixed cases where overlapping requests could drop an export notice, interrupt redirect suggestions, or incorrectly report that deactivation preferences failed to save.
+* Fixed delegated plugin access for logins with capital letters and Redirectioner imports on databases with case-sensitive table names.
+
+**Improvements**
+
+* Reduced the work 404 Solution does on WordPress requests unrelated to the plugin.
+* Improved compatibility with older MySQL and MariaDB versions when indexing published content and rebuilding the permalink cache.
+* Improved text contrast in dark WordPress admin color schemes.
+* Automatic diagnostic reports retain the last recorded step after an interruption. Diagnostic logs and reports redact more sensitive details.
+* Clarified that deleting diagnostic data removes reports from the active database. The site registration URL stays on the server, and deleted reports can remain in nightly backups for up to five weeks.
+
+* Visitor logs now store a keyed pseudonym by default. Daily maintenance converts older entries that kept a readable part of the address. Entries stored with "Log raw IPs" keep the full address.
 
 = Version 4.4.3 (December 3, 2026) =
 

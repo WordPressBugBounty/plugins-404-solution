@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledCapture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Runtime;
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledCapture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Runtime;
 
 /**
  * Own-error capture during the boot window, before the runtime capture job exists.
@@ -22,7 +27,7 @@ use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Runtime;
  * This file is required by hand from 404-solution.php: nothing it needs is
  * autoloadable at the point arm() runs.
  */
-final class ABJ_404_Solution_BootCapture {
+final class ABJ404_Solution_BootCapture {
 
     /** @var (callable(): void)|null Disarms the boot guard; null when it was not armed. */
     private static $disarm = null;
@@ -51,7 +56,7 @@ final class ABJ_404_Solution_BootCapture {
             self::$disarm = BootGuard::arm(array(
                 'scopePaths' => array(dirname(__DIR__, 2)),
                 'version' => ABJ404_VERSION,
-                'beaconFile' => ABJ_404_Solution_UploadsDirectory::path() . ABJ_404_Solution_CrashBeaconStore::FILE_NAME,
+                'beaconFile' => ABJ404_Solution_UploadsDirectory::path() . ABJ404_Solution_CrashBeaconStore::FILE_NAME,
             ));
         } catch (\Throwable $cause) {
             abj404_logPhpFallback('early-boot', '[BOOT_CAPTURE_ARM_FAILED] Boot capture is off for this request ('
@@ -76,4 +81,8 @@ final class ABJ_404_Solution_BootCapture {
         self::$disarm = null;
         $disarm();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_BootCapture::class);
 }

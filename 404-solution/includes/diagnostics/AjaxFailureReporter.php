@@ -4,17 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: authorized AJAX, reaper, HTTP and mail paths covered by AjaxFailureReportingRealDbTest and AjaxFailureReportingWorkerKillRealDbTest.
 
 /**
- * Promotes accepted AJAX failures on any admin-ajax action the plugin owns
- * (ABJ_404_Solution_PluginAjaxActions, the list registration also uses) into
- * the existing developer error-report workflow; a failure on any other action
- * is recorded as a WARN only. Counts are independent of the hourly log gate. Evidence is captured
- * while the journals still exist, so daily maintenance can report a killed
- * worker even after subsequent traffic has rotated its files away.
+ * Routes actionable failures on owned AJAX actions to developer reports and
+ * records other events as warnings. Counts are independent of the hourly log
+ * gate. Evidence is captured while the journals still exist, so daily
+ * maintenance can report a killed worker after its files have rotated away.
  */
-final class ABJ_404_Solution_AjaxFailureReporter {
+final class ABJ404_Solution_AjaxFailureReporter {
 
     const EVIDENCE_OPTION = 'abj404_ajax_failure_evidence';
     const COOLDOWN_SECONDS = 3600;
@@ -43,7 +46,7 @@ final class ABJ_404_Solution_AjaxFailureReporter {
         if (!is_array($report)) {
             return;
         }
-        $observation = ABJ_404_Solution_RequestFailureFrame::clientObservation($report);
+        $observation = ABJ404_Solution_RequestFailureFrame::clientObservation($report);
         if ($observation === null) { return; }
         $context = self::clientFailureContext($client, $report, $observation);
         if ($context === null) {
@@ -63,8 +66,8 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                 array('abj404_redirects', 'abj404_captured', 'abj404_logs'),
                 self::allowed($client['subpage'] ?? '',
                     array('abj404_redirects', 'abj404_captured', 'abj404_logs'), 'unknown')),
-            'retry_count' => ABJ_404_Solution_ExactInteger::read($report['attempt'] ?? null, 0)
-                ?? ABJ_404_Solution_ExactInteger::readOr($client['retry_count'] ?? null, 0, 0),
+            'retry_count' => ABJ404_Solution_ExactInteger::read($report['attempt'] ?? null, 0)
+                ?? ABJ404_Solution_ExactInteger::readOr($client['retry_count'] ?? null, 0, 0),
         ));
     }
 
@@ -77,25 +80,25 @@ final class ABJ_404_Solution_AjaxFailureReporter {
      * @return array{request_id: string, row: array<string, int|string|null>|null, observation: array<string, mixed>}|null
      */
     private static function clientFailureContext(array $client, array $report, array $observation): ?array {
-        $named = ABJ_404_Solution_AjaxRequestLedger::normalizeId($client['reported_attempt_id'] ?? '', '');
+        $named = ABJ404_Solution_AjaxRequestLedger::normalizeId($client['reported_attempt_id'] ?? '', '');
         $rid = $named !== '' ? $named
-            : ABJ_404_Solution_AjaxRequestLedger::normalizeId($report['id'] ?? '', '');
+            : ABJ404_Solution_AjaxRequestLedger::normalizeId($report['id'] ?? '', '');
         if ($rid === '') {
             return null;
         }
-        $found = ABJ_404_Solution_SameSiteRequestRegistry::findTimeline($rid);
-        $row = ABJ_404_Solution_SameSiteRequestRowCodec::decodeRow(array(
-            'option_name' => ABJ_404_Solution_SameSiteRequestRegistry::OPTION_PREFIX . 'reported',
+        $found = ABJ404_Solution_SameSiteRequestRegistry::findTimeline($rid);
+        $row = ABJ404_Solution_SameSiteRequestRowCodec::decodeRow(array(
+            'option_name' => ABJ404_Solution_SameSiteRequestRegistry::OPTION_PREFIX . 'reported',
             'option_value' => $found['value'],
         ));
-        $timeline = ABJ_404_Solution_RequestPhaseTimeline::decode(
-            ABJ_404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']));
+        $timeline = ABJ404_Solution_RequestPhaseTimeline::decode(
+            ABJ404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']));
         $timeline = $timeline ?? array('v' => 1, 'rid' => $rid,
             'failure_frame_status' => 'unavailable',
             'failure_frame_reason' => 'never_reached_or_write_failed_or_expired');
         $timeline['client_observation'] = $observation;
-        ABJ_404_Solution_StrandedRequestLedger::recordTimeline($timeline, array(
-            'reason' => ABJ_404_Solution_StrandedRequestLedger::REASON_CLIENT_REPORTED, 'state' => $found['state']));
+        ABJ404_Solution_StrandedRequestLedger::recordTimeline($timeline, array(
+            'reason' => ABJ404_Solution_StrandedRequestLedger::REASON_CLIENT_REPORTED, 'state' => $found['state']));
         return array('request_id' => $rid, 'row' => $row, 'observation' => $observation);
     }
 
@@ -113,52 +116,45 @@ final class ABJ_404_Solution_AjaxFailureReporter {
             if (!in_array($kind, array('client_timeout', 'client_parsererror', 'client_transport', 'stranded'), true)) {
                 return;
             }
-            // The owned-action list is both the ownership test and the log
-            // vocabulary: a name outside it is written as `other`, never raw.
-            $action = self::allowed($event['action'] ?? '',
-                ABJ_404_Solution_PluginAjaxActions::ACTIONS, 'other');
+            $action = self::diagnosticAction($event['action'] ?? '');
             $phase = self::allowed($event['phase'] ?? '',
-                ABJ_404_Solution_SameSiteRequestCensus::PHASES, 'unrecorded');
-            $age = ABJ_404_Solution_ExactInteger::readOr($event['age_ms'] ?? null, 0, 0);
+                ABJ404_Solution_SameSiteRequestCensus::PHASES, 'unrecorded');
+            $age = ABJ404_Solution_ExactInteger::readOr($event['age_ms'] ?? null, 0, 0);
             $normalized = array('kind' => $kind, 'action' => $action, 'phase' => $phase, 'age_ms' => $age);
-            // A strand is developer-actionable only when the plugin owed
-            // something: the action is one the plugin owns and the request had
-            // not already produced its response (the caller proves that from
-            // the request's own persisted failure frame). Everything else is
-            // still logged once as a WARN, but it must not reach the heartbeat
-            // total that the developer-report server turns into an ERROR.
-            $answered = $kind === 'stranded' && ($event['answered'] ?? false) === true;
-            $actionable = $action !== 'other' && !$answered;
+            $answered = false;
+            $warningActions = array('other');
+            if ($kind === 'stranded') {
+                $answered = ($event['answered'] ?? false) === true;
+                // This loopback only wakes resumable server work. The action
+                // identifies that role even when a boot row has no frame.
+                $warningActions[] = ABJ404_Solution_PublicMaintenanceDispatch::ACTION;
+            }
+            $actionable = !$answered && !in_array($action, $warningActions, true);
             // The heartbeat wire keeps its three fixed buckets (report.schema.json):
             // HeartbeatFailureCounts folds every other owned action into `other`.
-            if ($actionable && class_exists('ABJ_404_Solution_HeartbeatWindowAggregate')) {
-                ABJ_404_Solution_HeartbeatWindowAggregate::record($normalized);
+            if ($actionable && class_exists('ABJ404_Solution_HeartbeatWindowAggregate')) {
+                ABJ404_Solution_HeartbeatWindowAggregate::record($normalized);
             }
             // An answered strand has its own hourly slot so that it can never
             // use up the slot of the same action and phase for a real failure.
             if (!self::claimHourlySlot($action, $answered ? $phase . ':answered' : $phase)) {
                 return;
             }
-            $rid = ABJ_404_Solution_AjaxRequestLedger::normalizeId($event['request_id'] ?? '', 'unknown00');
+            $rid = ABJ404_Solution_AjaxRequestLedger::normalizeId($event['request_id'] ?? '', 'unknown00');
             $subpage = self::allowed($event['subpage'] ?? '',
                 array('abj404_redirects', 'abj404_captured', 'abj404_logs'), 'unknown');
-            $retry = ABJ_404_Solution_ExactInteger::readOr($event['retry_count'] ?? null, 0, 0);
+            $retry = ABJ404_Solution_ExactInteger::readOr($event['retry_count'] ?? null, 0, 0);
             $message = 'AJAX failure kind=' . $kind . ' action=' . $action
                 . ' subpage=' . $subpage . ' phase=' . $phase . ' age_ms=' . $age
                 . ' request_id=' . $rid . ' retry_count=' . $retry;
             if (!$actionable) {
-                // An action the plugin does not own is, in practice, a host
-                // killing another plugin's worker (Action Scheduler, a page
-                // builder, a backup job). A request whose frame proves it
-                // already answered the browser is the same loss after the fact,
-                // and its age_ms is the time since start at reap, not how long
-                // it ran. The plugin's pages keep working, so both are a WARN
-                // (defensive rule 8): durable in the log and in the stranded
-                // ledger, but never an ERROR, evidence or a heartbeat count.
-                ABJ_404_Solution_ServiceLocator::get('logging')->warn($answered ? $message . ' answered=1' : $message);
+                // Preserve local context for foreign requests, answered strands
+                // and interrupted maintenance wakeups. For any strand, age_ms
+                // measures the time from registration to reap.
+                ABJ404_Solution_ServiceLocator::get('logging')->warn($answered ? $message . ' answered=1' : $message);
                 return;
             }
-            ABJ_404_Solution_ServiceLocator::get('logging')->errorMessage($message);
+            ABJ404_Solution_ServiceLocator::get('logging')->errorMessage($message);
             self::captureEvidence($rid, $message);
         } catch (Throwable $e) {
             abj404_logPhpFallback('ajax-failure-reporter',
@@ -166,9 +162,18 @@ final class ABJ_404_Solution_AjaxFailureReporter {
         }
     }
 
+    /** @param mixed $value */
+    private static function diagnosticAction($value): string {
+        // Keep the diagnostic labels and hourly slots shared by old and new requests.
+        $released = ABJ404_Solution_GuardedHooks::RELEASED_AJAX_ACTIONS;
+        $action = self::allowed($value,
+            array_merge(ABJ404_Solution_WordPressRequestHooks::AJAX_ACTIONS, array_keys($released)), 'other');
+        return array_search($action, $released, true) ?: $action;
+    }
+
     /** Return retained event evidence for the opt-in error payload. */
     public static function evidence(): string {
-        $stored = ABJ_404_Solution_OptionShapeRead::scalar(self::EVIDENCE_OPTION, '');
+        $stored = ABJ404_Solution_OptionShapeRead::scalar(self::EVIDENCE_OPTION, '');
         $record = is_string($stored) ? self::decodeEvidenceRecord($stored) : null;
         $excerpt = $record['excerpt'] ?? '';
         return is_string($excerpt) ? $excerpt : '';
@@ -183,45 +188,17 @@ final class ABJ_404_Solution_AjaxFailureReporter {
         return is_string($value) && in_array($value, $values, true) ? $value : $fallback;
     }
 
-    /**
-     * Atomic options-row claim, optionally mirrored into the object cache. A
-     * get/set pair alone lets simultaneous beacons both write an ERROR, so the
-     * `_transient_<key>` row (value = expiry) is the authority on every site.
-     *
-     * Without a persistent object cache WordPress stores a transient in that
-     * same options row, and set_transient() on a value row lacking its timeout
-     * row DELETES and re-adds it: the claim vanishes for a moment and a second
-     * beacon claims the slot. get_transient() can likewise delete the claim
-     * when a leftover timeout row has expired. So on such sites the transient
-     * API is never touched; the row's own expiry value is the whole contract.
-     * With an external object cache the transient lives in the cache, a store
-     * the claim row does not share, so it is only a cheap pre-check there.
-     */
+    /** Only the first report of this action and phase claims the hourly slot. */
     private static function claimHourlySlot(string $action, string $phase): bool {
         $key = 'abj404_ajax_failure_' . md5($action . ':' . $phase);
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
-        $mirrored = function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache();
-        if ($mirrored) {
-            $cachedExpiry = ABJ_404_Solution_ExactInteger::read(get_transient($key), 0);
-            if ($cachedExpiry !== null && $cachedExpiry > $now) {
-                return false;
-            }
-        }
-        $expires = $now + self::COOLDOWN_SECONDS;
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
-            'optionName' => '_transient_' . $key,
-            'compute' => static function (?string $current) use ($now, $expires): ?string {
-                $currentExpiry = ABJ_404_Solution_ExactInteger::read($current, 0);
-                return $currentExpiry !== null && $currentExpiry > $now ? null : (string)$expires;
-            },
-        ));
-        if ($result !== ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
+        // The released claim stored its deadline in the options row even on object-cache sites.
+        $legacyExpiry = ABJ404_Solution_ExactInteger::read(
+            ABJ404_Solution_OptionRowCompareAndSwap::read('_transient_' . $key), 0
+        );
+        if ($legacyExpiry !== null && $legacyExpiry > ABJ404_Solution_ServiceLocator::clock()->now()) {
             return false;
         }
-        if ($mirrored) {
-            ABJ_404_Solution_TransientStore::store($key, $expires, self::COOLDOWN_SECONDS);
-        }
-        return true;
+        return ABJ404_Solution_ExpiringKeyStore::increment($key, self::COOLDOWN_SECONDS) === 1;
     }
 
     /**
@@ -230,9 +207,9 @@ final class ABJ_404_Solution_AjaxFailureReporter {
      * halfway through a record.
      */
     private static function captureEvidence(string $rid, string $message): void {
-        $excerpt = $message . "\n" . ABJ_404_Solution_SupportEvidenceExcerpt::assembleAjaxFailure(array($rid));
+        $excerpt = $message . "\n" . ABJ404_Solution_SupportEvidenceExcerpt::assembleAjaxFailure(array($rid));
         $refusal = '';
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+        $result = ABJ404_Solution_OptionRowCompareAndSwap::update(array(
             'optionName' => self::EVIDENCE_OPTION,
             'compute' => static function (?string $current) use ($excerpt, &$refusal): ?string {
                 $refusal = '';
@@ -248,17 +225,17 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                 $previous = is_array($record) && is_string($record['excerpt'] ?? null)
                     ? $record['excerpt'] : '';
                 $combined = $previous === '' ? $excerpt : $previous . "\n\n" . $excerpt;
-                $max = ABJ_404_Solution_SupportEvidenceExcerpt::MAX_DEBUG_LOG_EXCERPT_BYTES;
+                $max = ABJ404_Solution_SupportEvidenceExcerpt::MAX_DEBUG_LOG_EXCERPT_BYTES;
                 if (strlen($combined) > $max) {
                     $notice = "[Older AJAX failure evidence omitted to fit the report budget.]\n";
                     $combined = substr($combined, -($max - strlen($notice)));
                     $break = strpos($combined, "\n");
                     $combined = $notice . ($break === false ? '' : substr($combined, $break + 1));
                 }
-                $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+                $now = ABJ404_Solution_ServiceLocator::clock()->now();
                 $version = is_array($record) && is_int($record['version'] ?? null)
                     ? $record['version'] + 1 : 1;
-                return ABJ_404_Solution_Utf8SafeRecord::encode(array_replace($record ?? array(), array(
+                return ABJ404_Solution_Utf8SafeRecord::encode(array_replace($record ?? array(), array(
                     'schema_version' => 1,
                     'version' => $version,
                     'type' => 'ajax_failure_evidence',
@@ -269,10 +246,10 @@ final class ABJ_404_Solution_AjaxFailureReporter {
                 )), 'AJAX failure evidence');
             },
         ));
-        if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED && $refusal !== '') {
+        if ($result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED && $refusal !== '') {
             self::logEvidencePersistenceIssue('persistence refused: ' . $refusal);
-        } elseif ($result !== ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
-                && $result !== ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED) {
+        } elseif ($result !== ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
+                && $result !== ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED) {
             self::logEvidencePersistenceIssue('persistence failed: option-row compare-and-swap returned ' . $result);
         }
     }
@@ -280,7 +257,7 @@ final class ABJ_404_Solution_AjaxFailureReporter {
     private static function logEvidencePersistenceIssue(string $reason): void {
         $message = 'AJAX failure evidence ' . $reason;
         try {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn($message);
+            ABJ404_Solution_ServiceLocator::get('logging')->warn($message);
         } catch (Throwable $e) {
             abj404_logPhpFallback('ajax-failure-reporter', $message);
         }
@@ -325,4 +302,8 @@ final class ABJ_404_Solution_AjaxFailureReporter {
         }
         return $known + $record;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxFailureReporter::class);
 }

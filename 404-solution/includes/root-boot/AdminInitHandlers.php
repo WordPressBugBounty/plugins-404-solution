@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -72,7 +72,7 @@ if (!function_exists('abj404_maybe_refresh_runtime_integrity_cache')) {
 		}
 
 		$checkedRecently = get_transient('abj404_runtime_integrity_checked');
-		if ($checkedRecently) {
+		if ($checkedRecently || ABJ404_Solution_ReleaseBoundary::replaced()) {
 			return;
 		}
 
@@ -98,7 +98,7 @@ function abj404_loadSomethingWhenWordPressIsReady() {
 
 	$ttl = defined('HOUR_IN_SECONDS') ? (12 * HOUR_IN_SECONDS) : 43200;
 	// When shared runtime loading fails, keep the missing-files notice cache current.
-	if (ABJ_404_Solution_SharedRuntime::get() === null) {
+	if (ABJ404_Solution_SharedRuntime::get() === null) {
 		abj404_maybe_refresh_runtime_integrity_cache($ttl);
 		return;
 	}
@@ -137,15 +137,15 @@ function abj404_loadSomethingWhenWordPressIsReady() {
 	// spelled out here so the guard costs nothing on requests that do not
 	// carry it (the class is not loaded until it is).
 	if ($isAdminRequest && $query->has('abj404_show_advanced')) {
-		require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-		ABJ_404_Solution_SettingsModeDeepLink::applyIfRequested();
+		ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+		ABJ404_Solution_SettingsModeDeepLink::applyIfRequested();
 	}
 
 	abj404_maybe_refresh_runtime_integrity_cache($ttl);
 
 	if ($isAdminRequest && $action === 'exportRedirects' && abj404_current_user_is_plugin_admin()) {
-		require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-		$abj404logic = ABJ_404_Solution_PluginLogic::getInstance();
+		ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+		$abj404logic = ABJ404_Solution_PluginLogic::getInstance();
 		$abj404logic->adminActions()->handleActionExport();
 	}
 }

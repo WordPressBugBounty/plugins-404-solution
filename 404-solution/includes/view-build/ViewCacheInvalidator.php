@@ -4,30 +4,35 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Cache invalidation orchestration for admin view queries. Coordinates
  * status-count cache invalidation, view snapshot invalidation, and regex
  * cache clearing when redirects mutate.
  */
-class ABJ_404_Solution_ViewCacheInvalidator {
+class ABJ404_Solution_ViewCacheInvalidator {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ404_Solution_RedirectsRepository */
     private $redirectsRepo;
 
     /** @var string */
     private $viewDoneFreshnessOptionName;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepo
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_RedirectsRepository $redirectsRepo
      * @param string $viewDoneFreshnessOptionName
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_RedirectsRepository $redirectsRepo,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_RedirectsRepository $redirectsRepo,
         string $viewDoneFreshnessOptionName
     ) {
         $this->dbCore = $dbCore;
@@ -51,8 +56,8 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      * @return T
      */
     public function runWithDeferredInvalidation(callable $work) {
-        $prior = ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress;
-        ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress = true;
+        $prior = ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress;
+        ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress = true;
         $failure = null;
         try {
             return $work();
@@ -60,15 +65,15 @@ class ABJ_404_Solution_ViewCacheInvalidator {
             $failure = $error;
             throw $error;
         } finally {
-            ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress = $prior;
+            ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress = $prior;
             // A partially successful import also changes the next table read.
             // Do not load new modules into a request using an older class map.
-            if (class_exists('ABJ_404_Solution_AdminTableFlight', false)) {
+            if (class_exists('ABJ404_Solution_AdminTableFlight', false)) {
                 try {
-                    ABJ_404_Solution_AdminTableFlight::flushDeferredMutation();
+                    ABJ404_Solution_AdminTableFlight::flushDeferredMutation();
                 } catch (Throwable $storageError) {
                     if ($failure === null) { throw $storageError; }
-                    ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught('Could not invalidate table snapshots after a failed bulk mutation.', $storageError);
+                    ABJ404_Solution_ServiceLocator::get('logging')->warnCaught('Could not invalidate table snapshots after a failed bulk mutation.', $storageError);
                 }
             }
         }
@@ -82,30 +87,27 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      */
     public function invalidateStatusCountsCache(): void {
         // Flight policy also invalidates response snapshots and defers bulk writes.
-        ABJ_404_Solution_RedirectMutationCompletion::complete(array(
-            'table-flight-generation' => static function (): void { if (class_exists('ABJ_404_Solution_AdminTableFlight')) { ABJ_404_Solution_AdminTableFlight::invalidate(); } },
+        ABJ404_Solution_RedirectMutationCompletion::complete(array(
+            'table-flight-generation' => static function (): void { if (class_exists('ABJ404_Solution_AdminTableFlight')) { ABJ404_Solution_AdminTableFlight::invalidate(); } },
             'status-count-caches' => function (): void { $this->invalidateOrdinaryStatusCountsCache(); },
         ));
     }
 
     /** @return void */
     private function invalidateOrdinaryStatusCountsCache(): void {
-        if (ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
+        if (ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
             return;
         }
         self::markTransientStale(array(
-            'current' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS,
-            'last_known' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN,
+            'current' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS,
             'kind' => 'array',
         ));
         self::markTransientStale(array(
-            'current' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
-            'last_known' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN,
+            'current' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
             'kind' => 'array',
         ));
         self::markTransientStale(array(
-            'current' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
-            'last_known' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN,
+            'current' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
             'kind' => 'count',
         ));
         $this->invalidateViewSnapshotCache();
@@ -133,7 +135,7 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      * @return void
      */
     public static function invalidateCapturedStatusCountsCacheDebounced(): void {
-        if (ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
+        if (ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
             return;
         }
         if (!self::claimCapturedCountInvalidateCooldown()) {
@@ -161,8 +163,8 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      * capture hot path without a wired invalidator instance).
      */
     private static function claimCapturedCountInvalidateCooldown(): bool {
-        $key = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_COUNT_INVALIDATE_COOLDOWN;
-        $ttl = ABJ_404_Solution_ViewReadRuntimeState::CAPTURED_COUNT_INVALIDATE_COOLDOWN_SECONDS;
+        $key = ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_COUNT_INVALIDATE_COOLDOWN;
+        $ttl = ABJ404_Solution_ViewReadRuntimeState::CAPTURED_COUNT_INVALIDATE_COOLDOWN_SECONDS;
         if (function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache()
             && function_exists('wp_cache_add')) {
             return (bool)wp_cache_add($key, 1, 'abj404_view_cache_invalidate', $ttl);
@@ -170,7 +172,7 @@ class ABJ_404_Solution_ViewCacheInvalidator {
         if (get_transient($key)) {
             return false;
         }
-        set_transient($key, 1, $ttl);
+        set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_COUNT_INVALIDATE_COOLDOWN, 1, $ttl);
         return true;
     }
 
@@ -178,17 +180,15 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      * Mark captured-scoped count caches stale without applying a debounce.
      */
     public static function invalidateCapturedStatusCountsCache(): void {
-        if (ABJ_404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
+        if (ABJ404_Solution_ViewReadRuntimeState::$bulkMutationInProgress) {
             return;
         }
         self::markTransientStale(array(
-            'current' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
-            'last_known' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN,
+            'current' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS,
             'kind' => 'array',
         ));
         self::markTransientStale(array(
-            'current' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
-            'last_known' => ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN,
+            'current' => ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED,
             'kind' => 'count',
         ));
     }
@@ -196,19 +196,22 @@ class ABJ_404_Solution_ViewCacheInvalidator {
     /**
      * Preserve a trustworthy current value before expiring its fresh cache key.
      *
-     * @param array{current:string,last_known:string,kind:'array'|'count'} $cache
+     * @param array{current:string,kind:'array'|'count'} $cache
      */
     private static function markTransientStale(array $cache): void {
         $current = get_transient($cache['current']);
-        $isTrustworthy = ($cache['kind'] === 'array' && is_array($current))
-            || ($cache['kind'] === 'count' && is_numeric($current));
-        if ($isTrustworthy) {
-            // allow-cache-empty: numeric zero is a trustworthy computed count and shaped all-zero status arrays still contain their named keys.
-            set_transient(
-                $cache['last_known'],
-                $cache['kind'] === 'count' ? intval($current) : $current,
-                ABJ_404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL
-            );
+        $ttl = ABJ404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL;
+        if ($cache['kind'] === 'count') {
+            $count = ABJ404_Solution_ExactInteger::read($current, 0);
+            if ($count !== null) {
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED_LAST_KNOWN, $count, $ttl);
+            }
+        } elseif (is_array($current) && $current !== array()) {
+            if ($cache['current'] === ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS) {
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN, $current, $ttl);
+            } else {
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN, $current, $ttl);
+            }
         }
         delete_transient($cache['current']);
     }
@@ -217,32 +220,9 @@ class ABJ_404_Solution_ViewCacheInvalidator {
      * Expire the view snapshot: mark the built-at freshness marker stale so the
      * next admin read treats the derived view as out of date.
      *
-     * Deliberately one delete_option() and nothing else. Through 4.2.x this
-     * also cleared a snapshot RESULT cache -- rows in {prefix}abj404_view_cache
-     * and per-key transients named abj404_view_* -- but denorm Step 3e-B
-     * (5f4fcfb4, shipped in 4.3.1) removed that subsystem: the admin table read
-     * is now live off the abj404_redirects denorm columns, and no code path has
-     * written either store since. The two DELETEs outlived their writers and
-     * ran on every redirect create, update and delete to remove rows nothing
-     * can create, so they were removed rather than bounded:
-     *
-     *   - `DELETE FROM {wp_abj404_view_cache} WHERE 1=1` -- a table-wide
-     *     destructive statement whose result set is permanently empty.
-     *   - `option_name LIKE '_transient_abj404_view_%'` against wp_options --
-     *     worse, because the pattern begins with `_`, LIKE's single-character
-     *     wildcard, leaving the range optimizer no literal prefix to seek on.
-     *     Every row of the site's largest, hottest shared table was read, on
-     *     the redirect-mutation path, to delete none of them. (The plugin's
-     *     other wp_options sweeps in the shared uninstall runtime and
-     *     DatabaseUpgradeDailyMaintenance escape LIKE patterns first; this
-     *     one never did.)
-     *
-     * Residue on sites that upgraded from a snapshot-cache version is inert:
-     * the view_cache rows are read by nothing and the table is dropped at
-     * uninstall, and the orphaned transients carry their `_transient_timeout_`
-     * companions, so WordPress's own expired-transient collection reaps them.
-     * Physically dropping the vestigial table is the separately-tracked
-     * one-way-door step (i463-C/D), alongside DropStagedViewTables.
+     * The admin table reads live denormalized columns since 4.3.1. The
+     * former snapshot table now holds scoped cache keys and census rows.
+     * Daily maintenance owns their expiration and census retention.
      *
      * @return void
      */
@@ -259,4 +239,8 @@ class ABJ_404_Solution_ViewCacheInvalidator {
         $this->redirectsRepo->clearRegexRedirectsCache();
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewCacheInvalidator::class);
 }

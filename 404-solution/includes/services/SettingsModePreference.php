@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Per-user UI preference: tracks whether the current WP user wants
  * the plugin's settings/admin surface rendered in "simple" or
  * "advanced" mode. Backed by `user_meta` (key `abj404_settings_mode`).
  *
  * Owns getSettingsMode / setSettingsMode previously hosted on
- * PluginLogic. Composed through ABJ_404_Solution_ServiceLocator::get('settings_mode_preference').
+ * PluginLogic. Composed through ABJ404_Solution_ServiceLocator::get('settings_mode_preference').
  *
  * Unknown / missing / unauthenticated callers fall back to 'simple'
  * (the safer default for a brand-new install).
  */
-class ABJ_404_Solution_SettingsModePreference {
+class ABJ404_Solution_SettingsModePreference {
 
     const META_KEY = 'abj404_settings_mode';
     const MODE_SIMPLE = 'simple';
@@ -129,7 +134,7 @@ class ABJ_404_Solution_SettingsModePreference {
     }
 
     private function logWarning(string $message): void {
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        $logger = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;
@@ -137,4 +142,8 @@ class ABJ_404_Solution_SettingsModePreference {
 
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsModePreference::class);
 }

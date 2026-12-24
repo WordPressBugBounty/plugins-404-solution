@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decisive records emitted by post-options render callback tracing.
  *
  * Event names retain "translation" for support-schema compatibility; the
  * tracer dynamically covers every named WordPress hook reached by its scope.
  */
-final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
+final class ABJ404_Solution_DecisiveRecordRenderFamilies {
 
     /** @return array<string, array{emitter: string, events: array<int, string>, presence: string, reserve: array{start: string, end: string}|null, sentinel: string|null}> */
     public static function records(string $always, string $conditional): array {
         return array(
             'render_translation_scope' => array(
-                'emitter' => 'ABJ_404_Solution_TableRenderTranslationTracer',
+                'emitter' => 'ABJ404_Solution_TableRenderTranslationTracer',
                 'events' => array('render_translation_scope_start', 'render_translation_scope_end'),
                 'presence' => $always,
                 'reserve' => array(
@@ -26,7 +31,7 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
                 'sentinel' => null,
             ),
             'render_translation_callback' => array(
-                'emitter' => 'ABJ_404_Solution_TableRenderTranslationTracer',
+                'emitter' => 'ABJ404_Solution_TableRenderTranslationTracer',
                 'events' => array(
                     'render_translation_callback_start',
                     'render_translation_callback_end',
@@ -39,14 +44,14 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
                 'sentinel' => 'render_translation_scope_end.callbacks_attributed',
             ),
             'render_translation_callback_capped' => array(
-                'emitter' => 'ABJ_404_Solution_TableRenderTranslationTracer',
+                'emitter' => 'ABJ404_Solution_TableRenderTranslationTracer',
                 'events' => array('render_translation_callback_capped'),
                 'presence' => $conditional,
                 'reserve' => null,
                 'sentinel' => 'render_translation_callback_capped.max_records',
             ),
             'template_file_operation' => array(
-                'emitter' => 'ABJ_404_Solution_TemplateFileReadTracer',
+                'emitter' => 'ABJ404_Solution_TemplateFileReadTracer',
                 'events' => array(
                     'template_file_operation_start',
                     'template_file_operation_end',
@@ -65,14 +70,14 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
             // first N and not all of them. Conditional: a small table never
             // reaches the budget and never emits it.
             'template_file_operation_capped' => array(
-                'emitter' => 'ABJ_404_Solution_TemplateFileReadTracer',
+                'emitter' => 'ABJ404_Solution_TemplateFileReadTracer',
                 'events' => array('template_file_operation_capped'),
                 'presence' => $conditional,
                 'reserve' => null,
                 'sentinel' => 'template_file_operation_capped.max_records',
             ),
             'routine_log_operation' => array(
-                'emitter' => 'ABJ_404_Solution_RoutineLogTracer',
+                'emitter' => 'ABJ404_Solution_RoutineLogTracer',
                 'events' => array(
                     'routine_log_operation_start',
                     'routine_log_operation_end',
@@ -85,7 +90,7 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
                 'sentinel' => null,
             ),
             'sort_readiness_operation' => array(
-                'emitter' => 'ABJ_404_Solution_SortReadinessTracer',
+                'emitter' => 'ABJ404_Solution_SortReadinessTracer',
                 'events' => array(
                     'sort_readiness_operation_start',
                     'sort_readiness_operation_end',
@@ -98,7 +103,7 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
                 'sentinel' => null,
             ),
             'sort_readiness_instrumentation' => array(
-                'emitter' => 'ABJ_404_Solution_SortReadinessTracer',
+                'emitter' => 'ABJ404_Solution_SortReadinessTracer',
                 'events' => array('sort_readiness_instrumentation'),
                 'presence' => $conditional,
                 'reserve' => null,
@@ -230,4 +235,8 @@ final class ABJ_404_Solution_DecisiveRecordRenderFamilies {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordRenderFamilies::class);
 }

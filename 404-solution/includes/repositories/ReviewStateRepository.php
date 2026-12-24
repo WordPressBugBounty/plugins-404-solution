@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Data-access layer for the review-request flow.
  *
  * Owns reads and writes of per-user review-solicitation state and the
- * site-level feedback store, so the controller (ABJ_404_Solution_ReviewFeedback)
+ * site-level feedback store, so the controller (ABJ404_Solution_ReviewFeedback)
  * never touches user-meta / option storage directly. The meta keys and their
  * stored values (the step-machine markers) are encapsulated here; callers speak
  * in terms of state transitions, not storage strings. Installation age is
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * call before WordPress has resolved the current user. All methods degrade to
  * the empty/zero state when meta or options are missing.
  */
-class ABJ_404_Solution_ReviewStateRepository {
+class ABJ404_Solution_ReviewStateRepository {
 
     /** Step value: the satisfied user has been offered the review link. */
     public const STEP_REVIEW_LINK = 'show_review_link';
@@ -99,7 +104,7 @@ class ABJ_404_Solution_ReviewStateRepository {
      * @return void
      */
     public function appendFeedbackEntry(array $entry): void {
-        $existingRaw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_FEEDBACK, array());
+        $existingRaw = ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION_FEEDBACK, array());
         $existing = is_array($existingRaw) ? $existingRaw : array();
         $existing[] = $entry;
         update_option(self::OPTION_FEEDBACK, $existing);
@@ -118,7 +123,7 @@ class ABJ_404_Solution_ReviewStateRepository {
      */
     public function getReminderTimestamp(): int {
         $remindLater = get_user_meta(get_current_user_id(), self::META_REMIND_LATER, true);
-        return ABJ_404_Solution_ExactInteger::readOr($remindLater, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($remindLater, 0, 0);
     }
 
     /**
@@ -133,8 +138,12 @@ class ABJ_404_Solution_ReviewStateRepository {
      * @return int first-seen unix timestamp, or 0 if unset / invalid
      */
     public function getInstalledTime(): int {
-        $installedTimeRaw = ABJ_404_Solution_OptionShapeRead::scalar(self::OPTION_INSTALLED_TIME);
-        return ABJ_404_Solution_ExactInteger::readOr($installedTimeRaw, 0, 0);
+        $installedTimeRaw = ABJ404_Solution_OptionShapeRead::scalar(self::OPTION_INSTALLED_TIME);
+        return ABJ404_Solution_ExactInteger::readOr($installedTimeRaw, 0, 0);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ReviewStateRepository::class);
 }

@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered by tests/LoggingFeedbackTest.php public Logging feedback entry-point tests.
 
 /**
@@ -16,22 +21,22 @@ if (!defined('ABSPATH')) {
  * guarding. File reading/writing and transport delivery remain delegated to
  * their existing collaborators.
  */
-class ABJ_404_Solution_LoggingFeedbackDispatcher {
+class ABJ404_Solution_LoggingFeedbackDispatcher {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logging;
-    /** @var ABJ_404_Solution_ErrorEmailDedupeState|null */
+    /** @var ABJ404_Solution_ErrorEmailDedupeState|null */
     private $dedupeState = null;
-    /** @var ABJ_404_Solution_LoggingStateStore|null */
+    /** @var ABJ404_Solution_LoggingStateStore|null */
     private $loggingStateStore = null;
 
     private const HEARTBEAT_MIN_INSTALL_AGE_SECONDS = 5 * 86400;
     private const HEARTBEAT_INTERVAL_SECONDS = 7 * 86400;
 
     /**
-     * @param ABJ_404_Solution_Logging $logging Stable facade used for public-path behavior.
+     * @param ABJ404_Solution_Logging $logging Stable facade used for public-path behavior.
      */
-    public function __construct(ABJ_404_Solution_Logging $logging) {
+    public function __construct(ABJ404_Solution_Logging $logging) {
         $this->logging = $logging;
     }
 
@@ -61,7 +66,7 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
             return false;
         }
 
-        $pluginUpdateRepo = ABJ_404_Solution_ServiceLocator::get('plugin_update_metadata_repository');
+        $pluginUpdateRepo = ABJ404_Solution_ServiceLocator::get('plugin_update_metadata_repository');
         if (!$pluginUpdateRepo->shouldEmailErrorFileFor($pluginUpdateRepo->getLatestPluginVersion())) {
             return false;
         }
@@ -72,7 +77,7 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
         }
 
         try {
-            return ABJ_404_Solution_FeedbackSubmitter::reportError(array(
+            return ABJ404_Solution_FeedbackSubmitter::reportError(array(
                 'error_signature' => (string)($latestErrorLineFound['line'] ?? ''),
                 'previously_sent_line' => (int)$sentLine,
                 'error_count_in_log' => (int)$latestErrorLineFound['total_error_count'],
@@ -99,19 +104,19 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
             $state = $this->getLoggingStateStore();
             $errorCount = $this->heartbeatDue($state)
                 ? fn(): int => (int)$this->logging->getLatestErrorLine()['total_error_count'] : null;
-            return ABJ_404_Solution_FeedbackHeartbeat::advance($state, $errorCount);
+            return ABJ404_Solution_FeedbackHeartbeat::advance($state, $errorCount);
         } catch (\Throwable $e) {
             $this->logDispatchFailure('sendHeartbeatIfDueWeekly: report intake/reconciliation failed', $e);
             return false;
         }
     }
 
-    private function heartbeatDue(ABJ_404_Solution_LoggingStateStore $state): bool {
+    private function heartbeatDue(ABJ404_Solution_LoggingStateStore $state): bool {
         if (!$this->isErrorLogSendingEnabled()) {
             $this->logging->debugMessage("Weekly heartbeat skipped: send_error_logs is disabled or unavailable.");
             return false;
         }
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         $installedAt = $this->installedAt();
         if ($installedAt <= 0) {
             $this->logging->debugMessage("Weekly heartbeat skipped: installed time unavailable.");
@@ -170,31 +175,31 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
      * still on disk and the next maintenance pass runs on current classes, so the drain waits for it instead of ending in an
      * Error. The check asks the class in memory rather than trapping the missing method.
      *
-     * Delete with 4.4.2 update support: call ABJ_404_Solution_CrashBeaconReporter::drainCurrentSite() directly.
+     * Delete with 4.4.2 update support: call ABJ404_Solution_CrashBeaconReporter::drainCurrentSite() directly.
      *
      * @return bool True when the crash report was accepted for delivery.
      */
     public function drainCrashBeaconIfNecessary(): bool {
-        if (!(new ReflectionClass('ABJ_404_Solution_CrashBeaconReporter'))->hasMethod('drainCurrentSite')) {
+        if (!(new ReflectionClass('ABJ404_Solution_CrashBeaconReporter'))->hasMethod('drainCurrentSite')) {
             return false;
         }
-        return ABJ_404_Solution_CrashBeaconReporter::drainCurrentSite();
+        return ABJ404_Solution_CrashBeaconReporter::drainCurrentSite();
     }
 
     /**
-     * @return ABJ_404_Solution_ErrorEmailDedupeState
+     * @return ABJ404_Solution_ErrorEmailDedupeState
      */
-    private function getDedupeState(): ABJ_404_Solution_ErrorEmailDedupeState {
+    private function getDedupeState(): ABJ404_Solution_ErrorEmailDedupeState {
         if ($this->dedupeState === null) {
-            $this->dedupeState = new ABJ_404_Solution_ErrorEmailDedupeState(
+            $this->dedupeState = new ABJ404_Solution_ErrorEmailDedupeState(
                 $this->getLoggingStateStore());
         }
         return $this->dedupeState;
     }
 
-    private function getLoggingStateStore(): ABJ_404_Solution_LoggingStateStore {
+    private function getLoggingStateStore(): ABJ404_Solution_LoggingStateStore {
         if ($this->loggingStateStore === null) {
-            $this->loggingStateStore = ABJ_404_Solution_LoggingStateStore::resolve();
+            $this->loggingStateStore = ABJ404_Solution_LoggingStateStore::resolve();
         }
         return $this->loggingStateStore;
     }
@@ -203,11 +208,15 @@ class ABJ_404_Solution_LoggingFeedbackDispatcher {
         if (!function_exists('get_option')) {
             return 0;
         }
-        $installedAt = ABJ_404_Solution_OptionShapeRead::scalar('abj404_installed_time', null);
-        return ABJ_404_Solution_ExactInteger::readOr($installedAt, 0, 0);
+        $installedAt = ABJ404_Solution_OptionShapeRead::scalar('abj404_installed_time', null);
+        return ABJ404_Solution_ExactInteger::readOr($installedAt, 0, 0);
     }
 
     private function isErrorLogSendingEnabled(): bool {
         return function_exists('abj404_report_consent') && abj404_report_consent();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LoggingFeedbackDispatcher::class);
 }

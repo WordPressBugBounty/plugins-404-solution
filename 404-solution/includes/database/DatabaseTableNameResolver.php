@@ -1,7 +1,14 @@
 <?php
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\ServerInteger;
+
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/DatabaseCollationHelper.php';
@@ -22,32 +29,32 @@ require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
  * the same as DatabaseCore::queryAndGetResults():
  *   function(string $query, array $options): array<string,mixed>
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_DatabaseTableNameResolver {
+class ABJ404_Solution_DatabaseTableNameResolver {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /** @var callable(string, QueryOptions): array<string,mixed> */
     private $queryRunner;
 
-    /** @var ABJ_404_Solution_DatabaseMetadataLockWaitGuard */
+    /** @var ABJ404_Solution_DatabaseMetadataLockWaitGuard */
     private $metadataLockWaitGuard;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      * @param callable(string, QueryOptions): array<string,mixed> $queryRunner
      *   Runs a SQL query through the centralized error-handling pipeline and
      *   returns its result array. Supplied by DatabaseCore as a bound closure
      *   over queryAndGetResults() so this class needs no DatabaseCore reference.
-     * @param ABJ_404_Solution_Logging|null $logger
+     * @param ABJ404_Solution_Logging|null $logger
      */
     public function __construct($functions, callable $queryRunner, $logger = null) {
         $this->f = $functions;
         $this->queryRunner = $queryRunner;
-        $this->metadataLockWaitGuard = new ABJ_404_Solution_DatabaseMetadataLockWaitGuard($logger);
+        $this->metadataLockWaitGuard = new ABJ404_Solution_DatabaseMetadataLockWaitGuard($logger);
     }
 
     /** The engine answered, and the table is there. */
@@ -104,16 +111,35 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
         // DAO-bypass-approved: metadata table existence probe for system-generated plugin table names.
         $guarded = $this->metadataLockWaitGuard->runWithBoundedWait($wpdb, array(
             'description' => 'probing whether database table ' . $tableName . ' exists',
-            'operation' => function () use ($wpdb, $tableName) {
+            'operation' => function () use ($wpdb, $tableName): string {
+                $pattern = addcslashes($tableName, '_%\\');
                 // DAO-bypass-approved: bounded metadata existence probe for a system-generated table name.
-                return ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($tableName) . "'");
+                $table = ABJ404_Solution_DatabaseDriverCall::getCheckedVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($pattern) . "'");
+                if ($table === $tableName) {
+                    return self::TABLE_PRESENT;
+                }
+                if ($table === null || strcasecmp($table, $tableName) !== 0) {
+                    return self::TABLE_ABSENT;
+                }
+
+                // A case-only match is valid only on a server that folds table names.
+                // MySQL 5.0 reports the mode through SHOW but rejects the @@ variable.
+                // DAO-bypass-approved: read the identifier mode on the connection that ran the catalog probe.
+                $caseRow = ABJ404_Solution_DatabaseDriverCall::getRow($wpdb, "SHOW VARIABLES LIKE 'lower_case_table_names'", ARRAY_N);
+                $caseMode = ServerInteger::exact(is_array($caseRow) ? ($caseRow[1] ?? null) : null);
+                switch ($caseMode) {
+                    case '0':
+                        return self::TABLE_ABSENT;
+                    case '1':
+                    case '2':
+                        return self::TABLE_PRESENT;
+                    default:
+                        return self::TABLE_UNKNOWN;
+                }
             },
         ));
-        $table = $guarded['value'];
-        if ($table == $tableName) {
-            return self::TABLE_PRESENT;
-        }
-        return $guarded['error'] === '' ? self::TABLE_ABSENT : self::TABLE_UNKNOWN;
+        $status = $guarded['value'];
+        return is_string($status) && $guarded['error'] === '' ? $status : self::TABLE_UNKNOWN;
     }
 
     /**
@@ -131,7 +157,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
             'description' => 'reading database columns for ' . $tableName,
             'operation' => function () use ($wpdb, $tableName) {
                 // DAO-bypass-approved: bounded metadata column probe for a system-generated table name.
-                return ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, "SHOW COLUMNS FROM `" . esc_sql($tableName) . "`", ARRAY_A);
+                return ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, "SHOW COLUMNS FROM `" . esc_sql($tableName) . "`", ARRAY_A);
             },
         ));
         $rows = $guarded['value'];
@@ -179,12 +205,11 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
         // "whatever the site collation happens to be".
         $rawCollate = (isset($wpdb->collate) && is_scalar($wpdb->collate)) ? (string)$wpdb->collate : '';
         $replacements['{utf8mb4_collate}'] =
-            ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($rawCollate);
+            ABJ404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($rawCollate);
 
         $query = $this->f->str_replace(array_keys($replacements), array_values($replacements), $query);
 
-        $fpreg = ABJ_404_Solution_FunctionsPreg::getInstance();
-        $query = $fpreg->regexReplace('[{]wp_abj404_(.*?)[}]',
+        $query = ABJ404_Solution_RegexHelperPreg::getInstance()->regexReplace('[{]wp_abj404_(.*?)[}]',
             $this->getLowercasePrefix() . "abj404_\\1", $query);
 
         return $query !== null ? $query : '';
@@ -209,7 +234,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
      * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before this metadata query.
      * @return string
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup (one that
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When a budgeted lookup (one that
      *         supplies a factory) timed out: a timeout is not an empty answer.
      * @phpstan-impure Reads current database schema, which can change after DDL.
      */
@@ -221,7 +246,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
         }
         $result = ($this->queryRunner)($query, $queryOptions);
         if ($queryOptionsFactory !== null) {
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The SHOW CREATE TABLE lookup');
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The SHOW CREATE TABLE lookup');
         }
         $rows = $result['rows'];
         if (!is_array($rows) || empty($rows) || !isset($rows[0]) || !is_array($rows[0])) {
@@ -254,9 +279,8 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
      * Turn one free-text setting into an IN (...) list of `%s` placeholders and the values
      * that fill them. The values never enter the SQL text.
      *
-     * The setting is a free-text textarea, stored through wp_kses_post() (an HTML sanitizer
-     * that does nothing to a single quote), and its content reaches three live queries
-     * against wp_posts and wp_term_taxonomy. Two earlier designs failed on it. Splicing the
+     * The setting holds literal textarea text, including quotes, and its content reaches three live
+     * queries against wp_posts and wp_term_taxonomy. Two earlier designs failed on it. Splicing the
      * raw value let a quote close its own literal and run as syntax (a stored injection
      * whose trigger is separated from the write by however long it takes someone to ask for
      * published content). Quoting it here with esc_sql() and splicing the result stopped
@@ -304,7 +328,7 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
             $params[] = $this->f->sanitizeInvalidUTF8($value);
         }
 
-        return ABJ_404_Solution_SqlFragmentTemplate::inList($params);
+        return ABJ404_Solution_SqlFragmentTemplate::inList($params);
     }
 
     /** @return void */
@@ -314,4 +338,8 @@ class ABJ_404_Solution_DatabaseTableNameResolver {
             $ignoreErrorsOptions);
         ($this->queryRunner)("set session sql_big_selects = 1", $ignoreErrorsOptions);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableNameResolver::class);
 }

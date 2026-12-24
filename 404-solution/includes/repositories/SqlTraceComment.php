@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The trace comment a host appends to a SQL statement, detached before the statement is recognized.
  *
@@ -12,13 +17,13 @@ if (!defined('ABSPATH')) {
  * exact event consumer and the settings option writer) recognize an UPDATE or INSERT by its exact shape, so they look at
  * the statement without that one comment, and hand the original statement back when it is not theirs.
  *
- * It is a class of its own, not a part of ABJ_404_Solution_NativeOptionSql, because a request that is running while the
+ * It is a class of its own, not a part of ABJ404_Solution_NativeOptionSql, because a request that is running while the
  * plugin updates may already hold the previous release's matcher, which has no such member
  * (PluginUpdateReleasedNativeOptionSqlTest). This class did not exist in that release, so the classmap the released
  * autoloader re-reads on a miss resolves it from the files the update left. Delete with 4.4.2 update support: move both
- * members back onto ABJ_404_Solution_NativeOptionSql.
+ * members back onto ABJ404_Solution_NativeOptionSql.
  */
-final class ABJ_404_Solution_SqlTraceComment {
+final class ABJ404_Solution_SqlTraceComment {
 
     /** Detach a terminal plain SQL trace comment before recognizing a native write. */
     public static function withoutTrailingPlainComment(string $query): string {
@@ -71,4 +76,8 @@ final class ABJ_404_Solution_SqlTraceComment {
         }
         return $query;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SqlTraceComment::class);
 }

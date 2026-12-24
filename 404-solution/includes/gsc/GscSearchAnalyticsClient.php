@@ -4,14 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/GscConfig.php';
 require_once __DIR__ . '/GscFetchLock.php';
+require_once __DIR__ . '/GscFetchProgress.php';
 
 /**
  * Owns Google Search Console Search Analytics requests, cache writes, fetch
  * locks, and background refresh scheduling.
  */
-class ABJ_404_Solution_GscSearchAnalyticsClient {
+class ABJ404_Solution_GscSearchAnalyticsClient {
 
     /**
      * Recency window scanned by the GSC URL probe (rows from logsv2).
@@ -22,22 +28,26 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
     /** Max distinct URLs the GSC URL probe pulls per fetch. */
     const GSC_URL_PROBE_DISTINCT_URL_CAP = 500;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** At most 600 query starts per minute in a fetch. Google allows 1,200 per property and per user. */
+    private const QUERY_INTERVAL_SECONDS = 0.1;
+
+    /** How long after a failed query the fetch asks again. */
+    private const FAILED_QUERY_RETRY_SECONDS = 3600;
+
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_GscOAuthTokenStore */
+    /** @var ABJ404_Solution_GscOAuthTokenStore */
     private $oauthStore;
 
-    /** @var ABJ_404_Solution_GscFetchLock */
+    /** @var ABJ404_Solution_GscFetchLock */
     private $fetchLock;
-    /** @var array<string,ABJ_404_Solution_QueuedCronEventAdminContinuation> */
-    private array $adminContinuations = [];
 
-    /** @param ABJ_404_Solution_Logging $logger */
-    public function __construct($logger, ABJ_404_Solution_GscOAuthTokenStore $oauthStore) {
+    /** @param ABJ404_Solution_Logging $logger */
+    public function __construct($logger, ABJ404_Solution_GscOAuthTokenStore $oauthStore) {
         $this->logger = $logger;
         $this->oauthStore = $oauthStore;
-        $this->fetchLock = new ABJ_404_Solution_GscFetchLock($logger);
+        $this->fetchLock = new ABJ404_Solution_GscFetchLock($logger);
     }
 
     /**
@@ -52,7 +62,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
             return array();
         }
 
-        $cached = get_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY);
+        $cached = get_transient(ABJ404_Solution_GscConfig::TRANSIENT_KEY);
         $cachedRows = $this->normalizeRows($cached);
         if ($cachedRows !== false) {
             return $cachedRows;
@@ -60,9 +70,12 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
 
         $fetchResult = $this->doFetchFromApi($urls, $days);
         $allRows = $fetchResult['rows'];
+        if (!$fetchResult['completed']) {
+            return $allRows;
+        }
         // allow-cache-empty: empty GSC result sets are valid recent fetches and drive the explicit no-data UI state.
-        set_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ_404_Solution_GscConfig::TRANSIENT_TTL);
-        update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), false);
+        set_transient(ABJ404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ404_Solution_GscConfig::TRANSIENT_TTL);
+        update_option(ABJ404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ404_Solution_ServiceLocator::clock()->now(), false);
         return $allRows;
     }
 
@@ -76,9 +89,17 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
     }
 
     /** @return array{complete:bool,progressed:bool} The shared renewable lease owns each slice. */
-    private function runFetchSlice(?float $deadline): array {
+    public function runFetchSlice(?float $deadline): array {
         if (!$this->oauthStore->isAuthorized()) {
-            return ['complete' => true, 'progressed' => false];
+            // Nothing left for this run without a grant. A paused sign-in
+            // service also uses the run up: an unfinished one would be asked
+            // again within the hour, and the pause asks for the daily cadence.
+            if ($this->oauthStore->getUnansweredRenewalError() === '' || $this->oauthStore->isRenewalPaused()) {
+                return ['complete' => true, 'progressed' => true];
+            }
+            // The grant still stands, so the fetch is still owed.
+            $this->scheduleFailedQueryRetry();
+            return ['complete' => false, 'progressed' => false];
         }
 
         if (!$this->fetchLock->claim()) {
@@ -86,49 +107,28 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         }
 
         try {
-            $before = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+            $beforeOffset = ABJ404_Solution_GscFetchProgress::savedOffset();
             $urls = $this->getUrlsToQuery();
             $fetchResult = $this->doFetchFromApi($urls, 90, $deadline, true);
             if (!$fetchResult['completed']) {
-                $after = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
-                $beforeOffset = is_array($before) ? ABJ_404_Solution_ExactInteger::readOr($before['offset'] ?? null, 0, 0) : 0;
-                $afterOffset = is_array($after) ? ABJ_404_Solution_ExactInteger::readOr($after['offset'] ?? null, 0, 0) : 0;
-                return ['complete' => false, 'progressed' => $afterOffset > $beforeOffset];
+                return ['complete' => false, 'progressed' => ABJ404_Solution_GscFetchProgress::savedOffset() > $beforeOffset];
             }
             $allRows = $fetchResult['rows'];
             // Empty GSC results remain a valid completed no-data cache.
-            if (!ABJ_404_Solution_TransientStore::store(ABJ_404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ_404_Solution_GscConfig::TRANSIENT_TTL)) {
+            if (!ABJ404_Solution_TransientStore::store(ABJ404_Solution_GscConfig::TRANSIENT_KEY, $allRows, ABJ404_Solution_GscConfig::TRANSIENT_TTL)) {
                 $this->logger->warn('GSC completed data cache could not be persisted; keeping the fetch queued.');
                 return ['complete' => false, 'progressed' => false];
             }
-            update_option(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), false);
-            delete_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+            update_option(ABJ404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, ABJ404_Solution_ServiceLocator::clock()->now(), false);
+            ABJ404_Solution_GscFetchProgress::discard();
             return ['complete' => true, 'progressed' => true];
         } finally {
             $this->fetchLock->release();
         }
     }
 
-    /** Admit the optional integration's existing daily and on-demand queued work. */
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armAdminContinuations(): void {
-        if (!ABJ_404_Solution_RequestKind::isAdminPageRender()
-            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return; }
-        $cron = ABJ_404_Solution_ServiceLocator::cronScheduler();
-        $cron->refreshStoredEventReads();
-        foreach ([ABJ_404_Solution_GscConfig::CRON_HOOK, ABJ_404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK] as $hook) {
-            if (isset($this->adminContinuations[$hook])) { continue; }
-            $due = $cron->nextScheduled($hook);
-            if (!is_int($due) || $due > $cron->now()) { continue; }
-            $continuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
-                'hook' => $hook, 'lockKey' => 'maintenance_pass', 'label' => 'GSC refresh',
-                'daily' => $hook === ABJ_404_Solution_GscConfig::CRON_HOOK,
-                'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'), 'clock' => ABJ_404_Solution_ServiceLocator::clock(), 'cron' => $cron, 'logger' => $this->logger,
-                'pending' => static fn(): bool => true,
-                'slice' => fn(float $deadline): array => $this->runFetchSlice($deadline),
-            ]);
-            $this->adminContinuations[$hook] = $continuation;
-            $continuation->arm();
-        }
     }
 
     /**
@@ -137,7 +137,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @return string[]
      */
     protected function getUrlsToQuery(): array {
-        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        $logsRepo = ABJ404_Solution_ServiceLocator::get('logs_repository');
         return $logsRepo->getDistinctLoggedUrls(
             self::GSC_URL_PROBE_RECENT_LOG_WINDOW,
             self::GSC_URL_PROBE_DISTINCT_URL_CAP
@@ -150,7 +150,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @return array<int, array<string, mixed>>|false
      */
     public function getCachedData() {
-        $cached = get_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY);
+        $cached = get_transient(ABJ404_Solution_GscConfig::TRANSIENT_KEY);
         return $this->normalizeRows($cached);
     }
 
@@ -160,9 +160,14 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      * @return bool
      */
     public function isRefreshNeeded(): bool {
-        $lastFetch = ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, 0);
-        $lastFetchTime = ABJ_404_Solution_ExactInteger::readOr($lastFetch, 0, 0);
-        return (ABJ_404_Solution_ServiceLocator::clock()->now() - $lastFetchTime) > ABJ_404_Solution_GscConfig::STALE_THRESHOLD;
+        // An immediate fetch would only repeat an unanswered renewal; the
+        // daily run stays queued.
+        if ($this->oauthStore->getUnansweredRenewalError() !== '') {
+            return false;
+        }
+        $lastFetch = ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_GscConfig::LAST_FETCH_OPTION_KEY, 0);
+        $lastFetchTime = ABJ404_Solution_ExactInteger::readOr($lastFetch, 0, 0);
+        return (ABJ404_Solution_ServiceLocator::clock()->now() - $lastFetchTime) > ABJ404_Solution_GscConfig::STALE_THRESHOLD;
     }
 
     /**
@@ -175,8 +180,8 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         if ($this->fetchLock->isHeld()) {
             return;
         }
-        ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
-            ABJ_404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK
+        ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
+            ABJ404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK
         );
     }
 
@@ -193,7 +198,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         }
         $data = $this->getSearchAnalyticsForUrls($capturedUrls, $days);
         return array_values(array_filter($data, function ($row) {
-            return ABJ_404_Solution_ExactInteger::readOr($row['clicks'] ?? null, 0, 0) > 0;
+            return ABJ404_Solution_ExactInteger::readOr($row['clicks'] ?? null, 0, 0) > 0;
         }));
     }
 
@@ -206,105 +211,70 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
      */
     private function doFetchFromApi(array $urls, int $days = 90, ?float $deadline = null, bool $resumeProgress = false): array {
         $s = $this->oauthStore->getSettings();
-        $token = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, false);
+        $token = ABJ404_Solution_OptionShapeRead::arrayValue(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY, false);
         $accessToken = $this->tokenAccessToken($token);
         if ($accessToken === '') {
             return array('rows' => array(), 'completed' => true);
         }
 
         $siteUrl = $s['site_url'];
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $clock = ABJ404_Solution_ServiceLocator::clock();
+        $now = $clock->now();
         $endDayIndex = intdiv($now, 86400);
         $startDayIndex = $endDayIndex - $days;
         $endDate = gmdate('Y-m-d', $endDayIndex * 86400);
         $startDate = gmdate('Y-m-d', $startDayIndex * 86400);
 
-        $urls = array_slice($urls, 0, 500);
-        $allRows = array();
-        $offset = 0;
         // Property IDs: https://developers.google.com/webmaster-tools/v1/searchanalytics/query.
         // allow-url-key: Preserve exact GSC property IDs (including sc-domain:) and days in the resume scope.
         $scope = hash('sha256', $siteUrl . ':' . $days);
-        $progress = $resumeProgress ? $this->readFetchProgress($scope) : null;
-        if ($progress !== null) {
-            $urls = $progress['urls'];
-            $allRows = $progress['rows'];
-            $offset = $progress['offset'];
-            $startDate = $progress['start_date'];
-            $endDate = $progress['end_date'];
-        }
+        $progress = $resumeProgress ? ABJ404_Solution_GscFetchProgress::resume($scope) : null;
+        $progress = $progress ?? ABJ404_Solution_GscFetchProgress::begin($scope, $urls, $startDate, $endDate, $now);
 
-        foreach (array_slice($urls, $offset) as $url) {
-            if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
-                $saved = ABJ_404_Solution_TransientStore::store(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT, [
-                    'version' => 1, 'type' => 'gsc_fetch', 'scope' => $scope, 'deleted_at' => null,
-                    'created_at' => $progress['created_at'] ?? $now, 'updated_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
-                    'urls' => $urls, 'rows' => $allRows, 'offset' => $offset,
-                    'start_date' => $startDate, 'end_date' => $endDate,
-                ], ABJ_404_Solution_GscConfig::TRANSIENT_TTL);
-                if (!$saved) { $this->logger->warn('GSC fetch progress could not be persisted; keeping the event queued.'); }
-                return ['rows' => $allRows, 'completed' => false];
+        $query = array('site_url' => $siteUrl, 'access_token' => $accessToken,
+            'start_date' => $progress->startDate(), 'end_date' => $progress->endDate());
+        $nextQueryAt = 0.0;
+        while (($url = $progress->nextUrl()) !== null) {
+            $wait = $nextQueryAt - $clock->nowFloat();
+            if ($wait > 0 && ($deadline === null || $nextQueryAt < $deadline)) {
+                usleep((int)ceil($wait * 1000000));
+            }
+            if ($deadline !== null && max($nextQueryAt, $clock->nowFloat()) >= $deadline) {
+                $this->saveFetchProgress($progress);
+                return ['rows' => $progress->rows(), 'completed' => false];
             }
             if (!$this->fetchLock->renewIfDue()) {
-                return array('rows' => $allRows, 'completed' => false);
+                return array('rows' => $progress->rows(), 'completed' => false);
             }
-            $absoluteUrl = (strpos($url, 'http') === 0) ? $url : rtrim(home_url('/'), '/') . '/' . ltrim($url, '/');
-            $body = array(
-                'startDate'       => $startDate,
-                'endDate'         => $endDate,
-                'dimensions'      => array('page'),
-                'dimensionFilterGroups' => array(
-                    array(
-                        'filters' => array(
-                            array(
-                                'dimension'  => 'page',
-                                'operator'   => 'equals',
-                                'expression' => $absoluteUrl,
-                            ),
-                        ),
-                    ),
-                ),
-                'rowLimit'        => 1000,
-            );
-
-            $encodedSiteUrl = urlencode($siteUrl);
-            $response = wp_remote_post(
-                ABJ_404_Solution_GscConfig::API_BASE_URL . "/sites/{$encodedSiteUrl}/searchAnalytics/query",
-                array(
-                    'headers' => array(
-                        'Authorization' => 'Bearer ' . $accessToken,
-                        'Content-Type'  => 'application/json',
-                    ),
-                    'body'    => (string)wp_json_encode($body),
-                    'timeout' => 20,
-                )
-            );
-
-            if (is_wp_error($response)) {
-                $this->logger->warn('GSC API transport error: ' . $response->get_error_message());
-                break;
+            $nextQueryAt = $clock->nowFloat() + self::QUERY_INTERVAL_SECONDS;
+            $answer = $this->queryPageTraffic($query, $url);
+            if ($answer['outcome'] === 'refused') {
+                return ['rows' => [], 'completed' => false];
             }
-
-            $httpCode = (int) wp_remote_retrieve_response_code($response);
-            if ($httpCode !== 200) {
-                $this->logger->warn('GSC API returned HTTP ' . $httpCode . ': ' . wp_remote_retrieve_body($response));
-                break;
-            }
-
-            $data = json_decode(wp_remote_retrieve_body($response), true);
-            $offset++;
-            if (!is_array($data) || empty($data['rows']) || !is_array($data['rows'])) {
+            if ($answer['outcome'] === 'answered') {
+                $progress->recordAnswer($answer['rows']);
                 continue;
             }
-
-            foreach ($data['rows'] as $row) {
-                if (!is_array($row)) {
-                    continue;
-                }
-                $allRows[] = $this->normalizeApiRow($row);
+            // A direct fetch has no later run to resume in: its failure just leaves it incomplete.
+            if (!$resumeProgress) {
+                return ['rows' => $progress->rows(), 'completed' => false];
             }
+            if (!$progress->recordFailure()) {
+                $this->saveFetchProgress($progress);
+                $this->scheduleFailedQueryRetry();
+                return ['rows' => $progress->rows(), 'completed' => false];
+            }
+            $this->logger->warn('GSC query for one URL kept failing; this fetch continues without it.');
         }
 
+        if ($progress->nothingAnswered()) {
+            // Publishing now would read as "no search traffic". Start over later.
+            ABJ404_Solution_GscFetchProgress::discard();
+            $this->scheduleFailedQueryRetry();
+            return ['rows' => [], 'completed' => false];
+        }
+
+        $allRows = $progress->rows();
         usort($allRows, function ($a, $b) {
             return $b['clicks'] - $a['clicks'];
         });
@@ -312,52 +282,91 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         return array('rows' => $allRows, 'completed' => true);
     }
 
-    /**
-     * Pin the URL list and date range so incoming hits cannot restart each slice.
-     * @return array{urls:list<string>,rows:list<array{url:string,clicks:int,impressions:int,position:float}>,offset:int,start_date:string,end_date:string,created_at:int}|null
-     */
-    private function readFetchProgress(string $scope): ?array {
-        $raw = get_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
-        if (!is_array($raw) || ($raw['version'] ?? null) !== 1 || ($raw['scope'] ?? null) !== $scope
-            || !is_string($raw['start_date'] ?? null) || !is_string($raw['end_date'] ?? null)) { return null; }
-        $urls = $this->readProgressUrls($raw['urls'] ?? null);
-        $offset = ABJ_404_Solution_ExactInteger::read($raw['offset'] ?? null, 0);
-        $createdAt = ABJ_404_Solution_ExactInteger::read($raw['created_at'] ?? null, 0);
-        $rows = $this->readProgressRows($raw['rows'] ?? null);
-        if ($urls === null || $rows === null || $offset === null || $createdAt === null || $offset > count($urls)) { return null; }
-        return ['urls' => $urls, 'rows' => $rows, 'offset' => $offset,
-            'start_date' => $raw['start_date'], 'end_date' => $raw['end_date'], 'created_at' => $createdAt];
+    private function saveFetchProgress(ABJ404_Solution_GscFetchProgress $progress): void {
+        if (!$progress->save(ABJ404_Solution_ServiceLocator::clock()->now())) {
+            $this->logger->warn('GSC fetch progress could not be persisted; keeping the event queued.');
+        }
+    }
+
+    /** Cron listeners do not requeue an unfinished fetch, so a failed query queues its own retry. */
+    private function scheduleFailedQueryRetry(): void {
+        ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
+            ABJ404_Solution_GscConfig::BACKGROUND_REFRESH_HOOK, self::FAILED_QUERY_RETRY_SECONDS
+        );
     }
 
     /**
-     * @param mixed $raw
-     * @return list<string>|null
+     * Ask Search Console for one page's traffic. A refusal is recorded against the token here.
+     *
+     * @param array{site_url: string, access_token: string, start_date: string, end_date: string} $query What every
+     *     page of one fetch shares.
+     * @param string $url Relative or absolute page URL.
+     * @return array{outcome: 'answered'|'refused'|'failed', rows: list<array{url:string,clicks:int,impressions:int,position:float}>}
      */
-    private function readProgressUrls($raw): ?array {
-        if (!is_array($raw) || count($raw) > 500) { return null; }
-        $urls = [];
-        foreach ($raw as $url) {
-            if (!is_string($url)) { return null; }
-            $urls[] = $url;
-        }
-        return $urls;
-    }
+    private function queryPageTraffic(array $query, string $url): array {
+        $absoluteUrl = (strpos($url, 'http') === 0) ? $url : rtrim(home_url('/'), '/') . '/' . ltrim($url, '/');
+        $body = array(
+            'startDate'       => $query['start_date'],
+            'endDate'         => $query['end_date'],
+            'dimensions'      => array('page'),
+            'dimensionFilterGroups' => array(
+                array(
+                    'filters' => array(
+                        array(
+                            'dimension'  => 'page',
+                            'operator'   => 'equals',
+                            'expression' => $absoluteUrl,
+                        ),
+                    ),
+                ),
+            ),
+            'rowLimit'        => 1000,
+        );
 
-    /**
-     * @param mixed $raw
-     * @return list<array{url:string,clicks:int,impressions:int,position:float}>|null
-     */
-    private function readProgressRows($raw): ?array {
-        if (!is_array($raw)) { return null; }
-        $rows = [];
-        foreach ($raw as $row) {
-            if (!is_array($row) || !is_string($row['url'] ?? null)
-                || !is_int($row['clicks'] ?? null) || !is_int($row['impressions'] ?? null)
-                || (!is_float($row['position'] ?? null) && !is_int($row['position'] ?? null))) { return null; }
-            $rows[] = ['url' => $row['url'], 'clicks' => $row['clicks'],
-                'impressions' => $row['impressions'], 'position' => (float)$row['position']];
+        $encodedSiteUrl = urlencode($query['site_url']);
+        $response = wp_remote_post(
+            ABJ404_Solution_GscConfig::API_BASE_URL . "/sites/{$encodedSiteUrl}/searchAnalytics/query",
+            array(
+                'headers' => array(
+                    'Authorization' => 'Bearer ' . $query['access_token'],
+                    'Content-Type'  => 'application/json',
+                ),
+                'body'    => (string)wp_json_encode($body),
+                'timeout' => 20,
+                'user-agent' => ABJ404_Solution_GscHttpPolicy::USER_AGENT,
+            )
+        );
+
+        if (is_wp_error($response)) {
+            $this->logger->warn('GSC API transport error.');
+            return array('outcome' => 'failed', 'rows' => array());
         }
-        return $rows;
+
+        $httpCode = (int) wp_remote_retrieve_response_code($response);
+        if ($httpCode !== 200) {
+            $this->logger->warn('GSC API returned HTTP ' . $httpCode . '.');
+            if (in_array($httpCode, ABJ404_Solution_GscHttpPolicy::REFUSAL_HTTP_CODES, true)) {
+                $this->oauthStore->recordHttpRefusal($httpCode, $query['access_token']);
+                return array('outcome' => 'refused', 'rows' => array());
+            }
+            return array('outcome' => 'failed', 'rows' => array());
+        }
+
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($data)) {
+            // A proxy or captive-portal page is not Google saying "no traffic".
+            $this->logger->warn('GSC API returned an unreadable reply.');
+            return array('outcome' => 'failed', 'rows' => array());
+        }
+        $rows = array();
+        if (isset($data['rows']) && is_array($data['rows'])) {
+            foreach ($data['rows'] as $row) {
+                if (is_array($row)) {
+                    $rows[] = $this->normalizeApiRow($row);
+                }
+            }
+        }
+        return array('outcome' => 'answered', 'rows' => $rows);
     }
 
     /**
@@ -418,7 +427,7 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
     /** @param array<mixed, mixed> $row */
     private function rowInt(array $row, string $key): int {
         $value = $row[$key] ?? 0;
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($value, 0, 0);
     }
 
     /** @param array<mixed, mixed> $row */
@@ -426,4 +435,8 @@ class ABJ_404_Solution_GscSearchAnalyticsClient {
         $value = $row[$key] ?? 0.0;
         return is_numeric($value) ? (float)$value : 0.0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscSearchAnalyticsClient::class);
 }

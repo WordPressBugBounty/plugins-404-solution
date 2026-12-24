@@ -5,7 +5,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_View_Suggestions {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_View_Suggestions {
 
 	/** @var self|null */
 	private static $instance = null;
@@ -22,22 +27,22 @@ class ABJ_404_Solution_View_Suggestions {
 	}
 
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
 	/**
 	 * Constructor with dependency injection.
 	 *
-	 * @param ABJ_404_Solution_Functions|null $functions String utilities
+	 * @param ABJ404_Solution_Functions|null $functions String utilities
 	 */
 	public function __construct($functions = null) {
-		$this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
+		$this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
 	}
 
 	/** @return self */
 	public static function getInstance() {
 		if (self::$instance == null) {
-			self::$instance = new ABJ_404_Solution_View_Suggestions();
+			self::$instance = new ABJ404_Solution_View_Suggestions();
 		}
 
 		return self::$instance;
@@ -48,7 +53,7 @@ class ABJ_404_Solution_View_Suggestions {
      * @return string
      */
     function getAdminOptionsPage404Suggestions($options) {
-        $options = array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
+        $options = array_merge(ABJ404_Solution_PluginLogicDefaults::defaults(), $options);
         
         // Suggested Alternatives Options
         $selectedSuggestCats = "";
@@ -70,7 +75,7 @@ class ABJ_404_Solution_View_Suggestions {
 
 
         // read the html content.
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/viewSuggestions.html");
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/viewSuggestions.html");
         $sugMax = $options['suggest_max'];
         $sugTitle = $options['suggest_title'];
         $sugBefore = $options['suggest_before'];
@@ -95,4 +100,8 @@ class ABJ_404_Solution_View_Suggestions {
         ));
     }
     
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Suggestions::class);
 }

@@ -1,3 +1,5 @@
+/* Frozen for requests running released PHP during an update.
+   Current readers use updatePermalinkCacheForConnection.sql. */
 
 insert ignore into {wp_abj404_permalink_cache} (id, url, meta, post_parent, url_length)
 

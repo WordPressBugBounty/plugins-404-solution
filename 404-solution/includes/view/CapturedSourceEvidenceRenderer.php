@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders the "Linked from" expandable internal-source-evidence panel for a
  * captured 404 URL row: looks up which published pages/posts link to a
@@ -12,17 +17,17 @@ if (!defined('ABSPATH')) {
  * source-evidence lookup and rendering is a distinct responsibility from the
  * rest of the row's presentation formatting.
  */
-class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
+class ABJ404_Solution_CapturedSourceEvidenceRenderer {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    public function __construct(ABJ_404_Solution_Functions $functions) {
+    public function __construct(ABJ404_Solution_Functions $functions) {
         $this->f = $functions;
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -72,7 +77,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
 
     /** @return mixed */
     private function internalSourceEvidenceRepository() {
-        return ABJ_404_Solution_ServiceLocator::get('internal_source_evidence_repository');
+        return ABJ404_Solution_ServiceLocator::get('internal_source_evidence_repository');
     }
 
     /**
@@ -80,7 +85,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
      * @return array{trigger:string,panel:string}
      */
     public function htmlFor(string $rowId, array $evidence): array {
-        $sourceCount = ABJ_404_Solution_ExactInteger::readOr(
+        $sourceCount = ABJ404_Solution_ExactInteger::readOr(
             $evidence['source_count'] ?? null,
             0,
             0
@@ -109,7 +114,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
             return array('trigger' => '', 'panel' => '');
         }
 
-        $displayedCount = ABJ_404_Solution_ExactInteger::readOr(
+        $displayedCount = ABJ404_Solution_ExactInteger::readOr(
             $evidence['displayed_source_count'] ?? null,
             0,
             count($sources)
@@ -137,11 +142,11 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
         $title = isset($source['post_title']) && is_scalar($source['post_title']) ? trim((string)$source['post_title']) : '';
         $referrerUrl = isset($source['referrer_url']) && is_scalar($source['referrer_url']) ? (string)$source['referrer_url'] : '';
         $label = $title !== '' ? $title : $referrerUrl;
-        $postId = ABJ_404_Solution_ExactInteger::readOr($source['post_id'] ?? null, 0, 0);
+        $postId = ABJ404_Solution_ExactInteger::readOr($source['post_id'] ?? null, 0, 0);
 
         return $this->fillTpl('capturedSourcesRow.html', array(
             '{source_label}' => esc_html($label),
-            '{hit_count}' => esc_html((string)ABJ_404_Solution_ExactInteger::readOr(
+            '{hit_count}' => esc_html((string)ABJ404_Solution_ExactInteger::readOr(
                 $source['hit_count'] ?? null,
                 0,
                 0
@@ -157,7 +162,7 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
      * Authorization (current_user_can()) and edit-link construction
      * (get_edit_post_link()) live here -- the caller that renders
      * source-evidence rows -- rather than in
-     * ABJ_404_Solution_InternalSourceEvidenceRepository, which is a
+     * ABJ404_Solution_InternalSourceEvidenceRepository, which is a
      * data-access repository and must return only raw post_id/post_title
      * data (CLAUDE.md "Strict layer separation"; c308).
      */
@@ -181,4 +186,8 @@ class ABJ_404_Solution_CapturedSourceEvidenceRenderer {
             '{edit_label}' => esc_html__('Edit', '404-solution'),
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CapturedSourceEvidenceRenderer::class);
 }

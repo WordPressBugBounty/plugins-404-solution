@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Persists pre-operation checkpoint intent without touching WordPress paths.
  *
  * Healthy boot captures the guarded uploads directory for the crash beacon.
- * The intent sink reuses that path. Appends use O_APPEND and never wait for a
- * lock, which is used only to keep the bounded current/rotated pair orderly.
+ * The intent sink reuses that path. Appends use O_APPEND under the same
+ * nonblocking lock as rotation, so an intent cannot follow a retired inode.
  */
-final class ABJ_404_Solution_CheckpointIntentStore {
+final class ABJ404_Solution_CheckpointIntentStore {
 
     /**
      * Retain at least the ordinary checkpoint journal's measured session.
@@ -43,7 +48,7 @@ final class ABJ_404_Solution_CheckpointIntentStore {
                 return self::result('skipped', 'uploads_directory_unavailable',
                     $requestId, $event, $startedNs);
             }
-            $json = ABJ_404_Solution_Utf8SafeRecord::encode($record, 'AJAX checkpoint intent record', JSON_UNESCAPED_SLASHES);
+            $json = ABJ404_Solution_Utf8SafeRecord::encode($record, 'AJAX checkpoint intent record', JSON_UNESCAPED_SLASHES);
             if ($json === '') {
                 self::reportFailure('AJAX checkpoint intent JSON encoding failed.');
                 return self::result('failed', 'json_encode_failed',
@@ -67,7 +72,7 @@ final class ABJ_404_Solution_CheckpointIntentStore {
     public static function paths(): array {
         return array_values(array_filter(self::candidatePaths(), static function (string $path): bool {
             clearstatcache(true, $path);
-            $isFile = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+            $isFile = ABJ404_Solution_HostFilesystemCall::isFile($path);
             if ($isFile['warning'] !== null && $isFile['warning'] !== '') {
                 self::reportFailure('AJAX checkpoint intent path check failed: ' . $path . ' (' . $isFile['warning'] . ')');
             }
@@ -90,10 +95,11 @@ final class ABJ_404_Solution_CheckpointIntentStore {
      * @return array{status: string, reason: string}
      */
     private static function appendLine(array $paths, string $line): array {
-        // Tracked by the request-scoped descriptor rather than stat()ed per
-        // record. See ABJ_404_Solution_DiagnosticAppendStream for why: this
-        // sink takes one write per checkpoint, and a checkpoint-heavy request
-        // writes thousands.
+        $incomingBytes = strlen($line);
+        if ($incomingBytes > self::MAX_BYTES) {
+            self::reportFailure('AJAX checkpoint intent record exceeds the journal size limit: ' . $paths['current']);
+            return array('status' => 'failed', 'reason' => 'record_too_large');
+        }
         $warningMessages = array_fill(0, 0, '');
         $warningHandler = static function (int $severity, string $message) use (&$warningMessages): bool {
             if (($severity & (E_WARNING | E_USER_WARNING | E_NOTICE | E_USER_NOTICE)) !== 0) {
@@ -107,16 +113,28 @@ final class ABJ_404_Solution_CheckpointIntentStore {
             // This handler owns only the synchronous sink operations below.
             // Its local message keeps repeated identical warnings attributable
             // without changing the caller's last-error snapshot.
-            $size = ABJ_404_Solution_DiagnosticAppendStream::sizeOf($paths['current']);
-            if (($size + strlen($line)) > self::MAX_BYTES) {
-                self::rotate($paths, strlen($line), $warningMessages);
+            $acquired = ABJ404_Solution_DiagnosticAppendStream::acquireExclusive($paths['lock'], 0);
+            if ($acquired['status'] !== 'complete') {
+                self::reportFailure('AJAX checkpoint intent lock could not be acquired: ' . $paths['lock']
+                    . ' (' . ($acquired['warning'] !== '' ? $acquired['warning'] : $acquired['reason']) . ')');
+                // Opening the sidecar is part of opening the intent sink.
+                $reason = $acquired['reason'] === 'lock_open_failed' ? 'intent_open_failed' : 'intent_lock_failed';
+                return array('status' => 'failed', 'reason' => $reason);
             }
-            $outcome = self::writeLine($paths['current'], $line, $warningMessages);
-            if ($outcome['status'] === 'complete' && $warningMessages !== array()) {
-                self::reportFailure('AJAX checkpoint intent completed with filesystem warnings: '
-                    . self::warningSuffix($warningMessages));
+            try {
+                $size = ABJ404_Solution_DiagnosticAppendStream::revalidatedSizeOf($paths['current']);
+                if (($size + $incomingBytes) > self::MAX_BYTES && !self::rotate($paths, $warningMessages)) {
+                    return array('status' => 'failed', 'reason' => 'intent_rotation_failed');
+                }
+                $outcome = self::writeLine($paths['current'], $line, $warningMessages);
+                if ($outcome['status'] === 'complete' && $warningMessages !== array()) {
+                    self::reportFailure('AJAX checkpoint intent completed with filesystem warnings: '
+                        . self::warningSuffix($warningMessages));
+                }
+                return $outcome;
+            } finally {
+                ABJ404_Solution_DiagnosticAppendStream::release($paths['lock']);
             }
-            return $outcome;
         } finally {
             // Restore the request's previous handler and its error mask before
             // returning to the caller, including every failure path above.
@@ -125,60 +143,32 @@ final class ABJ_404_Solution_CheckpointIntentStore {
     }
 
     /**
+     * Rotate an over-capacity journal while the caller owns the intent lock.
+     *
      * @param array{current: string, rotated: string, lock: string} $paths
      * @param list<string> $warningMessages
      */
-    private static function rotate(array $paths, int $incomingBytes, array &$warningMessages): void {
-        $opened = ABJ_404_Solution_HostFilesystemCall::fopen($paths['lock'], 'cb');
-        if ($opened['warning'] !== null && $opened['warning'] !== '') {
-            $warningMessages[] = $opened['warning'];
+    private static function rotate(array $paths, array &$warningMessages): bool {
+        clearstatcache(true, $paths['rotated']);
+        if (is_file($paths['rotated']) && !unlink($paths['rotated'])) {
+            self::reportFailure('AJAX checkpoint intent rotated file could not be deleted: '
+                . $paths['rotated'] . self::warningSuffix($warningMessages));
+            return false;
         }
-        $lock = $opened['result'];
-        if ($lock === false) {
-            self::reportFailure('AJAX checkpoint intent rotation lock could not be opened: '
-                . $paths['lock'] . self::warningSuffix($warningMessages));
-            return;
+        if (!rename($paths['current'], $paths['rotated'])) {
+            self::reportFailure('AJAX checkpoint intent file could not be rotated: '
+                . $paths['current'] . self::warningSuffix($warningMessages));
+            return false;
         }
-        try {
-            if (!flock($lock, LOCK_EX | LOCK_NB)) {
-                return;
-            }
-            clearstatcache(true, $paths['current']);
-            $isCurrent = is_file($paths['current']);
-            $size = false;
-            if ($isCurrent) {
-                $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($paths['current']);
-                if ($sizeResult['warning'] !== null && $sizeResult['warning'] !== '') {
-                    $warningMessages[] = $sizeResult['warning'];
-                }
-                $size = $sizeResult['warning'] === null ? $sizeResult['result'] : false;
-            }
-            if (!is_int($size) || ($size + $incomingBytes) <= self::MAX_BYTES) {
-                return;
-            }
-            if (is_file($paths['rotated']) && !unlink($paths['rotated'])) {
-                self::reportFailure('AJAX checkpoint intent rotated file could not be deleted: '
-                    . $paths['rotated'] . self::warningSuffix($warningMessages));
-                return;
-            }
-            if (is_file($paths['current']) && !rename($paths['current'], $paths['rotated'])) {
-                self::reportFailure('AJAX checkpoint intent file could not be rotated: '
-                    . $paths['current'] . self::warningSuffix($warningMessages));
-            }
-        } finally {
-            // Whatever happened above, the held descriptor may now name the
-            // rotated file. Drop it so the next intent re-resolves the path.
-            ABJ_404_Solution_DiagnosticAppendStream::invalidate($paths['current']);
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
+        ABJ404_Solution_DiagnosticAppendStream::invalidate($paths['current']);
+        return true;
     }
     /**
      * @param list<string> $warningMessages
      * @return array{status: string, reason: string}
      */
     private static function writeLine(string $path, string $line, array &$warningMessages): array {
-        $result = ABJ_404_Solution_DiagnosticAppendStream::append($path, $line);
+        $result = ABJ404_Solution_DiagnosticAppendStream::append($path, $line);
         if ($result['status'] === 'complete') {
             return array('status' => 'complete', 'reason' => '');
         }
@@ -255,4 +245,8 @@ final class ABJ_404_Solution_CheckpointIntentStore {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('ajax-checkpoint', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CheckpointIntentStore::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Frontend request pipeline for 404 processing and redirects.
  *
@@ -21,57 +26,57 @@ if (!defined('ABSPATH')) {
  * Construction accepts a dependency bundle so collaborator assembly stays out
  * of the request orchestration path.
  */
-class ABJ_404_Solution_FrontendRequestPipeline {
+class ABJ404_Solution_FrontendRequestPipeline {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
-    /** @var ABJ_404_Solution_RequestIgnoreNormalizer */
+    /** @var ABJ404_Solution_RequestIgnoreNormalizer */
     private $requestIgnoreNormalizer;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTrace */
+    /** @var ABJ404_Solution_FrontendPipelineTrace */
     private $trace;
 
-    /** @var ABJ_404_Solution_MatchingEngineOrchestrator */
+    /** @var ABJ404_Solution_MatchingEngineOrchestrator */
     private $matchingEngineOrchestrator;
 
-    /** @var ABJ_404_Solution_WordPressGuessFallback */
+    /** @var ABJ404_Solution_WordPressGuessFallback */
     private $wpGuessFallback;
 
-    /** @var ABJ_404_Solution_RedirectDispatcher */
+    /** @var ABJ404_Solution_RedirectDispatcher */
     private $dispatcher;
 
-    /** @var ABJ_404_Solution_FrontendDbVersionRecovery */
+    /** @var ABJ404_Solution_FrontendDbVersionRecovery */
     private $dbVersionRecovery;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTelemetry */
+    /** @var ABJ404_Solution_FrontendPipelineTelemetry */
     private $telemetry;
 
-    /** @var ABJ_404_Solution_FrontendHitRecorder */
+    /** @var ABJ404_Solution_FrontendHitRecorder */
     private $hitRecorder;
 
-    /** @var ABJ_404_Solution_FrontendRuntimeOptions */
+    /** @var ABJ404_Solution_FrontendRuntimeOptions */
     private $runtimeOptions;
 
-    /** @var ABJ_404_Solution_ExistingRedirectLookup */
+    /** @var ABJ404_Solution_ExistingRedirectLookup */
     private $existingRedirectLookup;
 
-    /** @var ABJ_404_Solution_AutoRedirectHandler */
+    /** @var ABJ404_Solution_AutoRedirectHandler */
     private $autoRedirectHandler;
 
-    /** @var ABJ_404_Solution_CanonicalPaginationRedirect */
+    /** @var ABJ404_Solution_CanonicalPaginationRedirect */
     private $canonicalPaginationRedirect;
 
     /**
-     * @param ABJ_404_Solution_FrontendPipelineDependencies $dependencies
+     * @param ABJ404_Solution_FrontendPipelineDependencies $dependencies
      */
-    function __construct(ABJ_404_Solution_FrontendPipelineDependencies $dependencies) {
+    function __construct(ABJ404_Solution_FrontendPipelineDependencies $dependencies) {
         $this->f = $dependencies->functions();
         $this->logger = $dependencies->logging();
         $this->notFoundResponse = $dependencies->notFoundResponse();
@@ -93,9 +98,9 @@ class ABJ_404_Solution_FrontendRequestPipeline {
      * Exposed for tests that need to exercise the engine fanout in isolation
      * (see ExclusionMetaTest). Production callers route through process404().
      *
-     * @return ABJ_404_Solution_MatchingEngineOrchestrator
+     * @return ABJ404_Solution_MatchingEngineOrchestrator
      */
-    function getMatchingEngineOrchestrator(): ABJ_404_Solution_MatchingEngineOrchestrator {
+    function getMatchingEngineOrchestrator(): ABJ404_Solution_MatchingEngineOrchestrator {
         return $this->matchingEngineOrchestrator;
     }
 
@@ -104,7 +109,7 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         $this->trace->reset();
         $options = $this->runtimeOptions->get();
 
-        $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+        $userRequest = ABJ404_Solution_UserRequest::getInstance();
         if ($userRequest === null) {
             return;
         }
@@ -112,18 +117,20 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         $urlSlugOnly = $userRequest->getOnlyTheSlug();
 
         $this->requestIgnoreNormalizer->initializeIgnoreValues($pathOnly, $urlSlugOnly);
-        if (ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
+        if (ABJ404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
             // SAFE_BAIL: the Files and Folders list or the Internal Process User Agents list names this
             // request, exactly as process404() leaves it alone; "redirect all requests" widens which
             // requests reach a regex rule, never which requests the admin put off limits.
             $this->trace->add('Ignore list', 'Matched - request ignored', '');
-            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_IGNORED);
+            ABJ404_Solution_ForecastTrace::noteEnd($this->trace, ABJ404_Solution_ForecastTrace::END_IGNORED);
             return;
         }
         $requestedURL = $userRequest->getPathWithSortedQueryString();
 
         if (!$this->dispatcher->tryRegexRedirect($options, $requestedURL, $this->trace)) {
-            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_SERVED);
+            ABJ404_Solution_ForecastTrace::noteEnd($this->trace, ABJ404_Solution_ForecastTrace::END_SERVED);
+        } elseif ($this->forecastHasAnswered()) {
+            return;
         }
 
         if (is_admin() || !is_404()) {
@@ -140,7 +147,7 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             // SAFE_BAIL: not a 404 or in wp-admin - nothing for us to do.
             return;
         }
-        ABJ_404_Solution_RequestPhaseTimeline::stamp('abj404:404');
+        ABJ404_Solution_RequestPhaseTimeline::stamp('abj404:404');
 
         // Read whether core's canonical redirect was still going to run, HERE,
         // because here is the only place the answer is true: this is inside
@@ -150,8 +157,8 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         // `if (!is_admin())` is invisible from there. Bounded by construction:
         // the hot path computes a fingerprint and returns, and only a changed
         // (or day-old) hook set costs a write. See
-        // ABJ_404_Solution_CanonicalRedirectHookCensus.
-        ABJ_404_Solution_CanonicalRedirectHookCensus::recordFromFrontend404();
+        // ABJ404_Solution_CanonicalRedirectHookCensus.
+        ABJ404_Solution_CanonicalRedirectHookCensus::recordFromFrontend404();
 
         // Self-heal a stale DB_VERSION on the frontend so end users get redirects
         // without needing an admin visit (task 233). If recovery cannot close the
@@ -169,8 +176,8 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             }
         }
 
-        ABJ_404_Solution_ServiceLocator::get('request_context')->process_start_time = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
-        $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+        ABJ404_Solution_ServiceLocator::get('request_context')->process_start_time = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
+        $userRequest = ABJ404_Solution_UserRequest::getInstance();
         if ($userRequest === null) {
             // SAFE_BAIL: no user request context - cannot resolve a URL to look up.
             return;
@@ -187,45 +194,50 @@ class ABJ_404_Solution_FrontendRequestPipeline {
      * visit, so a caller that asks what a visit would get must not walk it. For a visit the listener is the
      * caller of these methods; a tool that only asks calls this, over collaborators that record instead of act.
      *
-     * @param ABJ_404_Solution_UserRequest $userRequest The request being answered.
+     * @param ABJ404_Solution_UserRequest $userRequest The request being answered.
      * @param bool $degradedMode See {@see answer404()}.
      * @return void
      */
-    function answerRequest(ABJ_404_Solution_UserRequest $userRequest, bool $degradedMode) {
+    function answerRequest(ABJ404_Solution_UserRequest $userRequest, bool $degradedMode) {
         if (is_404()) {
             $this->answer404($userRequest, $degradedMode);
             return;
         }
-        if ($this->runtimeOptions->redirectsEveryRequest()) {
+        // The released options reader an update can leave in memory has no such method; read the same boot flag.
+        $bootFlags = $GLOBALS['abj404_frontend_runtime_flags'] ?? null;
+        $redirectsEveryRequest = method_exists($this->runtimeOptions, 'redirectsEveryRequest')
+            ? $this->runtimeOptions->redirectsEveryRequest()
+            : is_array($bootFlags) && !empty($bootFlags['redirect_all_requests']);
+        if ($redirectsEveryRequest) {
             $this->processRedirectAllRequests();
             return;
         }
         $this->trace->reset();
         $this->trace->add('WordPress', 'Not a 404 - the page WordPress found is served', '');
-        ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_SERVED);
+        ABJ404_Solution_ForecastTrace::noteEnd($this->trace, ABJ404_Solution_ForecastTrace::END_SERVED);
     }
 
     /**
      * The visit's walk: the ordered steps that decide what a 404 request gets. Every step decides its answer
      * and then hands it to the collaborators that act on it (the response service sends it, the hit recorder
      * writes the log line), so a caller that builds this pipeline over collaborators that only record, as the
-     * forecast does ({@see ABJ_404_Solution_RedirectForecast}), walks the same steps in the same order without
+     * forecast does ({@see ABJ404_Solution_RedirectForecast}), walks the same steps in the same order without
      * acting. The walk leaves what it found on the trace: the rule that answered, or how it ended when none did.
      *
-     * @param ABJ_404_Solution_UserRequest $userRequest The request being answered.
+     * @param ABJ404_Solution_UserRequest $userRequest The request being answered.
      * @param bool $degradedMode True when the database version could not be brought up to date, so only the
      *     admin's own rules are looked up.
      * @return void
      */
-    function answer404(ABJ_404_Solution_UserRequest $userRequest, bool $degradedMode) {
+    function answer404(ABJ404_Solution_UserRequest $userRequest, bool $degradedMode) {
         $pathOnly = $userRequest->getPath();
         $urlSlugOnly = $userRequest->getOnlyTheSlug();
         $this->requestIgnoreNormalizer->initializeIgnoreValues($pathOnly, $urlSlugOnly);
         $this->trace->reset();
 
-        if (ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
+        if (ABJ404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess) {
             $this->trace->add('Ignore list', 'Matched - request ignored', '');
-            ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_IGNORED);
+            ABJ404_Solution_ForecastTrace::noteEnd($this->trace, ABJ404_Solution_ForecastTrace::END_IGNORED);
             $this->hitRecorder->record($pathOnly, '404', 'ignore_donotprocess', null, $this->trace->getSteps());
             $this->telemetry->emitBenchmarkHeadersIfEnabled();
             // SAFE_BAIL: ignore_donotprocess matched - admin opted this UA out.
@@ -246,24 +258,36 @@ class ABJ_404_Solution_FrontendRequestPipeline {
         $autoRedirectsAreOn = !array_key_exists('auto_redirects', $options) || $options['auto_redirects'] == '1';
 
         if ($requestedURL != '') {
-            $existing = $this->existingRedirectLookup->dispatchManualOrFindDeferredAutoOutcome(
-                $requestedURL,
-                $requestedURLWithoutComments,
-                $options,
-                $degradedMode,
-                $this->trace
-            );
-            if ($existing['answered']) {
-                // The admin's own rule for this address sent the visitor to the 404 page ("show the 404 page", or a
-                // destination that is gone). That is the answer: a regex rule or an automatic guess found after it
-                // must not redirect the visitor anyway. The rule's hit is already logged, one row for the visit.
-                return;
+            if (method_exists($this->existingRedirectLookup, 'dispatchManualOrFindDeferredAutoOutcome')) {
+                $existing = $this->existingRedirectLookup->dispatchManualOrFindDeferredAutoOutcome(
+                    $requestedURL,
+                    $requestedURLWithoutComments,
+                    $options,
+                    $degradedMode,
+                    $this->trace
+                );
+                if ($existing['answered']) {
+                    // The admin's own rule answered the request. Stop before a regex rule or an automatic guess
+                    // can override it. The rule's hit is already logged, one row for the visit.
+                    return;
+                }
+                $deferredAutoRedirect = $existing['deferredAuto'];
+            } else {
+                // The released lookup has only the old name. It ends the request itself when a manual rule answers.
+                $deferredAutoRedirect = $this->existingRedirectLookup->dispatchManualOrFindDeferredAuto(
+                    $requestedURL,
+                    $requestedURLWithoutComments,
+                    $options,
+                    $degradedMode,
+                    $this->trace
+                );
             }
-            $deferredAutoRedirect = $existing['deferredAuto'];
 
             $sentTo404Page = $this->dispatcher->tryRegexRedirect($options, $requestedURL, $this->trace);
             if ($sentTo404Page) {
-                $this->telemetry->emitBenchmarkHeadersIfEnabled();
+                if (!$this->forecastHasAnswered()) {
+                    $this->telemetry->emitBenchmarkHeadersIfEnabled();
+                }
                 return;
             }
 
@@ -275,14 +299,14 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             // row invented for one of these URLs before the class was
             // recognized stops being served, without the admin deleting it.
             if ($this->canonicalPaginationRedirect->redirectIfCanonicalizable($requestedURL, $options, $this->trace)) {
-                $this->telemetry->emitBenchmarkHeadersIfEnabled();
+                if (!$this->forecastHasAnswered()) {
+                    $this->telemetry->emitBenchmarkHeadersIfEnabled();
+                }
                 return;
             }
 
             if ($deferredAutoRedirect !== null) {
-                // A successful redirect emitter exits. A loop refusal returns false and falls through to the
-                // normal 404 path. True means the row's destination turned out to be gone and the visitor was
-                // already sent to the 404 page, so nothing after this may redirect them or log the visit again.
+                // A loop refusal falls through to the normal 404 path. An accepted response ends the walk.
                 if ($this->dispatcher->processRedirect($requestedURL, $deferredAutoRedirect, 'existing', $this->trace)) {
                     return;
                 }
@@ -295,17 +319,26 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             $redirect = $this->existingRedirectLookup->lookupForEmptyUrl($requestedURL, $options, $degradedMode);
             $this->dispatcher->handleEmptyUrlSinglePageRedirect($requestedURL, $redirect, $options, $this->trace);
         }
+        if ($this->forecastHasAnswered()) {
+            return;
+        }
 
-        ABJ_404_Solution_RequestPhaseTimeline::stamp('abj404:after_match');
+        ABJ404_Solution_RequestPhaseTimeline::stamp('abj404:after_match');
         $this->wpGuessFallback->tryFallback($autoRedirectsAreOn, $requestedURL, $options, $this->trace);
+        if ($this->forecastHasAnswered()) {
+            return;
+        }
 
         // tryNormalPostQuery() creates an AUTO redirect for a ?p=N request, so it
         // belongs to the same option as the other redirect-creating steps above.
         if ($autoRedirectsAreOn) {
             $this->requestIgnoreNormalizer->tryNormalPostQuery($options, $this->trace);
+            if ($this->forecastHasAnswered()) {
+                return;
+            }
         }
         $this->trace->add('Result', 'No redirect - showed 404 page');
-        ABJ_404_Solution_ForecastTrace::noteEnd($this->trace, ABJ_404_Solution_ForecastTrace::END_NO_RULE);
+        ABJ404_Solution_ForecastTrace::noteEnd($this->trace, ABJ404_Solution_ForecastTrace::END_NO_RULE);
         // Recording the hit is independent of auto_redirects: the option only
         // decides whether the plugin may create redirects. Every plain 404
         // therefore reaches the Logs tab through this one call.
@@ -318,4 +351,18 @@ class ABJ_404_Solution_FrontendRequestPipeline {
             $options
         );
     }
+
+    /**
+     * A recorded answer ends a forecast at the same step that would end a visit.
+     *
+     * @phpstan-impure The redirect fallbacks can record an outcome between calls.
+     */
+    private function forecastHasAnswered(): bool {
+        return $this->notFoundResponse instanceof ABJ404_Solution_ForecastNotFoundResponse
+            && $this->notFoundResponse->outcome() !== null;
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendRequestPipeline::class);
 }

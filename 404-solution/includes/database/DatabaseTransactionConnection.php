@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseMutationFailedException.php';
 require_once __DIR__ . '/../core/DatabaseDriverCall.php';
 require_once __DIR__ . '/../core/ProcessIdentity.php';
@@ -69,7 +74,7 @@ require_once __DIR__ . '/StatementTextCharsetCheck.php';
  *     cause:Throwable|null
  * }
  */
-final class ABJ_404_Solution_DatabaseTransactionConnection {
+final class ABJ404_Solution_DatabaseTransactionConnection {
 
     private const SOURCE_LABEL = 'DatabaseTransactionConnection::execute';
 
@@ -94,17 +99,17 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
 
     /**
      * @param object $wpdb WordPress-compatible envelope (core wpdb, a drop-in subclass or a compatible double).
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when it is not one or has no connection.
+     * @throws ABJ404_Solution_DatabaseMutationFailedException SETUP_FAILED when it is not one or has no connection.
      */
     public function __construct($wpdb) {
         if (!is_object($wpdb) || !$this->isWordPressEnvelope($wpdb)) {
-            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The active wpdb handle is not a WordPress database object.');
             throw $failure;
         }
         $session = self::sessionOf($wpdb);
         if ($session === null) {
-            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The active wpdb handle has no open database connection.');
             throw $failure;
         }
@@ -136,7 +141,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      * (a failed statement on every ordinary request is what debug panels
      * would otherwise list). A refusal that is not the answer keeps its trace.
      *
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when the probe cannot decide.
+     * @throws ABJ404_Solution_DatabaseMutationFailedException SETUP_FAILED when the probe cannot decide.
      */
     public function hasActiveTransaction(): bool {
         $savepoint = $this->newSavepointName();
@@ -147,23 +152,23 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         // file is only loaded by a request that loads DatabaseDriverCall from the current files too. Verdict:
         // deliverables/t_261014_162202_670/kd565-old-caller-reachability-verdict.md; order reproduced from the 4.4.2
         // tree by deliverables/kd569-bundle-window/work/bootorder442.php.
-        $trace = ABJ_404_Solution_DatabaseDriverCall::beginProbe($this->wpdb);
+        $trace = ABJ404_Solution_DatabaseDriverCall::beginProbe($this->wpdb);
         $opened = $this->execute('SAVEPOINT ' . $savepoint);
         if (!$opened['query_succeeded']) {
-            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The transaction ownership probe failed: ' . $opened['last_error']);
             throw $failure;
         }
         $released = $this->execute('RELEASE SAVEPOINT ' . $savepoint);
         if ($released['query_succeeded']) {
-            ABJ_404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
+            ABJ404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
             return true;
         }
         if ($this->abandonedBecause === null && strpos($released['last_error'], $savepoint) !== false) {
-            ABJ_404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
+            ABJ404_Solution_DatabaseDriverCall::discardProbeTrace($this->wpdb, $trace);
             return false;
         }
-        $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+        $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
             'The transaction ownership probe failed: ' . $released['last_error']);
         throw $failure;
     }
@@ -188,9 +193,9 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         }
         // wpdb cannot find the written table in the SET below, so its check
         // for text the table cannot store is applied here.
-        $unstorable = ABJ_404_Solution_StatementTextCharsetCheck::refusalFor($this->wpdb, $sql);
+        $unstorable = ABJ404_Solution_StatementTextCharsetCheck::refusalFor($this->wpdb, $sql);
         if ($unstorable !== null) {
-            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $unstorable);
+            ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $unstorable);
             return $this->reportedAsRun($sql, $this->failedResult($unstorable));
         }
         // The user variable carries the text to PREPARE: a quoted literal after
@@ -215,7 +220,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
             // wpdb::prepare() returns nothing for a call it rejects, and has
             // already reported why through _doing_it_wrong().
             $error = 'wpdb could not prepare the statement that carries this transaction statement; it was not run.';
-            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+            ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
             return $this->reportedAsRun($sql, $this->failedResult($error));
         }
         $steps = array(
@@ -236,7 +241,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         $result = $this->resultFromEnvelope($returned);
         // wpdb records nothing for EXECUTE, so every write reads its own
         // receipt, whatever comment or SET STATEMENT wrapper leads it.
-        if (ABJ_404_Solution_DatabaseMutationReceipt::writeCommand($sql) !== null) {
+        if (ABJ404_Solution_DatabaseMutationReceipt::writeCommand($sql) !== null) {
             $result = $this->withReceipt($sql, $result);
         }
         return $this->reportedAsRun($sql, $result);
@@ -255,7 +260,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      */
     private function reportedAsRun(string $sql, array $result): array {
         if ($this->abandonedBecause === null) {
-            ABJ_404_Solution_DatabaseDriverCall::setLastQuery($this->wpdb, (string)$this->wpdb->remove_placeholder_escape($sql));
+            ABJ404_Solution_DatabaseDriverCall::setLastQuery($this->wpdb, (string)$this->wpdb->remove_placeholder_escape($sql));
         }
         return $result;
     }
@@ -268,14 +273,14 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      * @return int|bool|mixed What wpdb::query() returned.
      */
     private function send(string $statement) {
-        $clock = ABJ_404_Solution_ServiceLocator::clock();
+        $clock = ABJ404_Solution_ServiceLocator::clock();
         $startedAt = $clock->nowFloat();
-        $printer = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
+        $printer = ABJ404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
         try {
             // DAO-bypass-approved: a transaction statement runs once on the session holding the transaction; queryAndGetResults() would reconnect, retry or repair it outside that session.
-            return ABJ_404_Solution_DatabaseDriverCall::query($this->wpdb, $statement);
+            return ABJ404_Solution_DatabaseDriverCall::query($this->wpdb, $statement);
         } finally {
-            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
+            ABJ404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
             if (function_exists('abj404_query_budget_record')) {
                 abj404_query_budget_record(self::SOURCE_LABEL, ($clock->nowFloat() - $startedAt) * 1000.0, 0);
             }
@@ -299,17 +304,17 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         // The leading comment of the receipt query routes it, like the PREPARE
         // and EXECUTE before it, to the writer connection under HyperDB and
         // LudicrousDB.
-        $returned = $this->send(ABJ_404_Solution_DatabaseMutationReceipt::QUERY);
+        $returned = $this->send(ABJ404_Solution_DatabaseMutationReceipt::QUERY);
         if ($this->sessionReplaced()) {
             return $this->abandon('after the statement ran, before its receipt was read');
         }
         $read = $this->resultFromEnvelope($returned);
         $receipt = $read['query_succeeded']
-            ? ABJ_404_Solution_DatabaseMutationReceipt::fromRow($sql, $read['rows'][0] ?? null) : null;
+            ? ABJ404_Solution_DatabaseMutationReceipt::fromRow($sql, $read['rows'][0] ?? null) : null;
         if ($receipt === null) {
             $error = 'The transaction statement ran, but its affected-row receipt could not be read'
                 . ($read['last_error'] !== '' ? ': ' . $read['last_error'] : '.');
-            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+            ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
             return $this->failedResult($error);
         }
         $result['rows_affected'] = $receipt->rowCount();
@@ -321,12 +326,12 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      * Put the original error back in wpdb's last_error after lifecycle cleanup
      * statements overwrote it.
      *
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when wpdb does not keep it.
+     * @throws ABJ404_Solution_DatabaseMutationFailedException SETUP_FAILED when wpdb does not keep it.
      */
     public function restoreLastError(string $error): void {
-        ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+        ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
         if ((string)$this->wpdb->last_error !== $error) {
-            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'wpdb last_error did not retain the original error.');
             throw $failure;
         }
@@ -336,14 +341,14 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
      * Run one session-control statement (START TRANSACTION, SAVEPOINT, SET
      * TRANSACTION ...) that must succeed before any work can begin.
      *
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException SETUP_FAILED when the database refuses it.
+     * @throws ABJ404_Solution_DatabaseMutationFailedException SETUP_FAILED when the database refuses it.
      */
     public function runSetupStatement(string $statement): void {
         $result = $this->execute($statement);
         if ($result['query_succeeded']) {
             return;
         }
-        $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $result['last_error']);
+        $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $result['last_error']);
         throw $failure;
     }
 
@@ -361,7 +366,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         if ($result['query_succeeded']) {
             return null;
         }
-        return $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $result['last_error']);
+        return ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $result['last_error']);
     }
 
     /**
@@ -392,7 +397,7 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
             // wpdb returns false without an error text when it refuses the
             // statement before sending it (invalid characters for the charset).
             $error = 'wpdb refused the statement without a database error.';
-            ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
+            ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $error);
         }
         if ($returned === false || $error !== '') {
             return $this->failedResult($error);
@@ -426,18 +431,18 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         $reason = 'The database connection was replaced ' . $when . '. wpdb reconnected after losing'
             . ' the transaction\'s session, and the server rolled that transaction back, so the transaction'
             . ' is reported failed and nothing more runs in it.';
-        $printer = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
+        $printer = ABJ404_Solution_DatabaseDriverCall::suppressPrinter($this->wpdb, true);
         try {
             // DAO-bypass-approved: one ROLLBACK on the replacement session, never retried; the failure is reported in the abandon reason below.
-            $closed = ABJ_404_Solution_DatabaseDriverCall::query($this->wpdb, 'ROLLBACK');
+            $closed = ABJ404_Solution_DatabaseDriverCall::query($this->wpdb, 'ROLLBACK');
         } finally {
-            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
+            ABJ404_Solution_DatabaseDriverCall::restorePrinter($this->wpdb, $printer);
         }
         if ($closed === false) {
             $reason .= ' ROLLBACK on the replacement session also failed: ' . (string)$this->wpdb->last_error;
         }
         $this->abandonedBecause = $reason;
-        ABJ_404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $reason);
+        ABJ404_Solution_DatabaseDriverCall::setLastError($this->wpdb, $reason);
         return $this->failedResult($reason);
     }
 
@@ -458,9 +463,9 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
     }
 
     private function newSavepointName(): string {
-        $token = preg_replace('/[^A-Za-z0-9_]/', '_', (string)ABJ_404_Solution_ProcessIdentity::processToken());
+        $token = preg_replace('/[^A-Za-z0-9_]/', '_', (string)ABJ404_Solution_ProcessIdentity::processToken());
         if (!is_string($token) || $token === '') {
-            $failure = $this->failure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $failure = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The process identity returned an invalid savepoint token.');
             throw $failure;
         }
@@ -468,17 +473,8 @@ final class ABJ_404_Solution_DatabaseTransactionConnection {
         return 'abj404_txn_' . substr($token, 0, 20) . '_' . $counter
             . '_' . substr(hash('sha256', $token . ':' . $counter), 0, 10);
     }
+}
 
-    /**
-     * The message is escaped for output; the database's own text stays
-     * readable for classification in the context's database_error entry.
-     */
-    private function failure(string $code, string $databaseError): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            $code,
-            \esc_html($databaseError),
-            null,
-            array('database_error' => $databaseError)
-        );
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTransactionConnection::class);
 }

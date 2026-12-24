@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Polymorphic regex service.
  *
@@ -12,8 +17,8 @@ if (!defined('ABSPATH')) {
  * without the PHP mbstring extension, plus the urlLooksLikeRegex URL
  * classifier. Two concrete implementations live alongside this base class:
  *
- *   - ABJ_404_Solution_RegexHelperMb   - uses mb_ereg / mb_eregi / mb_ereg_replace
- *   - ABJ_404_Solution_RegexHelperPreg - uses native preg_match / preg_replace
+ *   - ABJ404_Solution_RegexHelperMb   - uses mb_ereg / mb_eregi / mb_ereg_replace
+ *   - ABJ404_Solution_RegexHelperPreg - uses native preg_match / preg_replace
  *
  * Choose Mb when the mbstring extension is loaded; otherwise Preg. The Preg
  * variant is also used directly by callers that intentionally want PCRE
@@ -21,13 +26,13 @@ if (!defined('ABSPATH')) {
  * placeholder rewrites that use \d / lookarounds, which mb_ereg's POSIX
  * syntax cannot express).
  *
- * Extracted from ABJ_404_Solution_MbStringAdapter per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_MbStringAdapter per design-audit-2026-06-02
  * M201 (parent task i802, this task i826). The adapter previously carried
  * both byte/multibyte string primitives and regex primitives in the same
  * interface; splitting regex off lets callers depend on the smaller surface
  * they actually need.
  */
-abstract class ABJ_404_Solution_RegexHelper {
+abstract class ABJ404_Solution_RegexHelper {
 
     /**
      * Regex match. Mb implementations use POSIX (mb_ereg) syntax; Preg
@@ -108,4 +113,8 @@ abstract class ABJ_404_Solution_RegexHelper {
 
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexHelper::class);
 }

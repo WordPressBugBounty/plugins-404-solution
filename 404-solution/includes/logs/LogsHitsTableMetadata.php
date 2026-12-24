@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/database/DatabaseQueryTimeoutException.php';
 
 /**
@@ -13,17 +18,17 @@ require_once dirname(__DIR__) . '/database/DatabaseQueryTimeoutException.php';
  * publication marker. Managed hosts may refuse information_schema, so SHOW
  * remains an independent read path. Generation checks require an answered
  * status query rather than treating a storage failure as an absent table.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_LogsHitsTableMetadata {
+class ABJ404_Solution_LogsHitsTableMetadata {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @param ABJ_404_Solution_Logging $logger */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logger) {
+    /** @param ABJ404_Solution_Logging $logger */
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $logger) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
     }
@@ -37,7 +42,7 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
      * timezone: one instant reads as "2026-08-13 21:52:51" at +00:00 and
      * "2026-08-14 06:52:51" at +09:00. Only the epoch form is timezone-invariant,
      * and it is the form the caller needs, since it compares this against
-     * ABJ_404_Solution_ServiceLocator::clock()->now(), a true UTC epoch.
+     * ABJ404_Solution_ServiceLocator::clock()->now(), a true UTC epoch.
      *
      * @return int|null Epoch seconds, or null when the server has no usable
      *                  answer (no such table, or the read was refused and the
@@ -110,17 +115,17 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
     /**
      * Read an exact table's status, propagating storage failures to publishers.
      * A status query that ran out of time throws
-     * {@see ABJ_404_Solution_DatabaseQueryTimeoutException}: a timeout says nothing
+     * {@see ABJ404_Solution_DatabaseQueryTimeoutException}: a timeout says nothing
      * about the table, and the publisher retries it later.
      * @param QueryOptions $options Optional bounded query execution policy.
      * @return array<string,mixed>
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When the status query timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When the status query timed out.
      */
     public function statusRow(array $options = array()): array {
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
         $result = $this->dbCore->queryAndGetResults('SHOW TABLE STATUS WHERE Name = %s',
             array_merge(array('log_errors' => false), $options, array('query_params' => array($table))));
-        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The logs-hits table status query');
+        ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The logs-hits table status query');
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
         if ($error !== '') {
             $failure = new RuntimeException($error);
@@ -167,7 +172,7 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
 
     /**
      * The published table's COMMENT, which carries the pass stamp; '' when there is no table.
-     * Decode it with {@see ABJ_404_Solution_LogsHitsTableStamp::decode()}.
+     * Decode it with {@see ABJ404_Solution_LogsHitsTableStamp::decode()}.
      */
     public function tableComment(): string {
         $query = "SELECT table_comment FROM information_schema.tables WHERE table_name = '{wp_abj404_logs_hits}' AND table_schema = DATABASE()";
@@ -209,4 +214,8 @@ class ABJ_404_Solution_LogsHitsTableMetadata {
         $this->logger->warn('Logs-hits metadata ' . $source . ' failed: ' . get_class($error)
             . ' (' . $error->getCode() . '): ' . $error->getMessage());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsTableMetadata::class);
 }

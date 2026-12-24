@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** Count every record by its import outcome. */
 final class AdoptResult

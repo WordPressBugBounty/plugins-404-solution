@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The email digest's public extension points: the contract other plugins hook
  * into. Neither hook names a particular plugin, and with nothing hooked the
@@ -31,19 +36,19 @@ if (!defined('ABSPATH')) {
  * These names and argument lists are a public contract. Extend them only
  * additively.
  */
-class ABJ_404_Solution_EmailDigestExtensionPoints {
+class ABJ404_Solution_EmailDigestExtensionPoints {
 
     public const FILTER_SECTIONS = 'abj404_digest_sections';
 
     public const ACTION_SENT = 'abj404_digest_sent';
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Logging $logger Receives the warning when a third-party callback throws.
+     * @param ABJ404_Solution_Logging $logger Receives the warning when a third-party callback throws.
      */
-    public function __construct(ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_Logging $logger) {
         $this->logger = $logger;
     }
 
@@ -57,7 +62,7 @@ class ABJ_404_Solution_EmailDigestExtensionPoints {
      */
     public function renderSections(string $dateRange): string {
         try {
-            $sections = apply_filters(self::FILTER_SECTIONS, array(), $dateRange);
+            $sections = apply_filters('abj404_digest_sections', array(), $dateRange);
         } catch (\Throwable $e) {
             $this->warnCallbackThrew(self::FILTER_SECTIONS, $e);
             return '';
@@ -80,7 +85,7 @@ class ABJ_404_Solution_EmailDigestExtensionPoints {
                 continue;
             }
             if ($rowTemplate === '') {
-                $rowTemplate = ABJ_404_Solution_FileSystemService::readFileContents(
+                $rowTemplate = ABJ404_Solution_FileSystemService::readFileContents(
                     dirname(__DIR__) . '/html/emailDigestExtraSection.html',
                     false
                 );
@@ -98,7 +103,7 @@ class ABJ_404_Solution_EmailDigestExtensionPoints {
      */
     public function notifySent(int $sentAt): void {
         try {
-            do_action(self::ACTION_SENT, $sentAt);
+            do_action('abj404_digest_sent', $sentAt);
         } catch (\Throwable $e) {
             $this->warnCallbackThrew(self::ACTION_SENT, $e);
         }
@@ -112,4 +117,8 @@ class ABJ_404_Solution_EmailDigestExtensionPoints {
         $this->logger->warn('A callback on the ' . $hook . ' hook threw ' . get_class($e) . ': '
             . $e->getMessage() . ' (' . $e->getFile() . ':' . $e->getLine() . '). The digest is unaffected.');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EmailDigestExtensionPoints::class);
 }

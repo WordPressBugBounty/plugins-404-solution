@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * produce that outcome: the site genuinely wrote no journal, the collector
  * resolved a different directory (or ran on a different node) than the
  * requests it is supposed to describe, or the read side itself regressed.
- * ABJ_404_Solution_DiagnosticJournalExcerpt cannot close that gap on its own:
+ * ABJ404_Solution_DiagnosticJournalExcerpt cannot close that gap on its own:
  * an excerpt that finds nothing has nothing to hang its accounting line on,
  * and a reader that is broken is the last thing that should be trusted to
  * describe its own breakage.
@@ -36,7 +41,7 @@ if (!defined('ABSPATH')) {
  * sent its drained attempt buffer, whether the attempt ids it expects to be
  * described are present in what was read.
  */
-final class ABJ_404_Solution_DiagnosticCollectionManifest {
+final class ABJ404_Solution_DiagnosticCollectionManifest {
 
     /** The one JSON key the whole record hangs under, so a reader can grep for it. */
     const RECORD_KEY = 'abj404_collection_manifest';
@@ -68,7 +73,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
      *   One entry per journal the collector actually read, carrying the
      *   candidate paths it used and the text it got back.
      * @param array{status: string, ids: array<int, string>, records: int} $clientAttempts
-     *   ABJ_404_Solution_DrainedTelemetryBuffer::attemptOutcomes().
+     *   ABJ404_Solution_DrainedTelemetryBuffer::attemptOutcomes().
      * @param int $budgetBytes Hard ceiling for the returned string.
      * @return string
      */
@@ -87,12 +92,12 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
                 'required_evidence_records' => self::reconcileRequiredEvidence($collected),
                 'outcome' => self::outcome($described),
             );
-            return ABJ_404_Solution_DiagnosticCollectionManifestRenderer::render(
+            return ABJ404_Solution_DiagnosticCollectionManifestRenderer::render(
                 $manifest, $budgetBytes);
         } catch (Throwable $e) {
             self::reportFailure('Diagnostic collection manifest failed: ' . $e->getMessage());
             return "Diagnostic collection manifest could not be built:\n"
-                . ABJ_404_Solution_DiagnosticCollectionManifestRenderer::encodeOrEmpty(
+                . ABJ404_Solution_DiagnosticCollectionManifestRenderer::encodeOrEmpty(
                     array(self::RECORD_KEY => array(
                         'error' => substr($e->getMessage(), 0, 200),
                         'outcome' => self::OUTCOME_EMPTY,
@@ -104,7 +109,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
      * The process doing the reading.
      *
      * The journals record the same identity per request (see
-     * ABJ_404_Solution_RequestEnvironmentFingerprint), so a collector on a
+     * ABJ404_Solution_RequestEnvironmentFingerprint), so a collector on a
      * different host or under a different effective uid than the writer is
      * readable as a mismatch rather than as an absence.
      *
@@ -115,7 +120,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
         return array(
             'hostname' => $hostname !== null ? $hostname : '',
             'pid' => PhpRuntime::processId(),
-            'process_token' => ABJ_404_Solution_ProcessIdentity::processToken(),
+            'process_token' => ABJ404_Solution_ProcessIdentity::processToken(),
             'sapi' => PHP_SAPI,
             'euid' => PhpRuntime::effectiveUserId(),
         );
@@ -237,7 +242,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
      */
     private static function directoryAccessFacts(string $directory): array {
         $ioWarnings = array();
-        $existsResult = ABJ_404_Solution_HostFilesystemCall::isDir($directory);
+        $existsResult = ABJ404_Solution_HostFilesystemCall::isDir($directory);
         if ($existsResult['warning'] !== null) {
             $ioWarnings[] = 'is_dir: ' . $existsResult['warning'];
         }
@@ -248,13 +253,13 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
         $readable = false;
         $writable = false;
         if ($exists) {
-            $statResult = ABJ_404_Solution_HostFilesystemCall::stat($directory);
+            $statResult = ABJ404_Solution_HostFilesystemCall::stat($directory);
             if ($statResult['warning'] !== null) {
                 $ioWarnings[] = 'stat: ' . $statResult['warning'];
             } else {
                 $stat = $statResult['result'];
             }
-            $realResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $realResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($directory) { return realpath($directory); }
             );
             if ($realResult['warning'] !== null) {
@@ -262,7 +267,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
             } else {
                 $real = $realResult['result'];
             }
-            $globResult = ABJ_404_Solution_HostFilesystemCall::glob(
+            $globResult = ABJ404_Solution_HostFilesystemCall::glob(
                 rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . 'abj404_*'
             );
             if ($globResult['warning'] !== null) {
@@ -270,7 +275,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
             } else {
                 $matches = $globResult['result'];
             }
-            $readableResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $readableResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($directory) { return is_readable($directory); }
             );
             if ($readableResult['warning'] !== null) {
@@ -278,7 +283,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
             } else {
                 $readable = (bool)$readableResult['result'];
             }
-            $writableResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $writableResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($directory) { return is_writable($directory); }
             );
             if ($writableResult['warning'] !== null) {
@@ -307,7 +312,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
      */
     private static function describeFile(string $path): array {
         $ioWarnings = array();
-        $existsResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+        $existsResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
         if ($existsResult['warning'] !== null) {
             $ioWarnings[] = 'is_file: ' . $existsResult['warning'];
         }
@@ -316,19 +321,19 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
         $modified = false;
         $readable = false;
         if ($exists) {
-            $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
+            $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($path);
             if ($sizeResult['warning'] !== null) {
                 $ioWarnings[] = 'filesize: ' . $sizeResult['warning'];
             } else {
                 $size = $sizeResult['result'];
             }
-            $modifiedResult = ABJ_404_Solution_HostFilesystemCall::filemtime($path);
+            $modifiedResult = ABJ404_Solution_HostFilesystemCall::filemtime($path);
             if ($modifiedResult['warning'] !== null) {
                 $ioWarnings[] = 'filemtime: ' . $modifiedResult['warning'];
             } else {
                 $modified = $modifiedResult['result'];
             }
-            $readableResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $readableResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path) { return is_readable($path); }
             );
             if ($readableResult['warning'] !== null) {
@@ -414,7 +419,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
             if (self::isAvailableCanaryReceipt($record)) {
                 $available['canary_step_client_receipt'] = true;
             }
-            if (ABJ_404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord($record)) {
+            if (ABJ404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord($record)) {
                 $available['concurrent_control_client_receipt'] = true;
             }
         }
@@ -454,7 +459,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
     private static function outcome(array $described): string {
         foreach ($described as $channel) {
             $collectedBytes = $channel['collected_bytes'] ?? 0;
-            if (ABJ_404_Solution_ExactInteger::read($collectedBytes, 1) !== null) {
+            if (ABJ404_Solution_ExactInteger::read($collectedBytes, 1) !== null) {
                 return self::OUTCOME_COLLECTED;
             }
         }
@@ -478,4 +483,8 @@ final class ABJ_404_Solution_DiagnosticCollectionManifest {
         // Unconditional; see AjaxCheckpointLogger::reportFailure().
         abj404_logPhpFallback('support-collection-manifest', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticCollectionManifest::class);
 }

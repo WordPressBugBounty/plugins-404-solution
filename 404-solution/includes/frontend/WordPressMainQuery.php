@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * A visit's 404 walk reads that query: the canonical pagination redirect asks it which post the address
  * resolved to and which page of it was requested, the dispatcher reads the comment page, and the "?p=N"
  * step reads the query variables. On a real 404 core has already built it. A tool that asks what a visit to
- * an address would get ({@see ABJ_404_Solution_RedirectForecast}) runs inside some other request (a REST call,
+ * an address would get ({@see ABJ404_Solution_RedirectForecast}) runs inside some other request (a REST call,
  * a WP-CLI command), where the main query describes that request, not the address. For the length of the
  * work the main query is the one for the address in REQUEST_URI, and the one that was there is put back
  * afterwards, also when the work throws.
@@ -25,10 +30,9 @@ if (!defined('ABSPATH')) {
  * found nothing (or asked for a page of a post past its last one) and leaves it as it is when WordPress has
  * an answer, a published page or post, a term archive or the home page. The front end's listener
  * ({@see abj404_404listener()}) runs the 404 walk only on a query core marked a 404, so a forecast must
- * carry that verdict or it answers for addresses a visit never walks. Core sends the status line (and the
- * no-cache headers) right after the verdict. The request that asked is not that visit and sends nothing: the
- * one listener this class puts on `status_header` throws once the verdict is on the query, which stops
- * `handle_404()` before it sends anything.
+ * carry that verdict or it answers for addresses a visit never walks. Core sets the status line and the
+ * no-cache headers as part of the decision. Temporary filters suppress those writes during the forecast;
+ * the caller keeps its own headers.
  *
  * Left out on purpose: `parse_request` and `pre_handle_404` listeners (they belong to a visit; plugins act on
  * them, some end the request: a payment gateway's callback address, or claim the address as a page of their
@@ -36,7 +40,7 @@ if (!defined('ABSPATH')) {
  * hook is put back as it was, and the work runs with the listeners in place. The verdict is core's for a
  * request outside wp-admin (core never 404s there), so a caller must not run inside an admin screen's address.
  */
-class ABJ_404_Solution_WordPressMainQuery {
+class ABJ404_Solution_WordPressMainQuery {
 
     /**
      * @template T
@@ -95,41 +99,67 @@ class ABJ_404_Solution_WordPressMainQuery {
     }
 
     /**
-     * `WP::handle_404()`: core's verdict on whether the address is a 404, left on the main query, with the
-     * `pre_handle_404` listeners set aside and the status line held back (see the class comment). The global
-     * filter runs are rolled back too: a throw out of `apply_filters()` leaves the hook's name on
-     * `$wp_current_filter`, which would show a request that is not running a `status_header` filter as
-     * running one, and the runs are counted in `$wp_filters` (what `did_filter()` reads).
+     * Leave core's verdict on the main query and put back the caller's hooks, filter stack and headers.
      *
      * @param WP $wp The object that parsed the request: the verdict reads its `query_vars`.
      * @return void
      */
     private static function settleTheStatusWithoutSendingIt($wp): void {
         $current = $GLOBALS['wp_current_filter'] ?? array();
-        $hadCounts = array_key_exists('wp_filters', $GLOBALS);
-        $counts = $GLOBALS['wp_filters'] ?? null;
+        $headers = self::preservedResponseHeaders();
 
         $holdsTheLine = new WP_Hook();
-        $holdsTheLine->add_filter('status_header', static function (): void {
-            throw new ABJ_404_Solution_ForecastStatusLineHeld();
-        }, 0, 4);
+        // PHP ignores an empty header line, including its response code argument.
+        $holdsTheLine->add_filter('status_header', static function (): string {
+            return '';
+        }, 0, 0);
+        $holdsNoCache = new WP_Hook();
+        $holdsNoCache->add_filter('nocache_headers', static function (): array {
+            return array();
+        }, 0, 0);
 
         try {
-            self::whileListenersOf('pre_handle_404', null, static function () use ($wp, $holdsTheLine): void {
-                self::whileListenersOf('status_header', $holdsTheLine, static function () use ($wp): void {
-                    $wp->handle_404();
+            self::whileListenersOf('pre_handle_404', null, static function () use ($wp, $holdsTheLine, $holdsNoCache): void {
+                self::whileListenersOf('status_header', $holdsTheLine, static function () use ($wp, $holdsNoCache): void {
+                    self::whileListenersOf('nocache_headers', $holdsNoCache, array($wp, 'handle_404'));
                 });
             });
-        } catch (ABJ_404_Solution_ForecastStatusLineHeld $held) { // allow-silent-catch: the listener's deliberate stop once core has settled the verdict (see ForecastStatusLineHeld); it carries no failure
-            // The verdict is on the query and nothing was sent: this is the stop the listener exists for.
-            return;
         } finally {
             $GLOBALS['wp_current_filter'] = $current;
-            if ($hadCounts) {
-                // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- $wp_filters is WordPress core's own filter-run counter (wp-includes/plugin.php), put back as it was; the coding standard's list of core globals does not name it.
-                $GLOBALS['wp_filters'] = $counts;
-            } else {
-                unset($GLOBALS['wp_filters']);
+            self::restoreResponseHeaders($headers);
+        }
+    }
+
+    /**
+     * Core's nocache_headers() removes Last-Modified even with an empty filter result.
+     * Older core also sets X-Pingback in handle_404() when a resolved post allows pings.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function preservedResponseHeaders(): array {
+        $headers = array('last-modified' => array(), 'x-pingback' => array());
+        foreach (headers_list() as $line) {
+            $name = strtolower(explode(':', $line, 2)[0]);
+            if (isset($headers[$name])) {
+                $headers[$name][] = $line;
+            }
+        }
+        return $headers;
+    }
+
+    /** @param array<string, list<string>> $original The caller's pending headers before core ran. */
+    private static function restoreResponseHeaders(array $original): void {
+        if (headers_sent()) {
+            return;
+        }
+        $pending = self::preservedResponseHeaders();
+        foreach ($original as $name => $lines) {
+            if ($pending[$name] === $lines) {
+                continue;
+            }
+            header_remove($name);
+            foreach ($lines as $line) {
+                header($line, false);
             }
         }
     }
@@ -178,4 +208,8 @@ class ABJ_404_Solution_WordPressMainQuery {
         $filters = $GLOBALS['wp_filter'] ?? null;
         return is_array($filters) ? $filters : array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WordPressMainQuery::class);
 }

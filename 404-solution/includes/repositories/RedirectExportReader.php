@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads redirects that are eligible for server-format export.
  *
  * Returns the rows as stored. Deciding where an exported redirect points is
- * not a read: ABJ_404_Solution_RedirectExportDestination (Core) does it.
+ * not a read: ABJ404_Solution_RedirectExportDestination (Core) does it.
  */
-class ABJ_404_Solution_RedirectExportReader {
+class ABJ404_Solution_RedirectExportReader {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -29,19 +34,25 @@ class ABJ_404_Solution_RedirectExportReader {
      * (the cache is keyed by wp_posts.ID, and a category or tag redirect's
      * final_dest is a term id); it is '' for every other row.
      *
-     * @return array<int, array{source: string, code: int, type: int, final_dest: string, cached_url: string, is_regex: bool}>
+     * A read that could not run is a WP_Error, never an empty list: an empty list means the site has no exportable
+     * redirects, and a server rule file written from it would remove every redirect from the server's config. The
+     * return has no native type because PHP 7.4 has no union types.
+     *
+     * @return array<int, array{source: string, code: int, type: int, final_dest: string, cached_url: string, is_regex: bool}>|WP_Error
+     *     The rows (an empty array when the query ran and found none), or the database's own message under
+     *     ABJ404_Solution_RedirectExportFailure::CODE.
      */
-    public function getExportableRedirectRows(): array {
+    public function getExportableRedirectRows() {
         $manualStatus = (int)ABJ404_STATUS_MANUAL;
         $regexStatus  = (int)ABJ404_STATUS_REGEX;
 
-        $rows = $this->queryExportableRedirectRows($manualStatus, $regexStatus);
-        if (empty($rows)) {
-            return array();
+        $read = $this->queryExportableRedirectRows($manualStatus, $regexStatus);
+        if ($read['last_error'] !== '') {
+            return new WP_Error(ABJ404_Solution_RedirectExportFailure::CODE, $read['last_error']);
         }
 
         $result = array();
-        foreach ($rows as $row) {
+        foreach ($read['rows'] as $row) {
             if (!is_array($row)) {
                 continue;
             }
@@ -55,7 +66,7 @@ class ABJ_404_Solution_RedirectExportReader {
     /**
      * @param int $manualStatus
      * @param int $regexStatus
-     * @return array<int, mixed>
+     * @return array{rows: array<int, mixed>, last_error: string}
      */
     private function queryExportableRedirectRows(int $manualStatus, int $regexStatus): array {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
@@ -72,11 +83,11 @@ class ABJ_404_Solution_RedirectExportReader {
                AND (r.disabled IS NULL OR r.disabled = 0)
                AND r.url IS NOT NULL AND r.url != ''
              ORDER BY r.url, r.id",
-            array('query_params' => array((int)ABJ404_TYPE_POST, $manualStatus, $regexStatus))
+            // skip_repair: a missing redirects table must be reported, never recreated empty and exported as "no redirects".
+            array('query_params' => array((int)ABJ404_TYPE_POST, $manualStatus, $regexStatus), 'skip_repair' => true)
         );
 
-        $rows = $queryResult['rows'] ?? array();
-        return is_array($rows) ? $rows : array();
+        return ABJ404_Solution_DatabaseReadResultValidator::confirm($queryResult, 'Redirect export read');
     }
 
     /**
@@ -137,6 +148,10 @@ class ABJ_404_Solution_RedirectExportReader {
         if (is_int($value)) {
             return $value;
         }
-        return ABJ_404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, $default);
+        return ABJ404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, $default);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectExportReader::class);
 }

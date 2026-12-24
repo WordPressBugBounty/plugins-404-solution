@@ -4,26 +4,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents the Page Redirects admin page wrapper and table controls.
  */
-class ABJ_404_Solution_RedirectsTablePagePresenter {
+class ABJ404_Solution_RedirectsTablePagePresenter {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
 
-    /** @var ABJ_404_Solution_View_ListTableChrome */
+    /** @var ABJ404_Solution_View_ListTableChrome */
     private $listTableChrome;
 
-    /** @var ABJ_404_Solution_RedirectAddModalPresenter */
+    /** @var ABJ404_Solution_RedirectAddModalPresenter */
     private $addModalPresenter;
 
-    public function __construct(ABJ_404_Solution_Functions $functions, ABJ_404_Solution_PluginLogic $logic,
-            ABJ_404_Solution_View_ListTableChrome $listTableChrome,
-            ABJ_404_Solution_RedirectAddModalPresenter $addModalPresenter) {
+    public function __construct(ABJ404_Solution_Functions $functions, ABJ404_Solution_PluginLogic $logic,
+            ABJ404_Solution_View_ListTableChrome $listTableChrome,
+            ABJ404_Solution_RedirectAddModalPresenter $addModalPresenter) {
         $this->functions = $functions;
         $this->logic = $logic;
         $this->listTableChrome = $listTableChrome;
@@ -75,7 +80,7 @@ class ABJ_404_Solution_RedirectsTablePagePresenter {
             '{bulk_action_options}' => $this->listTableChrome->buildRedirectsBulkActionOptions($currentFilter),
             '{apply_label}' => esc_html__('Apply', '404-solution'),
             '{clear_selection_label}' => esc_html__('Clear Selection', '404-solution'),
-            '{warmup_placeholder}' => ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/tableWarmupPlaceholder.html'),
+            '{warmup_placeholder}' => ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/tableWarmupPlaceholder.html'),
             '{loading_badge_text}' => esc_html__('Loading...', '404-solution'),
             '{empty_trash_form}' => $currentFilter == ABJ404_TRASH_FILTER ? $this->listTableChrome->buildEmptyTrashForm($sub) : '',
         ));
@@ -112,7 +117,7 @@ class ABJ_404_Solution_RedirectsTablePagePresenter {
     }
 
     private function subtitleHtml(): string {
-        if (ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() !== 'simple') {
+        if (ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() !== 'simple') {
             return '';
         }
         return $this->functions->str_replace(
@@ -167,7 +172,11 @@ class ABJ_404_Solution_RedirectsTablePagePresenter {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsTablePagePresenter::class);
 }

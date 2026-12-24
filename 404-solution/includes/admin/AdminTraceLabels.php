@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Translates and classifies pipeline trace labels for admin display.
  */
-class ABJ_404_Solution_AdminTraceLabels {
+class ABJ404_Solution_AdminTraceLabels {
 
     /**
      * Translations of the fixed trace labels, built on first use. Held by the
@@ -125,4 +130,8 @@ class ABJ_404_Solution_AdminTraceLabels {
 
         return 'abj404-trace-outcome-neutral';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminTraceLabels::class);
 }

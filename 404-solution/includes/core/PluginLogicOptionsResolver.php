@@ -4,9 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/PluginLogicDefaults.php';
 require_once __DIR__ . '/../settings/StorageOptionContracts.php';
-require_once __DIR__ . '/../settings/SettingsVersionStamp.php';
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
 require_once __DIR__ . '/../repositories/SettingsOptionWriter.php';
 require_once __DIR__ . '/../repositories/SettingsBookkeepingWriter.php';
@@ -24,7 +28,7 @@ require_once __DIR__ . '/StoredSettingsReconciler.php';
  * auth-time callers (PluginAdminAccessPolicy) that cannot route through
  * PluginLogic without creating a resolution cycle.
  */
-class ABJ_404_Solution_PluginLogicOptionsResolver {
+class ABJ404_Solution_PluginLogicOptionsResolver {
 
     /** updateStoredOptions() result: the change is stored. */
     const STORED_UPDATE_WRITTEN = 'written';
@@ -82,8 +86,8 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
     public function isInitializingSettings(): bool {
         $blogId = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
         return isset($this->initializingBlogs[$blogId])
-            || ABJ_404_Solution_SettingsBookkeepingWriter::hasInitializationContext(
-                ABJ_404_Solution_SettingsBookkeepingWriter::siteContextKey());
+            || ABJ404_Solution_SettingsBookkeepingWriter::hasInitializationContext(
+                ABJ404_Solution_SettingsBookkeepingWriter::siteContextKey());
     }
 
     /**
@@ -96,21 +100,14 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return mixed String, array, or default value accepted by the policy normalizer.
      */
     public function getPluginAdminUsersOption() {
-        $optionResult = ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_settings');
-        if (!is_array($optionResult)) {
-            return ABJ_404_Solution_PluginLogicDefaults::defaults()['plugin_admin_users'];
-        }
-
-        $normalizedOptions = ABJ_404_Solution_StorageOptionContracts::normalizeForRead(
-            ABJ_404_Solution_StorageOptionContracts::OPTION_SETTINGS,
-            $optionResult
-        );
-
-        if (array_key_exists('plugin_admin_users', $normalizedOptions)) {
-            return $normalizedOptions['plugin_admin_users'];
-        }
-
-        return ABJ_404_Solution_PluginLogicDefaults::defaults()['plugin_admin_users'];
+        $optionResult = ABJ404_Solution_StoredSettingsRow::read();
+        $normalizedOptions = is_array($optionResult)
+            ? ABJ404_Solution_StorageOptionContracts::normalizeForRead(
+                ABJ404_Solution_StorageOptionContracts::OPTION_SETTINGS, $optionResult
+            ) : array();
+        return array_key_exists('plugin_admin_users', $normalizedOptions)
+            ? $normalizedOptions['plugin_admin_users']
+            : ABJ404_Solution_PluginLogicDefaults::defaults()['plugin_admin_users'];
     }
 
     /**
@@ -134,7 +131,7 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return mixed The raw stored value, or $default.
      */
     public function getRawSettingValue(string $key, $default = null) {
-        $raw = ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_settings');
+        $raw = ABJ404_Solution_StoredSettingsRow::read();
         if (is_array($raw) && array_key_exists($key, $raw)) {
             return $raw[$key];
         }
@@ -149,7 +146,18 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return array{status:string,value:string}
      */
     public function getRawSettingsSnapshot(): array {
-        return ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
+        return ABJ404_Solution_SettingsOptionWriter::readSnapshot();
+    }
+
+    /**
+     * Read a raw setting from the database for a conditional write.
+     * WordPress's option cache can still hold a value that another request replaced.
+     *
+     * @return mixed The stored value, or null when no usable row or key was found.
+     */
+    public function getRawSettingValueUncached(string $key) {
+        $raw = ABJ404_Solution_StoredSettingsRow::read($this->getRawSettingsSnapshot());
+        return is_array($raw) ? ($raw[$key] ?? null) : null;
     }
 
     /**
@@ -173,9 +181,39 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return void
      */
     public function setRawSettingValue(string $key, $value): void {
-        if (ABJ_404_Solution_SettingsBookkeepingWriter::set($key, $value)) {
+        if (ABJ404_Solution_SettingsBookkeepingWriter::set($key, $value)) {
             // A later full getOptions() must re-read the row rather than serve
             // a snapshot taken before this raw CAS (or while the write is queued).
+            $this->clearCache();
+        }
+    }
+
+    /**
+     * Conditionally replace one raw bookkeeping value in the stored settings row.
+     *
+     * @param array{expected:mixed, replacement:mixed} $change
+     * @return bool Whether this request changed the stored value.
+     */
+    public function compareAndSwapRawSettingValue(string $key, array $change): bool {
+        $swapped = ABJ404_Solution_SettingsBookkeepingWriter::compareAndSwap($key, $change);
+        $this->clearCache();
+        return $swapped;
+    }
+
+    /**
+     * The stored value of an identifier setting (the debug log's file key), created only when the database confirms
+     * none is stored. See {@see ABJ404_Solution_SettingsBookkeepingWriter::ensure()}: the stored bytes are read
+     * directly, a usable stored value is always reused, and a refused read throws and creates nothing.
+     *
+     * @param array{key:string, candidate:string, isUsable:callable(mixed):bool} $ensure
+     * @return string
+     * @throws ABJ404_Solution_StoredSettingsUnreadableException When the stored row could not be read.
+     */
+    public function ensureRawSettingValue(array $ensure): string {
+        try {
+            return ABJ404_Solution_SettingsBookkeepingWriter::ensure($ensure);
+        } finally {
+            // A later full getOptions() must re-read the row rather than serve a snapshot taken before this swap.
             $this->clearCache();
         }
     }
@@ -195,7 +233,7 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
             // may read settings while the first suggestion destination is still
             // being built. Serve an inert snapshot, without caching, upgrading
             // or publishing it over the initializer's eventual complete result.
-            return ABJ_404_Solution_PluginLogicDefaults::defaults();
+            return ABJ404_Solution_PluginLogicDefaults::defaults();
         }
         if ($this->cachedBlogId !== $blogId) {
             $this->clearCache();
@@ -208,11 +246,11 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
             return $this->resolvedWithDbCheck;
         }
 
-        $reconciler = new ABJ_404_Solution_StoredSettingsReconciler(
+        $reconciler = new ABJ404_Solution_StoredSettingsReconciler(
             array($this, 'getRawSettingsSnapshot'),
             array($this, 'updateOptionsChecked'),
             array($this, 'clearCache'),
-            static fn() => ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_settings')
+            static fn() => ABJ404_Solution_StoredSettingsRow::read()
         );
 
         if ($this->rawCache === null) {
@@ -227,39 +265,20 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
                 // final write, or WordPress cannot create the suggestion page
                 // yet. Do not persist or cache a fallback that could overwrite
                 // the destination the real initialization writes.
-                return ABJ_404_Solution_PluginLogicDefaults::defaults();
+                return ABJ404_Solution_PluginLogicDefaults::defaults();
             }
         }
         $options = $this->rawCache;
-
-        if ($skip_db_check == false) {
-            if (ABJ_404_Solution_SettingsVersionStamp::isStale($options)) {
-                try {
-                    if (ABJ_404_Solution_ServiceLocator::get('db_core')->transactionExecutor()->hasActiveTransaction()) {
-                        // CREATE/ALTER would implicitly commit the post writer.
-                        // Keep this read uncached as "checked" so a later safe
-                        // request can run the still-required schema upgrade.
-                        return $options;
-                    }
-                } catch (ABJ_404_Solution_DatabaseMutationFailedException $failure) {
-                    $this->warn('Schema upgrade deferred because transaction ownership could not be established: '
-                        . $failure->getMessage());
-                    return $options;
-                }
-                $versionUpgrade = ABJ_404_Solution_ServiceLocator::get('version_upgrade');
-                if (is_object($versionUpgrade) && method_exists($versionUpgrade, 'upgradeIfNeeded')) {
-                    $options = ABJ_404_Solution_StoredSettingsReconciler::servedForm($versionUpgrade->upgradeIfNeeded($options));
-                } else {
-                    $this->warn('version_upgrade service unavailable while reading options; skipped upgrade check.');
-                }
-            }
+        $resolved = $skip_db_check ? $options : $reconciler->upgradeForRead($options);
+        if ($resolved === null) {
+            return $options;
         }
 
         // The suggestion-template repair is pure, so the read path calls it
         // directly instead of resolving plugin_logic (which constructed
         // PluginLogic, DataAccess, LogsRepository, ViewReadService and
         // LogsMetricsReader on every request just to read settings).
-        $options = $reconciler->repairTemplates($options);
+        $options = $reconciler->repairTemplates($resolved);
 
         if ($skip_db_check) {
             $this->resolvedSkipDbCheck = $options;
@@ -278,29 +297,24 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return void
      */
     public function updateOptions(array $options): void {
-        $lock = null;
-        $lockHeld = false;
         try {
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
-                $this->clearCache();
-                $this->warn('Settings write deferred because the initialization lock was unavailable.');
-                return;
-            }
-            $lockHeld = true;
-            $writeExpected = $this->getRawSettingsSnapshot();
-            if (!$this->updateOptionsChecked($options, $writeExpected, $lock)) {
-                $this->clearCache();
-                $this->warn('Settings write refused by the checked writer (' . $this->lastRefusal . ').');
-            }
+            ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                function (ABJ404_Solution_SiteResourceLock $lock) use ($options): void {
+                    $writeExpected = $this->getRawSettingsSnapshot();
+                    if (!$this->updateOptionsChecked($options, $writeExpected, $lock)) {
+                        $this->clearCache();
+                        $this->warn('Settings write refused by the checked writer (' . $this->lastRefusal . ').');
+                    }
+                },
+                function (): void {
+                    $this->clearCache();
+                    $this->warn('Settings write deferred because the initialization lock was unavailable.');
+                }
+            );
         } catch (Throwable $e) {
             $this->clearCache();
             $this->warn('Settings write failed before confirmation: ' . $e->getMessage());
             throw $e;
-        } finally {
-            if ($lockHeld && $lock !== null) {
-                $lock->release();
-            }
         }
     }
 
@@ -321,47 +335,43 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @return string One of the STORED_UPDATE_* constants.
      */
     public function updateStoredOptions(array $changes, array $onlyWhile = array()): string {
-        $lock = null;
-        $lockHeld = false;
         try {
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
-                return $this->storedUpdateRefused('deferred because the initialization lock was unavailable.');
-            }
-            $lockHeld = true;
-            $expected = ABJ_404_Solution_OptionPersistenceTracer::traceCurrent(
-                'options_read',
-                function (): array {
-                    return $this->getRawSettingsSnapshot();
+            return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                function (ABJ404_Solution_SiteResourceLock $lock) use ($changes, $onlyWhile): string {
+                    $expected = ABJ404_Solution_OptionPersistenceTracer::traceCurrent(
+                        'options_read',
+                        function (): array {
+                            return $this->getRawSettingsSnapshot();
+                        }
+                    );
+                    $stored = ABJ404_Solution_StoredSettingsReconciler::servedFormOfSnapshot($expected);
+                    if ($stored === null) {
+                        return $this->storedUpdateRefused('refused because no readable settings row is stored.');
+                    }
+                    foreach ($onlyWhile as $key => $value) {
+                        if (!array_key_exists($key, $stored) || $stored[$key] !== $value) {
+                            $this->clearCache();
+                            return self::STORED_UPDATE_UNCHANGED;
+                        }
+                    }
+                    $merged = array_merge($stored, $changes);
+                    if ($merged === $stored) {
+                        $this->clearCache();
+                        return self::STORED_UPDATE_UNCHANGED;
+                    }
+                    if (!$this->updateOptionsChecked($merged, $expected, $lock)) {
+                        return $this->storedUpdateRefused('refused by the checked writer (' . $this->lastRefusal . ').');
+                    }
+                    return self::STORED_UPDATE_WRITTEN;
+                },
+                function (): string {
+                    return $this->storedUpdateRefused('deferred because the initialization lock was unavailable.');
                 }
             );
-            $stored = ABJ_404_Solution_StoredSettingsReconciler::servedFormOfSnapshot($expected);
-            if ($stored === null) {
-                return $this->storedUpdateRefused('refused because no readable settings row is stored.');
-            }
-            foreach ($onlyWhile as $key => $value) {
-                if (!array_key_exists($key, $stored) || $stored[$key] !== $value) {
-                    $this->clearCache();
-                    return self::STORED_UPDATE_UNCHANGED;
-                }
-            }
-            $merged = array_merge($stored, $changes);
-            if ($merged === $stored) {
-                $this->clearCache();
-                return self::STORED_UPDATE_UNCHANGED;
-            }
-            if (!$this->updateOptionsChecked($merged, $expected, $lock)) {
-                return $this->storedUpdateRefused('refused by the checked writer (' . $this->lastRefusal . ').');
-            }
-            return self::STORED_UPDATE_WRITTEN;
         } catch (Throwable $e) {
             $this->clearCache();
             $this->warn('Settings change failed before confirmation: ' . $e->getMessage());
             throw $e;
-        } finally {
-            if ($lockHeld && $lock !== null) {
-                $lock->release();
-            }
         }
     }
 
@@ -404,63 +414,69 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
      * @param array{status:string,value:string} $expected
      */
     public function updateOptionsChecked(array $options, array $expected,
-        ?ABJ_404_Solution_SiteResourceLock $lock = null): bool {
+        ?ABJ404_Solution_SiteResourceLock $lock = null): bool {
         $this->lastRefusal = '';
-        $ownedHere = false;
         if ($lock === null) {
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
-                return $this->refusedBecause('lock-unavailable');
-            }
-            $ownedHere = true;
-        } elseif (!$lock->isOwned()) {
+            return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                function (ABJ404_Solution_SiteResourceLock $held) use ($options, $expected): bool {
+                    return $this->writeCheckedUnderLock($options, $expected, $held);
+                },
+                function (): bool {
+                    return $this->refusedBecause('lock-unavailable');
+                }
+            );
+        }
+        if (!$lock->isOwned()) {
             return $this->refusedBecause('lock-not-owned');
         }
+        return $this->writeCheckedUnderLock($options, $expected, $lock);
+    }
 
-        try {
-            $this->cachedBlogId = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
-            $prepared = ABJ_404_Solution_OptionPersistenceTracer::traceCurrent(
-                'options_normalization',
-                static function () use ($options): array {
-                    $merged = array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
-                    return ABJ_404_Solution_StorageOptionContracts::prepareForWrite(
-                        ABJ_404_Solution_StorageOptionContracts::OPTION_SETTINGS,
-                        $merged
-                    );
-                }
-            );
-            if (!(new ABJ_404_Solution_Dest404PageFence())->isFreshlyPublishable($prepared, $expected)) {
-                return $this->refusedBecause('dest404-page-fence');
+    /**
+     * The checked write itself, run while $lock is held.
+     *
+     * @param array<string,mixed> $options
+     * @param array{status:string,value:string} $expected
+     */
+    private function writeCheckedUnderLock(array $options, array $expected, ABJ404_Solution_SiteResourceLock $lock): bool {
+        $this->cachedBlogId = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
+        $prepared = ABJ404_Solution_OptionPersistenceTracer::traceCurrent(
+            'options_normalization',
+            static function () use ($options): array {
+                $merged = array_merge(ABJ404_Solution_PluginLogicDefaults::defaults(), $options);
+                return ABJ404_Solution_StorageOptionContracts::prepareForWrite(
+                    ABJ404_Solution_StorageOptionContracts::OPTION_SETTINGS,
+                    $merged
+                );
             }
-            $writer = new ABJ_404_Solution_SettingsOptionWriter();
-            $written = ABJ_404_Solution_OptionPersistenceTracer::traceCurrentStorageWrite(
-                function () use ($writer, $prepared, $expected, $lock): bool {
-                    return $writer->write($prepared, $expected, $lock);
-                }
-            );
-            if (!$written) {
-                return $this->refusedBecause('writer:' . ($writer->refusalReason() !== '' ? $writer->refusalReason() : 'unreported'));
-            }
-            $confirmedStringKeys = ABJ_404_Solution_StoredSettingsReconciler::confirmedSettings(
-                $this->getRawSettingsSnapshot()
-            );
-            if ($confirmedStringKeys === null) {
-                return $this->refusedBecause('confirmed-settings-unreadable');
-            }
-            ABJ_404_Solution_OptionPersistenceTracer::traceCurrent(
-                'repository_cache_refresh',
-                function () use ($confirmedStringKeys): void {
-                    $this->rawCache = $confirmedStringKeys;
-                    $this->resolvedSkipDbCheck = null;
-                    $this->resolvedWithDbCheck = null;
-                }
-            );
-            return true;
-        } finally {
-            if ($ownedHere) {
-                $lock->release();
-            }
+        );
+        if (!(new ABJ404_Solution_Dest404PageFence())->isFreshlyPublishable($prepared, $expected)) {
+            return $this->refusedBecause('dest404-page-fence');
         }
+        $writer = new ABJ404_Solution_SettingsOptionWriter();
+        $written = ABJ404_Solution_OptionPersistenceTracer::traceCurrentStorageWrite(
+            function () use ($writer, $prepared, $expected, $lock): bool {
+                return $writer->write($prepared, $expected, $lock);
+            }
+        );
+        if (!$written) {
+            return $this->refusedBecause('writer:' . ($writer->refusalReason() !== '' ? $writer->refusalReason() : 'unreported'));
+        }
+        $confirmedStringKeys = ABJ404_Solution_StoredSettingsReconciler::confirmedSettings(
+            $this->getRawSettingsSnapshot()
+        );
+        if ($confirmedStringKeys === null) {
+            return $this->refusedBecause('confirmed-settings-unreadable');
+        }
+        ABJ404_Solution_OptionPersistenceTracer::traceCurrent(
+            'repository_cache_refresh',
+            function () use ($confirmedStringKeys): void {
+                $this->rawCache = $confirmedStringKeys;
+                $this->resolvedSkipDbCheck = null;
+                $this->resolvedWithDbCheck = null;
+            }
+        );
+        return true;
     }
 
     /**
@@ -474,4 +490,8 @@ class ABJ_404_Solution_PluginLogicOptionsResolver {
     private function warn(string $message): void {
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicOptionsResolver::class);
 }

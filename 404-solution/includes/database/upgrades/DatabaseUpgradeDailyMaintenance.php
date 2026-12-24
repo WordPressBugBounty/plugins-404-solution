@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Daily-cron entry point that fans out to every database-maintenance sub-task.
  *
@@ -16,10 +21,9 @@ if (!defined('ABSPATH')) {
  * tasks that only the daily cron triggers (transient cleanup, view-done
  * refresh); everything else routes through the coordinator delegate map.
  */
-class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ404_Solution_DatabaseUpgradeComponent {
     private const RECONCILE_PASS_OPTION = 'abj404_redirects_denorm_reconcile_pass';
     private const RECONCILE_MAX_INVOCATIONS = 64;
-    private ?ABJ_404_Solution_QueuedCronEventAdminContinuation $reconcileAdminContinuation = null;
 
     /**
      * Run all database maintenance tasks.
@@ -74,9 +78,9 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         },
 
         // Response handoffs expire independently of Redis and object caching.
-        'admin_table_flights' => fn(array $pass = []) => (new ABJ_404_Solution_AdminTableFlightRepository())
-            ->cleanupExpired($this->dbCore, ABJ_404_Solution_ServiceLocator::clock()->now(),
-                ABJ_404_Solution_ExactInteger::readOr($pass['log_batch_size'] ?? null, 1, 1000)),
+        'admin_table_flights' => fn(array $pass = []) => (new ABJ404_Solution_AdminTableFlightRepository())
+            ->cleanupExpired($this->dbCore, ABJ404_Solution_ServiceLocator::clock()->now(),
+                ABJ404_Solution_ExactInteger::readOr($pass['log_batch_size'] ?? null, 1, 1000)),
 
         // A hard-killed request leaves its in-flight census row behind, and the
         // only other disposer is a census reading on a 404 Solution admin screen,
@@ -150,8 +154,8 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
 
         // Nightly internal-link scan: find broken internal links in published content.
         'internal_links' => static function (array $pass = [], ?float $deadline = null) {
-            if (!class_exists('ABJ_404_Solution_InternalLinkScanner')) { return; }
-            $scanner = new ABJ_404_Solution_InternalLinkScanner();
+            if (!class_exists('ABJ404_Solution_InternalLinkScanner')) { return; }
+            $scanner = new ABJ404_Solution_InternalLinkScanner();
             if ($deadline === null) { $scanner->runNightlyScan(); return; }
             return $scanner->runMaintenanceScan($pass['id'], $deadline);
         },
@@ -161,7 +165,8 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
     /**
      * The `abandoned_census_rows` stage: dispose of every census row older than
      * the in-flight TTL and prune retired rows past their retention, through
-     * the one disposal path a census reading also uses.
+     * the one disposal path a census reading also uses. Purge one bounded
+     * batch of expired cache keys in the same maintenance stage.
      *
      * Never throws. The maintenance pass holds on a phase that throws and
      * retries it, which would starve every later phase over leftovers that are
@@ -169,12 +174,16 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
      *
      * @return array{complete: bool, reaped: int, recorded: int, pruned: int}
      *   `complete: false` asks the maintenance pass to run this phase again
-     *   through its own continuation (see ABJ_404_Solution_MaintenanceDrain).
+     *   through its own continuation (see ABJ404_Solution_MaintenanceDrain).
      */
     public function sweepAbandonedCensusRows(): array {
         try {
-            return ABJ_404_Solution_SameSiteCensusReaper::sweep(
-                ABJ_404_Solution_SameSiteCensusReaper::NIGHTLY_BUDGET_SEC);
+            $expired = ABJ404_Solution_ExpiringKeyStore::purgeExpired();
+            $outcome = ABJ404_Solution_SameSiteCensusReaper::sweep(
+                ABJ404_Solution_SameSiteCensusReaper::NIGHTLY_BUDGET_SEC);
+            $outcome['complete'] = $outcome['complete']
+                && $expired < ABJ404_Solution_ExpiringKeyStore::PURGE_BATCH_SIZE;
+            return $outcome;
         } catch (Throwable $e) {
             $this->logger->warn('Abandoned census row cleanup failed and was skipped: '
                 . get_class($e) . ' code=' . (string)$e->getCode() . ' message=' . $e->getMessage());
@@ -186,10 +195,15 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
      * The logs table optimizer-metadata refresh, bound to this site's database
      * and logger. Retried by the schema-insurance stage until it completes.
      */
-    private function logsTableMetadataRefresh(): ABJ_404_Solution_LogsTableMetadataRefresh {
-        return new ABJ_404_Solution_LogsTableMetadataRefresh(
+    private function logsTableMetadataRefresh(): ABJ404_Solution_LogsTableMetadataRefresh {
+        return new ABJ404_Solution_LogsTableMetadataRefresh(
             array($this->dbCore, 'queryAndGetResults'), $this->logger
         );
+    }
+
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
+    public function armNightlyReconcileAdminContinuation(): bool {
+        return false;
     }
 
     /** Continue only the identified nightly sweep; never start another sweep. */
@@ -197,33 +211,25 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         $this->runNightlyReconcilePass($passId);
     }
 
-    /** Admit only the persisted nightly pass's exact queued continuation. */
-    public function armNightlyReconcileAdminContinuation(): bool {
-        if ($this->reconcileAdminContinuation !== null || !ABJ_404_Solution_RequestKind::isAdminPageRender()
-            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return false; }
-        $pass = $this->nightlyReconcilePass(null);
-        $stored = ABJ_404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false);
-        if ($pass === null || !is_array($stored) || ($stored['id'] ?? null) !== $pass['id']) { return false; }
-        $id = $pass['id'];
-        $this->reconcileAdminContinuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation([
-            'hook' => ABJ_404_Solution_CronScheduler::HOOK_REDIRECTS_DENORM_RECONCILE_RESUME,
-            'args' => [$id], 'lockKey' => 'redirects_denorm_reconcile', 'label' => 'nightly reconcile',
-            'sync' => $this->syncUtils, 'clock' => ABJ_404_Solution_ServiceLocator::clock(),
-            'cron' => $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler(), 'logger' => $this->logger,
-            'pending' => static fn(): bool => true,
-            'slice' => fn(float $deadline): array => $this->runLockedNightlyReconcilePass($id, $deadline),
-            'describe' => static function (): array {
-                $stored = ABJ_404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, []);
-                return is_array($stored) ? $stored : [];
-            },
-        ]);
-        return $this->reconcileAdminContinuation->arm();
+    /**
+     * Advance only the persisted sweep identified by this queued continuation.
+     * @param array<int,mixed> $args
+     * @return array{complete:bool,progressed:bool,failure?:string}
+     */
+    public function recoverNightlyReconcile(array $args, float $deadline): array {
+        $id = $args[0] ?? null;
+        if (count($args) !== 1 || !is_string($id) || $id === '' || $this->nightlyReconcilePass($id) === null) {
+            return ['complete' => true, 'progressed' => true];
+        }
+        $outcome = $this->runLockedNightlyReconcilePass($id, $deadline);
+        $outcome['progressed'] = $outcome['progressed'] || $outcome['complete'];
+        return $outcome;
     }
 
     /** @return array{complete:bool,progressed:bool,failure?:string} */
     private function maintenanceCanonicalOutcome(string $target, float $deadline): array {
         $result = $this->upgrades()->canonicalUrlBackfillUpgrade()
-            ->runMaintenanceCanonicalUrlBackfill($target, max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat()));
+            ->runMaintenanceCanonicalUrlBackfill($target, max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat()));
         $outcome = ['complete' => $result['state'] === 'complete',
             'progressed' => $result['state'] !== 'failed' && $result['updated'] > 0];
         if ($result['state'] === 'failed') { $outcome['failure'] = 'Canonical URL backfill failed'; }
@@ -254,9 +260,12 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         $lock = $this->syncUtils->synchronizerAcquireLockTry($lockKey);
         if (empty($lock)) {
             if ($expectedPassId === null) {
-                // Reserve only an absent identity. add_option is atomic on the
-                // unique option name; never replace another lock holder's pass.
-                add_option(self::RECONCILE_PASS_OPTION, $pass, '', false);
+                // add_option can overwrite the holder's pass after a cached miss.
+                (new ABJ404_Solution_ExclusiveOptionRow())->claim([
+                    'optionName' => self::RECONCILE_PASS_OPTION,
+                    'value' => serialize($pass),
+                ]);
+                ABJ404_Solution_OptionCacheInvalidator::site(self::RECONCILE_PASS_OPTION);
                 $reservedPass = $this->nightlyReconcilePass($pass['id']);
                 if ($reservedPass === null) {
                     return;
@@ -278,14 +287,14 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
      * @return array{complete:bool,progressed:bool,failure?:string}
      */
     private function runLockedNightlyReconcilePass(?string $expectedPassId, ?float $deadline = null): array {
-        ABJ_404_Solution_OptionCacheInvalidator::site(self::RECONCILE_PASS_OPTION);
-        ABJ_404_Solution_OptionCacheInvalidator::site($this->getRedirectsDenormReconcileCursorOption());
+        ABJ404_Solution_OptionCacheInvalidator::site(self::RECONCILE_PASS_OPTION);
+        ABJ404_Solution_OptionCacheInvalidator::site($this->getRedirectsDenormReconcileCursorOption());
         $pass = $this->nightlyReconcilePass($expectedPassId);
         if ($pass === null) {
-            return ['complete' => ABJ_404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false) === false, 'progressed' => false];
+            return ['complete' => ABJ404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false) === false, 'progressed' => false];
         }
         $pass['runs']++;
-        $pass['updated_at'] = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $pass['updated_at'] = ABJ404_Solution_ServiceLocator::clock()->now();
         if (!update_option(self::RECONCILE_PASS_OPTION, $pass, false)) {
             global $wpdb;
             $this->logger->warn('Nightly reconcile could not persist its pass: ' . (string)($wpdb->last_error ?? ''));
@@ -298,7 +307,7 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         );
         if ($complete) {
             delete_option(self::RECONCILE_PASS_OPTION);
-            $complete = ABJ_404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false) === false;
+            $complete = ABJ404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false) === false;
             if (!$complete) { $failure = 'Nightly reconcile completion checkpoint failed'; }
         } else {
             $this->scheduleReconcileContinuation($pass);
@@ -315,11 +324,11 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
      * updated_at: int, deleted_at: int|null, deadline: int, runs: int}|null
      */
     private function nightlyReconcilePass(?string $expectedPassId): ?array {
-        $raw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false);
+        $raw = ABJ404_Solution_OptionShapeRead::arrayValue(self::RECONCILE_PASS_OPTION, false);
         if (!is_array($raw)) {
             $raw = [];
         }
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         $id = $raw['id'] ?? null;
         $deadline = $raw['deadline'] ?? null;
         $runs = $raw['runs'] ?? null;
@@ -361,13 +370,13 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
      * updated_at: int, deleted_at: int|null, deadline: int, runs: int} $pass
      */
     private function scheduleReconcileContinuation(array $pass): void {
-        if ($pass['runs'] >= self::RECONCILE_MAX_INVOCATIONS || $pass['deadline'] <= ABJ_404_Solution_ServiceLocator::clock()->now()) {
+        if ($pass['runs'] >= self::RECONCILE_MAX_INVOCATIONS || $pass['deadline'] <= ABJ404_Solution_ServiceLocator::clock()->now()) {
             $this->logger->warn('Nightly reconcile pass exhausted its continuation limit: ' . $pass['id']);
             return;
         }
-        $cron = $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler();
+        $cron = $this->cronScheduler ?? ABJ404_Solution_ServiceLocator::cronScheduler();
         $args = [$pass['id']];
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_REDIRECTS_DENORM_RECONCILE_RESUME;
+        $hook = ABJ404_Solution_CronScheduler::HOOK_REDIRECTS_DENORM_RECONCILE_RESUME;
         if ($cron->nextScheduled($hook, $args) === false && !$cron->scheduleSingle($hook, 60, $args)) {
             $this->logger->warn('Nightly reconcile continuation could not be scheduled for pass ' . $pass['id']);
         }
@@ -394,7 +403,7 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         if ($deadline !== null) {
             $stats['complete'] = false;
             $stats['progressed'] = false;
-            if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return $stats; }
+            if (ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { return $stats; }
         }
 
         // Delete expired rate limit transients
@@ -402,7 +411,7 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         // The timeout row contains the expiration timestamp
         // We delete both the value and timeout rows for expired transients
 
-        $currentTime = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $currentTime = ABJ404_Solution_ServiceLocator::clock()->now();
 
         // Find all expired rate limit timeout keys
         // DAO-bypass-approved: WP-core wp_options probe; $wpdb->prepare is read-only string formatting, executed via $wpdb->get_col below
@@ -416,7 +425,7 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         if ($deadline !== null) { $query .= ' LIMIT 50'; }
 
         // DAO-bypass-approved: Outside-plugin-tables wp_options cleanup probe (parallels DataAccessTrait_ViewQueries:478 transient clear)
-        $expiredTimeouts = ABJ_404_Solution_DatabaseDriverCall::getCol($wpdb, $query);
+        $expiredTimeouts = ABJ404_Solution_DatabaseDriverCall::getCol($wpdb, $query);
 
         $lastError = (string)($wpdb->last_error ?? '');
         if ($lastError !== '') {
@@ -433,7 +442,7 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
             $this->logger->debugMessage("Found " . count($expiredTimeouts) . " expired rate limit transients to delete.");
 
             foreach ($expiredTimeouts as $timeoutKey) {
-                if ($deadline !== null && $examined > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
+                if ($deadline !== null && $examined > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
                 $examined++;
                 // option_name is NOT NULL, so a NULL cell is not a transient row.
                 if (!is_string($timeoutKey)) {
@@ -465,4 +474,8 @@ class ABJ_404_Solution_DatabaseUpgradeDailyMaintenance extends ABJ_404_Solution_
         return $stats;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeDailyMaintenance::class);
 }

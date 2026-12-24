@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Correlates fixed-sink checkpoint intents with ordinary terminal records.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * This policy keeps exact checkpoint-ID matching in one place so required
  * evidence selection and ranked-journal compaction cannot disagree.
  */
-final class ABJ_404_Solution_CheckpointIntentCorrelation {
+final class ABJ404_Solution_CheckpointIntentCorrelation {
 
     /**
      * @param array<int, string> $lines
@@ -87,7 +92,7 @@ final class ABJ_404_Solution_CheckpointIntentCorrelation {
     /** @param array<mixed, mixed> $record Decoded JSON at the untrusted journal boundary. */
     private static function isIntent(array $record): bool {
         return ($record['envelope'] ?? '')
-            === ABJ_404_Solution_CheckpointRecordFactory::ENVELOPE_INTENT;
+            === ABJ404_Solution_CheckpointRecordFactory::ENVELOPE_INTENT;
     }
 
     /** @param array<mixed, mixed> $record Decoded JSON at the untrusted journal boundary. */
@@ -96,4 +101,8 @@ final class ABJ_404_Solution_CheckpointIntentCorrelation {
             ? $record['checkpoint_id']
             : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CheckpointIntentCorrelation::class);
 }

@@ -1,7 +1,16 @@
 <?php
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\HostPathRedactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/PayloadSchema.php';
@@ -23,7 +32,7 @@ require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
  *   redact()              - run PII redaction over string payload values
  *   logContractWarnings() - log per-type contract warnings from the local schema
  */
-class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
+class ABJ404_Solution_FeedbackPayloadSchemaGuard {
 
     /**
      * Coerce edge cases that the report schema rejects but callers commonly
@@ -49,7 +58,7 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
      * @return array{valid: bool, reason: string, detail: string}
      */
     public static function validate(array $payload, string $type): array {
-        $validation = ABJ_404_Solution_ReportPayloadJsonSchemaValidator::validate($payload);
+        $validation = ABJ404_Solution_ReportPayloadJsonSchemaValidator::validate($payload);
         if (!empty($validation['valid'])) {
             return $validation;
         }
@@ -57,7 +66,7 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
         $detail = isset($validation['detail']) && is_scalar($validation['detail'])
             ? (string)$validation['detail']
             : '';
-        ABJ_404_Solution_FeedbackTransportLog::log('warn', sprintf(
+        ABJ404_Solution_FeedbackTransportLog::log('warn', sprintf(
             'abj404_transport: type=%s contract_validation_failed detail=%s',
             $type,
             $detail
@@ -85,38 +94,52 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
         $detail = isset($validation['detail']) && is_scalar($validation['detail'])
             ? (string)$validation['detail']
             : 'unknown validation failure';
-        $failure = new ABJ_404_Solution_FeedbackReportError(
-            ABJ_404_Solution_ReportPayloadJsonSchemaValidator::REASON_VALIDATION_FAILED,
+        $failure = new ABJ404_Solution_FeedbackReportError(
+            ABJ404_Solution_ReportPayloadJsonSchemaValidator::REASON_VALIDATION_FAILED,
             sprintf('%s produced payload that violates %s for type=%s: %s', $context,
-                ABJ_404_Solution_ReportPayloadJsonSchemaValidator::SCHEMA_RELATIVE_PATH, $type, $detail),
+                ABJ404_Solution_ReportPayloadJsonSchemaValidator::SCHEMA_RELATIVE_PATH, $type, $detail),
             'Check the report producer against the report schema.'
         );
         throw $failure;
     }
 
     /**
-     * Run PII redaction over every string value in a payload before it
-     * leaves the plugin (defense-in-depth for the transport layer).
+     * Redact diagnostic text before freezing the payload for HTTP or email.
+     * Local logs keep root-relative request routes for 404 diagnosis.
      *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
     public static function redact(array $payload): array {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
-            return $payload;
-        }
-        /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
-        if (!$redactor instanceof ABJ_404_Solution_PiiRedactor) {
-            return $payload;
-        }
+        $failures = array();
         foreach ($payload as $key => $value) {
-            if (is_string($value)) {
-                if (in_array($key, array('user_message', 'reply_email', 'contact_email', 'debug_log_excerpt'), true)) {
-                    continue;
-                }
-                $payload[$key] = $redactor->redact($value);
+            // Support excerpt producers redact free text before assembling JSON evidence.
+            if (!is_string($value)
+                    || in_array($key, array('user_message', 'reply_email', 'contact_email', 'debug_log_excerpt'), true)) {
+                continue;
             }
+            $text = $key === 'error_signature'
+                ? ABJ404_Solution_SignaturePathRedaction::redact($value)
+                : (HostPathRedactor::redact($value) ?? '[Path redaction failed]');
+            try {
+                $payload[$key] = (new Redactor())->redact($text);
+            } catch (Throwable $cause) {
+                $payload[$key] = '[Redaction failed]';
+                $failures[] = $key . '=' . ($cause instanceof PackageError ? $cause->getCode() : get_class($cause));
+            }
+        }
+        if ($failures !== array()) {
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
+                'abj404_transport: payload fields withheld, redaction failed (' . implode(', ', $failures) . ')');
+        }
+        $evidence = $payload['debug_log_evidence'] ?? null;
+        if ($evidence instanceof stdClass) {
+            $evidence = get_object_vars($evidence);
+        }
+        if (is_array($evidence) && is_string($evidence['error_excerpt'] ?? null)) {
+            $evidence['error_excerpt'] = HostPathRedactor::redact($evidence['error_excerpt']) ?? '[Path redaction failed]';
+            $payload['debug_log_evidence'] = $evidence;
+            $payload = ABJ404_Solution_DebugLogEvidenceBudget::normalizePayload($payload);
         }
         return $payload;
     }
@@ -134,20 +157,23 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
     public static function logContractWarnings(array $payload, string $type): void {
         static $schemas = null;
         if ($schemas === null) {
+            if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+                return;
+            }
             $schemaFile = __DIR__ . '/../schema/feedback_payload_schema.php';
-            $presence = ABJ_404_Solution_HostFilesystemCall::fileExists($schemaFile);
+            $presence = ABJ404_Solution_HostFilesystemCall::fileExists($schemaFile);
             if ($presence['warning'] !== null) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Feedback payload schema presence probe failed: ' . $presence['warning']);
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'Feedback payload schema presence probe failed: ' . $presence['warning']);
                 return;
             }
             if (!$presence['result']) {
                 return;
             }
-            $load = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($schemaFile) {
+            $load = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($schemaFile) {
                 return require $schemaFile;
             });
             if ($load['warning'] !== null) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Feedback payload schema load failed: ' . $load['warning']);
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'Feedback payload schema load failed: ' . $load['warning']);
                 return;
             }
             $schemas = $load['result'];
@@ -155,14 +181,18 @@ class ABJ_404_Solution_FeedbackPayloadSchemaGuard {
         if (!isset($schemas[$type])) {
             return;
         }
-        $violations = ABJ_404_Solution_PayloadSchema::validate($schemas[$type], $payload);
+        $violations = ABJ404_Solution_PayloadSchema::validate($schemas[$type], $payload);
         if (empty($violations)) {
             return;
         }
-        ABJ_404_Solution_FeedbackTransportLog::log('warn', sprintf(
+        ABJ404_Solution_FeedbackTransportLog::log('warn', sprintf(
             'abj404_transport: internal payload contract warning for type=%s: %s',
             $type,
             implode('; ', $violations)
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackPayloadSchemaGuard::class);
 }

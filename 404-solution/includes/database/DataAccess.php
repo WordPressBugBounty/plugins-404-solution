@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Composition root and singleton lifecycle for the database/repository/view
  * collaborator graph.
@@ -35,32 +40,32 @@ if (!defined('ABSPATH')) {
  * The __call() rejector below is the structural guard preventing ad-hoc
  * pass-throughs from being re-added.
  */
-class ABJ_404_Solution_DataAccess {
+class ABJ404_Solution_DataAccess {
 
     /** @var self|null */
     private static $instance = null;
 
-    /** @var ABJ_404_Solution_DatabaseCore The extracted database infrastructure layer. */
+    /** @var ABJ404_Solution_DatabaseCore The extracted database infrastructure layer. */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_ContentRepository The extracted content/cache repository. */
+    /** @var ABJ404_Solution_ContentRepository The extracted content/cache repository. */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_RedirectsRepository The extracted redirects repository. */
+    /** @var ABJ404_Solution_RedirectsRepository The extracted redirects repository. */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_RedirectsRetentionService|null Lazy-initialized retention workflow service. */
+    /** @var ABJ404_Solution_RedirectsRetentionService|null Lazy-initialized retention workflow service. */
     private $retentionService = null;
 
-    /** @var ABJ_404_Solution_LogsRepository The extracted logs repository. */
+    /** @var ABJ404_Solution_LogsRepository The extracted logs repository. */
     private $logsRepo;
 
     /**
-     * @var ABJ_404_Solution_StatsRepository
+     * @var ABJ404_Solution_StatsRepository
      *
      * Test-only composition surface. Production code MUST resolve the stats
      * repository through StatsRepositoryInterface (constructor-injected) or via
-     * ABJ_404_Solution_StatsRepositoryResolver::resolve(). Held on DataAccess
+     * ABJ404_Solution_StatsRepositoryResolver::resolve(). Held on DataAccess
      * exclusively so tests that construct a real (or stubbed-deps) DataAccess
      * can drive the real StatsRepository against a custom DbCore/LogsRepo.
      *
@@ -76,27 +81,27 @@ class ABJ_404_Solution_DataAccess {
      */
     private $statsRepo;
 
-    /** @var ABJ_404_Solution_ViewReadService The extracted view read service (Phase 6). */
+    /** @var ABJ404_Solution_ViewReadService The extracted view read service (Phase 6). */
     private $viewReadService;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DataAccessDependencies|null $dependencies
+     * @param ABJ404_Solution_DataAccessDependencies|null $dependencies
      * @throws InvalidArgumentException when legacy positional arguments are supplied.
      */
-    public function __construct(?ABJ_404_Solution_DataAccessDependencies $dependencies = null) {
+    public function __construct(?ABJ404_Solution_DataAccessDependencies $dependencies = null) {
         if (func_num_args() > 1) {
             throw new InvalidArgumentException(
                 'DataAccess constructor accepts a DataAccessDependencies bundle; positional collaborator arguments were removed.'
             );
         }
 
-        $dependencies = $dependencies !== null ? $dependencies : new ABJ_404_Solution_DataAccessDependencies();
+        $dependencies = $dependencies !== null ? $dependencies : new ABJ404_Solution_DataAccessDependencies();
         $this->f = self::resolveFunctions($dependencies->functions());
         $this->logger = $this->resolveLogger($dependencies->logging());
         $dbCore = $dependencies->dbCore();
@@ -105,26 +110,26 @@ class ABJ_404_Solution_DataAccess {
         if ($contentRepo !== null) {
             $this->contentRepo = $contentRepo;
         } else {
-            $this->contentRepo = new ABJ_404_Solution_ContentRepository($this->dbCore, $this->f, $this->logger);
+            $this->contentRepo = new ABJ404_Solution_ContentRepository($this->dbCore, $this->f, $this->logger);
         }
 
         $redirectsRepo = $dependencies->redirectsRepo();
         if ($redirectsRepo !== null) {
             $this->redirectsRepo = $redirectsRepo;
         } else {
-            $this->redirectsRepo = new ABJ_404_Solution_RedirectsRepository($this->dbCore, $this->f, $this->logger);
+            $this->redirectsRepo = new ABJ404_Solution_RedirectsRepository($this->dbCore, $this->f, $this->logger);
         }
 
         $logsRepo = $dependencies->logsRepo();
         $this->logsRepo = $logsRepo !== null
             ? $logsRepo
-            : new ABJ_404_Solution_LogsRepository($this->dbCore, $this->f, $this->logger);
+            : new ABJ404_Solution_LogsRepository($this->dbCore, $this->f, $this->logger);
 
         $statsRepo = $dependencies->statsRepo();
         if ($statsRepo !== null) {
             $this->statsRepo = $statsRepo;
         } else {
-            $this->statsRepo = new ABJ_404_Solution_StatsRepository($this->dbCore, $this->logsRepo, $this->f, $this->logger);
+            $this->statsRepo = new ABJ404_Solution_StatsRepository($this->dbCore, $this->logsRepo, $this->f, $this->logger);
         }
 
         $this->retentionService = $dependencies->retentionService();
@@ -132,7 +137,7 @@ class ABJ_404_Solution_DataAccess {
         if ($viewReadService !== null) {
             $this->viewReadService = $viewReadService;
         } else {
-            $this->viewReadService = new ABJ_404_Solution_ViewReadService(
+            $this->viewReadService = new ABJ404_Solution_ViewReadService(
                 $this->dbCore, $this->logsRepo, $this->redirectsRepo, $this->f, $this->logger
             );
         }
@@ -140,21 +145,21 @@ class ABJ_404_Solution_DataAccess {
 
     /**
      * @param mixed $functions
-     * @return ABJ_404_Solution_Functions
+     * @return ABJ404_Solution_Functions
      */
     private static function resolveFunctions($functions) {
-        if ($functions instanceof ABJ_404_Solution_Functions) {
+        if ($functions instanceof ABJ404_Solution_Functions) {
             return $functions;
         }
-        return ABJ_404_Solution_ServiceLocator::get('functions');
+        return ABJ404_Solution_ServiceLocator::get('functions');
     }
 
     /**
      * @param mixed $logging
-     * @return ABJ_404_Solution_Logging
+     * @return ABJ404_Solution_Logging
      */
     private function resolveLogger($logging) {
-        if ($logging instanceof ABJ_404_Solution_Logging) {
+        if ($logging instanceof ABJ404_Solution_Logging) {
             return $logging;
         }
         // Accept duck-typed test spy loggers (warn/errorMessage/debugMessage)
@@ -167,45 +172,45 @@ class ABJ_404_Solution_DataAccess {
         // including its recovery sub-services) accept untyped $logger
         // parameters, so the spy reaches all of them.
         if (is_object($logging) && method_exists($logging, 'warn') && method_exists($logging, 'errorMessage')) {
-            /** @var ABJ_404_Solution_Logging $logging */
+            /** @var ABJ404_Solution_Logging $logging */
             return $logging;
         }
-        return ABJ_404_Solution_ServiceLocator::get('logging');
+        return ABJ404_Solution_ServiceLocator::get('logging');
     }
 
-    /** @return ABJ_404_Solution_DatabaseCore */
+    /** @return ABJ404_Solution_DatabaseCore */
     private function createDbCore() {
-        return new ABJ_404_Solution_DatabaseCore($this->f, $this->logger);
+        return new ABJ404_Solution_DatabaseCore($this->f, $this->logger);
     }
 
-    /** @return ABJ_404_Solution_DatabaseCore */
-    public function getDbCore(): ABJ_404_Solution_DatabaseCore {
+    /** @return ABJ404_Solution_DatabaseCore */
+    public function getDbCore(): ABJ404_Solution_DatabaseCore {
         if ($this->dbCore === null) {
-            $this->dbCore = new ABJ_404_Solution_DatabaseCore($this->f, $this->logger);
+            $this->dbCore = new ABJ404_Solution_DatabaseCore($this->f, $this->logger);
         }
         return $this->dbCore;
     }
 
-    /** @return ABJ_404_Solution_ContentRepository */
-    public function getContentRepo(): ABJ_404_Solution_ContentRepository {
+    /** @return ABJ404_Solution_ContentRepository */
+    public function getContentRepo(): ABJ404_Solution_ContentRepository {
         if ($this->contentRepo === null) {
-            $this->contentRepo = new ABJ_404_Solution_ContentRepository($this->getDbCore(), $this->f, $this->logger);
+            $this->contentRepo = new ABJ404_Solution_ContentRepository($this->getDbCore(), $this->f, $this->logger);
         }
         return $this->contentRepo;
     }
 
-    /** @return ABJ_404_Solution_RedirectsRepository */
-    public function getRedirectsRepo(): ABJ_404_Solution_RedirectsRepository {
+    /** @return ABJ404_Solution_RedirectsRepository */
+    public function getRedirectsRepo(): ABJ404_Solution_RedirectsRepository {
         if ($this->redirectsRepo === null) {
-            $this->redirectsRepo = new ABJ_404_Solution_RedirectsRepository($this->getDbCore(), $this->f, $this->logger);
+            $this->redirectsRepo = new ABJ404_Solution_RedirectsRepository($this->getDbCore(), $this->f, $this->logger);
         }
         return $this->redirectsRepo;
     }
 
-    /** @return ABJ_404_Solution_RedirectsRetentionService */
-    public function getRetentionService(): ABJ_404_Solution_RedirectsRetentionService {
+    /** @return ABJ404_Solution_RedirectsRetentionService */
+    public function getRetentionService(): ABJ404_Solution_RedirectsRetentionService {
         if ($this->retentionService === null) {
-            $this->retentionService = new ABJ_404_Solution_RedirectsRetentionService(
+            $this->retentionService = new ABJ404_Solution_RedirectsRetentionService(
                 $this->dbCore !== null ? $this->dbCore : $this->getDbCore(),
                 $this->redirectsRepo !== null ? $this->redirectsRepo : $this->getRedirectsRepo(),
                 $this->f,
@@ -215,10 +220,10 @@ class ABJ_404_Solution_DataAccess {
         return $this->retentionService;
     }
 
-    /** @return ABJ_404_Solution_LogsRepository */
-    public function getLogsRepo(): ABJ_404_Solution_LogsRepository {
+    /** @return ABJ404_Solution_LogsRepository */
+    public function getLogsRepo(): ABJ404_Solution_LogsRepository {
         if ($this->logsRepo === null) {
-            $this->logsRepo = new ABJ_404_Solution_LogsRepository($this->getDbCore(), $this->f, $this->logger);
+            $this->logsRepo = new ABJ404_Solution_LogsRepository($this->getDbCore(), $this->f, $this->logger);
         }
         return $this->logsRepo;
     }
@@ -226,7 +231,7 @@ class ABJ_404_Solution_DataAccess {
     /**
      * Test-only composition surface. Production callers must inject
      * StatsRepositoryInterface via constructor or call
-     * ABJ_404_Solution_StatsRepositoryResolver::resolve(); using
+     * ABJ404_Solution_StatsRepositoryResolver::resolve(); using
      * $dao->getStatsRepo() in includes/ is forbidden and is enforced by
      * StatsRepositoryExtractionTest::testProductionCallersDoNotResolveStatsRepositoryThroughDataAccess
      * (also catches the obfuscated 'get'.'StatsRepo' and quoted-string variants).
@@ -236,19 +241,19 @@ class ABJ_404_Solution_DataAccess {
      * DataAccessQueryTimeoutAuditTest) and need the StatsRepository instance
      * composed from the same private deps the test wired into DataAccess.
      *
-     * @return ABJ_404_Solution_StatsRepositoryInterface
+     * @return ABJ404_Solution_StatsRepositoryInterface
      */
-    public function getStatsRepo(): ABJ_404_Solution_StatsRepositoryInterface {
+    public function getStatsRepo(): ABJ404_Solution_StatsRepositoryInterface {
         if ($this->statsRepo === null) {
-            $this->statsRepo = new ABJ_404_Solution_StatsRepository($this->getDbCore(), $this->getLogsRepo(), $this->f, $this->logger);
+            $this->statsRepo = new ABJ404_Solution_StatsRepository($this->getDbCore(), $this->getLogsRepo(), $this->f, $this->logger);
         }
         return $this->statsRepo;
     }
 
-    /** @return ABJ_404_Solution_ViewReadService */
-    public function getViewReadService(): ABJ_404_Solution_ViewReadService {
+    /** @return ABJ404_Solution_ViewReadService */
+    public function getViewReadService(): ABJ404_Solution_ViewReadService {
         if ($this->viewReadService === null) {
-            $this->viewReadService = new ABJ_404_Solution_ViewReadService(
+            $this->viewReadService = new ABJ404_Solution_ViewReadService(
                 $this->getDbCore(), $this->getLogsRepo(), $this->getRedirectsRepo(), $this->f, $this->logger
             );
         }
@@ -276,7 +281,7 @@ class ABJ_404_Solution_DataAccess {
 
     /**
      * Return the current singleton instance without consulting the container
-     * or building a new one. Used by `ABJ_404_Solution_ServiceLocator::get()` to honor a test-installed
+     * or building a new one. Used by `ABJ404_Solution_ServiceLocator::get()` to honor a test-installed
      * singleton override without forcing the container to cache a stale
      * binding. Mirrors the pattern on PluginLogic / Logging.
      *
@@ -306,8 +311,8 @@ class ABJ_404_Solution_DataAccess {
         }
 
         // If the DI container is initialized, prefer it.
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $resolved = ABJ_404_Solution_ServiceContainer::safeGet('data_access');
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $resolved = ABJ404_Solution_ServiceContainer::safeGet('data_access');
             if ($resolved instanceof self) {
                 self::$instance = $resolved;
                 return self::$instance;
@@ -316,9 +321,13 @@ class ABJ_404_Solution_DataAccess {
 
         // For backward compatibility, create with no arguments
         // The constructor will use getInstance() for dependencies
-        self::$instance = new ABJ_404_Solution_DataAccess();
+        self::$instance = new ABJ404_Solution_DataAccess();
 
         return self::$instance;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DataAccess::class);
 }

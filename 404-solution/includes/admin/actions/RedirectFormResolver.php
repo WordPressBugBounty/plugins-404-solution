@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -31,18 +36,18 @@ if (!defined('ABSPATH')) {
  * shared resolver collapses the duplicated wiring previously inlined
  * in addAdminRedirect() and updateRedirectData() into one place.
  */
-class ABJ_404_Solution_RedirectFormResolver {
+class ABJ404_Solution_RedirectFormResolver {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @var ABJ404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_RegexDestinationTemplateValidator */
+    /** @var ABJ404_Solution_RegexDestinationTemplateValidator */
     private $regexDestinationValidator;
 
-    /** @var ABJ_404_Solution_ExternalDestinationPolicy */
+    /** @var ABJ404_Solution_ExternalDestinationPolicy */
     private $externalDestinationPolicy;
 
     /**
@@ -52,37 +57,44 @@ class ABJ_404_Solution_RedirectFormResolver {
      * subclasses). The @param docblocks document the intent for static
      * analysis. Matches the pattern in AdminActionsDependencies.
      *
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_PluginLogicUrlNormalization $urlNormalization
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_PluginLogicUrlNormalization $urlNormalization
      */
     public function __construct(
         $f,
         $logger,
         $urlNormalization,
-        ?ABJ_404_Solution_RegexDestinationTemplateValidator $regexDestinationValidator = null
+        ?ABJ404_Solution_RegexDestinationTemplateValidator $regexDestinationValidator = null
     ) {
         $this->logger = $logger;
         $this->urlNormalization = $urlNormalization;
         $this->regexDestinationValidator = $regexDestinationValidator !== null
             ? $regexDestinationValidator
-            : new ABJ_404_Solution_RegexDestinationTemplateValidator($f);
-        $this->externalDestinationPolicy = new ABJ_404_Solution_ExternalDestinationPolicy($f);
+            : new ABJ404_Solution_RegexDestinationTemplateValidator($f);
+        $this->externalDestinationPolicy = new ABJ404_Solution_ExternalDestinationPolicy($f);
     }
 
     /**
      * Parse the redirect destination fields of a redirect form.
      *
-     * @param RequestSource $post The POST source of the request whose nonce verified.
+     * @param RequestSource|null $post The POST source of the request whose nonce verified. Null only from 4.4.2's
+     *     facade, still in memory during an update; the add or edit form's nonce is then checked here.
      * @param array{isRegex?: bool, sourcePattern?: string} $context
      * @return array<string, mixed> {type: string, dest: string, message: string}
      */
-    public function getRedirectTypeAndDest(RequestSource $post, array $context = array()): array {
+    public function getRedirectTypeAndDest(?RequestSource $post = null, array $context = array()): array {
 
         $response = array();
         $response['type'] = "";
         $response['dest'] = "";
         $response['message'] = "";
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedFormPost('editRedirect', 'abj404editRedirect')
+            ?? ABJ404_Solution_AdminActionNonce::verifiedFormPost('addRedirect', 'abj404addRedirect');
+        if ($post === null) {
+            $response['message'] = ABJ404_Solution_AdminFormVerificationNotice::message();
+            return $response;
+        }
         $isRegex = isset($context['isRegex']) && $context['isRegex'] === true;
         $sourcePattern = isset($context['sourcePattern']) && is_string($context['sourcePattern'])
             ? $context['sourcePattern'] : '';
@@ -96,7 +108,7 @@ class ABJ_404_Solution_RedirectFormResolver {
         }
 
         $postedCode = $post->line('code') ?? '';
-        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($postedCode)) {
+        if (ABJ404_Solution_RedirectCodePolicy::isTerminal($postedCode)) {
             $response['type'] = (string)ABJ404_TYPE_HOME;
             $response['dest'] = '';
             return $response;
@@ -108,7 +120,7 @@ class ABJ_404_Solution_RedirectFormResolver {
             return $response;
         }
 
-        if (ABJ_404_Solution_ExternalDestinationPolicy::isExternalChoice($destinationChoice)) {
+        if (ABJ404_Solution_ExternalDestinationPolicy::isExternalChoice($destinationChoice)) {
             $externalDestination = $this->resolveExternalDestination($post, $isRegex, $sourcePattern);
             $response['type'] = ABJ404_TYPE_EXTERNAL;
             $response['dest'] = $externalDestination['dest'];
@@ -212,13 +224,13 @@ class ABJ_404_Solution_RedirectFormResolver {
         if ((int)$statusTypeIn === ABJ404_STATUS_REGEX) {
             return $result;
         }
-        if (!ABJ_404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($result['url'])) {
+        if (!ABJ404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($result['url'])) {
             return $result;
         }
 
         $result['statusType'] = ABJ404_STATUS_REGEX;
         $result['autoPromoted'] = true;
-        $glob = ABJ_404_Solution_RegexAutoPromote::applyGlobFixup($result['url']);
+        $glob = ABJ404_Solution_RegexAutoPromote::applyGlobFixup($result['url']);
         $result['url'] = $glob['url'];
         $result['urlRewritten'] = $glob['changed'];
 
@@ -236,6 +248,10 @@ class ABJ_404_Solution_RedirectFormResolver {
      * @return void
      */
     public function saveRegexAutoPromoteNotice($redirectId, $originalURL, $newURL, $urlRewritten): void {
-        ABJ_404_Solution_RegexAutoPromote::saveNotice($redirectId, $originalURL, $newURL, $urlRewritten);
+        ABJ404_Solution_RegexAutoPromote::saveNotice($redirectId, $originalURL, $newURL, $urlRewritten);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectFormResolver::class);
 }

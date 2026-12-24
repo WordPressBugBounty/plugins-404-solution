@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Owns the dashboard stats snapshot cache and stale-fallback refresh policy.
  * @phpstan-type Snapshot array{version:2,state:string,generation:string,published_generation:string,refreshed_at:int,hash:string,data:array<string,mixed>,thresholds?:array<string,int>,error?:array{code:int|string,message:string}}
  * @phpstan-type Request array{version:2,generation:string,created_at:int,extra_thresholds?:list<int>}
  */
-class ABJ_404_Solution_StatsDashboardSnapshotCache {
+class ABJ404_Solution_StatsDashboardSnapshotCache {
 
     /** @var int Legacy TTL constant retained for callers; durable publications do not expire. */
     const STATS_DASHBOARD_CACHE_TTL_SECONDS = 86400;
     /** @var int Minimum time between full stats snapshot recomputes. */
     const STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS = 30;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
     /** @var callable|null Schedules work without a dependency on its producer. */
     private $requestContinuation;
 
     /**
-     * @param ABJ_404_Solution_Logging $logging
+     * @param ABJ404_Solution_Logging $logging
      * @param callable|null $requestContinuation
      */
     public function __construct(
@@ -42,7 +47,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         $cached = $this->published();
         try {
             if ($cached === null || !$allowStale
-                || ABJ_404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] >= self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
+                || ABJ404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] >= self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
                 $this->refresh(false);
             } else {
                 $this->armContinuation();
@@ -66,17 +71,17 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
     public function refresh($force = false): array {
         $cached = $this->published();
         if (!$force && $this->pending() === null && $cached !== null
-            && ABJ_404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] < self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
+            && ABJ404_Solution_ServiceLocator::clock()->now() - $cached['refreshed_at'] < self::STATS_DASHBOARD_REFRESH_COOLDOWN_SECONDS) {
             return $cached;
         }
         $request = $this->pending();
         if ($request === null) {
             $request = array('version' => 2, 'generation' => substr(hash('sha256',
-                ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)ABJ_404_Solution_ServiceLocator::clock()->now())), 0, 16),
-                'created_at' => ABJ_404_Solution_ServiceLocator::clock()->now());
+                ABJ404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)ABJ404_Solution_ServiceLocator::clock()->now())), 0, 16),
+                'created_at' => ABJ404_Solution_ServiceLocator::clock()->now());
             // Concurrent forced callers join one outstanding generation; nobody can supersede an unbuilt request.
             $encoded = json_encode($request);
-            $row = new ABJ_404_Solution_ExclusiveOptionRow();
+            $row = new ABJ404_Solution_ExclusiveOptionRow();
             if (!is_string($encoded) || !$row->claim(array('optionName' => $this->requestKey(), 'value' => $encoded))) {
                 $raw = $row->valueOf($this->requestKey());
                 $observed = json_decode($raw, true);
@@ -138,7 +143,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
     private function publicationMetadata(array $record): ?array {
         $numbers = array();
         foreach (array('high_water', 'min_id', 'oldest', 'created_at', 'data_created_at') as $key) {
-            $value = ABJ_404_Solution_ExactInteger::read($record[$key] ?? null, 0);
+            $value = ABJ404_Solution_ExactInteger::read($record[$key] ?? null, 0);
             if ($value === null) { $this->logger->warn('Discarding statistics snapshot with invalid metadata: ' . $key); return null; }
             $numbers[$key] = $value;
         }
@@ -168,10 +173,10 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         $payload['version'] = 2;
         $payload['state'] = 'ready';
         $payload['published_generation'] = $payload['generation'];
-        $payload['refreshed_at'] = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $payload['refreshed_at'] = ABJ404_Solution_ServiceLocator::clock()->now();
         $payload['hash'] = $this->hash($payload['data']);
         $this->writeRecord($this->getCacheKey(), $payload);
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         $raw = $row->valueOf($this->requestKey());
         $request = $this->pending();
         if ($request !== null && $request['generation'] === $payload['generation']
@@ -188,7 +193,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
     /** Preserve arbitrary legacy time thresholds without an on-request aggregate. */
     public function requestThreshold(int $timestamp): void {
         $this->refresh(true);
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $raw = $row->valueOf($this->requestKey());
             $request = json_decode($raw, true);
@@ -226,7 +231,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
      * @return array<string,mixed>|null
      */
     private function readRecord(string $key): ?array {
-        $raw = (new ABJ_404_Solution_ExclusiveOptionRow())->valueOf($key);
+        $raw = (new ABJ404_Solution_ExclusiveOptionRow())->valueOf($key);
         if ($raw === '') { return null; }
         $record = json_decode($raw, true);
         if (!is_array($record)) { $this->logger->warn('Malformed durable statistics record: ' . $key); return null; }
@@ -259,7 +264,7 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
      * @param array<string,mixed> $record
      */
     private function writeRecord(string $key, array $record): void {
-        $row = new ABJ_404_Solution_ExclusiveOptionRow();
+        $row = new ABJ404_Solution_ExclusiveOptionRow();
         $current = $row->valueOf($key);
         $encoded = json_encode($record);
         if (!is_string($encoded)) { throw new UnexpectedValueException('Statistics record cannot be encoded.', 422); }
@@ -287,4 +292,8 @@ class ABJ_404_Solution_StatsDashboardSnapshotCache {
         if (!is_string($encoded)) { throw new UnexpectedValueException('Statistics payload cannot be encoded.', 422); }
         return md5($encoded);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatsDashboardSnapshotCache::class);
 }

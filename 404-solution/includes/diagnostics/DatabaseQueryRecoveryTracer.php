@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable attribution for post-driver database recovery and retry work.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * identity and add a stable attempt ID, allowing DatabaseQueryFilterTracer to
  * attribute WordPress callbacks and driver entry/exit to the exact retry.
  */
-final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
+final class ABJ404_Solution_DatabaseQueryRecoveryTracer {
 
     /** @var string */
     private $requestId;
@@ -39,7 +44,7 @@ final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
      * @param array{q:int,sql_id:string}|null $queryIdentity
      */
     public static function begin(?array $queryIdentity): self {
-        $requestId = ABJ_404_Solution_AjaxQueryTimeline::armedRequestId();
+        $requestId = ABJ404_Solution_AjaxQueryTimeline::armedRequestId();
         $queryOrdinal = (int)($queryIdentity['q'] ?? 0);
         $sqlId = is_string($queryIdentity['sql_id'] ?? null)
             ? $queryIdentity['sql_id']
@@ -168,7 +173,7 @@ final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
             'recovery_branch' => $branch,
         ));
         try {
-            $result = ABJ_404_Solution_DatabaseQueryFilterTracer::trace(
+            $result = ABJ404_Solution_DatabaseQueryFilterTracer::trace(
                 $queryIdentity,
                 $queryCall
             );
@@ -268,11 +273,11 @@ final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
             return;
         }
         try {
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::append(
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::append(
                 $this->requestId,
                 $event,
                 $fields,
-                ABJ_404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
+                ABJ404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
                     $this->requestId
                 ),
                 true
@@ -352,7 +357,7 @@ final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
         return array(
             'result_status' => $lastError === '' ? 'success' : 'error',
             'row_count' => count($rows),
-            'rows_affected' => ABJ_404_Solution_ExactInteger::readOr(
+            'rows_affected' => ABJ404_Solution_ExactInteger::readOr(
                 $result['rows_affected'] ?? null,
                 0,
                 0
@@ -377,4 +382,8 @@ final class ABJ_404_Solution_DatabaseQueryRecoveryTracer {
         }
         $this->write('query_recovery_operation_end', $fields);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryRecoveryTracer::class);
 }

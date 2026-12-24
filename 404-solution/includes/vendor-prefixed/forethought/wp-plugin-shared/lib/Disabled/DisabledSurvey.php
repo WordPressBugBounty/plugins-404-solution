@@ -3,10 +3,10 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Survey;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Survey;
 
 /** Install no deactivation survey. */
 final class DisabledSurvey implements Survey, Job

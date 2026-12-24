@@ -3,18 +3,21 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\DeclaredName;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** @internal */
 final class RecoveryPass
 {
     private const PASS_SECONDS = 60;
+    // Outlasts the pass lease by five seconds, so a worker that boots faster than the last one still finds the pass free.
+    private const LOOPBACK_SECONDS = self::PASS_SECONDS + 5;
     private const BUDGET_SECONDS = 5.0;
     private const COOLDOWN_SECONDS = 3600;
 
@@ -46,7 +49,7 @@ final class RecoveryPass
         }
         // The signed worker is the process that takes the lease when a front request cannot detach.
         if ($kind === 'front' && AfterResponse::detach() === 'none') {
-            RecoveryEndpoint::dispatch($action);
+            $this->handOff($action);
             return;
         }
         if ($this->locks->lease($this->config->leasePass, self::PASS_SECONDS) === null) {
@@ -62,6 +65,22 @@ final class RecoveryPass
             }
             $this->runCandidate($item['event'], $item['declaration'], $deadline);
         }
+    }
+
+    /**
+     * Send one loopback per window, claimed before it goes, as WordPress's `spawn_cron` claims `doing_cron`.
+     *
+     * The sender waits on its loopback for up to a second, and events can stay due for a long time: a slice with more to
+     * do, or a loopback that never reaches the site. Unclaimed, every visitor in that time would send and wait.
+     */
+    private function handOff(string $action): void
+    {
+        if ($this->locks->lease(CronSection::LEASE_LOOPBACK, self::LOOPBACK_SECONDS) === null) {
+            return;
+        }
+        // This request cannot finish its response, so push out what it holds before it waits.
+        \flush();
+        RecoveryEndpoint::dispatch($action);
     }
 
     private static function due(array $declarations, array $snapshot, string $kind, int $now): array
@@ -89,8 +108,10 @@ final class RecoveryPass
             $lock = $declaration['lock'];
             if ($lock === null) {
                 $run();
-            } else {
+            } elseif (is_string($lock)) {
                 $this->locks->hold($lock, $run, ['wait' => 0]);
+            } else {
+                $lock($run);
             }
         } catch (Throwable $cause) {
             $this->pause($event, 'CRON_SLICE_FAILED', $cause);
@@ -134,31 +155,39 @@ final class RecoveryPass
 
     private function coolingDown(array $event): bool
     {
-        $record = \get_transient($this->config->cooldownName($event['hook']));
-        $record = is_array($record) ? $record : [];
-        $expiries = $record['expiries'] ?? [];
-        $expiries = is_array($expiries) ? $expiries : [];
-        // 404 previously stored the one no-argument expiry directly on this key.
-        $until = $expiries[$event['key']] ?? ($event['args'] === [] ? ($record['until'] ?? null) : null);
-        return is_int($until) && $until > time();
+        return isset($this->cooldowns()[$event['hook']][$event['key']]);
+    }
+
+    /** The unexpired cooldowns in the one declared transient, as expiry times by hook and argument tuple. */
+    private function cooldowns(): array
+    {
+        $record = \get_transient($this->config->cooldownTransient);
+        $expiries = is_array($record) && is_array($record['expiries'] ?? null) ? $record['expiries'] : [];
+        $now = time();
+        $live = [];
+        foreach ($expiries as $hook => $tuples) {
+            foreach (is_array($tuples) ? $tuples : [] as $key => $until) {
+                if (is_int($until) && $until > $now) {
+                    $live[$hook][$key] = $until;
+                }
+            }
+        }
+        return $live;
     }
 
     private function pause(array $event, string $code, ?Throwable $cause = null): void
     {
-        $name = $this->config->cooldownName($event['hook']);
-        $record = \get_transient($name);
-        $record = is_array($record) ? $record : [];
-        $now = time();
-        $expiries = $record['expiries'] ?? [];
-        $expiries = is_array($expiries) ? array_filter($expiries, static fn ($until): bool => is_int($until) && $until > $now) : [];
-        if (is_int($record['until'] ?? null) && $record['until'] > $now) {
-            $expiries[EventStore::argsKey([])] = $record['until'];
-        }
-        $expiries[$event['key']] = $now + self::COOLDOWN_SECONDS;
-        \set_transient($name, ['version' => 1, 'expiries' => $expiries], self::COOLDOWN_SECONDS);
+        $expiries = $this->cooldowns();
+        $expiries[$event['hook']][$event['key']] = time() + self::COOLDOWN_SECONDS;
+        $record = ['version' => 1, 'expiries' => $expiries];
+        ($this->config->writeCooldown)($record, self::COOLDOWN_SECONDS);
+        DeclaredName::stored(\get_transient($this->config->cooldownTransient), $record, 'cron.writeCooldown');
         $context = ['hook' => $event['hook']];
         if ($cause !== null) {
-            $context += ['class' => get_class($cause), 'code' => $cause->getCode(), 'message' => $cause->getMessage()];
+            $context += [
+                'class' => get_class($cause), 'code' => $cause->getCode(),
+                'message' => htmlspecialchars_decode($cause->getMessage(), ENT_QUOTES | ENT_HTML401),
+            ];
         }
         if (!$this->log->write('warning', $code, $context)->durable()) {
             Diagnostic::write(new PackageError($code, $event['hook'], 'The cron recovery occurrence was paused.',

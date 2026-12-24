@@ -4,24 +4,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Handles direct wpdb write recovery for log queue flushes.
  */
-class ABJ_404_Solution_LogsWriteRecoveryPolicy {
+class ABJ404_Solution_LogsWriteRecoveryPolicy {
+    private const TRIM_COOLDOWN_TRANSIENT = 'abj404_logsv2_trim_cooldown_until';
 
-    /** @var ABJ_404_Solution_Logging */
+
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseNoticeStateHolder */
+    /** @var ABJ404_Solution_DatabaseNoticeStateHolder */
     private $noticeState;
 
     /**
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseNoticeStateHolder $noticeState
      */
     public function __construct(
         $logger,
-        ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState
+        ABJ404_Solution_DatabaseNoticeStateHolder $noticeState
     ) {
         $this->logger = $logger;
         $this->noticeState = $noticeState;
@@ -41,21 +48,44 @@ class ABJ_404_Solution_LogsWriteRecoveryPolicy {
             $this->logger->warn("autoTrimLogsv2IfNeeded: rejected unexpected table name: " . substr($tableName, 0, 100));
             return false;
         }
-        $cooldownKey = 'abj404_logsv2_trim_cooldown_until';
-        $alreadyTrimmed = function_exists('get_transient') ? get_transient($cooldownKey) : false;
+        $alreadyTrimmed = function_exists('get_transient') ? get_transient(self::TRIM_COOLDOWN_TRANSIENT) : false;
         if ($alreadyTrimmed) {
             return false;
         }
         global $wpdb;
-        $trimSql = "DELETE FROM `{$tableName}` ORDER BY timestamp ASC LIMIT 1000";
+        // The oldest rows are named first so the first-row flags they carry can move to rows that stay
+        // (the Logs tab URL dropdown lists flagged rows), then exactly those rows are deleted.
         // DAO-bypass-approved: recovery trim must run on the active wpdb handle so last_error reflects the immediate retry context.
-        ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $trimSql);
+        $idRows = ABJ404_Solution_DatabaseDriverCall::getCol($wpdb, "SELECT id FROM `{$tableName}` ORDER BY timestamp ASC, id ASC LIMIT 1000");
+        $ids = array();
+        foreach (is_array($idRows) ? $idRows : array() as $idRow) {
+            $id = ABJ404_Solution_ExactInteger::read($idRow, 1);
+            if ($id !== null) {
+                $ids[] = $id;
+            }
+        }
+        $trimmed = false;
+        if ($ids !== array()) {
+            $idList = implode(',', $ids);
+            // DAO-bypass-approved: same wpdb handle and error context as the DELETE below.
+            ABJ404_Solution_DatabaseDriverCall::query($wpdb, ABJ404_Solution_LogFirstRowFlag::carrySql("`{$tableName}`", $ids));
+            if (!empty($wpdb->last_error)) {
+                // Not fatal: the table is full, so the delete that frees space still runs. The upgrade
+                // backfill re-flags any URL left without its first-row flag.
+                $this->logger->warn("Log table full: could not carry first-row flags ahead of the auto-trim: " . $wpdb->last_error);
+            }
+            // DAO-bypass-approved: recovery trim must run on the active wpdb handle so last_error reflects the immediate retry context.
+            ABJ404_Solution_DatabaseDriverCall::query($wpdb, "DELETE FROM `{$tableName}` WHERE id IN ({$idList}) ORDER BY id ASC");
+            $trimmed = true;
+        }
         $ttl = defined('HOUR_IN_SECONDS') ? (int) HOUR_IN_SECONDS : 3600;
         // @cache-write-audit: opt-out - log-trim cooldown marker, not query result data.
         if (function_exists('set_transient')) {
-            set_transient($cooldownKey, 1, $ttl);
+            set_transient(self::TRIM_COOLDOWN_TRANSIENT, 1, $ttl);
         }
-        if (!empty($wpdb->last_error)) {
+        if (!$trimmed && empty($wpdb->last_error)) {
+            $this->logger->warn("Log table full: auto-trim found no log rows to delete.");
+        } elseif (!empty($wpdb->last_error)) {
             $this->logger->warn("Log table full: auto-trim failed: " . $wpdb->last_error);
         } else {
             $this->logger->warn("Log table full: auto-trimmed 1000 oldest entries to free space.");
@@ -64,7 +94,7 @@ class ABJ_404_Solution_LogsWriteRecoveryPolicy {
     }
 
     public function setLogsv2FullNotice(string $errorMessage): void {
-        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($errorMessage): void {
+        ABJ404_Solution_DeferredTranslation::whenReady(function () use ($errorMessage): void {
             $this->noticeState->setPluginDbNotice(
                 'log_table_full',
                 __('The 404 Solution log table is full and cannot accept new entries. This is usually caused by a full disk. Please contact your host or manually prune the logs table.', '404-solution'),
@@ -147,4 +177,8 @@ class ABJ_404_Solution_LogsWriteRecoveryPolicy {
         }
         return 'unknown';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsWriteRecoveryPolicy::class);
 }

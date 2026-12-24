@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Evaluates the canonical discriminator contracts against durable records.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * its serializable activation, matching, field, and unmatched-operation rules
  * so PHP and browser-backed gates use the same declarations.
  */
-final class ABJ_404_Solution_DecisiveRecordContractEvaluator {
+final class ABJ404_Solution_DecisiveRecordContractEvaluator {
 
     /**
      * @param array<string, array<string, mixed>> $contracts
@@ -329,4 +334,8 @@ final class ABJ_404_Solution_DecisiveRecordContractEvaluator {
             array_filter($requirements, 'is_array')
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordContractEvaluator::class);
 }

@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+// abj404-update-window-unreachable-file: only ABJ404_Solution_RedirectForecast builds it, and that class is itself unreachable from a request that began on a release before it
 /**
  * The 404 response service of a forecast: it makes every decision the real one makes and records what it
  * would have sent instead of sending it.
  *
  * Everything that decides what the visitor gets (the destination, its translation, the request's query and
  * comment page appended to it, the loop guard, the user-specified 404 page) lives in
- * {@see ABJ_404_Solution_NotFoundResponseService} and is inherited unchanged. What it writes goes to the
+ * {@see ABJ404_Solution_NotFoundResponseService} and is inherited unchanged. What it writes goes to the
  * collaborators it is built over, which store nothing (a read-only redirects repository, a log writer that
- * discards, a cookie tracker that sets nothing); the leaves that would answer the visitor and end the request
- * record the answer and throw {@see ABJ_404_Solution_ForecastRequestEnded}, which stands in for the `exit` a
- * visit ends with. A redirect the loop guard refuses records no outcome (only the refusal itself) and is
+ * discards, a cookie tracker that sets nothing); the leaves that would answer the visitor record the answer
+ * and return success to the pipeline. A redirect the loop guard refuses records only the refusal and is
  * answered by whatever step comes next, exactly as a visit carries on after a refusal. The loop guard is asked
  * for its verdict only: the log line and the admin notice a visit gets are not written.
  */
-class ABJ_404_Solution_ForecastNotFoundResponse extends ABJ_404_Solution_NotFoundResponseService {
+class ABJ404_Solution_ForecastNotFoundResponse extends ABJ404_Solution_NotFoundResponseService {
 
     const REDIRECTED = 'redirected';
     const GONE = 'gone';
@@ -31,14 +36,14 @@ class ABJ_404_Solution_ForecastNotFoundResponse extends ABJ_404_Solution_NotFoun
     private $refusal = null;
 
     /**
-     * @param ABJ_404_Solution_PreviousRequestCookieTracker $tracker Shared with the dispatcher of the forecast.
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo The repository the capture of the
+     * @param ABJ404_Solution_PreviousRequestCookieTracker $tracker Shared with the dispatcher of the forecast.
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo The repository the capture of the
      *     404 would be written through.
-     * @param ABJ_404_Solution_LogWriteInterface $logsRepo The writer the hit of the 404 page would go to.
+     * @param ABJ404_Solution_LogWriteInterface $logsRepo The writer the hit of the 404 page would go to.
      */
-    function __construct(ABJ_404_Solution_PreviousRequestCookieTracker $tracker,
-            ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo, ABJ_404_Solution_LogWriteInterface $logsRepo) {
-        parent::__construct(new ABJ_404_Solution_NotFoundResponseDependencies(
+    function __construct(ABJ404_Solution_PreviousRequestCookieTracker $tracker,
+            ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo, ABJ404_Solution_LogWriteInterface $logsRepo) {
+        parent::__construct(new ABJ404_Solution_NotFoundResponseDependencies(
             null, $redirectsRepo, $logsRepo, null, null, $tracker
         ));
     }
@@ -98,9 +103,12 @@ class ABJ_404_Solution_ForecastNotFoundResponse extends ABJ_404_Solution_NotFoun
      */
     function sendTo404Page(string $requestedURL, string $reason = '', bool $useUserSpecified404 = true, $optionsOverride = null): void {
         $ruleRefusal = $this->refusal;
+        $this->outcome = null;
         parent::sendTo404Page($requestedURL, $reason, $useUserSpecified404, $optionsOverride);
         $this->refusal = $ruleRefusal;
-        $this->outcome = array('kind' => self::NOT_FOUND_PAGE, 'location' => '', 'status' => 404);
+        if ($this->outcome === null) {
+            $this->outcome = array('kind' => self::NOT_FOUND_PAGE, 'location' => '', 'status' => 404);
+        }
     }
 
     /** A script or a header would carry the redirect on a visit; the forecast always reports the header one. */
@@ -126,14 +134,22 @@ class ABJ_404_Solution_ForecastNotFoundResponse extends ABJ_404_Solution_NotFoun
     }
 
     /**
-     * Keeps what the visitor would have got and ends the walk, as the visit it stands for ends there.
+     * Keep what the visitor would have received and tell the pipeline the request was answered.
      *
      * @param array{kind: string, location: string, status: int} $outcome
-     * @return bool Never returns.
-     * @throws ABJ_404_Solution_ForecastRequestEnded Always.
+     * @return bool True when the answer is recorded.
+     * @throws ABJ404_Solution_ForecastRequestEnded For an already-loaded 4.4.3 caller.
      */
     private function answered(array $outcome): bool {
         $this->outcome = $outcome;
-        throw new ABJ_404_Solution_ForecastRequestEnded();
+        if (!class_exists(ABJ404_Solution_ReleaseBoundary::class, false)) {
+            // A pipeline loaded by 4.4.3 relies on the signal to stop before its later redirect steps.
+            throw new ABJ404_Solution_ForecastRequestEnded();
+        }
+        return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ForecastNotFoundResponse::class);
 }

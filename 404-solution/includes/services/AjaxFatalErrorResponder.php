@@ -4,17 +4,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Emits the JSON fatal-error fallback for AJAX table-update requests.
  */
-class ABJ_404_Solution_AjaxFatalErrorResponder {
+class ABJ404_Solution_AjaxFatalErrorResponder {
 
-    /** @var ABJ_404_Solution_ErrorDiagnosticsReporter */
+    /** @var ABJ404_Solution_ErrorDiagnosticsReporter */
     private $diagnostics;
 
-    /** @param ABJ_404_Solution_ErrorDiagnosticsReporter|null $diagnostics */
+    /** @param ABJ404_Solution_ErrorDiagnosticsReporter|null $diagnostics */
     public function __construct($diagnostics = null) {
-        $this->diagnostics = $diagnostics !== null ? $diagnostics : new ABJ_404_Solution_ErrorDiagnosticsReporter();
+        $this->diagnostics = $diagnostics !== null ? $diagnostics : new ABJ404_Solution_ErrorDiagnosticsReporter();
     }
 
     /**
@@ -43,11 +48,11 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
 
         $bufferedOutput = $this->captureAndClearBufferedOutput($context);
         $details = $this->buildDetails($lasterror, $context, $bufferedOutput);
-        $line = date('c', ABJ_404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): AJAX fatal error in ajaxUpdatePaginationLinks. Details: ' .
+        $line = date('c', ABJ404_Solution_ServiceLocator::clock()->now()) . ' (ERROR): AJAX fatal error in ajaxUpdatePaginationLinks. Details: ' .
             $this->diagnostics->safeJsonEncode($details);
         $this->diagnostics->writeLine($line);
 
-        $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+        $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
             'Server error while updating the table.',
             $details,
             $this->isPluginAdmin($context)
@@ -79,7 +84,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
             }
             // Bounded: a close that does not lower the level would otherwise
             // spin forever inside the handler for a fatal already in progress.
-            ABJ_404_Solution_OutputBufferDrain::drainTo($minLevel, static function () {
+            ABJ404_Solution_OutputBufferDrain::drainTo($minLevel, static function () {
                 @ob_end_clean();
             });
         }
@@ -118,7 +123,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         $isPluginAdmin = array_key_exists('is_plugin_admin', $context) ? (bool)$context['is_plugin_admin'] : null;
         if ($isPluginAdmin === null) {
             try {
-                $adminAccessPolicy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
+                $adminAccessPolicy = ABJ404_Solution_ServiceLocator::get('admin_access_policy');
                 if (is_object($adminAccessPolicy) && method_exists($adminAccessPolicy, 'isPluginAdmin')) {
                     $isPluginAdmin = $adminAccessPolicy->isPluginAdmin();
                 }
@@ -132,7 +137,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         }
         if ($isPluginAdmin === null) {
             if (function_exists('wp_get_current_user')) {
-                $user = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+                $user = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
                 if ($user !== null) {
                     $isPluginAdmin = $user->isAdministrator();
                 }
@@ -165,7 +170,7 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
             }
             header('Content-type: application/json; charset=UTF-8');
             if (function_exists('status_header')) {
-                ABJ_404_Solution_ResponseControlFilterTracer::traceDispatch(
+                ABJ404_Solution_ResponseControlFilterTracer::traceDispatch(
                     'status_header',
                     static function () use ($httpStatus) {
                         status_header($httpStatus);
@@ -179,8 +184,8 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         // PHP fatal and a browser waiting on JSON. `echo json_encode(...)`
         // would answer an unencodable payload with an empty 200 -- the
         // diagnostic path going dark exactly when it is needed. See
-        // ABJ_404_Solution_JsonResponseEncoder.
-        ABJ_404_Solution_JsonResponseEncoder::encode($payload)->emit();
+        // ABJ404_Solution_JsonResponseEncoder.
+        ABJ404_Solution_JsonResponseEncoder::encode($payload)->emit();
         $shouldExit = function_exists('apply_filters')
             ? apply_filters('abj404_should_exit', true, array('source' => 'errorHandler_emitJson'))
             : true;
@@ -189,4 +194,8 @@ class ABJ_404_Solution_AjaxFatalErrorResponder {
         }
         exit;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxFatalErrorResponder::class);
 }

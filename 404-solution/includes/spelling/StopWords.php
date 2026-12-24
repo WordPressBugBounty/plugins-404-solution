@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Canonical list of English stop words shared between the content-matching
  * engine (Core) and the permalink-cache keyword extractor (Data). Lives in the
  * Shared layer so both layers can reference it without crossing layer
  * boundaries.
  */
-final class ABJ_404_Solution_StopWords {
+final class ABJ404_Solution_StopWords {
 
     /** @var array<int, string> */
     public static $common = [
@@ -24,4 +29,8 @@ final class ABJ_404_Solution_StopWords {
         'all', 'any', 'can', 'had', 'her', 'his', 'how', 'its', 'may',
         'our', 'own', 'who', 'you',
     ];
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StopWords::class);
 }

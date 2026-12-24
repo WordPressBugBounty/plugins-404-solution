@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DebugLogEvidenceBudget.php';
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
@@ -12,12 +17,12 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * for feedback payloads. Each source degrades independently so one broken
  * optional service cannot abort the whole report.
  */
-class ABJ_404_Solution_FeedbackDiagnosticsCollector {
+class ABJ404_Solution_FeedbackDiagnosticsCollector {
 
     /**
      * Status-count freshness reported alongside the tallies. The three
      * cache-derived values mirror
-     * ABJ_404_Solution_StatusCountsRefreshCoordinator::STATE_*; `unavailable`
+     * ABJ404_Solution_StatusCountsRefreshCoordinator::STATE_*; `unavailable`
      * is this collector's own state for "the read service could not be
      * reached at all", which is otherwise indistinguishable from a cold cache
      * because both ship NULL counts.
@@ -83,7 +88,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
         try {
             $v = $fn();
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn',
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
                 'FeedbackDiagnosticsCollector count lookup failed for ' . $field . ': ' . $e->getMessage());
             return null;
         }
@@ -107,7 +112,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
         if ($count >= 0) {
             return $count;
         }
-        ABJ_404_Solution_FeedbackTransportLog::log('warn',
+        ABJ404_Solution_FeedbackTransportLog::log('warn',
             'FeedbackDiagnosticsCollector ' . $field . ' could not be determined (reader answered ' . $count . '); reporting it as unknown');
         return null;
     }
@@ -117,7 +122,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
             $v = $fn();
             return is_string($v) ? $v : '';
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackDiagnosticsCollector string lookup failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackDiagnosticsCollector string lookup failed: ' . $e->getMessage());
             return '';
         }
     }
@@ -139,7 +144,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
             }
             return $coerced;
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackDiagnosticsCollector array lookup failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackDiagnosticsCollector array lookup failed: ' . $e->getMessage());
             return array();
         }
     }
@@ -240,11 +245,11 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
             return array(
                 'counts' => $counts,
                 'state' => empty($counts['_incomplete'])
-                    ? ABJ_404_Solution_StatusCountsRefreshCoordinator::STATE_FRESH
-                    : ABJ_404_Solution_StatusCountsRefreshCoordinator::STATE_UNCOMPUTED,
+                    ? ABJ404_Solution_StatusCountsRefreshCoordinator::STATE_FRESH
+                    : ABJ404_Solution_StatusCountsRefreshCoordinator::STATE_UNCOMPUTED,
             );
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn',
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
                 'FeedbackDiagnosticsCollector status-count lookup failed: ' . $e->getMessage());
             return array('counts' => array(), 'state' => self::STATUS_COUNTS_STATE_UNAVAILABLE);
         }
@@ -375,18 +380,18 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
                     ? $evidence['debug_log'] : '';
                 $fields['debug_log_evidence'] = isset($evidence['debug_log_evidence'])
                     && is_array($evidence['debug_log_evidence'])
-                    ? $evidence['debug_log_evidence'] : ABJ_404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'];
+                    ? $evidence['debug_log_evidence'] : ABJ404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'];
             }
             return $fields;
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn',
                 'FeedbackDiagnosticsCollector debug-log snapshot failed: ' . $e->getMessage()
             );
             $fields = array('error_count_in_log' => null, 'debug_file_size_bytes' => null);
             if ($type === 'error') {
                 $fields['debug_log'] = '';
-                $fields['debug_log_evidence'] = ABJ_404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'];
+                $fields['debug_log_evidence'] = ABJ404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'];
             }
             return $fields;
         }
@@ -394,10 +399,10 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
 
     /** @return array<string, mixed> */
     private function debugLogReportEvidence(): array {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
-            throw new \RuntimeException('ABJ_404_Solution_ServiceLocator::get unavailable');
+        if (!class_exists('ABJ404_Solution_ServiceLocator')) {
+            throw new \RuntimeException('ABJ404_Solution_ServiceLocator::get unavailable');
         }
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
         if (!is_object($logger)) {
             throw new \RuntimeException('Logging service unavailable');
         }
@@ -410,9 +415,9 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
         }
         if (method_exists($logger, 'getDebugFilePath')) {
             $path = $logger->getDebugFilePath();
-            if (is_string($path) && $path !== '' && class_exists('ABJ_404_Solution_DebugLogReader')) {
-                $reader = new ABJ_404_Solution_DebugLogReader(function (string $message): void {
-                    ABJ_404_Solution_FeedbackTransportLog::log('warn', $message);
+            if (is_string($path) && $path !== '' && class_exists('ABJ404_Solution_DebugLogReader')) {
+                $reader = new ABJ404_Solution_DebugLogReader(function (string $message): void {
+                    ABJ404_Solution_FeedbackTransportLog::log('warn', $message);
                 });
                 return $this->shapeDebugLogSnapshot($reader->getSnapshot($path));
             }
@@ -429,7 +434,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
                 ? (int)$latest['total_error_count'] : 0,
             'debug_file_size_bytes' => 0,
             'debug_log' => '',
-            'debug_log_evidence' => ABJ_404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'],
+            'debug_log_evidence' => ABJ404_Solution_DebugLogEvidenceBudget::emptyEvidence()['debug_log_evidence'],
         );
     }
 
@@ -439,7 +444,7 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
      * @return array<string, mixed>
      */
     private function shapeDebugLogSnapshot(array $snapshot): array {
-        $shaped = ABJ_404_Solution_DebugLogEvidenceBudget::fromSnapshot($snapshot);
+        $shaped = ABJ404_Solution_DebugLogEvidenceBudget::fromSnapshot($snapshot);
         return array(
             'total_error_count' => isset($snapshot['total_error_count']) && is_scalar($snapshot['total_error_count'])
                 ? (int)$snapshot['total_error_count'] : 0,
@@ -451,10 +456,14 @@ class ABJ_404_Solution_FeedbackDiagnosticsCollector {
     }
 
     private function viewReadService(): ?object {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
+        if (!class_exists('ABJ404_Solution_ServiceLocator')) {
             return null;
         }
-        $svc = ABJ_404_Solution_ServiceLocator::optional('view_read_service');
+        $svc = ABJ404_Solution_ServiceLocator::optional('view_read_service');
         return is_object($svc) ? $svc : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackDiagnosticsCollector::class);
 }

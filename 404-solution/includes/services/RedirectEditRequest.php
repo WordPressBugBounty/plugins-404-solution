@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  * answers that could drift apart -- and the weaker of the two fed a link the
  * admin clicks.
  */
-class ABJ_404_Solution_RedirectEditRequest {
+class ABJ404_Solution_RedirectEditRequest {
 
     /**
      * Every subpage the edit screen can legitimately have been opened from,
@@ -78,11 +83,11 @@ class ABJ_404_Solution_RedirectEditRequest {
      */
     const POST_NONCE_ACTIONS = array('abj404editRedirect', 'abj404_bulkProcess');
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_Functions $f Provides regexMatch.
+     * @param ABJ404_Solution_Functions $f Provides regexMatch.
      */
     public function __construct($f) {
         $this->f = $f;
@@ -137,13 +142,13 @@ class ABJ_404_Solution_RedirectEditRequest {
      * Otherwise one of four mutually exclusive states, which is why the answer
      * is an object and not a bag of keys: single, bulk, refused-as-too-many, or
      * refused-as-expired-link (a POST that named redirects but whose nonce did not
-     * verify, so it was not read). See ABJ_404_Solution_RequestedRedirectIds.
+     * verify, so it was not read). See ABJ404_Solution_RequestedRedirectIds.
      */
-    public function getRequestedIds(): ?ABJ_404_Solution_RequestedRedirectIds {
+    public function getRequestedIds(): ?ABJ404_Solution_RequestedRedirectIds {
         $query = RequestInput::query();
         $getId = $query->line('id');
         if ($getId !== null && $this->f->regexMatch('^[0-9]+$', $getId)) {
-            return ABJ_404_Solution_RequestedRedirectIds::single(
+            return ABJ404_Solution_RequestedRedirectIds::single(
                 self::SOURCE_GET_ID, absint($getId));
         }
 
@@ -153,7 +158,7 @@ class ABJ_404_Solution_RedirectEditRequest {
         $post = $judged['verified'];
         $postId = $post !== null ? $post->line('id') : null;
         if ($postId !== null && $this->f->regexMatch('^[0-9]+$', $postId)) {
-            return ABJ_404_Solution_RequestedRedirectIds::single(
+            return ABJ404_Solution_RequestedRedirectIds::single(
                 self::SOURCE_POST_ID, absint($postId));
         }
 
@@ -166,7 +171,7 @@ class ABJ_404_Solution_RedirectEditRequest {
             // "nothing selected": it named redirects the admin chose, and the link they used has expired.
             $expiredSource = $judged['expiredSource'];
             return $expiredSource !== null
-                ? ABJ_404_Solution_RequestedRedirectIds::refusedAsExpiredLink($expiredSource)
+                ? ABJ404_Solution_RequestedRedirectIds::refusedAsExpiredLink($expiredSource)
                 : null;
         }
 
@@ -175,7 +180,7 @@ class ABJ_404_Solution_RedirectEditRequest {
         // has already cleaned the list in one linear pass, which PHP's max_input_vars bounds the same
         // way it bounds parsing the request.
         if ($requestedCount > self::MAX_SELECTED_IDS) {
-            return ABJ_404_Solution_RequestedRedirectIds::refusedAsTooMany(
+            return ABJ404_Solution_RequestedRedirectIds::refusedAsTooMany(
                 self::SOURCE_IDNUM, $requestedCount);
         }
         $ids = array_values(array_filter(array_map(
@@ -184,7 +189,7 @@ class ABJ_404_Solution_RedirectEditRequest {
         // bulk() answers null for a set that sanitized down to nothing, which
         // is the same "no usable id" this method returns for a missing
         // parameter -- one definition of empty rather than two.
-        return ABJ_404_Solution_RequestedRedirectIds::bulk(
+        return ABJ404_Solution_RequestedRedirectIds::bulk(
             self::SOURCE_IDNUM, $ids, $requestedCount);
     }
 
@@ -250,4 +255,8 @@ class ABJ_404_Solution_RedirectEditRequest {
         $post = $this->judgePost()['verified'];
         return $post !== null ? ($post->line($name) ?? '') : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectEditRequest::class);
 }

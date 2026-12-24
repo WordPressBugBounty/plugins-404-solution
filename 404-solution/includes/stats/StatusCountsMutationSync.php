@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Keeps the cached admin status counts consistent with a redirect mutation.
  *
@@ -27,14 +32,14 @@ if (!defined('ABSPATH')) {
  * The same class applies the delta to the cached counts (applyDelta()), so
  * "work out what a mutation changed" and "write that into the cache" have one
  * owner; the recompute that replaces those counts wholesale stays with
- * ABJ_404_Solution_StatusCountsRepository.
+ * ABJ404_Solution_StatusCountsRepository.
  */
-class ABJ_404_Solution_StatusCountsMutationSync {
+class ABJ404_Solution_StatusCountsMutationSync {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @param ABJ_404_Solution_DatabaseQueryInterface $dbCore */
+    /** @param ABJ404_Solution_DatabaseQueryInterface $dbCore */
     public function __construct($dbCore) {
         $this->dbCore = $dbCore;
     }
@@ -97,7 +102,7 @@ class ABJ_404_Solution_StatusCountsMutationSync {
             return;
         }
         self::applyDelta(
-            ABJ_404_Solution_StatusCountBuckets::delta($before, $after)
+            ABJ404_Solution_StatusCountBuckets::delta($before, $after)
         );
     }
 
@@ -114,7 +119,7 @@ class ABJ_404_Solution_StatusCountsMutationSync {
             return;
         }
         self::applyDelta(
-            ABJ_404_Solution_StatusCountBuckets::delta($removed, array())
+            ABJ404_Solution_StatusCountBuckets::delta($removed, array())
         );
     }
 
@@ -129,7 +134,7 @@ class ABJ_404_Solution_StatusCountsMutationSync {
      */
     public function syncInserted(int $status, int $disabled): void {
         self::applyDelta(
-            ABJ_404_Solution_StatusCountBuckets::deltaForRows($status, $disabled, 1, 1)
+            ABJ404_Solution_StatusCountBuckets::deltaForRows($status, $disabled, 1, 1)
         );
     }
 
@@ -172,27 +177,27 @@ class ABJ_404_Solution_StatusCountsMutationSync {
 
     /**
      * Where one scope's counts are cached, and for how long. The key names and
-     * TTLs are the ones ABJ_404_Solution_StatusCountsRepository reads and
+     * TTLs are the ones ABJ404_Solution_StatusCountsRepository reads and
      * recomputes under, so a delta lands on the entry a read will serve.
      *
      * @param string $scope
      * @return array<string, int> cache key => TTL seconds.
      */
     private static function cacheKeysForScope(string $scope): array {
-        if ($scope === ABJ_404_Solution_StatusCountBuckets::SCOPE_REDIRECTS) {
+        if ($scope === ABJ404_Solution_StatusCountBuckets::SCOPE_REDIRECTS) {
             return array(
-                ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS
-                    => ABJ_404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL,
-                ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN
-                    => ABJ_404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL,
+                ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS
+                    => ABJ404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL,
+                ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN
+                    => ABJ404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL,
             );
         }
-        if ($scope === ABJ_404_Solution_StatusCountBuckets::SCOPE_CAPTURED) {
+        if ($scope === ABJ404_Solution_StatusCountBuckets::SCOPE_CAPTURED) {
             return array(
-                ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS
-                    => ABJ_404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL,
-                ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN
-                    => ABJ_404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL,
+                ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS
+                    => ABJ404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL,
+                ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN
+                    => ABJ404_Solution_ViewReadRuntimeState::STATUS_LAST_KNOWN_CACHE_TTL,
             );
         }
         return array();
@@ -221,6 +226,23 @@ class ABJ_404_Solution_StatusCountsMutationSync {
             $cached[$bucket] = max(0, $current + (int)$change);
         }
         // allow-cache-empty: an all-zero-but-shaped count array is a real measured result, not an empty cache.
-        set_transient($key, $cached, $ttl);
+        switch ($key) {
+            case ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS:
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS, $cached, $ttl);
+                break;
+            case ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN:
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS_LAST_KNOWN, $cached, $ttl);
+                break;
+            case ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS:
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS, $cached, $ttl);
+                break;
+            case ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN:
+                set_transient(ABJ404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS_LAST_KNOWN, $cached, $ttl);
+                break;
+        }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountsMutationSync::class);
 }

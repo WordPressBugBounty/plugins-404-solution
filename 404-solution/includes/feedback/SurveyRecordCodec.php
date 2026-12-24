@@ -19,15 +19,20 @@
 
 declare(strict_types=1);
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\PreparingRecordCodec;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\ReportRecordCodec;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\PreparingRecordCodec;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\ReportRecordCodec;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
 
     private ReportRecordCodec $stored;
 
@@ -40,7 +45,7 @@ final class ABJ_404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
      *
      * @param array<string, mixed> $delivery
      * @return array<string, mixed>
-     * @throws ABJ_404_Solution_FeedbackReportError If the payload cannot be built or fails the schema.
+     * @throws ABJ404_Solution_FeedbackReportError If the payload cannot be built or fails the schema.
      */
     public function encode(Report $report, array $delivery): array {
         return $this->stored->encode(self::withFrozenPayload($report), $delivery);
@@ -70,7 +75,7 @@ final class ABJ_404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
      *
      * @param array<string, mixed> $record
      * @return array<string, mixed>
-     * @throws ABJ_404_Solution_FeedbackReportError If the payload fails the schema.
+     * @throws ABJ404_Solution_FeedbackReportError If the payload fails the schema.
      */
     public function prepare(array $record): array {
         $report = $this->stored->decode($record);
@@ -82,7 +87,7 @@ final class ABJ_404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
         if (!is_array($answers)) {
             return $record;
         }
-        $prepared = ABJ_404_Solution_FeedbackSubmitter::prepare('uninstall', ABJ_404_Solution_SurveyProjector::payload($answers));
+        $prepared = ABJ404_Solution_FeedbackSubmitter::prepare('uninstall', ABJ404_Solution_SurveyProjector::payload($answers));
         $context = array('payload_json' => $prepared->context['payload_json']);
         $freshReport = Report::create(array_replace($report->toArray(), array('context' => $context)));
         return array_replace($record, $this->stored->encode($freshReport, array()));
@@ -105,11 +110,15 @@ final class ABJ_404_Solution_SurveyRecordCodec implements PreparingRecordCodec {
                 'context' => array('answers_json' => wp_json_encode($context)),
             )));
         }
-        $payload = ABJ_404_Solution_SurveyProjector::payload($context);
-        $frozen = ABJ_404_Solution_FeedbackSubmitter::prepare('uninstall', $payload)->context['payload_json'];
+        $payload = ABJ404_Solution_SurveyProjector::payload($context);
+        $frozen = ABJ404_Solution_FeedbackSubmitter::prepare('uninstall', $payload)->context['payload_json'];
 
         // The encoded body also works on three-byte UTF-8 options tables.
         // Raw answers can contain four-byte characters and duplicate the body.
         return Report::create(array_replace($report->toArray(), array('context' => array('payload_json' => $frozen))));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SurveyRecordCodec::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/TermUrlEnricher.php';
 
 /**
@@ -27,9 +32,9 @@ require_once __DIR__ . '/TermUrlEnricher.php';
  * reach the database as "wp_terms"). Each clause is a SqlFragment: `%s` / `%d`
  * placeholders in its text and the values in its params, joined by SqlFragmentTemplate.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_PublishedTermsProvider {
+class ABJ404_Solution_PublishedTermsProvider {
     private bool $lastTermReadSucceeded = true;
 
     public function lastTermReadSucceeded(): bool { return $this->lastTermReadSucceeded; }
@@ -41,34 +46,34 @@ class ABJ_404_Solution_PublishedTermsProvider {
     /** Term type for tag archives. */
     const TYPE_TAG = 'tag';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseErrorClassifier */
+    /** @var ABJ404_Solution_DatabaseErrorClassifier */
     private $errorClassifier;
 
-    /** @var ABJ_404_Solution_TermUrlEnricher */
+    /** @var ABJ404_Solution_TermUrlEnricher */
     private $termUrlEnricher;
 
-    /** @var ABJ_404_Solution_Functions|null Resolved from the service container when null. */
+    /** @var ABJ404_Solution_Functions|null Resolved from the service container when null. */
     private $f;
 
     /** @var mixed Options provider exposing getOptions(): array, or null for the options_repository service. */
     private $optionsProvider;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logging
-     * @param ABJ_404_Solution_DatabaseErrorClassifier|null $errorClassifier Defaults to $dbCore->errorClassifier().
-     * @param ABJ_404_Solution_TermUrlEnricher|null $termUrlEnricher Defaults to a fresh enricher.
-     * @param ABJ_404_Solution_Functions|null $functions Defaults to the functions service.
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logging
+     * @param ABJ404_Solution_DatabaseErrorClassifier|null $errorClassifier Defaults to $dbCore->errorClassifier().
+     * @param ABJ404_Solution_TermUrlEnricher|null $termUrlEnricher Defaults to a fresh enricher.
+     * @param ABJ404_Solution_Functions|null $functions Defaults to the functions service.
      * @param mixed $optionsProvider Object exposing getOptions(): array. Defaults to the options_repository service.
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $logging,
         $errorClassifier = null,
         $termUrlEnricher = null,
@@ -78,7 +83,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
         $this->dbCore = $dbCore;
         $this->logger = $logging;
         $this->errorClassifier = $errorClassifier !== null ? $errorClassifier : $dbCore->errorClassifier();
-        $this->termUrlEnricher = $termUrlEnricher !== null ? $termUrlEnricher : new ABJ_404_Solution_TermUrlEnricher();
+        $this->termUrlEnricher = $termUrlEnricher !== null ? $termUrlEnricher : new ABJ404_Solution_TermUrlEnricher();
         $this->f = $functions;
         $this->optionsProvider = $optionsProvider;
     }
@@ -103,7 +108,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
 
         $idList = implode(', ', $sanitizedIds);
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTermsByIds.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTermsByIds.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
         $query = strtr($query, array('{taxonomyFilter}' => $taxonomyFilter, '{termIds}' => $idList));
 
@@ -217,7 +222,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
             if (!is_object($row) || !property_exists($row, 'term_id')) {
                 return array('state' => 'failed', 'error' => 'Malformed bounded term-child row.');
             }
-            $termId = ABJ_404_Solution_ExactInteger::read($row->term_id, 1);
+            $termId = ABJ404_Solution_ExactInteger::read($row->term_id, 1);
             if ($termId === null) {
                 return array('state' => 'failed', 'error' => 'Malformed bounded term-child ID.');
             }
@@ -236,11 +241,11 @@ class ABJ_404_Solution_PublishedTermsProvider {
         if (!is_string($taxonomy) || $taxonomy === '' || !is_array($parents)) {
             return 'Invalid term-child read request.';
         }
-        $limit = ABJ_404_Solution_ExactInteger::read($request['limit'] ?? null, 1);
+        $limit = ABJ404_Solution_ExactInteger::read($request['limit'] ?? null, 1);
         if ($limit === null) { return 'Invalid term-child read limit.'; }
         $parentIds = array();
         foreach ($parents as $parent) {
-            $id = ABJ_404_Solution_ExactInteger::read($parent, 1);
+            $id = ABJ404_Solution_ExactInteger::read($parent, 1);
             if ($id === null) { return 'Invalid term-child parent ID.'; }
             $parentIds[$id] = $id;
         }
@@ -265,10 +270,10 @@ class ABJ_404_Solution_PublishedTermsProvider {
      * @return array<int, object>
      */
     public function getPublishedTags($slug = null, $limit = null) {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTags.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTags.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
 
-        return $this->readTermRows(ABJ_404_Solution_SqlFragmentTemplate::fill($query, array(
+        return $this->readTermRows(ABJ404_Solution_SqlFragmentTemplate::fill($query, array(
             'slug' => $this->termColumnClause('wp_terms.slug', $slug),
             'limit' => $this->limitFragment($limit),
         )));
@@ -282,7 +287,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
      * @return int
      */
     public function getPublishedTagCount(): int {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTagCount.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedTagCount.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
         return $this->dbCore->queryScalarInt($query, array('log_errors' => false));
     }
@@ -295,9 +300,9 @@ class ABJ_404_Solution_PublishedTermsProvider {
      * @return int
      */
     public function getPublishedCategoryCount(): int {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedCategoryCount.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedCategoryCount.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
-        $filled = ABJ_404_Solution_SqlFragmentTemplate::fill($query, array(
+        $filled = ABJ404_Solution_SqlFragmentTemplate::fill($query, array(
             'recognizedCategories' => $this->recognizedCategoriesFragment(),
         ));
         return $this->dbCore->queryScalarInt(
@@ -323,7 +328,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
     public function getPublishedCategories($term_id = null, $slug = null, $limit = null) {
         // Built from the RESOLVED table name, so the clauses hold no template token.
         $termsTable = $this->dbCore->doTableNameReplacements('{wp_terms}');
-        $termIdClause = ABJ_404_Solution_SqlFragmentTemplate::none();
+        $termIdClause = ABJ404_Solution_SqlFragmentTemplate::none();
         if ($term_id != null) {
             $termIdClause = array(
                 'sql' => "*/ and " . $termsTable . ".term_id = %d\n",
@@ -331,10 +336,10 @@ class ABJ_404_Solution_PublishedTermsProvider {
             );
         }
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedCategories.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedCategories.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
 
-        return $this->readTermRows(ABJ_404_Solution_SqlFragmentTemplate::fill($query, array(
+        return $this->readTermRows(ABJ404_Solution_SqlFragmentTemplate::fill($query, array(
             'recognizedCategories' => $this->recognizedCategoriesFragment(),
             'term_id' => $termIdClause,
             'slug' => $this->termColumnClause($termsTable . '.slug', $slug),
@@ -359,7 +364,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
             && empty($result['last_error']) && empty($result['timed_out']) && is_array($rows);
         if (is_array($rows) && $this->lastTermReadSucceeded) {
             foreach ($rows as $row) {
-                if (!is_object($row) || ABJ_404_Solution_ExactInteger::read($row->term_id ?? null, 1) === null) {
+                if (!is_object($row) || ABJ404_Solution_ExactInteger::read($row->term_id ?? null, 1) === null) {
                     $this->lastTermReadSucceeded = false;
                     break;
                 }
@@ -382,7 +387,7 @@ class ABJ_404_Solution_PublishedTermsProvider {
      */
     private function termColumnClause(string $column, $value): array {
         if ($value == null) {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
         return array(
             'sql' => "*/ and " . $column . " = %s\n",
@@ -395,9 +400,9 @@ class ABJ_404_Solution_PublishedTermsProvider {
      * @return SqlFragment
      */
     private function limitFragment($limit): array {
-        $limitInt = ABJ_404_Solution_ExactInteger::read($limit, 1);
+        $limitInt = ABJ404_Solution_ExactInteger::read($limit, 1);
         if ($limitInt === null) {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
         return array('sql' => "LIMIT " . $limitInt, 'params' => array());
     }
@@ -416,14 +421,14 @@ class ABJ_404_Solution_PublishedTermsProvider {
         return $fragment;
     }
 
-    /** @return ABJ_404_Solution_Functions */
+    /** @return ABJ404_Solution_Functions */
     private function functions() {
-        return $this->f !== null ? $this->f : ABJ_404_Solution_ServiceLocator::get('functions');
+        return $this->f !== null ? $this->f : ABJ404_Solution_ServiceLocator::get('functions');
     }
 
     /** @return array<string, mixed> */
     private function getRuntimeOptions(): array {
-        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ_404_Solution_ServiceLocator::get('options_repository');
+        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ404_Solution_ServiceLocator::get('options_repository');
         if (is_object($provider) && method_exists($provider, 'getOptions')) {
             $options = $provider->getOptions();
             return is_array($options) ? $options : array();
@@ -481,4 +486,8 @@ class ABJ_404_Solution_PublishedTermsProvider {
         }
         return $objects;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PublishedTermsProvider::class);
 }

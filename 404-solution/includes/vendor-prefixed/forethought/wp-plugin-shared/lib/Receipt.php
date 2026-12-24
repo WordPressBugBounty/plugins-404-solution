@@ -3,9 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
-
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\AttemptResult;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** Delivery status, attempt count and result for a report. */
 final class Receipt

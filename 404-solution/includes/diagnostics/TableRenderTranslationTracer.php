@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Attributes foreign WordPress callbacks in post-options render scopes.
  *
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * formatting, and any future hook reached by the bounded render scope without
  * another hand-maintained hook list.
  */
-final class ABJ_404_Solution_TableRenderTranslationTracer {
+final class ABJ404_Solution_TableRenderTranslationTracer {
 
     const HOOKS = array(
         'all',
@@ -53,9 +58,9 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
     private $callbacksUnavailable = 0;
     /** @var bool */
     private $registryUnavailable = false;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{mode: string, fields: array<string, mixed>, started_at?: float|null}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{mode: string, fields: array<string, mixed>, started_at?: float|null}|null> */
     private $hookInstrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     /**
@@ -64,13 +69,13 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
      * @return T
      */
     public static function traceScope(string $phase, string $messageSet, callable $render) {
-        $requestId = class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+        $requestId = class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
             : '';
         if ($requestId === '') {
             return $render();
         }
-        return ABJ_404_Solution_RenderOptionIoTracer::traceScope(
+        return ABJ404_Solution_RenderOptionIoTracer::traceScope(
             $requestId,
             $phase,
             static function () use ($requestId, $phase, $messageSet, $render) {
@@ -85,11 +90,11 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
         $this->messageSetHash = substr(hash('sha256', $messageSet), 0, 16);
         $this->locale = self::localeHint();
         $this->scopeOperationId = $this->operationId('scope', ++self::$scopeSequence);
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'table_render_translation'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -159,10 +164,10 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
             return;
         }
         $this->lifecycleTracer->traceBoundary(
-            ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+            ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             'all',
             function (): void {
-                add_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
+                ABJ404_Solution_GuardedHooks::addFilter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
             }
         );
     }
@@ -176,8 +181,8 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
     public function prepareHookCallbacks($hookName) {
         if (!$this->scopeActive || $this->recording
                 || $this->lifecycleTracer->isRecording()
-                || (class_exists('ABJ_404_Solution_AjaxCheckpointLogger', false)
-                    && ABJ_404_Solution_AjaxCheckpointLogger::isRecording())
+                || (class_exists('ABJ404_Solution_AjaxCheckpointLogger', false)
+                    && ABJ404_Solution_AjaxCheckpointLogger::isRecording())
                 || !is_string($hookName) || $hookName === 'all') {
             return $hookName;
         }
@@ -210,7 +215,7 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
         if (function_exists('remove_filter')) {
             try {
                 $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
                     'all',
                     function (): void {
                         remove_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN);
@@ -238,17 +243,17 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
             return null;
         }
         $fields = array_merge($this->scopeFields(), array(
-            'registered_hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($registeredHook),
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($actualHook),
+            'registered_hook' => ABJ404_Solution_HookCallbackIdentity::hookName($registeredHook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($actualHook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
             'callback_ordinal' => $callbackOrdinal,
             'operation_id' => $this->operationId('callback', $callbackOrdinal),
         ));
         if ($this->callbackRecordCount + 2 > self::MAX_CALLBACK_RECORDS) {
             $this->recordCapOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'render_translation_callback',
                 'active',
@@ -267,7 +272,7 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
             return;
         }
         if ($token['mode'] === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'render_translation_callback',
                 'complete',
@@ -319,7 +324,7 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 $event,
                 $fields
@@ -337,11 +342,11 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        return class_exists('ABJ_404_Solution_SystemClock')
-            ? (new ABJ_404_Solution_SystemClock())->nowFloat()
+        return class_exists('ABJ404_Solution_SystemClock')
+            ? (new ABJ404_Solution_SystemClock())->nowFloat()
             : null;
     }
 
@@ -351,4 +356,8 @@ final class ABJ_404_Solution_TableRenderTranslationTracer {
             ? null
             : max(0, (int)round(($now - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableRenderTranslationTracer::class);
 }

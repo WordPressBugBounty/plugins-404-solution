@@ -3,14 +3,14 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** Where one log write was retained. */
 final class LogWriteResult
 {
     /** The record is in the active log file. */
     public const FILE = 'file';
-    /** The configured DB fallback ring accepted the record, or its oversize marker; a later file write drains it unless newer fallback lines evict it first. */
+    /** The configured DB fallback ring accepted the record, cut to its line limit if needed; a later file write drains it unless newer fallback lines evict it first. */
     public const FALLBACK = 'fallback';
     /** No durable sink confirmed the record. */
     public const REFUSED = 'refused';

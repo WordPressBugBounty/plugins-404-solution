@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Validates numeric settings fields and reports already-translated error
  * messages.
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * literal then appears in the POT file and is translatable. The validator
  * itself never calls __() on a non-literal argument.
  */
-class ABJ_404_Solution_SettingsFieldValidator {
+class ABJ404_Solution_SettingsFieldValidator {
 
     /**
      * Validate a numeric field from a POST payload and, on success, write
@@ -63,4 +68,8 @@ class ABJ_404_Solution_SettingsFieldValidator {
 
         return $alreadyTranslatedErrorMessage . '.<BR/>';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsFieldValidator::class);
 }

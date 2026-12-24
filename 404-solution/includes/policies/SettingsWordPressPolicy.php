@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies WordPress and admin-display settings from the settings form payload.
  */
-class ABJ_404_Solution_SettingsWordPressPolicy {
+class ABJ404_Solution_SettingsWordPressPolicy {
 
     /**
      * @param array<string, mixed> $options
@@ -22,11 +27,13 @@ class ABJ_404_Solution_SettingsWordPressPolicy {
             'ignore_doprocess',
             'recognized_post_types',
             'recognized_categories',
-            'menuLocation',
         ) as $optionName) {
             if (isset($postData[$optionName])) {
-                $options[$optionName] = wp_kses_post(is_string($postData[$optionName]) ? $postData[$optionName] : '');
+                $options[$optionName] = is_string($postData[$optionName]) ? $postData[$optionName] : '';
             }
+        }
+        if (isset($postData['menuLocation'])) {
+            $options['menuLocation'] = sanitize_text_field(is_string($postData['menuLocation']) ? $postData['menuLocation'] : '');
         }
 
         $message .= $this->applyAdminTheme($options, $postData);
@@ -106,7 +113,7 @@ class ABJ_404_Solution_SettingsWordPressPolicy {
         if (is_string($rawDaysWait)) {
             $rawDaysWait = trim($rawDaysWait);
         }
-        $daysWait = ABJ_404_Solution_ExactInteger::read($rawDaysWait, 0);
+        $daysWait = ABJ404_Solution_ExactInteger::read($rawDaysWait, 0);
         if ($daysWait !== null) {
             $options['days_wait_before_major_update'] = $daysWait;
             return "";
@@ -118,4 +125,8 @@ class ABJ_404_Solution_SettingsWordPressPolicy {
             PHP_INT_MAX
         ) . "<BR/>";
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsWordPressPolicy::class);
 }

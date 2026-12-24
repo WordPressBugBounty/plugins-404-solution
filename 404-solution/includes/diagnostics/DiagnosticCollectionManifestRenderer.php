@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presentation for the support-collection manifest: one header sentence a human
  * reads first, then the record as a single JSON line so the section stays JSONL
  * like every other section around it.
  *
- * Separate from ABJ_404_Solution_DiagnosticCollectionManifest, which OBSERVES:
+ * Separate from ABJ404_Solution_DiagnosticCollectionManifest, which OBSERVES:
  * it stats the candidate files, reconciles the browser's attempts, and decides
  * what is present. This class decides nothing about the site and reads nothing
  * from disk. It answers only "how does this fit in the bytes available", which
@@ -24,7 +29,7 @@ if (!defined('ABSPATH')) {
  * complete one, because the manifest exists to be read when everything else in
  * the payload came back empty.
  */
-final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
+final class ABJ404_Solution_DiagnosticCollectionManifestRenderer {
 
     /**
      * The block: a human-readable header sentence, then the record as one JSON
@@ -42,7 +47,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
         $header = self::headerLine($manifest);
         $anythingEncoded = false;
         foreach (array($manifest, self::withoutIdLists($manifest), self::minimal($manifest)) as $candidate) {
-            $line = self::encodeOrEmpty(array(ABJ_404_Solution_DiagnosticCollectionManifest::RECORD_KEY => $candidate));
+            $line = self::encodeOrEmpty(array(ABJ404_Solution_DiagnosticCollectionManifest::RECORD_KEY => $candidate));
             if ($line === '') {
                 continue;
             }
@@ -58,9 +63,9 @@ final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
         // which is a defect worth chasing. Reporting both as `encoding_failed`
         // sent a reader after the wrong one, in the very record whose job is
         // to explain why the rest of the payload is thin.
-        return $header . self::encodeOrEmpty(array(ABJ_404_Solution_DiagnosticCollectionManifest::RECORD_KEY => array(
+        return $header . self::encodeOrEmpty(array(ABJ404_Solution_DiagnosticCollectionManifest::RECORD_KEY => array(
             'reduced' => $anythingEncoded ? 'all_forms_over_budget' : 'encoding_failed',
-            'outcome' => self::stringOf($manifest['outcome'] ?? ABJ_404_Solution_DiagnosticCollectionManifest::OUTCOME_EMPTY),
+            'outcome' => self::stringOf($manifest['outcome'] ?? ABJ404_Solution_DiagnosticCollectionManifest::OUTCOME_EMPTY),
         )));
     }
 
@@ -162,7 +167,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
             'channels' => $channels,
             'required_evidence_records' =>
                 self::arrayOf($manifest['required_evidence_records'] ?? null),
-            'outcome' => self::stringOf($manifest['outcome'] ?? ABJ_404_Solution_DiagnosticCollectionManifest::OUTCOME_EMPTY),
+            'outcome' => self::stringOf($manifest['outcome'] ?? ABJ404_Solution_DiagnosticCollectionManifest::OUTCOME_EMPTY),
         );
     }
 
@@ -180,7 +185,7 @@ final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
      * @param mixed $value
      */
     private static function intOf($value): int {
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($value, 0, 0);
     }
 
     /** @param mixed $value */
@@ -195,4 +200,8 @@ final class ABJ_404_Solution_DiagnosticCollectionManifestRenderer {
     private static function arrayOf($value): array {
         return is_array($value) ? $value : array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticCollectionManifestRenderer::class);
 }

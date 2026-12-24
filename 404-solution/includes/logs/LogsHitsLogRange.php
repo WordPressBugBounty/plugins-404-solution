@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/LogsReadResult.php';
 
 /**
@@ -14,7 +19,7 @@ require_once __DIR__ . '/LogsReadResult.php';
  * the last of at most `limit` rows that exist, found by a walk of the primary key.
  * Shared by the full pass's preaggregate phase and the tail pass's fold phase.
  */
-final class ABJ_404_Solution_LogsHitsLogRange {
+final class ABJ404_Solution_LogsHitsLogRange {
 
     private function __construct() {
     }
@@ -29,10 +34,14 @@ final class ABJ_404_Solution_LogsHitsLogRange {
         $boundary = $run('/* abj404:src=' . $source . ' */ '
             . 'SELECT MAX(id) AS range_end FROM (SELECT id FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id >= %d AND id <= %d ORDER BY id ASC LIMIT %d) bounded_logs',
             array('query_params' => array($start, $max, $limit)));
-        $lastId = (new ABJ_404_Solution_LogsReadResult($boundary, 'logs-hits range boundary'))->integerAggregate(true);
+        $lastId = (new ABJ404_Solution_LogsReadResult($boundary, 'logs-hits range boundary'))->integerAggregate(true);
         if ($lastId !== 0 && ($lastId < $start || $lastId > $max)) {
             throw new UnexpectedValueException('Logs-hits range boundary is outside its snapshot.');
         }
         return $lastId;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsLogRange::class);
 }

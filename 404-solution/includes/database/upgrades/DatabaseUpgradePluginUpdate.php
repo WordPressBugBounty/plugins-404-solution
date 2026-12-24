@@ -1,12 +1,17 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_DatabaseUpgradeComponent {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_DatabaseUpgradePluginUpdate extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /**
      * Number of redirect ids repaired per statement. Keeps each UPDATE's id list
@@ -22,7 +27,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
 
     /** Whether an earlier escaped-destination repair stopped before it finished. */
     static function escapedExternalDestinationRepairPending(): bool {
-        return ABJ_404_Solution_OptionShapeRead::scalar(self::ESCAPED_DESTINATION_REPAIR_PENDING_OPTION, '') === '1';
+        return ABJ404_Solution_OptionShapeRead::scalar(self::ESCAPED_DESTINATION_REPAIR_PENDING_OPTION, '') === '1';
     }
 
     /**
@@ -31,24 +36,24 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
      * read it from the service container; bare instantiation contexts
      * (no container) build a fresh repo from the carrier deps.
      *
-     * @return ABJ_404_Solution_PluginUpdateMetadataRepository
+     * @return ABJ404_Solution_PluginUpdateMetadataRepository
      */
-    private function resolvePluginUpdateRepo(): ABJ_404_Solution_PluginUpdateMetadataRepository {
-        if ($this->pluginUpdateRepo instanceof ABJ_404_Solution_PluginUpdateMetadataRepository) {
+    private function resolvePluginUpdateRepo(): ABJ404_Solution_PluginUpdateMetadataRepository {
+        if ($this->pluginUpdateRepo instanceof ABJ404_Solution_PluginUpdateMetadataRepository) {
             return $this->pluginUpdateRepo;
         }
-        if (class_exists('ABJ_404_Solution_ServiceContainer')
-                && ABJ_404_Solution_ServiceContainer::getInstance()->has('plugin_update_metadata_repository')) {
-            $repo = ABJ_404_Solution_ServiceContainer::getInstance()->get('plugin_update_metadata_repository');
-            if ($repo instanceof ABJ_404_Solution_PluginUpdateMetadataRepository) {
+        if (class_exists('ABJ404_Solution_ServiceContainer')
+                && ABJ404_Solution_ServiceContainer::getInstance()->has('plugin_update_metadata_repository')) {
+            $repo = ABJ404_Solution_ServiceContainer::getInstance()->get('plugin_update_metadata_repository');
+            if ($repo instanceof ABJ404_Solution_PluginUpdateMetadataRepository) {
                 $this->pluginUpdateRepo = $repo;
                 return $repo;
             }
         }
-        $dbCore = $this->dbCore instanceof ABJ_404_Solution_DatabaseCore
+        $dbCore = $this->dbCore instanceof ABJ404_Solution_DatabaseCore
             ? $this->dbCore
-            : ABJ_404_Solution_ServiceLocator::get('db_core');
-        $fresh = new ABJ_404_Solution_PluginUpdateMetadataRepository(
+            : ABJ404_Solution_ServiceLocator::get('db_core');
+        $fresh = new ABJ404_Solution_PluginUpdateMetadataRepository(
             $dbCore, $this->f, $this->logger
         );
         $this->pluginUpdateRepo = $fresh;
@@ -118,7 +123,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         }
 
         $repaired = 0;
-        $maintenance = new ABJ_404_Solution_RedirectsDenormMaintenanceService($this->dbCore, $this->logger);
+        $maintenance = new ABJ404_Solution_RedirectsDenormMaintenanceService($this->dbCore, $this->logger);
         foreach (array_chunk($ids, self::ESCAPED_DESTINATION_REPAIR_CHUNK_SIZE) as $chunk) {
             // The "''''" below is one SQL single quote.
             $result = $this->dbCore->queryAndGetResults(
@@ -140,7 +145,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
                 $this->markEscapedDestinationRepairPending(true);
                 return $repaired;
             }
-            $repaired += ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0);
+            $repaired += ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0);
             // Per chunk, so a later chunk's failure (read-only, disk full) does not
             // skip the display columns of a chunk already written. These columns
             // are a display and sort cache: when the recompute itself cannot write,
@@ -193,45 +198,67 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
             ? (string)$pluginInfo['version']
             : '';
         $this->logger->infoMessage("Attempting update to " . $targetVersion);
-        
-        // do the update.
-        if (!class_exists('WP_Upgrader')) {
-        	$this->logger->infoMessage("Including WP_Upgrader for update.");
-        	require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
-        }        
-        if (!class_exists('Plugin_Upgrader')) {
-        	$this->logger->infoMessage("Including Plugin_Upgrader for update.");
-        	require_once ABSPATH . 'wp-admin/includes/class-plugin-upgrader.php';
-        }
-        if (!function_exists('show_message')) {
-        	$this->logger->infoMessage("Including misc.php for update.");
-        	require_once ABSPATH . 'wp-admin/includes/misc.php';
-        }
-        if (!class_exists('Plugin_Upgrader')) {
-        	$this->logger->warn("There was an issue including the Plugin_Upgrader class.");
-        	return;
-        }
-        if (!function_exists('show_message')) {
-        	$this->logger->warn("There was an issue including the misc.php class.");
-        	return;
-        }
-        
-        $this->logger->infoMessage("Includes for update complete. Updating... ");
-        
+
+        $callerLevel = ob_get_level();
+        $cleanupError = null;
+        $upgrader = null;
         ob_start();
-        $upgrader = new Plugin_Upgrader();
-        $upret = $upgrader->upgrade(ABJ404_SOLUTION_BASENAME);
-        if ($upret) {
-            $this->logger->infoMessage("Plugin successfully upgraded to " . $targetVersion);
+        try {
+            // This runs from cron and public page visits too, where none of wp-admin is loaded.
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+            $filesystemMethod = get_filesystem_method();
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+            // @hook-lifecycle: opt-out - plugin.php above defines is_plugin_active for cron and public requests too.
+            $this->logger->infoMessage("Updating... plugin active: " . (is_plugin_active(ABJ404_NAME) ? 'yes' : 'no'));
+            require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+            require_once ABSPATH . 'wp-admin/includes/class-plugin-upgrader.php';
+            $upgrader = new Plugin_Upgrader($this->unattendedUpgraderSkin());
+            $upret = $upgrader->upgrade(ABJ404_SOLUTION_BASENAME);
+            $this->settleUpgrade($upgrader, $upret, $targetVersion, $filesystemMethod);
+        } finally {
+            $output = '';
+            // Reading and closing sit together so a handler that throws cannot lose the buffer's text.
+            $closeLeftover = static function () use (&$output, &$cleanupError): void {
+                $output = (string)ob_get_contents() . $output;
+                try {
+                    /** @throws \Throwable PHP invokes the buffer's output handler when closing it. */
+                    @ob_end_clean();
+                } catch (\Throwable $error) {
+                    // PHP can remove the buffer before propagating its handler's exception.
+                    $cleanupError ??= $error;
+                }
+            };
+            // Close what the upgrade left open above this method's buffer. The snapshot of the
+            // active buffers bounds the number of close attempts.
+            foreach (ob_get_status(true) as $unusedStatus) {
+                $levelBeforeClose = ob_get_level();
+                if ($levelBeforeClose <= $callerLevel + 1) {
+                    break;
+                }
+                $closeLeftover();
+                if (ob_get_level() >= $levelBeforeClose) {
+                    break;
+                }
+            }
+            if (ob_get_level() === $callerLevel + 1) {
+                $output = (string)ob_get_clean() . $output;
+            }
+            if ($upgrader !== null && $upgrader->skin instanceof Automatic_Upgrader_Skin) {
+                $output = implode("\n", $upgrader->skin->get_upgrade_messages()) . "\n" . $output;
+            }
+            if ($this->f->strlen(trim($output)) > 0) {
+                $this->logger->infoMessage("Upgrade output: " . $output);
+            }
+            if (ob_get_level() > $callerLevel) {
+                $this->logger->warn("Could not close all output buffers opened during the plugin upgrade.");
+            }
+            if ($cleanupError !== null) {
+                $this->logger->warnCaught("Closing a plugin upgrade output buffer failed", $cleanupError);
+            }
         }
-        $output = "";
-	        if (@ob_get_contents()) {
-	            $outputValue = @ob_get_contents();
-	            $output = is_string($outputValue) ? $outputValue : '';
-	            @ob_end_clean();
-	        }
-        if ($this->f->strlen(trim($output)) > 0) {
-            $this->logger->infoMessage("Upgrade output: " . $output);
+        // An exception from the upgrade propagates before this point.
+        if ($cleanupError !== null) {
+            throw $cleanupError;
         }
         
         $activateResult = activate_plugin(ABJ404_NAME);
@@ -239,10 +266,76 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
             $this->logger->errorMessage("Plugin activation error " .
                 json_encode($activateResult->get_error_codes()) . ": " . json_encode($activateResult->get_error_messages()));
             
+        } elseif ($upret === true) {
+            $this->logger->infoMessage("Plugin is active after upgrading to version " . $targetVersion . ".");
         } else {
-            $this->logger->infoMessage("Successfully reactivated plugin after upgrade to version " .
-                $targetVersion);
-        }        
+            $this->logger->infoMessage("Plugin is active; the upgrade to version " . $targetVersion .
+                " did not complete.");
+        }
+    }
+
+    /**
+     * End what an unfinished install left behind, and record how the upgrade went.
+     *
+     * @param mixed $upret What Plugin_Upgrader::upgrade() returned.
+     */
+    private function settleUpgrade(Plugin_Upgrader $upgrader, $upret, string $targetVersion, string $filesystemMethod): void {
+        if ($upret === true) {
+            $this->logger->infoMessage("Plugin successfully upgraded to " . $targetVersion);
+            return;
+        }
+        // From cron WordPress starts maintenance mode before installing and ends it only on success.
+        // Its own auto-updater ends it after every attempt. A filesystem that failed to connect
+        // never started it, and cannot be used to end it.
+        global $wp_filesystem;
+        if (wp_doing_cron() && $wp_filesystem && !$wp_filesystem->errors->get_error_code()) {
+            $upgrader->maintenance_mode(false);
+        }
+        // WordPress returns no error object for some failures (no filesystem credentials).
+        $this->logger->warn("The plugin upgrade to version " . $targetVersion .
+            " did not complete (filesystem method: " . $filesystemMethod . "): " .
+            ($upret instanceof WP_Error
+                ? json_encode($upret->get_error_codes()) . " " . json_encode($upret->get_error_messages())
+                : "no error object was returned. Any messages are in the upgrade output."));
+    }
+
+    /**
+     * The automatic skin collects its messages. The default skin prints them and flushes every
+     * output buffer on the way, the caller's included. Call only after the upgrader classes are loaded.
+     *
+     * Older WordPress (5.0) prints its credential form with submit_button(), which only admin
+     * screens load, so asking for credentials nobody has fatals in cron and public requests.
+     * There is nobody to fill in that form: the answer is that there are no credentials.
+     */
+    private function unattendedUpgraderSkin(): Automatic_Upgrader_Skin {
+        return new class extends Automatic_Upgrader_Skin {
+            /**
+             * @param bool|WP_Error $error
+             * @param string $context
+             * @param bool $allow_relaxed_file_ownership
+             */
+            public function request_filesystem_credentials($error = false, $context = '', $allow_relaxed_file_ownership = false) {
+                $level = ob_get_level();
+                try {
+                    return parent::request_filesystem_credentials($error, $context, $allow_relaxed_file_ownership);
+                } catch (Error $failure) {
+                    // The half-printed form holds the FTP host and user name. Keep it out of the log.
+                    foreach (ob_get_status(true) as $unusedStatus) {
+                        $levelBeforeClose = ob_get_level();
+                        if ($levelBeforeClose <= $level) {
+                            break;
+                        }
+                        @ob_end_clean();
+                        if (ob_get_level() >= $levelBeforeClose) {
+                            break;
+                        }
+                    }
+                    $this->feedback('Could not get filesystem credentials: ' . get_class($failure) . ': ' .
+                        $failure->getMessage());
+                    return false;
+                }
+            }
+        };
     }
     
     /**
@@ -252,7 +345,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
     function shouldUpdate($pluginInfo) {
 
 
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
         $latestVersion = isset($pluginInfo['version']) && is_string($pluginInfo['version']) ? $pluginInfo['version'] : '';
 
         if (ABJ404_VERSION == $latestVersion) {
@@ -283,7 +376,7 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         // check the latest date to see if it's been long enough to update.
         $lastUpdated = isset($pluginInfo['last_updated']) && is_string($pluginInfo['last_updated']) ? $pluginInfo['last_updated'] : '';
         $lastReleaseDate = new DateTime($lastUpdated);
-        $todayDate = new DateTime('@' . ABJ_404_Solution_ServiceLocator::clock()->now());
+        $todayDate = new DateTime('@' . ABJ404_Solution_ServiceLocator::clock()->now());
         $dateInterval = $lastReleaseDate->diff($todayDate);
         $daysDifference = $dateInterval->days;
         
@@ -302,11 +395,11 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         // An unreadable stored wait falls back to the shipped default, never to
         // 0: the settings page defines 0 as "update immediately", so a corrupt
         // value would otherwise switch this safety delay off.
-        $minDaysDifference = ABJ_404_Solution_ExactInteger::readOr(
+        $minDaysDifference = ABJ404_Solution_ExactInteger::readOr(
             $options['days_wait_before_major_update'] ?? null,
             0,
-            ABJ_404_Solution_ExactInteger::readOr(
-                ABJ_404_Solution_PluginLogicDefaults::defaults()['days_wait_before_major_update'] ?? null,
+            ABJ404_Solution_ExactInteger::readOr(
+                ABJ404_Solution_PluginLogicDefaults::defaults()['days_wait_before_major_update'] ?? null,
                 0,
                 PHP_INT_MAX
             )
@@ -321,4 +414,8 @@ class ABJ_404_Solution_DatabaseUpgradePluginUpdate extends ABJ_404_Solution_Data
         return false;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradePluginUpdate::class);
 }

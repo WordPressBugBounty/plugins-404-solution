@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Captures runtime exceptions thrown from admin-page WordPress hooks and
  * renders a one-time admin notice instead of letting the page blank out.
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * This is presentation/infrastructure for admin error visibility only: it makes
  * no business decisions and owns no domain data.
  */
-class ABJ_404_Solution_AdminRuntimeErrorNotice {
+class ABJ404_Solution_AdminRuntimeErrorNotice {
 
     /** @var array<int, string> */
     private static $adminRuntimeErrors = array();
@@ -35,7 +40,7 @@ class ABJ_404_Solution_AdminRuntimeErrorNotice {
         self::$adminRuntimeErrors[] = $summary;
 
         try {
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             $logger->errorMessage('Admin runtime exception in ' . $hookName . ': ' . $e->getMessage());
         } catch (Throwable $ignored) {
             abj404_logPhpFallback(
@@ -72,7 +77,7 @@ class ABJ_404_Solution_AdminRuntimeErrorNotice {
         }
 
         $message = implode("\n", array_unique(array_filter($errors)));
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
+        $template = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/adminRuntimeErrorNotice.html',
             false
         );
@@ -82,6 +87,10 @@ class ABJ_404_Solution_AdminRuntimeErrorNotice {
             '{details}' => esc_html($message),
         );
         // One pass (KD-596): {details} holds the runtime error text and must not be re-scanned for tokens.
-        ABJ_404_Solution_AdminOutput::emit(strtr($template, $replacements));
+        ABJ404_Solution_AdminOutput::emit(strtr($template, $replacements));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminRuntimeErrorNotice::class);
 }

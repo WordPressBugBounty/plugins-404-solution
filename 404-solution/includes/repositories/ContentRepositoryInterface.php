@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/PublishedContentLookupInterface.php';
 require_once __DIR__ . '/OldSlugLookupInterface.php';
 
@@ -20,9 +25,9 @@ require_once __DIR__ . '/OldSlugLookupInterface.php';
  * callers (e.g. DataAccess delegate, the ContentRepository constructor)
  * continue to compile.
  */
-interface ABJ_404_Solution_ContentRepositoryInterface extends
-    ABJ_404_Solution_PublishedContentLookupInterface,
-    ABJ_404_Solution_OldSlugLookupInterface {
+interface ABJ404_Solution_ContentRepositoryInterface extends
+    ABJ404_Solution_PublishedContentLookupInterface,
+    ABJ404_Solution_OldSlugLookupInterface {
 
     /**
      * Read immediate children for one bounded taxonomy frontier.
@@ -87,19 +92,23 @@ interface ABJ_404_Solution_ContentRepositoryInterface extends
     /**
      * @param string $requestedURLRaw
      * @param mixed $returnValue
-     * @param ABJ_404_Solution_SpellingMatchScope $scope The kinds of content the match looked at; a result is only an answer for its own scope.
+     * @param ABJ404_Solution_SpellingMatchScope $scope The kinds of content the match looked at; a result is only an answer for its own scope.
      * @return void
      */
     public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue,
-            ABJ_404_Solution_SpellingMatchScope $scope): void;
+            ABJ404_Solution_SpellingMatchScope $scope): void;
 
     /**
      * @param string $requestedURLRaw
-     * @param ABJ_404_Solution_SpellingMatchScope $scope Only the result stored for this scope is returned.
+     * @param ABJ404_Solution_SpellingMatchScope $scope Only the result stored for this scope is returned.
      * @return mixed
      */
-    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ABJ_404_Solution_SpellingMatchScope $scope);
+    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ABJ404_Solution_SpellingMatchScope $scope);
 
     /** @return string Empty when the spelling cache was emptied; otherwise the database's own error text. */
     public function deleteSpellingCache(): string;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentRepositoryInterface::class);
 }

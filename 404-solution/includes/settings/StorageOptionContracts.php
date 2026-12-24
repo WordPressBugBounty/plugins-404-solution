@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Versioned contracts for durable structured wp_options values.
  *
@@ -12,11 +17,14 @@ if (!defined('ABSPATH')) {
  * strict: invalid current payloads throw before update_option() can persist
  * them.
  */
-class ABJ_404_Solution_StorageOptionContracts {
+class ABJ404_Solution_StorageOptionContracts {
 
     const CURRENT_VERSION = 2;
     const OPTION_SETTINGS = 'abj404_settings';
     const OPTION_UNINSTALL_PREFERENCES = 'abj404_uninstall_preferences';
+
+    /** Settings a stored row must carry to be accepted; a row missing one is completed from the shipped defaults. */
+    private const REQUIRED_SETTINGS = array('default_redirect', 'capture_404', 'DB_VERSION', 'admin_notification_frequency');
 
     /**
      * @param string $optionName
@@ -51,6 +59,11 @@ class ABJ_404_Solution_StorageOptionContracts {
             return self::defaultValue($optionName);
         }
 
+        // A caller can persist the normalized result. Refuse before the corrupt-row fallback can supply defaults.
+        if ($version < self::CURRENT_VERSION && ABJ404_Solution_ReleaseBoundary::replaced()) {
+            throw new RuntimeException('Plugin files were replaced before migrating the stored option');
+        }
+
         try {
             while ($version < self::CURRENT_VERSION) {
                 $migration = self::loadMigration($optionName, $version);
@@ -71,7 +84,7 @@ class ABJ_404_Solution_StorageOptionContracts {
         }
 
         if ($optionName === self::OPTION_SETTINGS) {
-            $value = self::mergeSettingsDefaults($value);
+            $value = ABJ404_Solution_StoredSettingsRow::canonicalFlags(self::mergeSettingsDefaults($value));
         }
 
         $violations = self::validateCurrentValue($optionName, $value);
@@ -243,19 +256,21 @@ class ABJ_404_Solution_StorageOptionContracts {
     }
 
     /**
-     * Storage-contract defaults must stay standalone because this file is
-     * loaded by uninstall.php without the plugin autoloader.
+     * The settings the storage contract requires, with the shipped values.
+     *
+     * The values are not kept here: ABJ404_Solution_PluginLogicDefaults::defaults() is the one list of them. Only the uninstall
+     * preferences option is read on the uninstall path, which has the autoloader but no plugin bootstrap; the settings option is
+     * never normalized there, so this lookup runs only where the bootstrap has defined the constants the defaults use.
      *
      * @return array<string, mixed>
      */
     private static function defaultSettings(): array {
-        return array(
-            '_schemaVersion' => self::CURRENT_VERSION,
-            'default_redirect' => '301',
-            'capture_404' => '1',
-            'DB_VERSION' => '0.0.0',
-            'admin_notification_frequency' => 'instant',
-        );
+        $shipped = ABJ404_Solution_PluginLogicDefaults::defaults();
+        $required = array('_schemaVersion' => self::CURRENT_VERSION);
+        foreach (self::REQUIRED_SETTINGS as $field) {
+            $required[$field] = $shipped[$field];
+        }
+        return $required;
     }
 
     /**
@@ -282,7 +297,7 @@ class ABJ_404_Solution_StorageOptionContracts {
     private static function validateSettings(array $value): array {
         $violations = array();
 
-        foreach (array('default_redirect', 'capture_404', 'DB_VERSION', 'admin_notification_frequency') as $field) {
+        foreach (self::REQUIRED_SETTINGS as $field) {
             if (!array_key_exists($field, $value)) {
                 $violations[] = 'missing required field: ' . $field;
             }
@@ -378,4 +393,8 @@ class ABJ_404_Solution_StorageOptionContracts {
         $message = 'Storage contract read fallback for ' . $optionName . ': ' . $detail;
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StorageOptionContracts::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Owns the N-gram cache coverage state.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * different consumer (findSimilarPages strategy choice) and the duplicated
  * COUNT(*) is one indexed query per request worst case.
  */
-class ABJ_404_Solution_NGramCoveragePolicy {
+class ABJ404_Solution_NGramCoveragePolicy {
 
     /** Cache TTL for coverage ratio transient (seconds). */
     const COVERAGE_RATIO_CACHE_TTL = 300; // 5 minutes
@@ -32,17 +37,17 @@ class ABJ_404_Solution_NGramCoveragePolicy {
     /** Transient key for coverage ratio cache data. */
     const COVERAGE_RATIO_KEY = 'abj404_ngram_coverage_ratio';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var array<string, mixed>|null Per-request memoized coverage ratio data */
     private $coverageRatioMemo = null;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore|null $dbCore
+     * @param ABJ404_Solution_DatabaseCore|null $dbCore
      */
     public function __construct($dbCore = null) {
-        $this->dbCore = $dbCore !== null ? $dbCore : ABJ_404_Solution_ServiceLocator::get('db_core');
+        $this->dbCore = $dbCore !== null ? $dbCore : ABJ404_Solution_ServiceLocator::get('db_core');
     }
 
     /**
@@ -60,7 +65,7 @@ class ABJ_404_Solution_NGramCoveragePolicy {
      */
     public function invalidateCoverageCaches() {
         // allow-cache-empty: timestamp marker versions coverage caches after invalidation; not a cached query payload.
-        set_transient(self::COVERAGE_VERSION_KEY, ABJ_404_Solution_ServiceLocator::clock()->now(), self::COVERAGE_VERSION_TTL);
+        set_transient(self::COVERAGE_VERSION_KEY, ABJ404_Solution_ServiceLocator::clock()->now(), self::COVERAGE_VERSION_TTL);
         delete_transient(self::COVERAGE_RATIO_KEY);
         $this->coverageRatioMemo = null;
     }
@@ -72,7 +77,7 @@ class ABJ_404_Solution_NGramCoveragePolicy {
      * get_option() (per-site activation) since we can't reliably determine
      * activation mode on frontend requests where is_plugin_active_for_network()
      * isn't available. Both reads recover from an object cache that answers
-     * the flag with an array ({@see ABJ_404_Solution_OptionShapeRead}), which
+     * the flag with an array ({@see ABJ404_Solution_OptionShapeRead}), which
      * would otherwise report a finished cache as unbuilt.
      *
      * @return bool True if cache is initialized
@@ -80,19 +85,19 @@ class ABJ_404_Solution_NGramCoveragePolicy {
     public function isCacheInitialized() {
         $read = array(
             'name' => 'abj404_ngram_cache_initialized',
-            'shape' => ABJ_404_Solution_OptionShapeRead::SHAPE_SCALAR,
+            'shape' => ABJ404_Solution_OptionShapeRead::SHAPE_SCALAR,
         );
 
         if (is_multisite()) {
-            $siteValue = ABJ_404_Solution_OptionShapeRead::read(
-                $read + array('scope' => ABJ_404_Solution_OptionShapeRead::SCOPE_NETWORK));
+            $siteValue = ABJ404_Solution_OptionShapeRead::read(
+                $read + array('scope' => ABJ404_Solution_OptionShapeRead::SCOPE_NETWORK));
             if ($siteValue === '1') {
                 return true;
             }
             // Fall through to check per-site option
         }
 
-        return ABJ_404_Solution_OptionShapeRead::read($read) === '1';
+        return ABJ404_Solution_OptionShapeRead::read($read) === '1';
     }
 
     /**
@@ -180,4 +185,8 @@ class ABJ_404_Solution_NGramCoveragePolicy {
 
         return $ratio;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCoveragePolicy::class);
 }

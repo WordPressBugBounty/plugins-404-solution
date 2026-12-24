@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  * what the admin configured, and the only signal they would otherwise get is
  * the rows being absent next time they happen to open the screen.
  */
-final class ABJ_404_Solution_SubmittedRedirectConditions {
+final class ABJ404_Solution_SubmittedRedirectConditions {
 
     /**
      * Cardinality cap on the conditions[] POST payload. Every accepted
@@ -112,4 +117,20 @@ final class ABJ_404_Solution_SubmittedRedirectConditions {
     public function droppedOverMaximum(): int {
         return $this->droppedOverMaximum;
     }
+
+    /**
+     * Upgrade-only: 4.4.2's edit handler, still in memory during an update, passes the raw conditions[] array. It has
+     * verified the form's nonce by then, so the same rows are read here through the sanitizing reader. Answering with
+     * no conditions would delete the redirect's saved ones. Delete with 4.4.2 update support.
+     *
+     * @param array<mixed, mixed> $rawConditions Unused: the request itself is read.
+     */
+    public static function fromRawConditions(array $rawConditions): self {
+        check_admin_referer('abj404editRedirect');
+        return self::fromRequest(\ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput::post());
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SubmittedRedirectConditions::class);
 }

@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
 /**
  * A store codec that finishes a stored record on its first drain.

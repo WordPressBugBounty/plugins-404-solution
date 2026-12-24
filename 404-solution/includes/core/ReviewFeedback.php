@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * review link for satisfied users, feedback form for unsatisfied users,
  * and permanent dismissal after any terminal action.
  */
-class ABJ_404_Solution_ReviewFeedback {
+class ABJ404_Solution_ReviewFeedback {
 
     private const INITIAL_DELAY_DAYS = 30;
     private const ASK_LATER_DELAY_DAYS = 7;
@@ -22,8 +27,8 @@ class ABJ_404_Solution_ReviewFeedback {
     /** Set to true by handleResponseRedirects() when feedback POST is processed. */
     private static bool $feedbackSubmitted = false;
 
-    /** @var ABJ_404_Solution_ReviewStateRepository|null Lazily-created persistence layer. */
-    private static ?ABJ_404_Solution_ReviewStateRepository $stateRepository = null;
+    /** @var ABJ404_Solution_ReviewStateRepository|null Lazily-created persistence layer. */
+    private static ?ABJ404_Solution_ReviewStateRepository $stateRepository = null;
 
     /** Reset static state between tests. */
     public static function resetForTests(): void {
@@ -37,11 +42,11 @@ class ABJ_404_Solution_ReviewFeedback {
      * The repository is stateless, so a single lazily-created instance is reused
      * across this request. resetForTests() clears it for isolation.
      *
-     * @return ABJ_404_Solution_ReviewStateRepository
+     * @return ABJ404_Solution_ReviewStateRepository
      */
-    private static function stateRepository(): ABJ_404_Solution_ReviewStateRepository {
+    private static function stateRepository(): ABJ404_Solution_ReviewStateRepository {
         if (self::$stateRepository === null) {
-            self::$stateRepository = new ABJ_404_Solution_ReviewStateRepository();
+            self::$stateRepository = new ABJ404_Solution_ReviewStateRepository();
         }
         return self::$stateRepository;
     }
@@ -52,14 +57,14 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     static function echoDashboardNotification() {
-        $connector = ABJ_404_Solution_ServiceLocator::get('wordpress_connector');
+        $connector = ABJ404_Solution_ServiceLocator::get('wordpress_connector');
 
-        if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+        if (!is_admin() || !ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
             $connector->getLogger()->logUserCapabilities("echoDashboardNotification");
             return;
         }
 
-        ABJ_404_Solution_AdminRuntimeErrorNotice::echoAdminRuntimeErrorNotice();
+        ABJ404_Solution_AdminRuntimeErrorNotice::echoAdminRuntimeErrorNotice();
 
         global $pagenow;
         global $abj404view;
@@ -69,39 +74,18 @@ class ABJ_404_Solution_ReviewFeedback {
         $isDashboard  = $pagenow == 'index.php' && !$query->has('page');
 
         if ($isPluginPage) {
-            $dbNotice = get_transient('abj404_plugin_db_notice');
-            if (is_array($dbNotice)) {
-                $type = isset($dbNotice['type']) && is_string($dbNotice['type']) ? $dbNotice['type'] : 'warning';
-                // Per owner directive: collation issues must NEVER surface as user notices.
-                if ($type === 'collation') {
-                    // intentionally do not render
-                } else {
-                    $message = isset($dbNotice['message']) && is_string($dbNotice['message']) ? $dbNotice['message'] : '';
-                    if ($message !== '') {
-                        $warningTypes = array(
-                            'stale_permalink_cache',
-                            'warning',
-                            'read_only',
-                            'disk_full',
-                            'query_quota',
-                        );
-                        $cssClass = in_array($type, $warningTypes, true) ? 'notice-warning' : 'notice-error';
-                        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/notice.html");
-                        $f = ABJ_404_Solution_ServiceLocator::get('functions');
-                        $html = $f->str_replace('{class}', esc_attr('notice ' . $cssClass), $html);
-                        $html = $f->str_replace('{message}', esc_html($message), $html);
-                        ABJ_404_Solution_TemplateOutput::emit($html);
-                    }
-                }
-            }
-            self::echoRedirectExportNotice();
+            // The database-health notice has one renderer, abj404_show_plugin_db_notice(), on admin_notices.
+            self::echoOneShotNotice(ABJ404_Solution_RedirectExportNotice::take());
+            self::echoOneShotNotice(
+                ABJ404_Solution_OneShotNoticeStore::take(ABJ404_Solution_OneShotNoticeStore::SITE_IDENTITY_NOTICE_KEY)
+            );
         }
 
         if ($isPluginPage || $isDashboard) {
             $captured404Count = $connector->getCapturedCountForNotification();
             if ($connector->getPluginLogic()->pageOrdering()->shouldNotifyAboutCaptured404s($captured404Count)) {
                 $msg = $abj404view->getDashboardNotificationCaptured($captured404Count);
-                ABJ_404_Solution_TemplateOutput::emit($msg);
+                ABJ404_Solution_TemplateOutput::emit($msg);
             }
 
             self::maybeShowReviewRequest();
@@ -109,24 +93,25 @@ class ABJ_404_Solution_ReviewFeedback {
     }
 
     /**
-     * Show, once, what the person who just downloaded a redirect export needs to know about it: the file is
-     * shorter than their list, or the export did not happen. Only the plugin's own screen calls this, and it is
-     * the one renderer of that notice, kept apart from the database-health notice above (the notice lives in
-     * ABJ_404_Solution_RedirectExportNotice, one per user, deleted when taken).
+     * Show a one-shot notice (one that was kept for a single event and deleted when taken): what a person who
+     * just downloaded a redirect export needs to know about it, or that the site's diagnostic identity was
+     * re-established. Only the plugin's own screen calls this. These notices have stores of their own
+     * (ABJ404_Solution_OneShotNoticeStore) and never share the database-health slot, which
+     * abj404_show_plugin_db_notice() renders.
      *
+     * @param array{message:string,severity:string}|null $notice What the store handed back; null prints nothing.
      * @return void
      */
-    private static function echoRedirectExportNotice(): void {
-        $notice = ABJ_404_Solution_RedirectExportNotice::take();
+    private static function echoOneShotNotice(?array $notice): void {
         if ($notice === null) {
             return;
         }
-        $isError = $notice['severity'] === ABJ_404_Solution_RedirectExportNotice::SEVERITY_ERROR;
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/notice.html");
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $isError = $notice['severity'] === ABJ404_Solution_OneShotNoticeStore::SEVERITY_ERROR;
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/notice.html");
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{class}', esc_attr('notice ' . ($isError ? 'notice-error' : 'notice-warning')), $html);
         $html = $f->str_replace('{message}', esc_html($notice['message']), $html);
-        ABJ_404_Solution_TemplateOutput::emit($html);
+        ABJ404_Solution_TemplateOutput::emit($html);
     }
 
     /**
@@ -141,7 +126,7 @@ class ABJ_404_Solution_ReviewFeedback {
         if (RequestInput::query()->line('page') !== ABJ404_PP) {
             return;
         }
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             return;
         }
 
@@ -181,10 +166,10 @@ class ABJ_404_Solution_ReviewFeedback {
         self::applyQualificationResponse($response);
 
         $destination = remove_query_arg(array('abj404_review_response', '_wpnonce'));
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-            if (is_callable(array('ABJ_404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
-                ABJ_404_Solution_WPNotices::respondToRedirectRefusal($destination);
+        if (is_callable(array('ABJ404_Solution_RedirectLoopGuard', 'permitsDestination'))
+            && !ABJ404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
+            if (is_callable(array('ABJ404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
+                ABJ404_Solution_WPNotices::respondToRedirectRefusal($destination);
             }
             // The admin page itself remains the response. The guard has queued
             // the existing loop notice for the plugin screen.
@@ -211,10 +196,10 @@ class ABJ_404_Solution_ReviewFeedback {
                 $repo->advanceToFeedbackStep();
                 break;
             case 'ask_later':
-                $repo->snoozeReminderUntil(ABJ_404_Solution_ServiceLocator::clock()->now() + (self::ASK_LATER_DELAY_DAYS * 86400));
+                $repo->snoozeReminderUntil(ABJ404_Solution_ServiceLocator::clock()->now() + (self::ASK_LATER_DELAY_DAYS * 86400));
                 break;
             case 'close_x':
-                $repo->snoozeReminderUntil(ABJ_404_Solution_ServiceLocator::clock()->now() + (self::CLOSE_X_SNOOZE_DAYS * 86400));
+                $repo->snoozeReminderUntil(ABJ404_Solution_ServiceLocator::clock()->now() + (self::CLOSE_X_SNOOZE_DAYS * 86400));
                 break;
             case 'never':
                 $repo->dismissPermanently();
@@ -238,10 +223,10 @@ class ABJ_404_Solution_ReviewFeedback {
 
         self::stateRepository()->dismissPermanently();
         $destination = remove_query_arg(array('abj404_leaving_review', '_wpnonce'));
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-            if (is_callable(array('ABJ_404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
-                ABJ_404_Solution_WPNotices::respondToRedirectRefusal($destination);
+        if (is_callable(array('ABJ404_Solution_RedirectLoopGuard', 'permitsDestination'))
+            && !ABJ404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
+            if (is_callable(array('ABJ404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
+                ABJ404_Solution_WPNotices::respondToRedirectRefusal($destination);
             }
             return false;
         }
@@ -271,7 +256,7 @@ class ABJ_404_Solution_ReviewFeedback {
         $feedback_details = $post->textarea('feedback_details') ?? '';
 
         $feedback_data = array(
-            'timestamp' => ABJ_404_Solution_ServiceLocator::clock()->wpNowMysql(),
+            'timestamp' => ABJ404_Solution_ServiceLocator::clock()->wpNowMysql(),
             'user_id' => get_current_user_id(),
             'site_url' => get_site_url(),
             'issues' => $issues,
@@ -295,10 +280,10 @@ class ABJ_404_Solution_ReviewFeedback {
      * @return void
      */
     private static function echoReviewRedirectScript(): void {
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewRedirectScript.html");
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewRedirectScript.html");
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{review_url}', esc_js('https://wordpress.org/support/plugin/404-solution/reviews/#new-post'), $html);
-        ABJ_404_Solution_TemplateOutput::emit($html);
+        ABJ404_Solution_TemplateOutput::emit($html);
     }
 
     /**
@@ -312,8 +297,8 @@ class ABJ_404_Solution_ReviewFeedback {
         }
 
         if (self::$feedbackSubmitted) {
-            $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackSuccessNotice.html");
-            ABJ_404_Solution_TemplateOutput::emit($html);
+            $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackSuccessNotice.html");
+            ABJ404_Solution_TemplateOutput::emit($html);
             return;
         }
 
@@ -324,7 +309,7 @@ class ABJ_404_Solution_ReviewFeedback {
         }
 
         $remindLaterUntil = $repo->getReminderTimestamp();
-        if ($remindLaterUntil > 0 && ABJ_404_Solution_ServiceLocator::clock()->now() < $remindLaterUntil) {
+        if ($remindLaterUntil > 0 && ABJ404_Solution_ServiceLocator::clock()->now() < $remindLaterUntil) {
             return;
         }
 
@@ -333,16 +318,16 @@ class ABJ_404_Solution_ReviewFeedback {
             return;
         }
 
-        $days_installed = (ABJ_404_Solution_ServiceLocator::clock()->now() - $installedTime) / 86400;
+        $days_installed = (ABJ404_Solution_ServiceLocator::clock()->now() - $installedTime) / 86400;
         if ($days_installed < self::INITIAL_DELAY_DAYS) {
             return;
         }
 
         $review_step = $repo->getCurrentStep();
 
-        if ($review_step === ABJ_404_Solution_ReviewStateRepository::STEP_REVIEW_LINK) {
+        if ($review_step === ABJ404_Solution_ReviewStateRepository::STEP_REVIEW_LINK) {
             self::showReviewLinkNotice();
-        } elseif ($review_step === ABJ_404_Solution_ReviewStateRepository::STEP_FEEDBACK) {
+        } elseif ($review_step === ABJ404_Solution_ReviewStateRepository::STEP_FEEDBACK) {
             self::showFeedbackFormNotice();
         } else {
             self::showQualificationQuestion();
@@ -406,14 +391,14 @@ class ABJ_404_Solution_ReviewFeedback {
             'abj404_review_response'
         );
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewQualificationQuestion.html");
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewQualificationQuestion.html");
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{yes_url}', esc_attr($yes_url), $html);
         $html = $f->str_replace('{not_yet_url}', esc_attr($not_yet_url), $html);
         $html = $f->str_replace('{ask_later_url}', esc_attr($ask_later_url), $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        ABJ_404_Solution_TemplateOutput::emit($html);
+        ABJ404_Solution_TemplateOutput::emit($html);
     }
 
     /** @return void */
@@ -432,12 +417,12 @@ class ABJ_404_Solution_ReviewFeedback {
             'abj404_review_response'
         );
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewLinkNotice.html");
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/reviewLinkNotice.html");
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{review_link_url}', esc_attr($review_link_url), $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        ABJ_404_Solution_TemplateOutput::emit($html);
+        ABJ404_Solution_TemplateOutput::emit($html);
     }
 
     /** @return void */
@@ -451,16 +436,17 @@ class ABJ_404_Solution_ReviewFeedback {
             'abj404_review_response'
         );
 
-        ob_start();
-        wp_nonce_field('abj404_submit_feedback', 'abj404_feedback_nonce');
-        $nonce_field = ob_get_clean();
-        if ($nonce_field === false) { $nonce_field = ''; }
+        $nonce_field = wp_nonce_field('abj404_submit_feedback', 'abj404_feedback_nonce', true, false);
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackFormNotice.html");
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/feedbackFormNotice.html");
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $html = $f->str_replace('{nonce_field}', $nonce_field, $html);
         $html = $f->str_replace('{never_url}', esc_attr($never_url), $html);
         $html = $f->str_replace('{close_url}', esc_attr($close_url), $html);
-        ABJ_404_Solution_TemplateOutput::emit($html);
+        ABJ404_Solution_TemplateOutput::emit($html);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ReviewFeedback::class);
 }

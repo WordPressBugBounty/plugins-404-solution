@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Levenshtein distance engine and candidate pre-filtering for the
  * spell-checking subsystem.
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * Extracted from SpellCheckerTrait_LevenshteinEngine as a standalone class
  * with explicit dependency injection.
  */
-class ABJ_404_Solution_SpellLevenshteinEngine {
+class ABJ404_Solution_SpellLevenshteinEngine {
 
 	const NGRAM_PREFILTER_THRESHOLD = 0.3;
 
@@ -27,25 +32,25 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 
 	const NGRAM_SECONDARY_MIN_CANDIDATES = 50;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
-	/** @var ABJ_404_Solution_SpellNGramPrefilter */
+	/** @var ABJ404_Solution_SpellNGramPrefilter */
 	private $ngramPrefilter;
 
-	/** @var ABJ_404_Solution_SpellCandidatePermalinkLookup */
+	/** @var ABJ404_Solution_SpellCandidatePermalinkLookup */
 	private $permalinkLookup;
 
-	/** @var ABJ_404_Solution_SpellLevenshteinEngineDependencies the bundle reused to build a per-call distance ranker */
+	/** @var ABJ404_Solution_SpellLevenshteinEngineDependencies the bundle reused to build a per-call distance ranker */
 	private $deps;
 
 	private bool $enablePerformanceCounters = false;
@@ -56,24 +61,24 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 
 	private int $totalPagesConsidered = 0;
 
-	/** @var ABJ_404_Solution_PublishedPostsProvider|null */
-	private ?ABJ_404_Solution_PublishedPostsProvider $publishedPostsProvider = null;
+	/** @var ABJ404_Solution_PublishedPostsProvider|null */
+	private ?ABJ404_Solution_PublishedPostsProvider $publishedPostsProvider = null;
 
 	/**
-	 * @param ABJ_404_Solution_SpellLevenshteinEngineDependencies $deps
+	 * @param ABJ404_Solution_SpellLevenshteinEngineDependencies $deps
 	 */
-	public function __construct(ABJ_404_Solution_SpellLevenshteinEngineDependencies $deps) {
+	public function __construct(ABJ404_Solution_SpellLevenshteinEngineDependencies $deps) {
 		$this->deps = $deps;
 		$this->f = $deps->functions;
 		$this->logger = $deps->logger;
 		$this->contentRepository = $deps->contentRepository;
 		$this->urlMatcher = $deps->urlMatcher;
-		$this->ngramPrefilter = new ABJ_404_Solution_SpellNGramPrefilter($deps->ngramFilter, $deps->logger);
-		$this->permalinkLookup = new ABJ_404_Solution_SpellCandidatePermalinkLookup($deps->contentRepository, $deps->urlMatcher);
+		$this->ngramPrefilter = new ABJ404_Solution_SpellNGramPrefilter($deps->ngramFilter, $deps->logger);
+		$this->permalinkLookup = new ABJ404_Solution_SpellCandidatePermalinkLookup($deps->contentRepository, $deps->urlMatcher);
 	}
 
-	/** @param ABJ_404_Solution_PublishedPostsProvider|null $provider */
-	public function setPublishedPostsProvider(?ABJ_404_Solution_PublishedPostsProvider $provider): void {
+	/** @param ABJ404_Solution_PublishedPostsProvider|null $provider */
+	public function setPublishedPostsProvider(?ABJ404_Solution_PublishedPostsProvider $provider): void {
 		$this->publishedPostsProvider = $provider;
 	}
 
@@ -114,7 +119,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 	 * shows (the suggest_max setting, 5 when unset), never more than 100.
 	 */
 	private function likelyMatchPageLimit(): int {
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		$suggestMax = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ? $options['suggest_max'] : 5;
 		return min(5 * absint($suggestMax), 100);
 	}
@@ -142,7 +147,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		}
 		$ngramPrefilterApplied = ($ngramPrefilterResult === 'applied');
 
-		$ranker = new ABJ_404_Solution_SpellCandidateDistanceRanker($this->deps, $this->ngramPrefilter);
+		$ranker = new ABJ404_Solution_SpellCandidateDistanceRanker($this->deps, $this->ngramPrefilter);
 
 		$requestedURLCleanedLength = $this->f->strlen($requestedURLCleaned);
 		$fullURLspacesLength = $this->f->strlen($fullURLspaces);
@@ -157,7 +162,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		}
 		$currentBatch = $postsProvider->getNextBatch($requestedURLCleanedLength);
 
-		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$budget = ABJ404_Solution_MatchingTimeBudget::current();
 		$scored = 0;
 		while ($currentBatch !== array()) {
 			while (($row = array_pop($currentBatch)) !== null) {
@@ -183,15 +188,13 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 					$row, $idInt, $rowType, $wasntReadyCount, $the_permalink, $urlPath
 				);
 
-				ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Likely match IDs processing permalink: ' .
+				ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Likely match IDs processing permalink: ' .
 					$the_permalink . ', $wasntReadyCount: ' . $wasntReadyCount;
 
 				if ($urlPath === null) {
 					continue;
 				}
-				if (is_string($the_permalink)) {
-					$observedPermalinksById[$idInt] = $the_permalink;
-				}
+				$observedPermalinksById[$idInt] = $the_permalink;
 
 				$ranker->score(
 					$id, $urlPath, $requestedURLCleanedLength,
@@ -207,7 +210,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 				return array();
 			}
 		}
-		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = '';
+		ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = '';
 		if ($budget !== null && $budget->isExhausted()) {
 			return array();
 		}
@@ -233,7 +236,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 	private function preparePublishedPostsProvider(
 		?array $rows,
 		bool $ngramPrefilterApplied
-	): ?ABJ_404_Solution_PublishedPostsProvider {
+	): ?ABJ404_Solution_PublishedPostsProvider {
 		$postsProvider = $this->publishedPostsProvider;
 		if ($postsProvider === null) {
 			return null;
@@ -254,14 +257,14 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 	 * sets the sticky flag, and writes one DEBUG line with rows scored.
 	 *
 	 * @param int $scored Rows scored so far (for the DEBUG line).
-	 * @param ABJ_404_Solution_MatchingTimeBudget|null $budget
+	 * @param ABJ404_Solution_MatchingTimeBudget|null $budget
 	 * @return bool
 	 */
-	private function scanBudgetTripped(int $scored, ?ABJ_404_Solution_MatchingTimeBudget $budget): bool {
+	private function scanBudgetTripped(int $scored, ?ABJ404_Solution_MatchingTimeBudget $budget): bool {
 		if ($budget === null || (!$budget->isExhausted() && $budget->hasTimeFor(0.05))) {
 			return false;
 		}
-		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = '';
+		ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = '';
 		$budget->markExhausted();
 		$this->logger->debugMessage("Levenshtein scan: time budget exhausted after {$scored} rows, returning no candidates");
 		return true;
@@ -307,18 +310,18 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 	 * @param int $wasntReadyCount incremented by reference on a cache fallback
 	 * @param string|null $the_permalink
 	 * @param string|null $urlPath
-	 * @param-out string|null $the_permalink
+	 * @param-out string $the_permalink
 	 * @param-out string|null $urlPath
 	 */
 	private function resolveCandidatePermalinkParts(
 		array $row, int $idInt, string $rowType, int &$wasntReadyCount, &$the_permalink, &$urlPath
 	): void {
-		$the_permalink = null;
+		$the_permalink = '';
 		$urlPath = null;
 		$urlParts = null;
 		if (array_key_exists('url', $row)) {
 		    $the_permalink = isset($row['url']) && is_string($row['url']) ? $row['url'] : '';
-		    $the_permalink = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($the_permalink);
+		    $the_permalink = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($the_permalink);
 		    $urlParts = parse_url($the_permalink);
 
 		    if (is_bool($urlParts)) {
@@ -327,8 +330,8 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		}
 		if (!array_key_exists('url', $row) || (isset($urlParts) && is_bool($urlParts))) {
 		    $wasntReadyCount++;
-		    $the_permalink = $this->urlMatcher->getPermalink($idInt, $rowType);
-		    $the_permalink = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($the_permalink);
+		    $the_permalink = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(
+		        $this->urlMatcher->getPermalink($idInt, $rowType));
 		    $urlParts = parse_url($the_permalink);
 		}
 
@@ -347,7 +350,7 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 		if ($this->enablePerformanceCounters) {
 			$this->levenshteinCallCount++;
 		}
-	    ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'customLevenshtein. str1: ' . esc_html($str1) . ', str2: ' . esc_html($str2);
+	    ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'customLevenshtein. str1: ' . esc_html($str1) . ', str2: ' . esc_html($str2);
 
 	    $RowLen = $this->f->strlen($str1);
 	    $ColLen = $this->f->strlen($str2);
@@ -395,8 +398,12 @@ class ABJ_404_Solution_SpellLevenshteinEngine {
 			$v1 = $vTmp;
 		}
 
-		ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after customLevenshtein.';
+		ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after customLevenshtein.';
 		return $v0[$RowLen];
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellLevenshteinEngine::class);
 }

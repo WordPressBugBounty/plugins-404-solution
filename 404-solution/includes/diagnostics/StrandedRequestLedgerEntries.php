@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The data rules of the entries held in the stranded-request ledger options.
  *
- * Split out of ABJ_404_Solution_StrandedRequestLedger, which keeps the
+ * Split out of ABJ404_Solution_StrandedRequestLedger, which keeps the
  * persistence: which options hold the entries, the compare-and-swap writes, the
  * locked transactional append and the reporting of newly added accounts. This
  * class is pure: it turns a reaped registry row into a bounded account, decodes
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  * ledger keeps its published constants as aliases so existing callers retain
  * their API without the entry rules depending on the persistence boundary.
  */
-final class ABJ_404_Solution_StrandedRequestLedgerEntries {
+final class ABJ404_Solution_StrandedRequestLedgerEntries {
 
     /**
      * How many accounts are kept.
@@ -58,8 +63,8 @@ final class ABJ_404_Solution_StrandedRequestLedgerEntries {
      * @return array<string, mixed>|null
      */
     public static function account(array $entry, ?string $eventId = null): ?array {
-        $pid = ABJ_404_Solution_ExactInteger::readOr($entry['pid'] ?? null, 0, 0);
-        $ageMs = ABJ_404_Solution_ExactInteger::readOr($entry['age_ms'] ?? null, 0, 0);
+        $pid = ABJ404_Solution_ExactInteger::readOr($entry['pid'] ?? null, 0, 0);
+        $ageMs = ABJ404_Solution_ExactInteger::readOr($entry['age_ms'] ?? null, 0, 0);
         if ($pid === 0 && $ageMs === 0) {
             return null;
         }
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_StrandedRequestLedgerEntries {
                 ? substr($entry['action'], 0, 64) : '',
             'pid' => $pid,
             'phase' => $phase,
-            'started_at_ms' => ABJ_404_Solution_ExactInteger::readOr(
+            'started_at_ms' => ABJ404_Solution_ExactInteger::readOr(
                 $entry['started_at_ms'] ?? null,
                 0,
                 0
@@ -86,7 +91,7 @@ final class ABJ_404_Solution_StrandedRequestLedgerEntries {
             // site keeps its record of where it spent its time. Null when the
             // row predates timelines or carried none.
             'timeline' => isset($entry['timeline']) && is_string($entry['timeline'])
-                ? ABJ_404_Solution_RequestPhaseTimeline::decode($entry['timeline'])
+                ? ABJ404_Solution_RequestPhaseTimeline::decode($entry['timeline'])
                 : null,
         );
         if (is_string($eventId) && $eventId !== '') {
@@ -116,7 +121,7 @@ final class ABJ_404_Solution_StrandedRequestLedgerEntries {
                 // non-numeric marker still means "accounts were dropped", so it
                 // is kept as a marker and counted as at least one rather than
                 // silently becoming zero.
-                $dropped += ABJ_404_Solution_ExactInteger::readOr(
+                $dropped += ABJ404_Solution_ExactInteger::readOr(
                     $entry['dropped_middle_accounts'],
                     0,
                     1
@@ -177,13 +182,17 @@ final class ABJ_404_Solution_StrandedRequestLedgerEntries {
      */
     public static function normalizeTimeline(array $timeline): array {
         if (array_key_exists('failure_frame', $timeline)) {
-            $frame = ABJ_404_Solution_RequestFailureFrame::normalize($timeline['failure_frame']);
+            $frame = ABJ404_Solution_RequestFailureFrame::normalize($timeline['failure_frame']);
             $timeline['failure_frame'] = $frame !== null && $frame['request_id'] === ($timeline['rid'] ?? null) ? $frame : null;
         }
         if (array_key_exists('client_observation', $timeline)) {
             $timeline['client_observation'] = is_array($timeline['client_observation'])
-                ? ABJ_404_Solution_RequestFailureFrame::clientObservation($timeline['client_observation']) : null;
+                ? ABJ404_Solution_RequestFailureFrame::clientObservation($timeline['client_observation']) : null;
         }
         return $timeline;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StrandedRequestLedgerEntries::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Matching engine that applies common URL fixes and checks if the corrected URL
  * resolves to a real page.
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  * Runs early in the pipeline (after exact Slug, before Title/Spelling) since each
  * fix is an O(1) slug lookup — much cheaper than keyword or Levenshtein matching.
  */
-class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
+class ABJ404_Solution_UrlFixEngine implements ABJ404_Solution_MatchingEngine {
 
     /**
      * Common file extensions to strip, ordered by frequency.
@@ -40,24 +45,24 @@ class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
      */
     private static $trailingPunctuation = '.,;:!?)>';
 
-    /** @var ABJ_404_Solution_SpellChecker */
+    /** @var ABJ404_Solution_SpellChecker */
     private $spellChecker;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_SpellChecker $spellChecker
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_SpellChecker $spellChecker
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_SpellChecker $spellChecker,
-        ABJ_404_Solution_Functions $f,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_SpellChecker $spellChecker,
+        ABJ404_Solution_Functions $f,
+        ABJ404_Solution_Logging $logger
     ) {
         $this->spellChecker = $spellChecker;
         $this->f = $f;
@@ -69,13 +74,13 @@ class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
         return __('url fix', '404-solution');
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function shouldRun(ABJ_404_Solution_MatchRequest $request): bool {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function shouldRun(ABJ404_Solution_MatchRequest $request): bool {
         return $request->getUrlSlugOnly() !== '';
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function match(ABJ404_Solution_MatchRequest $request): ?ABJ404_Solution_MatchResult {
         $slug = $request->getUrlSlugOnly();
         $candidates = $this->generateFixedCandidates($slug);
 
@@ -92,7 +97,7 @@ class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
                 $this->logger->debugMessage("URL fix engine: matched via " . $fixDescription .
                     " ('" . $slug . "' → '" . $fixedSlug . "')");
 
-                return new ABJ_404_Solution_MatchResult($id, $type, $link, $title, $score, $this->getName());
+                return new ABJ404_Solution_MatchResult($id, $type, $link, $title, $score, $this->getName());
             }
         }
 
@@ -157,4 +162,8 @@ class ABJ_404_Solution_UrlFixEngine implements ABJ_404_Solution_MatchingEngine {
 
         return $candidates;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UrlFixEngine::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The marker a pass stamps into the published logs-hits table's COMMENT.
  *
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * version this code does not know decodes to null, which the pass planner treats
  * as a legacy table (a full pass).
  */
-final class ABJ_404_Solution_LogsHitsTableStamp {
+final class ABJ404_Solution_LogsHitsTableStamp {
 
     /** Pure format owner: no state, no database. */
     private function __construct() {
@@ -39,6 +44,9 @@ final class ABJ_404_Solution_LogsHitsTableStamp {
      * @return array{version:int,max_log_id:int,full_pass_epoch:int|null,generation:string}|null
      */
     public static function decode(string $comment): ?array {
+        // MySQL 5.0 to 5.1 answer an InnoDB table's comment with "; InnoDB free: N kB" appended: the engine's own
+        // text, not part of the stamp, and a stamp that cannot be read back is never recognised as published.
+        $comment = (string)preg_replace('/; InnoDB free: \d+ kB$/D', '', $comment);
         $parts = explode('|', $comment);
         $tag = array();
         if (count($parts) < 3 || preg_match('/^v([12]):([0-9a-f]{16})$/D', (string)end($parts), $tag) !== 1
@@ -64,4 +72,8 @@ final class ABJ_404_Solution_LogsHitsTableStamp {
         $stamp = self::decode($comment);
         return $stamp !== null && $stamp['generation'] === $generation;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsTableStamp::class);
 }

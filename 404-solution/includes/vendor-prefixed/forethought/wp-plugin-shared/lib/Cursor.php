@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** A starting position in a log file. */
 final class Cursor

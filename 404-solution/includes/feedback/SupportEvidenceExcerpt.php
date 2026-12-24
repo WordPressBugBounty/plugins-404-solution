@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Everything a support report carries in its `debug_log_excerpt` field, and
  * the byte contract that field has to stay inside.
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * looked for, the detach A/B experiment's verdict for the session that
  * clicked, the interpretation reconstructed from per-step canary receipts,
  * the per-failing-session diagnostics for the session(s) that actually failed
- * (ABJ_404_Solution_FailingSessionSupportSection), the sanitized debug-log
+ * (ABJ404_Solution_FailingSessionSupportSection), the sanitized debug-log
  * tail, the two durable AJAX diagnostic journals, and the browser's own
  * drained transport buffer. Deciding which of those a report
  * carries, in what order, and how the sum stays under the wire contract is a
@@ -44,7 +49,7 @@ if (!defined('ABSPATH')) {
  * what lets the same assembly run from anywhere (the report preview, a future
  * CLI dump) without a fabricated superglobal.
  */
-final class ABJ_404_Solution_SupportEvidenceExcerpt {
+final class ABJ404_Solution_SupportEvidenceExcerpt {
 
     /**
      * The report contract's own bound on debug_log_excerpt
@@ -76,7 +81,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * Hard cap on the always-present collection manifest. Small on purpose: it
      * describes the read rather than carrying evidence, and it must never be
      * able to crowd out the evidence it describes.
-     * ABJ_404_Solution_DiagnosticCollectionManifest sheds detail to fit this
+     * ABJ404_Solution_DiagnosticCollectionManifest sheds detail to fit this
      * instead of being cut, so an over-budget manifest still states its counts.
      */
     const MAX_COLLECTION_MANIFEST_BYTES = 8192;
@@ -90,9 +95,9 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * @return string Bounded whole-record excerpt ready for an error payload.
      */
     public static function assembleAjaxFailure(array $requestIds): string {
-        $attempts = ABJ_404_Solution_DrainedTelemetryBuffer::attemptOutcomes('');
-        $channels = ABJ_404_Solution_DiagnosticChannelEvidence::collect($attempts, $requestIds);
-        $sections = array(ABJ_404_Solution_StrandedRequestSupportSection::forRequests($requestIds),
+        $attempts = ABJ404_Solution_DrainedTelemetryBuffer::attemptOutcomes('');
+        $channels = ABJ404_Solution_DiagnosticChannelEvidence::collect($attempts, $requestIds);
+        $sections = array(ABJ404_Solution_StrandedRequestSupportSection::forRequests($requestIds),
             self::collectionManifest($channels, $attempts), self::loggerExcerpt());
         foreach ($channels as $channel) {
             $sections[] = $channel['collected'];
@@ -106,7 +111,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      */
     public static function withRetainedRequestFrames(string $excerpt): string {
         return self::bound(self::joinSections(array(
-            ABJ_404_Solution_StrandedRequestSupportSection::retainedOriginals(),
+            ABJ404_Solution_StrandedRequestSupportSection::retainedOriginals(),
             $excerpt,
         )));
     }
@@ -127,10 +132,10 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      */
     public static function assemble(array $client): string {
         $clientTelemetry = self::clientField($client, 'telemetry');
-        $clientAttempts = ABJ_404_Solution_DrainedTelemetryBuffer::attemptOutcomes(
+        $clientAttempts = ABJ404_Solution_DrainedTelemetryBuffer::attemptOutcomes(
             $clientTelemetry);
         $clientSessionId = self::clientField($client, 'session_id');
-        $channels = ABJ_404_Solution_DiagnosticChannelEvidence::collect($clientAttempts);
+        $channels = ABJ404_Solution_DiagnosticChannelEvidence::collect($clientAttempts);
         // Ordered by what must survive bound(), which cuts from the END.
         //
         // The client transport buffer is placed HERE, ahead of the bulk
@@ -156,7 +161,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
             self::canonicalSuppression(),
             self::canaryReceiptInterpretation($clientSessionId),
             self::failingSessionDiagnostics($clientAttempts, $clientSessionId),
-            self::strandedRequestDiagnostics(ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+            self::strandedRequestDiagnostics(ABJ404_Solution_AjaxRequestLedger::normalizeId(
                 self::clientField($client, 'reported_attempt_id'), '')),
             self::loggerExcerpt(),
         );
@@ -197,12 +202,12 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * @param array{status: string, ids: array<int, string>, records: int, outcomes: array<string, bool>} $clientAttempts
      */
     private static function collectionManifest(array $channels, array $clientAttempts): string {
-        if (!class_exists('ABJ_404_Solution_DiagnosticCollectionManifest')
-                || !class_exists('ABJ_404_Solution_ClientTransportReport')) {
+        if (!class_exists('ABJ404_Solution_DiagnosticCollectionManifest')
+                || !class_exists('ABJ404_Solution_ClientTransportReport')) {
             return 'Diagnostic collection manifest unavailable: the manifest classes could not be loaded'
                 . ' on this install, so what the collector checked cannot be stated.';
         }
-        return ABJ_404_Solution_DiagnosticCollectionManifest::compose(
+        return ABJ404_Solution_DiagnosticCollectionManifest::compose(
             $channels,
             $clientAttempts,
             self::MAX_COLLECTION_MANIFEST_BYTES
@@ -213,8 +218,8 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * The detach A/B experiment's verdict for the session that clicked: the one
      * conclusion computed for the tab that sent the report rather than for the
      * session(s) that failed. Deciding it belongs to
-     * ABJ_404_Solution_DetachAbEvidence and rendering it inside a byte budget
-     * belongs to ABJ_404_Solution_DetachAbVerdictSupportSection, so this
+     * ABJ404_Solution_DetachAbEvidence and rendering it inside a byte budget
+     * belongs to ABJ404_Solution_DetachAbVerdictSupportSection, so this
      * composer stays a section list rather than a grab bag of section bodies.
      *
      * Guarded here the same way every other section is: a support request is the
@@ -222,11 +227,11 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * install can be missing any plugin file (safe-autoloader work for error 18).
      */
     private static function detachAbVerdict(string $sessionId): string {
-        if (!class_exists('ABJ_404_Solution_DetachAbVerdictSupportSection')) {
-            return 'Detach A/B verdict unavailable: ABJ_404_Solution_DetachAbVerdictSupportSection'
+        if (!class_exists('ABJ404_Solution_DetachAbVerdictSupportSection')) {
+            return 'Detach A/B verdict unavailable: ABJ404_Solution_DetachAbVerdictSupportSection'
                 . ' could not be loaded on this install, so the experiment was not decided here.';
         }
-        return ABJ_404_Solution_DetachAbVerdictSupportSection::compose($sessionId);
+        return ABJ404_Solution_DetachAbVerdictSupportSection::compose($sessionId);
     }
 
     /**
@@ -239,9 +244,9 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * command, and a conclusion cut off the end of a busy session's payload is
      * exactly the round trip it exists to replace.
      *
-     * Deciding it belongs to ABJ_404_Solution_CanonicalRedirectHookCensus and
+     * Deciding it belongs to ABJ404_Solution_CanonicalRedirectHookCensus and
      * rendering it inside a byte budget belongs to
-     * ABJ_404_Solution_CanonicalSuppressionSupportSection, so this composer
+     * ABJ404_Solution_CanonicalSuppressionSupportSection, so this composer
      * stays a section list rather than a grab bag of section bodies.
      *
      * Guarded here the same way every other section is: a support request is the
@@ -249,12 +254,12 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * install can be missing any plugin file (safe-autoloader work for error 18).
      */
     private static function canonicalSuppression(): string {
-        if (!class_exists('ABJ_404_Solution_CanonicalSuppressionSupportSection')) {
+        if (!class_exists('ABJ404_Solution_CanonicalSuppressionSupportSection')) {
             return 'Canonical hook census unavailable:'
-                . ' ABJ_404_Solution_CanonicalSuppressionSupportSection could not be loaded on this'
+                . ' ABJ404_Solution_CanonicalSuppressionSupportSection could not be loaded on this'
                 . ' install, so the census was not rendered here.';
         }
-        return ABJ_404_Solution_CanonicalSuppressionSupportSection::compose();
+        return ABJ404_Solution_CanonicalSuppressionSupportSection::compose();
     }
 
     /**
@@ -268,11 +273,11 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
         if ($sessionId === '') {
             return '';
         }
-        if (!class_exists('ABJ_404_Solution_CanaryReceiptSupportSection')) {
+        if (!class_exists('ABJ404_Solution_CanaryReceiptSupportSection')) {
             return 'Canary receipt interpretation unavailable: '
-                . 'ABJ_404_Solution_CanaryReceiptSupportSection could not be loaded on this install.';
+                . 'ABJ404_Solution_CanaryReceiptSupportSection could not be loaded on this install.';
         }
-        return ABJ_404_Solution_CanaryReceiptSupportSection::compose($sessionId);
+        return ABJ404_Solution_CanaryReceiptSupportSection::compose($sessionId);
     }
 
     /**
@@ -280,7 +285,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * encoded-size basis for the session(s) that actually failed, not just the
      * tab that clicked. The whole section -- sourcing the journals, deriving the
      * failing sessions, computing each verdict, and rendering the bounded block
-     * -- lives in ABJ_404_Solution_FailingSessionSupportSection so this
+     * -- lives in ABJ404_Solution_FailingSessionSupportSection so this
      * composer stays a section list rather than a grab bag of section bodies.
      *
      * Guarded here the same way every other section is: a support request is the
@@ -290,11 +295,11 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * @param array{status: string, ids: array<int, string>, records: int, outcomes: array<string, bool>} $clientAttempts
      */
     private static function failingSessionDiagnostics(array $clientAttempts, string $clientSessionId): string {
-        if (!class_exists('ABJ_404_Solution_FailingSessionSupportSection')) {
-            return 'Failing-session diagnostics unavailable: ABJ_404_Solution_FailingSessionSupportSection'
+        if (!class_exists('ABJ404_Solution_FailingSessionSupportSection')) {
+            return 'Failing-session diagnostics unavailable: ABJ404_Solution_FailingSessionSupportSection'
                 . ' could not be loaded on this install, so per-session verdicts were not computed here.';
         }
-        return ABJ_404_Solution_FailingSessionSupportSection::compose($clientAttempts, $clientSessionId);
+        return ABJ404_Solution_FailingSessionSupportSection::compose($clientAttempts, $clientSessionId);
     }
 
     /**
@@ -307,18 +312,18 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * against site traffic and are then sampled by a priority pass, so on a busy
      * site the decisive record can be gone before the admin clicks send. This
      * one cannot be: it is a bounded reading of live state taken at click time.
-     * See ABJ_404_Solution_StrandedRequestSupportSection for why that
+     * See ABJ404_Solution_StrandedRequestSupportSection for why that
      * distinction is what this section exists for.
      *
      * Guarded here the same way every other section is: a support request is the
      * last thing that may be blocked by its own diagnostics.
      */
     private static function strandedRequestDiagnostics(string $reportedAttemptId = ''): string {
-        if (!class_exists('ABJ_404_Solution_StrandedRequestSupportSection')) {
-            return 'Stranded-request diagnostics unavailable: ABJ_404_Solution_StrandedRequestSupportSection'
+        if (!class_exists('ABJ404_Solution_StrandedRequestSupportSection')) {
+            return 'Stranded-request diagnostics unavailable: ABJ404_Solution_StrandedRequestSupportSection'
                 . ' could not be loaded on this install, so in-flight worker state was not read here.';
         }
-        return ABJ_404_Solution_StrandedRequestSupportSection::compose(
+        return ABJ404_Solution_StrandedRequestSupportSection::compose(
             $reportedAttemptId === '' ? array() : array($reportedAttemptId));
     }
 
@@ -328,7 +333,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * which reads identically to a log that exists and says nothing.
      */
     private static function loggerExcerpt(): string {
-        return ABJ_404_Solution_SupportLogExcerpt::resolve(
+        return ABJ404_Solution_SupportLogExcerpt::resolve(
             'Support request', self::MAX_LOGGER_EXCERPT_LENGTH);
     }
 
@@ -383,7 +388,7 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
         if ($raw === '') {
             return $excerpt;
         }
-        $bounded = ABJ_404_Solution_DrainedTelemetryBuffer::bound(
+        $bounded = ABJ404_Solution_DrainedTelemetryBuffer::bound(
             $raw, self::MAX_CLIENT_TELEMETRY_LENGTH);
         if (!$bounded['parsed']) {
             $block = 'Client transport telemetry (unparseable, ' . $bounded['raw_length'] . ' bytes, '
@@ -415,11 +420,11 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
      * one section the clamp could not see.
      */
     private static function bound(string $excerpt): string {
-        if (!class_exists('ABJ_404_Solution_ClientTransportReport')
-                || !in_array('sanitizeJournalExcerpt', get_class_methods('ABJ_404_Solution_ClientTransportReport'), true)) {
+        if (!class_exists('ABJ404_Solution_ClientTransportReport')
+                || !in_array('sanitizeJournalExcerpt', get_class_methods('ABJ404_Solution_ClientTransportReport'), true)) {
             return 'Diagnostic evidence unavailable: client redaction policy is updating.';
         }
-        $excerpt = ABJ_404_Solution_ClientTransportReport::sanitizeJournalExcerpt($excerpt);
+        $excerpt = ABJ404_Solution_ClientTransportReport::sanitizeJournalExcerpt($excerpt);
         if (strlen($excerpt) <= self::MAX_DEBUG_LOG_EXCERPT_BYTES) {
             return $excerpt;
         }
@@ -442,4 +447,8 @@ final class ABJ_404_Solution_SupportEvidenceExcerpt {
 
         return $kept . $note;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SupportEvidenceExcerpt::class);
 }

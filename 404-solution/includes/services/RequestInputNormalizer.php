@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,21 +18,23 @@ if (!defined('ABSPATH')) {
  * A request that booted on 4.4.2 keeps that release's classes in memory while the files on disk become the next
  * release's. The 4.4.2 admin_init handler reads the action through this class before any nonce exists, and the 4.4.2
  * admin actions and settings screens read their fields through it, so a request that straddled the update ended on
- * `Class "ABJ_404_Solution_RequestInputNormalizer" not found` (KD-565, measured with a scripted straddle). This file
+ * `Class "ABJ404_Solution_RequestInputNormalizer" not found` (KD-565, measured with a scripted straddle). This file
  * answers those calls the way the 4.4.2 class did: the same unslash-then-sanitize order, the same query-string-then-post
  * fallback, the same bulk-action fallback. It reads requests only through RequestInput, so no superglobal is read here,
  * and a released caller passes any array it wants read (readText(), readTextarea()) itself.
  *
- * Not restored: decodeBoundedJsonRequestValue() and decodeBoundedJsonArray(). Their only released caller is the 4.4.2 AJAX
- * canary step runner, and a request that holds that runner holds the released reader too (the handler loads the reader at
- * its first line and the runner at the dispatch), so the released reader answers and nothing reaches this class. A request
- * that booted before the swap and loads the runner after it holds the released reader and the current runner, which turns
- * the released step request away (AjaxCanaryStepRunner::dispatchStep()).
+ * Not restored: decodeBoundedJsonArray(). decodeBoundedJsonRequestValue() is declared but reads nothing and only reports
+ * "unavailable". Their only released caller is the 4.4.2 AJAX canary step runner, and a request that holds that runner
+ * holds the released reader too (the handler loads the reader at its first line and the runner at the dispatch), so the
+ * released reader answers and nothing reaches this class. A request that booted before the swap and loads the runner
+ * after it holds the released reader and the current runner, which turns the released step request away
+ * (AjaxCanaryStepRunner::dispatchStep()). The one declaration is there because the landing check compares files, not the
+ * order of statements inside the released handler, and it takes no exception list.
  *
  * Delete this file, its classmap entry and PluginUpdateReleasedRequestReaderTest together with the other 4.4.2 update
  * support, when 4.4.2 is no longer a version a site can update from.
  */
-class ABJ_404_Solution_RequestInputNormalizer {
+class ABJ404_Solution_RequestInputNormalizer {
 
     /** The nonce actions of the two released handlers that call the redirect form resolver (add and edit redirect). */
     const REDIRECT_FORM_NONCE_ACTIONS = array('abj404addRedirect', 'abj404editRedirect');
@@ -154,7 +161,7 @@ class ABJ_404_Solution_RequestInputNormalizer {
         if ($raw === null) {
             return $defaultValue;
         }
-        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($raw, $options);
+        return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($raw, $options);
     }
 
     /**
@@ -179,7 +186,7 @@ class ABJ_404_Solution_RequestInputNormalizer {
      * @return string|null
      */
     private static function displayParameter(string $name): ?string {
-        if (ABJ_404_Solution_SharedRuntime::get() === null) {
+        if (ABJ404_Solution_SharedRuntime::get() === null) {
             return null;
         }
         return RequestInput::query()->line($name) ?? RequestInput::observe($name);
@@ -193,7 +200,7 @@ class ABJ_404_Solution_RequestInputNormalizer {
      * @return string|null
      */
     private static function literalParameter(string $name): ?string {
-        if (ABJ_404_Solution_SharedRuntime::get() === null) {
+        if (ABJ404_Solution_SharedRuntime::get() === null) {
             return null;
         }
         return RequestInput::query()->literal($name) ?? self::redirectFormField($name);
@@ -218,4 +225,23 @@ class ABJ_404_Solution_RequestInputNormalizer {
         }
         return null;
     }
+
+    /**
+     * The canary runner's bounded read. See the class comment: no known path reaches it, so it reads nothing.
+     *
+     * @param array{name: string, max_bytes: int, unavailable_label: string} $options
+     * @return array{status: string, unavailable: array{code: string, message: string, payloadBytes: int, maxBytes: int}}
+     */
+    public static function decodeBoundedJsonRequestValue(array $options): array {
+        return array('status' => 'unavailable', 'unavailable' => array(
+            'code' => 'plugin_updated',
+            'message' => $options['unavailable_label'] . ' (the plugin was updated during this request).',
+            'payloadBytes' => 0,
+            'maxBytes' => $options['max_bytes'],
+        ));
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestInputNormalizer::class);
 }

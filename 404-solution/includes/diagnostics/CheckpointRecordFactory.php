@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * phase timing, ordering, and failure handling; this factory owns the compact
  * on-disk representation those operations persist.
  */
-final class ABJ_404_Solution_CheckpointRecordFactory {
+final class ABJ404_Solution_CheckpointRecordFactory {
 
     const SCHEMA_VERSION = 9;
     const ENVELOPE_FULL = 'full';
@@ -47,7 +52,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
      * The most recent intent's CPU sample, so the next intent can report a
      * delta instead of an absolute reading. Single most-recent slot rather
      * than a per-request map (mirrors
-     * ABJ_404_Solution_AjaxCheckpointLogger::$previousWriteTelemetry): a
+     * ABJ404_Solution_AjaxCheckpointLogger::$previousWriteTelemetry): a
      * request id mismatch means the sample belongs to a different request
      * and the delta is reported as unavailable rather than leaked across the
      * boundary, and nothing has to be evicted from an ever-growing map over
@@ -80,9 +85,9 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
         // whose box looks idle, so the two answer different questions and a
         // record carrying only the first cannot tell them apart. The census
         // owns the shape of its own contribution; see
-        // ABJ_404_Solution_SameSiteCensusReading::checkpointFields().
-        $record += class_exists('ABJ_404_Solution_SameSiteCensusReading')
-            ? ABJ_404_Solution_SameSiteCensusReading::checkpointFields()
+        // ABJ404_Solution_SameSiteCensusReading::checkpointFields().
+        $record += class_exists('ABJ404_Solution_SameSiteCensusReading')
+            ? ABJ404_Solution_SameSiteCensusReading::checkpointFields()
             : array('same_site_requests' => -1);
         $record['previous_checkpoint_write'] = $context['previous_checkpoint_write'];
         $record['request_id'] = $context['request_id'];
@@ -145,8 +150,8 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
             'request_id' => $context['request_id'],
             'event' => $context['event'],
             'checkpoint_id' => $context['checkpoint_id'],
-            'elapsed_us' => ABJ_404_Solution_ExactInteger::readOr($phases['append'] ?? null, 0, 0),
-            'total_us' => ABJ_404_Solution_ExactInteger::readOr($context['total_us'] ?? null, 0, 0),
+            'elapsed_us' => ABJ404_Solution_ExactInteger::readOr($phases['append'] ?? null, 0, 0),
+            'total_us' => ABJ404_Solution_ExactInteger::readOr($context['total_us'] ?? null, 0, 0),
             'phases_us' => $phases,
         );
         return array_merge($telemetry, self::failureDetails($write, $intent));
@@ -218,7 +223,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
             'stime_us' => self::microseconds($rusage, 'ru_stime'),
         );
         foreach (self::RUSAGE_FIELDS as $name => $key) {
-            $quantity = ABJ_404_Solution_ExactInteger::read($rusage[$key] ?? null, 0);
+            $quantity = ABJ404_Solution_ExactInteger::read($rusage[$key] ?? null, 0);
             if ($quantity !== null) {
                 $usage[$name] = $quantity;
             }
@@ -242,7 +247,7 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
         if ($current === null) {
             return null;
         }
-        $snapshot = ABJ_404_Solution_BootResourceSnapshot::read();
+        $snapshot = ABJ404_Solution_BootResourceSnapshot::read();
         $boot = self::normalizeResourceUsage($snapshot['usage']);
         if ($boot === null) {
             return null;
@@ -265,12 +270,12 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
      * @param array<string, mixed> $rusage
      */
     private static function microseconds(array $rusage, string $prefix): int {
-        $seconds = ABJ_404_Solution_ExactInteger::readOr(
+        $seconds = ABJ404_Solution_ExactInteger::readOr(
             $rusage[$prefix . '.tv_sec'] ?? null,
             0,
             0
         );
-        $micros = ABJ_404_Solution_ExactInteger::readOr(
+        $micros = ABJ404_Solution_ExactInteger::readOr(
             $rusage[$prefix . '.tv_usec'] ?? null,
             0,
             0
@@ -323,4 +328,8 @@ final class ABJ_404_Solution_CheckpointRecordFactory {
     public static function resetForTests(): void {
         self::$previousIntentRusage = null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CheckpointRecordFactory::class);
 }

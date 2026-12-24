@@ -400,8 +400,11 @@ msgstr "Aangemaakt"
 msgid "Credits"
 msgstr "Credits"
 
-msgid "Current approximate log disk usage"
-msgstr "Huidig geschat schijfgebruik van logs"
+msgid "Current approximate log table size"
+msgstr "Huidige geschatte grootte van de logtabel"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "Ruimte die door het opschonen vrijkomt, wordt door de database hergebruikt en niet teruggegeven aan het besturingssysteem."
 
 msgid "Custom"
 msgstr "Aangepast"
@@ -725,8 +728,8 @@ msgstr "Probleem bij het verwijderen van debug-bestand. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "Behoudt de meest recente (en verwijdert de oudste) logrecords wanneer het schijfgebruik deze limiet bereikt."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "Behoudt de meest recente (en verwijdert de oudste) logrecords wanneer de logtabel deze grootte bereikt."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -785,8 +788,8 @@ msgstr "Handmatige omleidingen verwijderen na"
 msgid "Manually created"
 msgstr "Handmatig aangemaakt"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "Maximaal schijfgebruik logs (MB)"
+msgid "Maximum log table size (MB)"
+msgstr "Maximale grootte van de logtabel (MB)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "Maximaal aantal weer te geven suggesties"
@@ -1693,6 +1696,27 @@ msgstr "N-gram cache herbouw kon niet worden gepland. Probeer het opnieuw of con
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Deactiveren zonder feedback"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "Bezig met deactiveren..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "Deactiveren met de laatst opgeslagen keuzes"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress kon de deactivering niet bevestigen. Laad de pagina Plugins opnieuw om de status van de plugin te controleren."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "Bedankt voor je feedback."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "Je feedback kon niet worden verzonden ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3965,8 +3989,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "Fout: het aantal dagen tot automatische omleidingen verlopen moet een getal groter dan of gelijk aan nul zijn"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "Fout: het maximale schijfgebruik voor logs moet een getal groter dan nul zijn"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "Fout: de maximale grootte van de logtabel moet een getal groter dan nul zijn"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4121,17 +4145,17 @@ msgstr "Mijn gegevens downloaden"
 msgid "Delete my data"
 msgstr "Mijn gegevens verwijderen"
 
-msgid "Nothing currently stored."
-msgstr "Momenteel niets opgeslagen."
+msgid "No diagnostic reports remain in the active database."
+msgstr "Er staan geen diagnostische rapporten meer in de actieve database."
 
 msgid "Delete your diagnostic data?"
 msgstr "Uw diagnostische gegevens verwijderen?"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "Dit verwijdert permanent elk diagnostisch rapport dat deze site ooit heeft verzonden. Dit kan niet ongedaan worden gemaakt. Uw omleidingen en instellingen worden niet beïnvloed: alleen de diagnostische en telemetriegeschiedenis wordt verwijderd."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "Hiermee verwijdert u de diagnostische rapporten van uw site uit de actieve database van de ontwikkelaar. U kunt de verwijdering niet ongedaan maken via de plugin. De server bewaart de URL waarmee uw site is geregistreerd. Verwijderde rapporten kunnen tot vijf weken in nachtelijke back-ups bewaard blijven."
 
-msgid "Yes, delete permanently"
-msgstr "Ja, definitief verwijderen"
+msgid "Delete reports"
+msgstr "Rapporten verwijderen"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "Diagnostische identiteit is nog niet geregistreerd."
@@ -4139,11 +4163,11 @@ msgstr "Diagnostische identiteit is nog niet geregistreerd."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "Bevestig het verwijderen van diagnostische gegevens voordat u doorgaat."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "Diagnostische rapportage is nooit ingeschakeld voor deze site, dus er is niets opgeslagen op de server van de ontwikkelaar om te downloaden of te verwijderen."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "Om hier diagnostische rapporten te downloaden of te verwijderen, hebt u een registratietoken voor de site nodig."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "Deze site heeft diagnostische rapportage %s. U kunt alles downloaden dat is opgeslagen op de server van de ontwikkelaar voor deze site, of het permanent verwijderen."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "Diagnostische rapportage is voor deze site %s. U kunt de rapporten die voor deze site zijn opgeslagen downloaden of verwijderen."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "Wanneer aangevinkt, wordt de tekst behandeld als een reguliere expressie. Let op: een foutieve of te trage reguliere expressie zal uw website breken. Wees daarom voorzichtig en test ze eerst elders voordat u ze hier probeert. Als u niet weet wat u doet, gebruik deze optie dan niet (deze is niet nodig voor het functioneren van de plugin)."
@@ -4791,8 +4815,55 @@ msgstr "De opschoning is gestopt omdat de database het volgende meldde: %s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "De rest van de geselecteerde omleidingen staat nog op zijn plaats, omdat het er te veel waren om in één verzoek te verplaatsen. Voer de opschoning opnieuw uit om door te gaan."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "Het formulier kon niet worden geverifieerd. Laad de pagina opnieuw en verzend het formulier nogmaals."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "De link die u hebt gevolgd is verlopen. Probeer het opnieuw."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "Alleen een WordPress-beheerder kan deze lijst wijzigen."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "Succesvol geïmporteerde omleidingen: %1$d; overgeslagen rij: %2$s"
+msgstr[1] "Succesvol geïmporteerde omleidingen: %1$d; overgeslagen rijen: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d omleiding succesvol geïmporteerd."
+msgstr[1] "%d omleidingen succesvol geïmporteerd."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "404 Solution is bijgewerkt terwijl dit verzoek liep. Laad de pagina opnieuw en probeer het nog eens."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution registreert 404-bezoeken en omleidingen, zodat u kapotte links kunt opsporen en omleidingen kunt instellen."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "Logboekvermeldingen kunnen de opgevraagde URL’s, verwijzers, tijdstempels en IP-gegevens van bezoekers bevatten. Standaard bewaart de plugin een pseudoniem voor het IP-adres dat wordt berekend met een geheime sleutel die apart van de logboeken wordt bewaard. In de plugin-instellingen kunt u het vastleggen van volledige IP-adressen inschakelen."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "U kunt persoonlijke gegevens exporteren of wissen via Hulpmiddelen > Persoonlijke gegevens exporteren / Persoonlijke gegevens wissen in WordPress."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "De diagnose-identiteit van deze site moest opnieuw worden aangemaakt nadat de rapportageserver de opgeslagen inloggegevens had geweigerd."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "Het rapporteren werkt weer. Oudere zelfservice-privacygeschiedenis vereist mogelijk de handmatige privacyaanvraag."
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "De slimste 404-plugin: gebruikt slimme overeenkomsten en spellingcontrole om te vinden waar bezoekers echt naar zochten, in plaats van alleen naar de startpagina door te sturen"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "De toegang tot Search Console kon niet worden vernieuwd. 404 Solution probeert het automatisch opnieuw. (%s)"

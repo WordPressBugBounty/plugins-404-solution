@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Fallback matching engine that redirects to post type archive pages.
  *
@@ -11,21 +16,21 @@ if (!defined('ABSPATH')) {
  * that has an archive, redirect to that post type's archive page.
  * E.g., /products/nonexistent-item → /products/
  */
-class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_MatchingEngine {
+class ABJ404_Solution_ArchiveFallbackEngine implements ABJ404_Solution_MatchingEngine {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_Functions $f,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_Functions $f,
+        ABJ404_Solution_Logging $logger
     ) {
         $this->f = $f;
         $this->logger = $logger;
@@ -36,8 +41,8 @@ class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_Matchin
         return __('archive fallback', '404-solution');
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function shouldRun(ABJ_404_Solution_MatchRequest $request): bool {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function shouldRun(ABJ404_Solution_MatchRequest $request): bool {
         $slug = $request->getUrlSlugOnly();
 
         if ($slug === '') {
@@ -45,7 +50,8 @@ class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_Matchin
         }
 
         $options = $request->getOptions();
-        $autoRedirects = isset($options['auto_redirects']) ? $options['auto_redirects'] : '0';
+        $autoRedirectsRaw = isset($options['auto_redirects']) ? $options['auto_redirects'] : '0';
+        $autoRedirects = is_scalar($autoRedirectsRaw) ? (string)$autoRedirectsRaw : '0';
 
         if ($autoRedirects !== '1') {
             return false;
@@ -54,8 +60,8 @@ class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_Matchin
         return true;
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function match(ABJ404_Solution_MatchRequest $request): ?ABJ404_Solution_MatchResult {
         $slug = $request->getUrlSlugOnly();
 
         // Get the first path segment
@@ -110,7 +116,7 @@ class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_Matchin
             $this->logger->debugMessage("Archive fallback engine: matched post type '" .
                 $postTypeName . "' archive for segment '" . $firstSegment . "'");
 
-            return new ABJ_404_Solution_MatchResult(
+            return new ABJ404_Solution_MatchResult(
                 '0',
                 (string)ABJ404_TYPE_POST,
                 $archiveUrl,
@@ -125,4 +131,8 @@ class ABJ_404_Solution_ArchiveFallbackEngine implements ABJ_404_Solution_Matchin
 
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ArchiveFallbackEngine::class);
 }

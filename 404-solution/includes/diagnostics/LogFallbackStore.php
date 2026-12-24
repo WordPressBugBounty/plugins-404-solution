@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The bounded, per-site options buffer for diagnostics the debug file could not take.
  *
  * @phpstan-type Buffer array{lines: list<string>, dropped: int}
  * @phpstan-type Snapshot array{status: 'found'|'absent'|'failed', stored: ?string, lines: list<string>, dropped: int}
  */
-final class ABJ_404_Solution_LogFallbackStore {
+final class ABJ404_Solution_LogFallbackStore {
     public const OPTION = 'abj404_log_fallback';
     private const VERSION = 1;
     /** Line limit of the emergency log buffer. */
@@ -39,7 +44,7 @@ final class ABJ_404_Solution_LogFallbackStore {
         }
         self::$accessingOption = true;
         try {
-            $result = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION);
+            $result = ABJ404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION);
             $raw = $result['status'] === 'found' ? $result['value'] : null;
             return ['status' => $result['status'], 'stored' => $raw] + self::decode($raw);
         } catch (Throwable $error) {
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_LogFallbackStore {
         $failure = null;
         self::$accessingOption = true;
         try {
-            $result = ABJ_404_Solution_OptionRowCompareAndSwap::update([
+            $result = ABJ404_Solution_OptionRowCompareAndSwap::update([
                 'optionName' => self::OPTION,
                 'compute' => static function (?string $raw) use ($boundedLines): string {
                     $buffer = self::decode($raw);
@@ -86,8 +91,8 @@ final class ABJ_404_Solution_LogFallbackStore {
             ]);
             // A full queue of identical lines may produce the same value once
             // the dropped counter saturates. The retained record still counts.
-            if ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
-                || $result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED) {
+            if ($result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
+                || $result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED) {
                 return null;
             }
             return $failure ?? ('diagnostic option write ' . $result);
@@ -110,7 +115,7 @@ final class ABJ_404_Solution_LogFallbackStore {
         }
         self::$accessingOption = true;
         try {
-            if (ABJ_404_Solution_OptionRowCompareAndSwap::deleteIfValueIs([
+            if (ABJ404_Solution_OptionRowCompareAndSwap::deleteIfValueIs([
                 'optionName' => self::OPTION,
                 'expectedValue' => $snapshot['stored'],
             ])) {
@@ -133,7 +138,7 @@ final class ABJ_404_Solution_LogFallbackStore {
         }
         self::$accessingOption = true;
         try {
-            return ABJ_404_Solution_OptionRowCompareAndSwap::deleteIfValueIs([
+            return ABJ404_Solution_OptionRowCompareAndSwap::deleteIfValueIs([
                 'optionName' => self::OPTION,
                 'expectedValue' => $snapshot['stored'],
             ]);
@@ -145,7 +150,7 @@ final class ABJ_404_Solution_LogFallbackStore {
     /** @param Snapshot $snapshot */
     private static function acknowledgeAfterAppend(array $snapshot): bool {
         $acknowledged = false;
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update([
+        $result = ABJ404_Solution_OptionRowCompareAndSwap::update([
             'optionName' => self::OPTION,
             'compute' => static function (?string $raw) use ($snapshot, &$acknowledged): ?string {
                 $acknowledged = $raw === null;
@@ -169,8 +174,8 @@ final class ABJ_404_Solution_LogFallbackStore {
                 return serialize(['v' => self::VERSION, 'lines' => $newLines, 'dropped' => $dropped]);
             },
         ]);
-        return $acknowledged && ($result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
-            || $result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED);
+        return $acknowledged && ($result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED
+            || $result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED);
     }
 
     /** @return Buffer A missing or malformed value supplies no lines. */
@@ -222,4 +227,8 @@ final class ABJ_404_Solution_LogFallbackStore {
     private static function canUseOptions(): bool {
         return isset($GLOBALS['wpdb']) && function_exists('get_option');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogFallbackStore::class);
 }

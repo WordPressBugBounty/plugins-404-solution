@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Freshness signals for the redirects-hits rollup, for the feedback payload's
  * `environment_extras.view_build_state` field.
  *
- * The rollup (ABJ_404_Solution_LogsHitsRollupService, reached through the
+ * The rollup (ABJ404_Solution_LogsHitsRollupService, reached through the
  * `logs_repository` service) is the subsystem most implicated in "the admin
  * redirects page never loads" reports: the redirects tab reads hit counts from
  * the rollup table, and a rollup that does not exist, is mid-rebuild, or has
@@ -30,9 +35,9 @@ if (!defined('ABSPATH')) {
  * the read with the write. tests/FeedbackProbeOrphanedOptionReadsTest.php
  * fails the build if any feedback probe reintroduces that shape.
  *
- * Owned by ABJ_404_Solution_FeedbackEnvironmentExtras via composition.
+ * Owned by ABJ404_Solution_FeedbackEnvironmentExtras via composition.
  */
-class ABJ_404_Solution_RollupFreshnessProbe {
+class ABJ404_Solution_RollupFreshnessProbe {
 
     /**
      * Live rollup state: does the rollup table exist, does it need a rebuild
@@ -61,9 +66,9 @@ class ABJ_404_Solution_RollupFreshnessProbe {
      * @return array<string, int|bool>
      */
     public function collectRollupFreshness(): array {
-        $logsRepo = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logs_repository') : null;
-        if (!$logsRepo instanceof ABJ_404_Solution_LogHitsLifecycleInterface
-            || !$logsRepo instanceof ABJ_404_Solution_LogHitsRebuildInterface) {
+        $logsRepo = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logs_repository') : null;
+        if (!$logsRepo instanceof ABJ404_Solution_LogHitsLifecycleInterface
+            || !$logsRepo instanceof ABJ404_Solution_LogHitsRebuildInterface) {
             throw new \RuntimeException('logs_repository service unavailable for view_build_state probe');
         }
         $lastUpdated = $logsRepo->getLogsHitsTableLastUpdated();
@@ -71,10 +76,14 @@ class ABJ_404_Solution_RollupFreshnessProbe {
         return array(
             'rollup_table_exists'      => (bool)$logsRepo->logsHitsTableExists(),
             'rollup_needs_rebuild'     => (bool)$logsRepo->hitsTableNeedsRebuild(),
-            'rollup_last_updated_at'   => ABJ_404_Solution_ExactInteger::readOr($lastUpdated, 0, 0),
-            'rollup_last_scheduled_at' => ABJ_404_Solution_ExactInteger::readOr($lastScheduled, 0, 0),
+            'rollup_last_updated_at'   => ABJ404_Solution_ExactInteger::readOr($lastUpdated, 0, 0),
+            'rollup_last_scheduled_at' => ABJ404_Solution_ExactInteger::readOr($lastScheduled, 0, 0),
             'rollup_stored_max_log_id' => (int)$logsRepo->getStoredMaxLogId(),
             'logsv2_max_log_id'        => (int)$logsRepo->getMaxLogId(),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RollupFreshnessProbe::class);
 }

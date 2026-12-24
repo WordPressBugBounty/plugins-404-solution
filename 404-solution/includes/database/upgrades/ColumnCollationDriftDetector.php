@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads one plugin table's live column metadata and says whether any character
  * column carries a collation other than the one it is supposed to have.
@@ -18,25 +23,25 @@ if (!defined('ABSPATH')) {
  * permanent DDL declares an explicit collation for that column (for example
  * the ASCII generation keys); the caller supplies those declarations.
  *
- * Collaborator of ABJ_404_Solution_DatabaseUpgradeCollationDrift, which
+ * Collaborator of ABJ404_Solution_DatabaseUpgradeCollationDrift, which
  * constructs it fresh on every call (never cached) with its current DB core
  * and logger, so it always observes whichever dependencies are current at
  * call time (dbCore / logger can be swapped at runtime via
  * replaceDatabaseUpgradeDependencies() on the owning component).
  */
-final class ABJ_404_Solution_ColumnCollationDriftDetector {
+final class ABJ404_Solution_ColumnCollationDriftDetector {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $dbCore, ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $dbCore, ABJ404_Solution_Logging $logger) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
     }
@@ -97,7 +102,7 @@ final class ABJ_404_Solution_ColumnCollationDriftDetector {
             $colCollation = trim($rawColCollation);
 
             $expected = $this->expectedColumnCollation($row, $targetCollation, $declaredColumns);
-            if (!ABJ_404_Solution_PluginTableCollationPolicy::isSameCollation($colCollation, $expected)) {
+            if (!ABJ404_Solution_PluginTableCollationPolicy::isSameCollation($colCollation, $expected)) {
                 return true;
             }
         }
@@ -115,4 +120,8 @@ final class ABJ_404_Solution_ColumnCollationDriftDetector {
         $field = is_string($row['field'] ?? null) ? strtolower($row['field']) : '';
         return $declarations[$field]['collation'] ?? $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ColumnCollationDriftDetector::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Best-effort EXPLAIN collector for Bruno-style admin redirects/captured view
  * failures.
@@ -13,13 +18,13 @@ if (!defined('ABSPATH')) {
  * tabs, never mutates state, and returns a compact error/skipped string when it
  * cannot safely collect a plan.
  */
-class ABJ_404_Solution_ViewQueryExplainDiagnostics {
+class ABJ404_Solution_ViewQueryExplainDiagnostics {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @param ABJ_404_Solution_DatabaseCore $dbCore */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    /** @param ABJ404_Solution_DatabaseCore $dbCore */
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -36,9 +41,10 @@ class ABJ_404_Solution_ViewQueryExplainDiagnostics {
                 return 'skipped: ' . $reason;
             }
 
-            $result = $this->dbCore->queryAndGetResults('EXPLAIN FORMAT=TRADITIONAL ' . $this->stripWrappersForExplain($failedQuery), array(
+            // Tabular on every engine: see AdminTableReadRepository::explain().
+            $result = $this->dbCore->queryAndGetResults('EXPLAIN /*!80032 FORMAT=TRADITIONAL */ ' . $this->stripWrappersForExplain($failedQuery), array(
                 // Optional EXPLAIN only. A missing plan does not change the table response.
-                'timeout' => ABJ_404_Solution_StatementTimeout::diagnostic(5),
+                'timeout' => ABJ404_Solution_StatementTimeout::diagnostic(5),
                 'log_errors' => false,
                 'skip_repair' => true,
             ));
@@ -89,7 +95,8 @@ class ABJ_404_Solution_ViewQueryExplainDiagnostics {
     private function stripWrappersForExplain(string $query): string {
         $q = trim($query);
         $q = preg_replace('/^\\s*\\/\\*\\+[^*]*\\*\\/\\s*/', '', $q) ?? $q;
-        return ABJ_404_Solution_DatabaseQueryTimeoutManager::stripSetStatementWrapper($q);
+        // An instance call: the released class declares this method non-static, and a static call to it is a fatal.
+        return $this->dbCore->queryTimeoutManager()->stripSetStatementWrapper($q);
     }
 
     /**
@@ -153,4 +160,8 @@ class ABJ_404_Solution_ViewQueryExplainDiagnostics {
         $text = (string)$value;
         return strlen($text) > 500 ? substr($text, 0, 500) : $text;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewQueryExplainDiagnostics::class);
 }

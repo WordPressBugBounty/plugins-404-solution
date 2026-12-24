@@ -3,7 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input;
+// phpcs:disable WordPress.Security.NonceVerification -- a generic request reader cannot hold a nonce check; the Forethought RequestInputNonce sniff makes every caller that takes a POST, REQUEST or FILES source verify one
+
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input;
 
 /**
  * The one place the plugin reads request input.
@@ -24,9 +26,9 @@ namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input;
  * Uploaded files are read by file(), which never unslashes: PHP does not slash `$_FILES`, and core's
  * wp_magic_quotes() does not touch it.
  *
- * The class also owns the three writes to request state that shipped code needs, so no plugin keeps its own
- * superglobal write: rememberCookie(), withRoute() (the route a core list table renders under) and
- * followRoute() (the screen a refused redirect keeps rendering).
+ * The class also owns the four writes to request state that shipped code needs. rememberCookie() makes a new
+ * cookie readable, withRoute() sets the route a core list table renders under, followRoute() sets the screen
+ * a refused redirect keeps rendering, and renameAjaxAction() sets the current name for released AJAX dispatch.
  */
 final class RequestInput
 {
@@ -133,7 +135,7 @@ final class RequestInput
      */
     public static function followRoute(string $destination, array $keys): void
     {
-        $query = parse_url($destination, PHP_URL_QUERY);
+        $query = \wp_parse_url($destination, PHP_URL_QUERY);
         if (!is_string($query)) {
             return;
         }
@@ -144,6 +146,29 @@ final class RequestInput
                 $_GET[$key] = \wp_slash($parts[$key]);
             }
         }
+    }
+
+    /**
+     * Lets admin-ajax dispatch, under its current name, an action that a page served by an earlier release still
+     * sends. The package's fourth write to request state, with one job: WordPress reads the request action right
+     * after admin_init (wp-admin/admin-ajax.php) and offers no filter. The sent action is compared exactly, as
+     * WordPress dispatches, with each released name; on a match the request action becomes the current name. Query
+     * and body arrays and every other key are left as they were, and nothing is restored: the request is the
+     * dispatch that follows. The handler that runs still checks its own capability and nonce. Pass the plugin's own
+     * constants, never request values.
+     *
+     * @param array<string, string> $renamed Released action name => current action name.
+     * @return string|null The released name that was replaced, or null when the request sent none of them.
+     */
+    public static function renameAjaxAction(array $renamed): ?string
+    {
+        foreach ($renamed as $released => $current) {
+            if (isset($_REQUEST['action']) && $released === $_REQUEST['action']) {
+                $_REQUEST['action'] = $current;
+                return $released;
+            }
+        }
+        return null;
     }
 
     /**

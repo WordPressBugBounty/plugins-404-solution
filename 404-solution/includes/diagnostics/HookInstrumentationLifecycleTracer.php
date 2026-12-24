@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 // allow-no-test-found: exercised through the real table AJAX entry point in tests/TableRendererPreludeTracerTest.php, tests/OptionPersistenceTracerTest.php, and tests/AjaxHookCallbackAttributionTest.php
@@ -33,7 +38,7 @@ if (!defined('ABSPATH')) {
  *   callback_ordinal: int
  * }
  */
-final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
+final class ABJ404_Solution_HookInstrumentationLifecycleTracer {
 
     /** Registry traversal while installing callback instrumentation. */
     const PHASE_INSTALL = 'install';
@@ -107,7 +112,7 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
             ), 0, 12),
             'phase' => $normalizedPhase,
             'component' => $this->component,
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($hook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($hook),
             'priority' => null,
             'callback_ordinal' => 0,
         );
@@ -156,10 +161,10 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
         int $acceptedArgs = 1
     ) {
         return $this->traceBoundary(
-            ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+            ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
             $hook,
             static function () use ($hook, $callback, $priority, $acceptedArgs) {
-                return add_action($hook, $callback, $priority, $acceptedArgs);
+                return ABJ404_Solution_GuardedHooks::addAction($hook, $callback, $priority, $acceptedArgs);
             }
         );
     }
@@ -175,7 +180,7 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
      * @return LifecycleToken
      */
     public function advance(array $token, ?int $priority, int $callbackOrdinal): array {
-        $token['priority'] = ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority);
+        $token['priority'] = ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority);
         $token['callback_ordinal'] = max(0, $callbackOrdinal);
         $this->write('hook_instrumentation_lifecycle_start', $token);
         return $token;
@@ -224,13 +229,13 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
         try {
             $this->recordIndependent($event, $fields);
             if ($this->resolvedDirectory === '') {
-                ABJ_404_Solution_AjaxCheckpointBoundaryWriter::record(
+                ABJ404_Solution_AjaxCheckpointBoundaryWriter::record(
                     $this->requestId,
                     $event,
                     $fields
                 );
             } else {
-                ABJ_404_Solution_AjaxFrequentCheckpointWriter::append(
+                ABJ404_Solution_AjaxFrequentCheckpointWriter::append(
                     $this->requestId,
                     $event,
                     $fields,
@@ -255,8 +260,8 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
      * @param array<string, mixed> $fields
      */
     private function recordIndependent(string $event, array $fields): void {
-        if (!class_exists('ABJ_404_Solution_CheckpointIntentStore')
-                || !class_exists('ABJ_404_Solution_CheckpointRecordFactory')) {
+        if (!class_exists('ABJ404_Solution_CheckpointIntentStore')
+                || !class_exists('ABJ404_Solution_CheckpointRecordFactory')) {
             return;
         }
         $this->recordSequence++;
@@ -265,8 +270,8 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
             : 'unknown';
         $record = array_merge(
             $fields,
-            ABJ_404_Solution_CheckpointRecordFactory::frequent(array(
-                'ts' => class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null,
+            ABJ404_Solution_CheckpointRecordFactory::frequent(array(
+                'ts' => class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null,
                 'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
                 'request_id' => $this->requestId,
                 'event' => $event,
@@ -275,7 +280,7 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
                 'pid' => PhpRuntime::processId(),
             ))
         );
-        $result = ABJ_404_Solution_CheckpointIntentStore::append($record);
+        $result = ABJ404_Solution_CheckpointIntentStore::append($record);
         if (($result['status'] ?? '') !== 'complete') {
             $reason = is_string($result['reason'] ?? null)
                 ? $result['reason']
@@ -286,4 +291,8 @@ final class ABJ_404_Solution_HookInstrumentationLifecycleTracer {
             );
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookInstrumentationLifecycleTracer::class);
 }

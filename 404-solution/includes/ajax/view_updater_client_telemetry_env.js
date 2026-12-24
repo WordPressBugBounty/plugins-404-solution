@@ -208,7 +208,7 @@
     /**
      * FNV-1a, 32-bit, lowercase hex, from the one place that owns it (see
      * view_updater_client_build_registry.js and its PHP twin
-     * ABJ_404_Solution_ClientBuildFingerprint::hashOf). Kept on this module's
+     * ABJ404_Solution_ClientBuildFingerprint::hashOf). Kept on this module's
      * public surface because callers already reach it here; '' when the
      * registry is absent, so a missing hash reads as unknown rather than as
      * a value that could be compared.

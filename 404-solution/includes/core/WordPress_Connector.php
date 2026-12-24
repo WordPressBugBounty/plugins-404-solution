@@ -5,9 +5,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\Outbox;
+
 /* Functions in this class should only be for plugging into WordPress listeners (filters, actions, etc).  */
 
-class ABJ_404_Solution_WordPress_Connector {
+class ABJ404_Solution_WordPress_Connector {
 
 	/** @var self|null */
 	private static $instance = null;
@@ -25,67 +32,63 @@ class ABJ_404_Solution_WordPress_Connector {
 	}
 
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-		/** @var ABJ_404_Solution_RedirectsRepository */ private $redirectsRepository;
+		/** @var ABJ404_Solution_RedirectsRepository */ private $redirectsRepository;
 
 		/** @var mixed */ private $logsRepository;
 
 		/** @var mixed */ private $statsRepository;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_SpellChecker */
+	/** @var ABJ404_Solution_SpellChecker */
 	private $spellChecker;
 
-	/** @var ABJ_404_Solution_FrontendRequestPipeline|null */
+	/** @var ABJ404_Solution_FrontendRequestPipeline|null */
 	private $frontendPipeline = null;
 
 	/**
 	 * Constructor with dependency injection.
 	 *
-	 * @param ABJ_404_Solution_WordPressConnectorDependencies|null $deps
+	 * @param ABJ404_Solution_WordPressConnectorDependencies|null $deps
 	 */
-	public function __construct(?ABJ_404_Solution_WordPressConnectorDependencies $deps = null) {
-		$deps = $deps ?? new ABJ_404_Solution_WordPressConnectorDependencies();
+	public function __construct(?ABJ404_Solution_WordPressConnectorDependencies $deps = null) {
+		$deps = $deps ?? new ABJ404_Solution_WordPressConnectorDependencies();
 		$redirectsRepository = $deps->redirectsRepository;
-		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-		$this->redirectsRepository = $redirectsRepository !== null ? $redirectsRepository : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-		$this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
-		$this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
-		$this->spellChecker = $deps->spellChecker !== null ? $deps->spellChecker : ABJ_404_Solution_ServiceLocator::get('spell_checker');
+		$this->logic = $deps->pluginLogic !== null ? $deps->pluginLogic : ABJ404_Solution_ServiceLocator::get('plugin_logic');
+		$this->redirectsRepository = $redirectsRepository !== null ? $redirectsRepository : ABJ404_Solution_ServiceLocator::get('redirects_repository');
+		$this->logger = $deps->logging !== null ? $deps->logging : ABJ404_Solution_ServiceLocator::get('logging');
+		$this->f = $deps->functions !== null ? $deps->functions : ABJ404_Solution_ServiceLocator::get('functions');
+		$this->spellChecker = $deps->spellChecker !== null ? $deps->spellChecker : ABJ404_Solution_ServiceLocator::get('spell_checker');
 		$this->logsRepository = $deps->logsRepository !== null ? $deps->logsRepository :
-			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit') ? $redirectsRepository : ABJ_404_Solution_ServiceLocator::get('logs_repository'));
+			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit') ? $redirectsRepository : ABJ404_Solution_ServiceLocator::get('logs_repository'));
 		$this->statsRepository = $deps->statsRepository !== null ? $deps->statsRepository :
 			(is_object($redirectsRepository) && method_exists($redirectsRepository, 'getCapturedCountForNotification')
 				? $redirectsRepository
-				: ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__));
+				: ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__));
 	}
 
-	/** @return ABJ_404_Solution_FrontendRequestPipeline */
+	/** @return ABJ404_Solution_FrontendRequestPipeline */
 	private function getFrontendPipeline() {
 		if ($this->frontendPipeline !== null) {
 			return $this->frontendPipeline;
 		}
 
-		if (!class_exists('ABJ_404_Solution_FrontendRequestPipeline')) {
-			require_once __DIR__ . '/../frontend/FrontendRequestPipeline.php';
-		}
-
 		$matchingEngines = [];
-		if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-			$engines = ABJ_404_Solution_ServiceContainer::safeGet('matching_engines');
+		if (class_exists('ABJ404_Solution_ServiceContainer')) {
+			$engines = ABJ404_Solution_ServiceContainer::safeGet('matching_engines');
 			if (is_array($engines)) {
 				$matchingEngines = $engines;
 			}
 		}
 
-		$dependencies = new ABJ_404_Solution_FrontendPipelineDependencies(
+		$dependencies = new ABJ404_Solution_FrontendPipelineDependencies(
 			$this->logic,
 			$this->redirectsRepository,
 			$this->logger,
@@ -93,11 +96,11 @@ class ABJ_404_Solution_WordPress_Connector {
 			$this->spellChecker,
 			$matchingEngines,
 			$this->logsRepository,
-			ABJ_404_Solution_ServiceLocator::get('not_found_response'),
-			ABJ_404_Solution_ServiceLocator::get('request_ignore_normalizer'),
-			ABJ_404_Solution_ServiceLocator::get('previous_request_cookie_tracker')
+			ABJ404_Solution_ServiceLocator::get('not_found_response'),
+			ABJ404_Solution_ServiceLocator::get('request_ignore_normalizer'),
+			ABJ404_Solution_ServiceLocator::get('previous_request_cookie_tracker')
 		);
-		$this->frontendPipeline = new ABJ_404_Solution_FrontendRequestPipeline($dependencies);
+		$this->frontendPipeline = new ABJ404_Solution_FrontendRequestPipeline($dependencies);
 		return $this->frontendPipeline;
 	}
 
@@ -106,12 +109,12 @@ class ABJ_404_Solution_WordPress_Connector {
 			if (is_object($this->logger) && method_exists($this->logger, 'errorMessage')) { $this->logger->errorMessage('Captured-count notification lookup failed: ' . $e->getMessage(), $e instanceof Exception ? $e : null); } else { $this->logWarning('Captured-count notification lookup failed: ' . $e->getMessage()); } return 0; }
 	}
 
-	/** @return ABJ_404_Solution_PluginLogic */
+	/** @return ABJ404_Solution_PluginLogic */
 	public function getPluginLogic() {
 		return $this->logic;
 	}
 
-	/** @return ABJ_404_Solution_Logging */
+	/** @return ABJ404_Solution_Logging */
 	public function getLogger() {
 		return $this->logger;
 	}
@@ -123,15 +126,15 @@ class ABJ_404_Solution_WordPress_Connector {
 		}
 
 		// If the DI container is initialized, prefer it.
-		if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-			$svc = ABJ_404_Solution_ServiceContainer::safeGet('wordpress_connector');
+		if (class_exists('ABJ404_Solution_ServiceContainer')) {
+			$svc = ABJ404_Solution_ServiceContainer::safeGet('wordpress_connector');
 			if ($svc instanceof self) {
 				self::$instance = $svc;
 				return self::$instance;
 			}
 		}
 
-		self::$instance = new ABJ_404_Solution_WordPress_Connector();
+		self::$instance = new ABJ404_Solution_WordPress_Connector();
 
 		return self::$instance;
 	}
@@ -140,7 +143,7 @@ class ABJ_404_Solution_WordPress_Connector {
 	 * @return void
 	 */
     static function init() {
-        ABJ_404_Solution_WordPressHookRegistrar::registerAll(self::wordpressHookCallbacks());
+        ABJ404_Solution_WordPressHookRegistrar::registerAll(self::wordpressHookCallbacks());
     }
 
     /**
@@ -150,24 +153,24 @@ class ABJ_404_Solution_WordPress_Connector {
         return array(
             'settings_link' => __CLASS__ . '::addSettingsLinkToPluginPage',
             'plugin_row_meta' => __CLASS__ . '::addPluginRowMeta',
-            'review_notice' => 'ABJ_404_Solution_ReviewFeedback::echoDashboardNotification',
-            'review_redirects' => 'ABJ_404_Solution_ReviewFeedback::handleResponseRedirects',
+            'review_notice' => 'ABJ404_Solution_ReviewFeedback::echoDashboardNotification',
+            'review_redirects' => 'ABJ404_Solution_ReviewFeedback::handleResponseRedirects',
             'settings_page' => __CLASS__ . '::addMainSettingsPageLink',
             'admin_assets' => __CLASS__ . '::add_scripts',
             'plugins_page_assets' => __CLASS__ . '::enqueueSupportRequestAssetsOnPluginsPage',
-            'admin_theme_css' => 'ABJ_404_Solution_AdminThemeManager::outputCriticalThemeCSS',
-            'ajax_view_logs' => 'ABJ_404_Solution_Ajax_ViewLogs::echoViewLogsFor',
-            'ajax_trash_link' => 'ABJ_404_Solution_Ajax_TrashLink::trashAction',
-            'ajax_redirect_to_pages' => 'ABJ_404_Solution_Ajax_RedirectDestinationAutocomplete::echoRedirectToPages',
-            'ajax_update_options' => 'ABJ_404_Solution_Ajax_UpdateOptions::updateOptions',
-            'ajax_load_gsc_section' => 'ABJ_404_Solution_Ajax_LoadGscSection::loadGscSection',
-            'ajax_trend_data' => 'ABJ_404_Solution_Ajax_TrendData::echoTrendData',
-            'ajax_cross_plugin_preview' => 'ABJ_404_Solution_Ajax_CrossPluginImporter::handlePreview',
-            'ajax_gsc_oauth_callback' => 'ABJ_404_Solution_GscOAuthHandler::handleCallback',
-            'ajax_gsc_revoke' => 'ABJ_404_Solution_GscOAuthHandler::handleRevoke',
+            'admin_theme_css' => 'ABJ404_Solution_AdminThemeManager::outputCriticalThemeCSS',
+            'ajax_view_logs' => 'ABJ404_Solution_Ajax_ViewLogs::echoViewLogsFor',
+            'ajax_trash_link' => 'ABJ404_Solution_Ajax_TrashLink::trashAction',
+            'ajax_redirect_to_pages' => 'ABJ404_Solution_Ajax_RedirectDestinationAutocomplete::echoRedirectToPages',
+            'ajax_update_options' => 'ABJ404_Solution_Ajax_UpdateOptions::updateOptions',
+            'ajax_load_gsc_section' => 'ABJ404_Solution_Ajax_LoadGscSection::loadGscSection',
+            'ajax_trend_data' => 'ABJ404_Solution_Ajax_TrendData::echoTrendData',
+            'ajax_cross_plugin_preview' => 'ABJ404_Solution_Ajax_CrossPluginImporter::handlePreview',
+            'ajax_gsc_oauth_callback' => 'ABJ404_Solution_GscOAuthHandler::handleCallback',
+            'ajax_gsc_revoke' => 'ABJ404_Solution_GscOAuthHandler::handleRevoke',
             // A retained old registrar still requests this key during an update.
-            'ajax_compute_suggestions' => 'ABJ_404_Solution_Ajax_SuggestionCompute::computeSuggestions',
-            'ajax_poll_suggestions' => 'ABJ_404_Solution_Ajax_SuggestionPolling::pollSuggestions',
+            'ajax_compute_suggestions' => 'ABJ404_Solution_Ajax_SuggestionCompute::computeSuggestions',
+            'ajax_poll_suggestions' => 'ABJ404_Solution_Ajax_SuggestionPolling::pollSuggestions',
         );
     }
 
@@ -176,7 +179,7 @@ class ABJ_404_Solution_WordPress_Connector {
      * @return void
      */
     static function add_scripts($hook) {
-        ABJ_404_Solution_AdminAssetEnqueuer::addScripts($hook, array('ABJ_404_Solution_AdminRuntimeErrorNotice', 'reportAdminRuntimeError'));
+        ABJ404_Solution_AdminAssetEnqueuer::addScripts($hook, array('ABJ404_Solution_AdminRuntimeErrorNotice', 'reportAdminRuntimeError'));
     }
 
     /**
@@ -206,9 +209,9 @@ class ABJ_404_Solution_WordPress_Connector {
      * @return void
      */
     static function enqueueSupportRequestAssetsOnPluginsPage($hook) {
-        ABJ_404_Solution_AdminAssetEnqueuer::enqueueSupportRequestAssetsOnPluginsPage(
+        ABJ404_Solution_AdminAssetEnqueuer::enqueueSupportRequestAssetsOnPluginsPage(
             $hook,
-            array('ABJ_404_Solution_AdminRuntimeErrorNotice', 'reportAdminRuntimeError')
+            array('ABJ404_Solution_AdminRuntimeErrorNotice', 'reportAdminRuntimeError')
         );
     }
 
@@ -222,21 +225,30 @@ class ABJ_404_Solution_WordPress_Connector {
 
     /** Add the "Settings" link to the WordPress plugins page (next to activate/deactivate and edit).
      * @param array<int|string, string> $links
+     * @param string $pluginFile The plugin basename supplied by the Plugins screen.
      * @return array<int|string, string>
      */
-    static function addSettingsLinkToPluginPage($links) {
-        $instance = self::getInstance();
+    static function addSettingsLinkToPluginPage($links, $pluginFile = ABJ404_NAME) {
+        if ($pluginFile !== ABJ404_NAME) {
+            return $links;
+        }
+        $instance = class_exists('ABJ404_Solution_ServiceContainer', false)
+            && ABJ404_Solution_ServiceContainer::isInitialized() ? self::getInstance() : null;
 
         if (!is_array($links)) {
-        	$instance->logger->infoMessage("The settings links variable was not an array. " .
-        		"Please verify the validity of other plugins. " . print_r($links, true));
+            if ($instance !== null) {
+                $instance->logger->infoMessage('Expected an array of plugin action links (received type ' .
+                    gettype($links) . '). Check plugins modifying the plugin_action_links filter.');
+            }
             $links = array();
         }
 
-        $isPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
+        $isPluginAdmin = $instance === null ? ABJ404_Solution_LeanBootRegistrar::showsSettingsLink()
+            : ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
         if (!is_admin() || !$isPluginAdmin) {
-            $instance->logger->logUserCapabilities("addSettingsLinkToPluginPage");
-
+            if ($instance !== null) {
+                $instance->logger->logUserCapabilities("addSettingsLinkToPluginPage");
+            }
             return $links;
         }
 
@@ -309,7 +321,7 @@ class ABJ_404_Solution_WordPress_Connector {
      * @return string
      */
     private static function renderTemplate(string $templateName, array $replacements): string {
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
+        $template = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/' . $templateName,
             false
         );
@@ -348,8 +360,6 @@ class ABJ_404_Solution_WordPress_Connector {
      */
     /** @return void */
     static function addMainSettingsPageLink() {
-        global $menu;
-
         // The menu must ALWAYS be registered so the admin page is accessible.
         // Wrap all pre-registration logic in try/catch — if anything fails
         // (missing tables, broken service container, etc.), fall through to
@@ -360,7 +370,7 @@ class ABJ_404_Solution_WordPress_Connector {
         try {
             $instance = self::getInstance();
 
-            if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+            if (!is_admin() || !ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
                 $instance->logger->logUserCapabilities("addMainSettingsPageLink");
                 return;
             }
@@ -368,12 +378,12 @@ class ABJ_404_Solution_WordPress_Connector {
             // Use skip_db_check=true so menu registration never triggers
             // updateToNewVersion() — that can hang on slow database upgrades
             // and block the entire admin page from rendering.
-            $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+            $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
             $menuLocation = isset($options['menuLocation']) ? $options['menuLocation'] : '';
 
             // Admin notice badge
             if (isset($options['admin_notification']) && $options['admin_notification'] != '0'
-                && !ABJ_404_Solution_PluginAdminAccessPolicy::isRequestForCoreAdminList()) {
+                && !ABJ404_Solution_CoreAdminListRequest::isRequested()) {
                 $captured = $instance->getCapturedCountForNotification();
                 if ($captured >= $options['admin_notification']) {
                     $menuBadge = self::capturedCountBadge($captured);
@@ -389,17 +399,41 @@ class ABJ_404_Solution_WordPress_Connector {
             );
         }
 
-        $pluginName = defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME;
-        // The menu title carries the badge; the page title becomes the browser tab title and stays plain text.
-        if ($menuLocation === 'settingsLevel') {
-            // this adds the settings link at the same level as the "Tools" and "Settings" menu items.
-			$GLOBALS['abj404_settingsPageName'] = add_menu_page($pluginName, $pluginName . $menuBadge, 'manage_options', 'abj404_solution',
-                    'abj404_admin_page_callback');
+        self::registerSettingsMenu($menuLocation === 'settingsLevel', $menuBadge);
+    }
 
+    /**
+     * The Plugins list owns row links, support assets and the shared deactivation survey.
+     */
+    public static function registerPluginsScreen(): void {
+        if (!empty($GLOBALS['abj404_full_boot_started'])) {
+            return;
+        }
+        $runtime = ABJ404_Solution_SharedRuntime::get();
+        ABJ404_Solution_BootCapture::complete($runtime);
+        $outbox = $runtime !== null ? $runtime->outbox() : null;
+        if ($outbox instanceof Outbox) {
+            // Delivery needs the full app's consent reader and runs on its own hooks.
+            $outbox->stopShutdownDrain();
+        }
+        ABJ404_Solution_GuardedHooks::addFilter('plugin_action_links',
+            array(self::class, 'addSettingsLinkToPluginPage'), 10, 2);
+        ABJ404_Solution_GuardedHooks::addFilter('plugin_row_meta', array(self::class, 'addPluginRowMeta'), 10, 2);
+        ABJ404_Solution_GuardedHooks::addAction('admin_enqueue_scripts',
+            array(self::class, 'enqueueSupportRequestAssetsOnPluginsPage'), 11);
+    }
+
+    private static function registerSettingsMenu(bool $topLevel, string $menuBadge): void {
+        global $menu;
+        $pluginName = defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME;
+        $pageCallback = 'abj404_admin_page_callback';
+        // The menu title carries the badge; the page title becomes the browser tab title and stays plain text.
+        if ($topLevel) {
+            // this adds the settings link at the same level as the "Tools" and "Settings" menu items.
+            $pageHook = add_menu_page($pluginName, $pluginName . $menuBadge, 'manage_options', ABJ404_PP, $pageCallback);
         } else {
             // this adds the settings link at Settings->404 Solution.
-            $GLOBALS['abj404_settingsPageName'] = add_submenu_page('options-general.php', $pluginName, $pluginName . $menuBadge, 'manage_options', ABJ404_PP,
-                    'abj404_admin_page_callback');
+            $pageHook = add_submenu_page('options-general.php', $pluginName, $pluginName . $menuBadge, 'manage_options', ABJ404_PP, $pageCallback);
             // Like Plugins and Dashboard, the parent of an entry that has a badge shows the same badge.
             if ($menuBadge !== '' && is_array($menu)) {
                 foreach ($menu as $position => $parentEntry) {
@@ -414,6 +448,8 @@ class ABJ_404_Solution_WordPress_Connector {
                 }
             }
         }
+        $GLOBALS['abj404_settingsPageName'] = $pageHook;
+        ABJ404_Solution_GuardedHooks::contain((string)$pageHook, $pageCallback);
     }
 
     /**
@@ -438,7 +474,7 @@ class ABJ_404_Solution_WordPress_Connector {
             return;
         }
 
-        $resolvedLogger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        $resolvedLogger = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($resolvedLogger) && method_exists($resolvedLogger, 'warn')) {
             $resolvedLogger->warn($message);
             return;
@@ -446,4 +482,8 @@ class ABJ_404_Solution_WordPress_Connector {
 
         abj404_logPhpFallback('service-resolution-fallback', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WordPress_Connector::class);
 }

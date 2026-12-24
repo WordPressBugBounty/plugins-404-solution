@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * KD-565: released-caller stub for the retired plugin-wide error handler.
  *
  * Release 4.4.2 armed the plugin's fatal handling with one statement in Loader.php (line 81),
- * ABJ_404_Solution_ErrorHandler::init(), read the boot resource snapshot for its diagnostics through
- * ABJ_404_Solution_ErrorHandler::bootResourceSnapshot() (the phase timeline, the checkpoint records and the time-limit
- * evidence), and freed its out-of-memory reserve through ABJ_404_Solution_ErrorHandler::releaseReservedMemory() (the
+ * ABJ404_Solution_ErrorHandler::init(), read the boot resource snapshot for its diagnostics through
+ * ABJ404_Solution_ErrorHandler::bootResourceSnapshot() (the phase timeline, the checkpoint records and the time-limit
+ * evidence), and freed its out-of-memory reserve through ABJ404_Solution_ErrorHandler::releaseReservedMemory() (the
  * fatal processor). The current build retired the class: the shared runtime's capture job owns the PHP error handler and
  * the shutdown registration, and the current Loader.php arms the plugin's own three parts directly. A request that
  * booted on 4.4.2 and reaches line 81 after the plugin files were swapped would end on the missing class, the plugin's
@@ -28,7 +33,7 @@ if (!defined('ABSPATH')) {
  * Delete with 4.4.2 update support.
  */
 // allow-no-test-found: released-caller stub, covered by tests/PluginUpdateReleasedErrorHandlerTest.php through a child process that runs the released statements (it needs a real shutdown phase).
-final class ABJ_404_Solution_ErrorHandler {
+final class ABJ404_Solution_ErrorHandler {
 
     /**
      * What the current Loader.php does where the released Loader.php called this.
@@ -36,10 +41,10 @@ final class ABJ_404_Solution_ErrorHandler {
      * @return void
      */
     public static function init(): void {
-        ABJ_404_Solution_SharedRuntime::get();
-        ABJ_404_Solution_BootResourceSnapshot::recordAtBoot();
-        ABJ_404_Solution_RuntimePresence::register();
-        ABJ_404_Solution_SharedCapture::onFatal(array('ABJ_404_Solution_FatalErrorProcessor', 'observe'));
+        ABJ404_Solution_SharedRuntime::get();
+        ABJ404_Solution_BootResourceSnapshot::recordAtBoot();
+        ABJ404_Solution_RuntimePresence::register();
+        ABJ404_Solution_SharedCapture::onFatal(array('ABJ404_Solution_FatalErrorProcessor', 'observe'));
     }
 
     /**
@@ -48,7 +53,7 @@ final class ABJ_404_Solution_ErrorHandler {
      * @return array{usage: array<string,mixed>|null, wall: float|null}
      */
     public static function bootResourceSnapshot(): array {
-        return ABJ_404_Solution_BootResourceSnapshot::read();
+        return ABJ404_Solution_BootResourceSnapshot::read();
     }
 
     /**
@@ -59,4 +64,8 @@ final class ABJ_404_Solution_ErrorHandler {
      */
     public static function releaseReservedMemory(): void {
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ErrorHandler::class);
 }

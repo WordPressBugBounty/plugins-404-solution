@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One detach A/B attempt, parsed once at the journal boundary (Bruno timeout
  * cause matrix, gap G9 / c434).
  *
  * The experiment's vocabulary and its parse used to live in three places at
- * once. ABJ_404_Solution_AjaxRequestLedger wrote the raw strings 'on', 'off',
- * 'inert' and 'default'; ABJ_404_Solution_DetachAbEvidence read a journal
+ * once. ABJ404_Solution_AjaxRequestLedger wrote the raw strings 'on', 'off',
+ * 'inert' and 'default'; ABJ404_Solution_DetachAbEvidence read a journal
  * record and narrowed those strings plus an ordinal; and then
- * ABJ_404_Solution_DetachAbVerdict narrowed the SAME values a second time,
+ * ABJ404_Solution_DetachAbVerdict narrowed the SAME values a second time,
  * from mixed, after they had already been parsed -- twice more, in two
  * separate private methods. Nothing joined the three definitions, so the
  * producer's vocabulary and the consumer's could drift apart silently: a
@@ -30,7 +35,7 @@ if (!defined('ABSPATH')) {
  * withOutcome() returns a new attempt rather than mutating one that another
  * caller may already hold.
  */
-final class ABJ_404_Solution_DetachAbAttempt {
+final class ABJ404_Solution_DetachAbAttempt {
 
     /** The response detached the connection before finishing its work. */
     const MODE_ON = 'on';
@@ -227,7 +232,7 @@ final class ABJ_404_Solution_DetachAbAttempt {
     /**
      * The human-readable copy that travels on the journaled decision record.
      *
-     * Field names and types are the wire format ABJ_404_Solution_DetachAbEvidence
+     * Field names and types are the wire format ABJ404_Solution_DetachAbEvidence
      * has always written, so an older reader of an existing journal keeps working.
      *
      * @return array<string, mixed>
@@ -262,7 +267,7 @@ final class ABJ_404_Solution_DetachAbAttempt {
      * for an inert attempt, so an unreadable field and an absent one are the
      * same finding downstream.
      *
-     * Read through ABJ_404_Solution_ExactInteger rather than the is_numeric()
+     * Read through ABJ404_Solution_ExactInteger rather than the is_numeric()
      * plus cast this used to do. That pair accepts '1.9', '0.5', 1.0 and '1e1'
      * and TRUNCATES each into a position the server never assigned: '0.5' and
      * '1.9' would occupy positions 0 and 1 of the same pair and satisfy every
@@ -272,6 +277,10 @@ final class ABJ_404_Solution_DetachAbAttempt {
      * @param array<array-key, mixed> $record
      */
     private static function intField(array $record, string $field): int {
-        return ABJ_404_Solution_ExactInteger::readOr($record[$field] ?? null, 0, -1);
+        return ABJ404_Solution_ExactInteger::readOr($record[$field] ?? null, 0, -1);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbAttempt::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Select diagnostic journal files without dropping known failure evidence.
  *
@@ -16,11 +21,11 @@ if (!defined('ABSPATH')) {
  * subject to the recent-file cap.
  *
  * This class scans files but never reads an excerpt or ranks records. Those
- * remain ABJ_404_Solution_DiagnosticJournalExcerpt's responsibility.
+ * remain ABJ404_Solution_DiagnosticJournalExcerpt's responsibility.
  *
  * // allow-no-test-found: covered through the real support AJAX and primary POST in SupportRequestAjaxTest
  */
-final class ABJ_404_Solution_DiagnosticJournalFileSelector {
+final class ABJ404_Solution_DiagnosticJournalFileSelector {
 
     /** Ordinary recent files retained after known-failure files are pinned. */
     const MAX_RECENT_FILES = 8;
@@ -224,7 +229,7 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
     private static function oldestFirstExistingFiles(array $paths): array {
         $files = array();
         foreach (array_values($paths) as $order => $path) {
-            $fileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+            $fileResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
             if ($fileResult['warning'] !== null) {
                 self::reportFailure('Diagnostic journal file check warning: ' . $path
                     . ' (' . $fileResult['warning'] . ')');
@@ -240,7 +245,7 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
             if (!$fileResult['result']) {
                 continue;
             }
-            $modifiedResult = ABJ_404_Solution_HostFilesystemCall::filemtime($path);
+            $modifiedResult = ABJ404_Solution_HostFilesystemCall::filemtime($path);
             if ($modifiedResult['warning'] !== null) {
                 self::reportFailure('Diagnostic journal mtime warning: ' . $path
                     . ' (' . $modifiedResult['warning'] . ')');
@@ -277,7 +282,7 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
      * Fold one file into the shared request lifecycle index.
      *
      * @param array<string, bool> $knownFailingIds
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $requestGroups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $requestGroups
      * @param list<string> $preclassificationIssues
      * @return array{requestIds: array<int, string>, knownFailure: bool,
      *   classificationIssues: array<int, string>}
@@ -295,12 +300,12 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
                 'classificationIssues' => $preclassificationIssues,
             );
         }
-        $openResult = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'rb');
+        $openResult = ABJ404_Solution_HostFilesystemCall::fopen($path, 'rb');
         if ($openResult['warning'] !== null) {
             self::reportFailure('Diagnostic journal open warning: ' . $path
                 . ' (' . $openResult['warning'] . ')');
             if (is_resource($openResult['result'])) {
-                $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($openResult['result']);
+                $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($openResult['result']);
                 if ($closeResult['warning'] !== null) {
                     self::reportFailure('Diagnostic journal close warning: ' . $path
                         . ' (' . $closeResult['warning'] . ')');
@@ -327,7 +332,7 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
         $nonEmptyLines = 0;
         try {
             while (true) {
-                $lineResult = ABJ_404_Solution_HostFilesystemCall::fgets($handle);
+                $lineResult = ABJ404_Solution_HostFilesystemCall::fgets($handle);
                 if ($lineResult['warning'] !== null) {
                     self::reportFailure('Diagnostic journal read warning: ' . $path
                         . ' (' . $lineResult['warning'] . ')');
@@ -360,12 +365,12 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
                 }
                 if (!isset($requestGroups[$requestId])) {
                     $requestGroups[$requestId] =
-                        new ABJ_404_Solution_DiagnosticRequestGroup($requestId, true);
+                        new ABJ404_Solution_DiagnosticRequestGroup($requestId, true);
                 }
                 $requestGroups[$requestId]->applyRecord($record);
             }
         } finally {
-            $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($handle);
+            $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($handle);
             if ($closeResult['warning'] !== null) {
                 self::reportFailure('Diagnostic journal close warning: ' . $path
                     . ' (' . $closeResult['warning'] . ')');
@@ -385,4 +390,8 @@ final class ABJ_404_Solution_DiagnosticJournalFileSelector {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('ajax-trace', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticJournalFileSelector::class);
 }

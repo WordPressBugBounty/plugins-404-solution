@@ -4,22 +4,27 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read side of the AJAX checkpoint journal: everything the support-collection
  * pipeline is served from it.
  *
- * Split out of ABJ_404_Solution_AjaxCheckpointLogger, which is now the
+ * Split out of ABJ404_Solution_AjaxCheckpointLogger, which is now the
  * checkpoint lifecycle owner and nothing else. The dependency stays
  * one-directional by design: this reader discovers early intents through
  * CheckpointIntentStore and resolves the normal journal through the logger;
  * neither writer calls back into the reader, so a bug in support collection
  * cannot take checkpoint recording down with it.
  *
- * Consumers: ABJ_404_Solution_SupportEvidenceExcerpt (the bounded support
- * payload), ABJ_404_Solution_DetachAbEvidence (verdicts read straight off the
+ * Consumers: ABJ404_Solution_SupportEvidenceExcerpt (the bounded support
+ * payload), ABJ404_Solution_DetachAbEvidence (verdicts read straight off the
  * journal).
  */
-final class ABJ_404_Solution_CheckpointJournalReader {
+final class ABJ404_Solution_CheckpointJournalReader {
 
     /** Recorder calls slower than this keep their full phase map in support. */
     const RECORDER_PHASE_DETAIL_THRESHOLD_US = 5000;
@@ -36,19 +41,19 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      * bounded hook/cache activity samples fit across every prioritized attempt
      * without eliding a failing request's last pre-stall boundary; 4 KB of it
      * was then reallocated to the per-failing-session diagnostics block
-     * (ABJ_404_Solution_FailingSessionSupportSection::MAX_FAILING_SESSION_DIAG_BYTES),
+     * (ABJ404_Solution_FailingSessionSupportSection::MAX_FAILING_SESSION_DIAG_BYTES),
      * a computed conclusion about the correct session that is worth more than
      * the raw checkpoint tail it replaces. The receipt reconstruction section
      * is funded from the generic sanitized log tail instead: reducing this
      * checkpoint floor by another 4 KB evicts the first failing request in the
      * measured worst-case session. A further 3 KB then funded the
      * stranded-request block
-     * (ABJ_404_Solution_StrandedRequestSupportSection::MAX_STRANDED_DIAG_BYTES),
+     * (ABJ404_Solution_StrandedRequestSupportSection::MAX_STRANDED_DIAG_BYTES),
      * which is the one section that CANNOT be funded from a journal: it is a
      * reading of live registry state, so unlike every byte spent here it cannot
      * be rotated or elided away before the admin clicks send. A further 3 KB
      * then funded the canonical hook census
-     * (ABJ_404_Solution_CanonicalSuppressionSupportSection::MAX_CANONICAL_SUPPRESSION_BYTES),
+     * (ABJ404_Solution_CanonicalSuppressionSupportSection::MAX_CANONICAL_SUPPRESSION_BYTES),
      * funded here for the same reason: it is a front-end reading of live hook
      * state, recorded once and never re-derivable from any journal, and it is
      * the difference between answering "what suppressed canonicalization on
@@ -116,21 +121,28 @@ final class ABJ_404_Solution_CheckpointJournalReader {
             : self::REQUIRED_EVIDENCE_HEADING . $required;
         $rankedBudget = self::MAX_SUPPORT_EXCERPT_BYTES
             - ($requiredBlock === '' ? 0 : strlen($requiredBlock) + 1);
-        $activePath = ABJ_404_Solution_DurableOperationRecorder::activePath(
+        $activePath = ABJ404_Solution_DurableOperationRecorder::activePath(
             $source['directory']
         );
+        // The retained evidence file is reserved above in full, like the
+        // active-state file: ranking it again would spend the budget twice.
+        $retainedPath = $source['directory'] === '' ? ''
+            : $source['directory'] . ABJ404_Solution_RequiredEvidenceRetention::REQUIRED_EVIDENCE_FILE;
         $rankedPaths = array_values(array_filter(
             $paths,
-            static fn(string $path): bool => $path !== $activePath
+            static fn(string $path): bool => $path !== $activePath && $path !== $retainedPath
         ));
-        $rankedSelection = self::withoutPathFromSelection($fileSelection, $activePath);
+        $rankedSelection = self::withoutPathFromSelection(
+            self::withoutPathFromSelection($fileSelection, $activePath),
+            $retainedPath
+        );
         $activeLines = $activePath === '' ? array()
-            : ABJ_404_Solution_ActiveOperationBreadcrumbState::compactSupportLines(
-                ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines(array($activePath))
+            : ABJ404_Solution_ActiveOperationBreadcrumbState::compactSupportLines(
+                ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines(array($activePath))
             );
         $activeClosedIds =
-            ABJ_404_Solution_CheckpointIntentCorrelation::closedCheckpointIds($activeLines);
-        $ranked = ABJ_404_Solution_DiagnosticJournalExcerpt::compose(
+            ABJ404_Solution_CheckpointIntentCorrelation::closedCheckpointIds($activeLines);
+        $ranked = ABJ404_Solution_DiagnosticJournalExcerpt::compose(
             $rankedPaths,
             max(0, $rankedBudget),
             "Recent AJAX request checkpoints (JSONL):\n",
@@ -158,10 +170,10 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      * @param array<int, string> $paths
      */
     private static function requiredSupportEvidence(array $paths): string {
-        $lines = ABJ_404_Solution_DurableOperationRecorder::compactSupportLines(
-            ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($paths)
+        $lines = ABJ404_Solution_DurableOperationRecorder::compactSupportLines(
+            ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($paths, true)
         );
-        $units = ABJ_404_Solution_RequiredCheckpointEvidence::selectUnits($lines);
+        $units = ABJ404_Solution_RequiredCheckpointEvidence::selectUnits($lines);
         $flat = array();
         foreach ($units as $unit) {
             foreach ($unit['lines'] as $line) {
@@ -179,7 +191,7 @@ final class ABJ_404_Solution_CheckpointJournalReader {
             $units[$position]['lines'] = array_slice($compacted, $offset, $count);
             $offset += $count;
         }
-        return implode("\n", ABJ_404_Solution_RequiredCheckpointEvidenceBudget::fit(
+        return implode("\n", ABJ404_Solution_RequiredCheckpointEvidenceBudget::fit(
             $units,
             self::MAX_REQUIRED_EVIDENCE_BYTES - strlen(self::REQUIRED_EVIDENCE_HEADING)
         ));
@@ -220,16 +232,16 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      * @return array<int, string>
      */
     public static function compactForSupport(array $lines, array $additionalClosedIds = array()): array {
-        $lines = ABJ_404_Solution_DurableOperationRecorder::compactSupportLines($lines);
-        $withoutClosedIntents = ABJ_404_Solution_CheckpointIntentCorrelation::withoutClosedIntents(
+        $lines = ABJ404_Solution_DurableOperationRecorder::compactSupportLines($lines);
+        $withoutClosedIntents = ABJ404_Solution_CheckpointIntentCorrelation::withoutClosedIntents(
             $lines,
             array_merge(
-                ABJ_404_Solution_CheckpointIntentCorrelation::closedCheckpointIds($lines),
+                ABJ404_Solution_CheckpointIntentCorrelation::closedCheckpointIds($lines),
                 $additionalClosedIds
             )
         );
         return self::compactRoutinePhaseMaps(
-            ABJ_404_Solution_CheckpointIntentCorrelation::withoutKeyedIntents(
+            ABJ404_Solution_CheckpointIntentCorrelation::withoutKeyedIntents(
                 $withoutClosedIntents
             )
         );
@@ -248,7 +260,7 @@ final class ABJ_404_Solution_CheckpointJournalReader {
             }
             $previous = $record['previous_checkpoint_write'] ?? null;
             $totalUs = is_array($previous)
-                ? ABJ_404_Solution_ExactInteger::readOr($previous['total_us'] ?? null, 0, -1)
+                ? ABJ404_Solution_ExactInteger::readOr($previous['total_us'] ?? null, 0, -1)
                 : -1;
             if ($totalUs > $slowestTotalUs) {
                 $slowestIndex = $index;
@@ -285,15 +297,15 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      */
     private static function compactRoutinePhaseMaps(array $lines): array {
         // An updater can replace this reader after the older policy class was loaded.
-        if (!class_exists('ABJ_404_Solution_ClientTransportReport')
-                || !in_array('sanitizeJournalLine', get_class_methods('ABJ_404_Solution_ClientTransportReport'), true)) {
+        if (!class_exists('ABJ404_Solution_ClientTransportReport')
+                || !in_array('sanitizeJournalLine', get_class_methods('ABJ404_Solution_ClientTransportReport'), true)) {
             return array('Diagnostic journal evidence unavailable: client redaction policy is updating.');
         }
         $slowestIndex = self::slowestTelemetryIndex($lines);
         $decodedByIndex = array();
         $hostPressureSnapshotByRequest = array();
         foreach ($lines as $index => $line) {
-            $line = ABJ_404_Solution_ClientTransportReport::sanitizeJournalLine($line);
+            $line = ABJ404_Solution_ClientTransportReport::sanitizeJournalLine($line);
             $lines[$index] = $line;
             $decodedByIndex[$index] = self::decodeJournalRecord($line);
         }
@@ -307,7 +319,7 @@ final class ABJ_404_Solution_CheckpointJournalReader {
                 // request from displacing that request's lifecycle.
                 unset($record['sql']);
             }
-            $record = ABJ_404_Solution_HostPressureSampler::compactRepeatedHostPressureSnapshots(
+            $record = ABJ404_Solution_HostPressureSampler::compactRepeatedHostPressureSnapshots(
                 $record,
                 $hostPressureSnapshotByRequest
             );
@@ -319,7 +331,7 @@ final class ABJ_404_Solution_CheckpointJournalReader {
                 continue;
             }
             $previous = $record['previous_checkpoint_write'];
-            $totalUs = ABJ_404_Solution_ExactInteger::readOr(
+            $totalUs = ABJ404_Solution_ExactInteger::readOr(
                 $previous['total_us'] ?? null,
                 0,
                 -1
@@ -346,7 +358,7 @@ final class ABJ_404_Solution_CheckpointJournalReader {
 
     /**
      * What readRecentForSupport() will look at, whether or not any of it
-     * exists, for ABJ_404_Solution_DiagnosticCollectionManifest. The candidate
+     * exists, for ABJ404_Solution_DiagnosticCollectionManifest. The candidate
      * list is the reader's own, so the manifest can never describe a different
      * set of files than the one that was actually read.
      *
@@ -360,8 +372,8 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      * @return array{channel: string, directory: string, usable: bool, paths: array<int, string>}
      */
     public static function supportCollectionSource(): array {
-        $fallbackPaths = class_exists('ABJ_404_Solution_CheckpointIntentStore')
-            ? ABJ_404_Solution_CheckpointIntentStore::paths()
+        $fallbackPaths = class_exists('ABJ404_Solution_CheckpointIntentStore')
+            ? ABJ404_Solution_CheckpointIntentStore::paths()
             : array();
         try {
             $directory = self::journalDirectory();
@@ -370,15 +382,15 @@ final class ABJ_404_Solution_CheckpointJournalReader {
                 ? array_merge(
                     $fallbackPaths,
                     self::supportExcerptPaths($directory),
-                    class_exists('ABJ_404_Solution_ActiveOperationBreadcrumbs')
-                        ? array(ABJ_404_Solution_ActiveOperationBreadcrumbs::path($directory))
+                    class_exists('ABJ404_Solution_ActiveOperationBreadcrumbs')
+                        ? array(ABJ404_Solution_ActiveOperationBreadcrumbs::path($directory))
                         : array()
                 )
                 : $fallbackPaths;
             return array(
                 'channel' => 'ajax_checkpoints',
                 'directory' => $journalUsable ? $directory
-                    : ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath(),
+                    : ABJ404_Solution_AjaxCheckpointLogger::resolveDirectoryPath(),
                 'usable' => $journalUsable || $fallbackPaths !== array(),
                 'paths' => array_values(array_unique($paths)),
             );
@@ -390,17 +402,20 @@ final class ABJ_404_Solution_CheckpointJournalReader {
     }
 
     /**
-     * Rotated file then current journal: oldest first, the order the excerpt
-     * reader breaks mtime ties on. File names come from the writer, the one
-     * owner of the journal's on-disk contract.
+     * Retained required evidence, then the rotated file, then the current
+     * journal, from the oldest generation to the newest. The required
+     * evidence reader uses this order even when compaction gives the
+     * retained file a later mtime. File names come from the writer and the
+     * retention it hands rotated generations to.
      *
      * @param string $directory With a trailing separator.
      * @return array<int, string>
      */
     private static function supportExcerptPaths(string $directory): array {
         return array(
-            $directory . ABJ_404_Solution_CheckpointJournalWriter::ROTATED_FILE,
-            $directory . ABJ_404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE,
+            $directory . ABJ404_Solution_RequiredEvidenceRetention::REQUIRED_EVIDENCE_FILE,
+            $directory . ABJ404_Solution_CheckpointJournalWriter::ROTATED_FILE,
+            $directory . ABJ404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE,
         );
     }
 
@@ -412,8 +427,8 @@ final class ABJ_404_Solution_CheckpointJournalReader {
      * "nothing to read" rather than fatal the support request.
      */
     private static function journalDirectory(): string {
-        return class_exists('ABJ_404_Solution_AjaxCheckpointLogger')
-            ? ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectory()
+        return class_exists('ABJ404_Solution_AjaxCheckpointLogger')
+            ? ABJ404_Solution_AjaxCheckpointLogger::resolveDirectory()
             : '';
     }
 
@@ -423,4 +438,18 @@ final class ABJ_404_Solution_CheckpointJournalReader {
         // raw error_log() second sink would be unreachable dead weight.
         abj404_logPhpFallback('ajax-checkpoint', $message);
     }
+
+    /**
+     * Upgrade-only: 4.4.2's log mailer, still in memory during an update, asks which journals to attach. Its mail goes
+     * without them. Delete with 4.4.2 update support.
+     *
+     * @return array<int, string>
+     */
+    public static function supportArchivePaths(): array {
+        return array();
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CheckpointJournalReader::class);
 }

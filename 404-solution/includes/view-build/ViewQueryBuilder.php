@@ -4,50 +4,50 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admin view query construction for the redirect/captured lists.
  *
  * Builds the SQL for the admin redirect/captured lists: high-impact captured
- * count, regex redirects, optimized count, and the single-table read/count
+ * count, optimized count, and the single-table read/count
  * against wp_abj404_redirects (Denorm Step 3b). The staged view_done read path
  * that used to live here was removed when the denorm chain dropped the
  * wp_abj404_view_done table (Step 3e-D / i467); admin reads now serve straight
- * off the redirects row.
+ * off the redirects row. This class also runs the explicit regex lookup and
+ * exposes the manual candidate page used by the bulk reader.
  *
  * The single-table read and count are SqlFragments: the search text and the
  * post-type slugs it matches are BOUND (`%s` placeholders plus params), never
  * spliced into the SQL text, because the query executor rewrites `{wp_...}` tokens
  * across the whole statement before it binds `query_params`.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_ViewQueryBuilder {
+class ABJ404_Solution_ViewQueryBuilder {
 
-    private const REGEX_PREFIX_MATCH = "CAST(SUBSTRING_INDEX(`url`, '/', 2) AS BINARY) = CAST(%s AS BINARY)";
-
-    // Keep every pattern fragment ASCII regardless of the connection collation or SQL escape mode.
-    private const MANUAL_REGEX_PREDICATE = "`url` REGEXP CONCAT(_ascii'[*|^{}]|', CHAR(92 USING ascii), _ascii'[|', "
-        . "CHAR(92 USING ascii), _ascii']|', CHAR(92 USING ascii), CHAR(92 USING ascii))";
-
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_ViewQueryPolicy */
+    /** @var ABJ404_Solution_ViewQueryPolicy */
     private $policy;
 
-    /** @var ABJ_404_Solution_ViewSortResolver */
+    /** @var ABJ404_Solution_ViewSortResolver */
     private $sortResolver;
 
-    /** @var ABJ_404_Solution_RedirectsLiveColumnSet|null */
+    /** @var ABJ404_Solution_RedirectsLiveColumnSet|null */
     private $redirectColumns;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
-        $this->policy = new ABJ_404_Solution_ViewQueryPolicy();
-        $this->sortResolver = new ABJ_404_Solution_ViewSortResolver($this->policy);
+        $this->policy = new ABJ404_Solution_ViewQueryPolicy();
+        $this->sortResolver = new ABJ404_Solution_ViewSortResolver($this->policy);
     }
 
     /** Build the bounded background aggregate or the interactive fallback query. */
@@ -96,86 +96,11 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * @return array<int, array<string, mixed>>
      */
     public function queryRegexRedirectsPage(array $page): array {
-        $afterId = max(0, (int)($page['after_id'] ?? 0));
-        $limit = $page['limit'] ?? null;
-        $literalPrefix = $page['literal_prefix'] ?? null;
-        if ($literalPrefix !== null && $limit !== null && $this->hasRegexScope()) {
-            $fragment = $this->buildExplicitRegexScopePage(array('after_id' => $afterId, 'limit' => $limit), $literalPrefix);
-            $query = $fragment['sql'];
-            $options = array('query_params' => $fragment['params']);
-        } else {
-            $query = $this->buildCompleteRegexQuery($afterId, $limit, $literalPrefix);
-            $options = $literalPrefix === null ? array() : array('query_params' => array($literalPrefix));
-        }
-
-        $results = $this->dbCore->queryAndGetResults($query, $options);
+        $statement = ABJ404_Solution_RegexRedirectQueries::buildExplicitRegexPage($page, $this->liveRedirectColumns());
+        $results = $this->dbCore->queryAndGetResults($statement['sql'], $statement['options']);
         $rows = $this->normalizeReadResult($results, 'regex redirect lookup', true);
         /** @var array<int, array<string, mixed>> $rows */
         return $rows;
-    }
-
-    /** Build the complete query, with the original URL predicate when the scope column is absent. */
-    private function buildCompleteRegexQuery(int $afterId, ?int $limit, ?string $literalPrefix): string {
-        $query = "select {wp_abj404_redirects}.*, {wp_posts}.id as wp_post_id\n "
-            . "from {wp_abj404_redirects}\n "
-            . "  LEFT OUTER JOIN {wp_posts} \n "
-            . "    on {wp_abj404_redirects}.final_dest = {wp_posts}.id \n "
-            // final_dest is a post id only for a post redirect; a term id otherwise.
-            . "    and {wp_abj404_redirects}.type = " . ABJ404_TYPE_POST . " \n "
-            . "where status in (" . ABJ404_STATUS_REGEX . ") \n "
-            . "     and disabled = 0\n"
-            . "     and {wp_abj404_redirects}.id > " . $afterId
-            . $this->activationWindowClause('{wp_abj404_redirects}.');
-
-        if ($literalPrefix !== null) {
-            $query .= "\n     and " . $this->legacyExplicitPrefixPredicate();
-        }
-        $query .= "\norder by {wp_abj404_redirects}.id ASC";
-        if ($limit !== null) {
-            $query .= "\nlimit " . max(1, intval($limit));
-        }
-
-        return $query;
-    }
-
-    private function legacyExplicitPrefixPredicate(): string {
-        // Only the exact ^/literal/(.*)$ shape has this mandatory prefix.
-        // ASCII conversion makes all other segment characters fail the shape check.
-        return "(LEFT(CAST(`url` AS BINARY), 2) <> '^/'"
-            . " OR RIGHT(CAST(`url` AS BINARY), 6) <> '/(.*)$'"
-            . " OR CHAR_LENGTH(`url`) <= 8"
-            . " OR CONVERT(SUBSTRING(`url`, 3, CHAR_LENGTH(`url`) - 8) USING ascii) REGEXP '[^-A-Za-z0-9_]'"
-            . " OR " . self::REGEX_PREFIX_MATCH . ")";
-    }
-
-    /**
-     * @param array{after_id: int, limit: int} $page
-     * @return array{sql:string,params:list<string>}
-     */
-    private function buildExplicitRegexScopePage(array $page, string $literalPrefix): array {
-        $predicates = array(
-            'regex_scope IS NULL AND ' . $this->legacyExplicitPrefixPredicate(),
-            "regex_scope = ''",
-            "regex_scope = '*'",
-        );
-        $params = array($literalPrefix);
-        if ($literalPrefix !== '') {
-            $keyWidth = ABJ_404_Solution_RegexScopeKey::BYTES;
-            $key = substr($literalPrefix, 0, $keyWidth);
-            $params[] = $key;
-            $prefixPredicate = 'regex_scope = %s';
-            if (strlen($key) === $keyWidth) {
-                // Both an exact-width key and a truncated key can share this bucket.
-                $prefixPredicate .= ' AND ' . self::REGEX_PREFIX_MATCH;
-                $params[] = $literalPrefix;
-            }
-            $predicates[] = $prefixPredicate;
-        }
-        $query = $this->buildJoinedRegexPage(array(
-            'status' => (int)ABJ404_STATUS_REGEX, 'after_id' => $page['after_id'],
-            'limit' => $page['limit'], 'predicates' => $predicates,
-        ));
-        return array('sql' => $query, 'params' => $params);
     }
 
     /**
@@ -183,60 +108,12 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * @param array{after_id: int, limit: int} $page
      */
     public function buildManualRegexPage(array $page): string {
-        $predicates = $this->hasRegexScope()
-            ? array('regex_scope IS NULL AND ' . self::MANUAL_REGEX_PREDICATE, "regex_scope >= '*'")
-            : array(self::MANUAL_REGEX_PREDICATE);
-        return $this->buildJoinedRegexPage(array(
-            'status' => (int)ABJ404_STATUS_MANUAL, 'predicates' => $predicates,
-        ) + $page);
+        return ABJ404_Solution_RegexRedirectQueries::buildManualRegexPage($page, $this->liveRedirectColumns());
     }
 
-    /**
-     * Bound each disjoint branch in id order before merging the page and joining posts.
-     * @param array{status:int,after_id:int,limit:int,predicates:non-empty-list<string>} $page
-     */
-    private function buildJoinedRegexPage(array $page): string {
-        // allow-unbounded-select: every branch appends the same ordered per-page LIMIT before the union.
-        $base = 'SELECT * FROM {wp_abj404_redirects} WHERE status = ' . $page['status']
-            . ' AND disabled = 0 AND id > ' . max(0, $page['after_id'])
-            . $this->activationWindowClause('');
-        $bound = ' ORDER BY id ASC LIMIT ' . max(1, $page['limit']);
-        $branches = array();
-        foreach ($page['predicates'] as $predicate) {
-            $branches[] = $base . ' AND ' . $predicate . $bound;
-        }
-        $merged = count($branches) === 1 ? $branches[0] : '(' . implode(")\nUNION ALL\n(", $branches) . ')' . $bound;
-
-        // allow-unbounded-select: the merged page is limited before joining the unique WordPress post ID.
-        return 'SELECT regex_page.*, {wp_posts}.id AS wp_post_id FROM (' . $merged . ') AS regex_page'
-            // final_dest is a post id only for a post redirect; a term id otherwise.
-            . ' LEFT OUTER JOIN {wp_posts} ON regex_page.final_dest = {wp_posts}.id AND regex_page.type = '
-            . ABJ404_TYPE_POST . ' ORDER BY regex_page.id ASC';
-    }
-
-    private function hasRegexScope(): bool {
-        return $this->liveRedirectColumns()->has('regex_scope');
-    }
-
-    /**
-     * Restrict a regex candidate read to rules inside their Active From / Active Until window,
-     * through the same predicate the exact-path lookup applies. Empty when the live table lacks
-     * the schedule columns (an upgrade that never finished): such a rule has no schedule to honor,
-     * and naming a missing column would fail the read and lose every regex rule.
-     *
-     * @param string $columnPrefix Text before each column name ('' for a single-table read).
-     * @return string An " AND ..." clause, or ''.
-     */
-    private function activationWindowClause(string $columnPrefix): string {
-        if (!ABJ_404_Solution_RedirectActivationWindow::isAvailable($this->liveRedirectColumns())) {
-            return '';
-        }
-        return ' AND ' . ABJ_404_Solution_RedirectActivationWindow::sqlPredicate($columnPrefix);
-    }
-
-    private function liveRedirectColumns(): ABJ_404_Solution_RedirectsLiveColumnSet {
-        $this->redirectColumns ??= new ABJ_404_Solution_RedirectsLiveColumnSet(array(
-            'tableMetadata' => $this->dbCore->tableNameResolver(), 'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
+    private function liveRedirectColumns(): ABJ404_Solution_RedirectsLiveColumnSet {
+        $this->redirectColumns ??= new ABJ404_Solution_RedirectsLiveColumnSet(array(
+            'tableMetadata' => $this->dbCore->tableNameResolver(), 'logger' => ABJ404_Solution_ServiceLocator::get('logging'),
         ));
         return $this->redirectColumns;
     }
@@ -275,21 +152,23 @@ class ABJ_404_Solution_ViewQueryBuilder {
      *   redirects table (schema-drift tolerance: false selects base columns only
      *   and the live resolver fills the derived values).
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the database adapter reports a failed read.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the database adapter reports a failed read.
      */
     public function readRedirectsSingleTable(string $sub, array $tableOptions, bool $derivedPresent = true): array {
         $query = $this->buildRedirectsSingleTableReadQuery($sub, $tableOptions, $derivedPresent);
         if (!empty($tableOptions['_abj404_allow_degraded_read'])) {
             $fallbackOptions = array_replace($tableOptions, array(
-                'paged' => 1, 'perpage' => min(ABJ_404_Solution_AdminTableReadRepository::PAGE_LIMIT,
-                    ABJ_404_Solution_ExactInteger::readOr($tableOptions['perpage'] ?? null, 1, 25)),
+                'paged' => 1, 'perpage' => min(ABJ404_Solution_AdminTableReadRepository::PAGE_LIMIT,
+                    ABJ404_Solution_ExactInteger::readOr($tableOptions['perpage'] ?? null, 1, 25)),
                 'orderby' => 'id', 'order' => 'DESC', '_abj404_bounded_first_page' => true,
             ));
-            return ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->read(array(
+            return ABJ404_Solution_ServiceLocator::get('admin_table_reader')->read(array(
                 'statement' => $query,
                 'fallback' => $this->buildRedirectsSingleTableReadQuery($sub, $fallbackOptions, $derivedPresent),
                 'subpage' => $sub, 'tableOptions' => $tableOptions,
                 'sortPending' => $this->sortResolver->wideColumnSortPendingBackfill($tableOptions),
+                // The same WHERE the pagination counts: few matches keep an unordered plan exact.
+                'matchCount' => $this->buildRedirectsSingleTableCountQuery($sub, $tableOptions, $derivedPresent),
             ));
         }
         $result = $this->dbCore->queryAndGetResults(
@@ -306,7 +185,7 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * the optional per-request timeout, with a level-9-safe numeric guard.
      *
      * @param array<string, mixed> $tableOptions
-     * @return array{timeout?:ABJ_404_Solution_StatementTimeout}
+     * @return array{timeout?:ABJ404_Solution_StatementTimeout}
      */
     private function resolveReadTimeoutOptions(array $tableOptions): array {
         $raw = $tableOptions['_abj404_query_timeout'] ?? null;
@@ -314,7 +193,7 @@ class ABJ_404_Solution_ViewQueryBuilder {
             return array();
         }
         $timeout = (int)$raw;
-        return $timeout > 0 ? array('timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(
+        return $timeout > 0 ? array('timeout' => ABJ404_Solution_StatementTimeout::interactiveRead(
             $timeout, 'The calling view preserves its current rows or marks the read incomplete')) : array();
     }
 
@@ -325,12 +204,12 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * @param array<string, mixed> $tableOptions
      * @param bool $derivedPresent
      * @return int
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the aggregate is unavailable or malformed.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the aggregate is unavailable or malformed.
      */
     public function countRedirectsSingleTable(string $sub, array $tableOptions, bool $derivedPresent = true): int {
         $query = $this->buildRedirectsSingleTableCountQuery($sub, $tableOptions, $derivedPresent);
         if (!empty($tableOptions['_abj404_allow_degraded_read'])) {
-            return ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->count(array(
+            return ABJ404_Solution_ServiceLocator::get('admin_table_reader')->count(array(
                 'statement' => $query, 'subpage' => $sub, 'tableOptions' => $tableOptions,
                 'operation' => 'getRedirectsForViewCount',
             ));
@@ -341,13 +220,13 @@ class ABJ_404_Solution_ViewQueryBuilder {
         );
         $rows = $this->normalizeReadResult($result, 'filtered redirect count query');
         if (empty($rows) || !is_array($rows[0])) {
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            throw new ABJ404_Solution_ViewQueryFailureException(
                 'Filtered redirect count query returned no aggregate row.'
             );
         }
         $raw = $rows[0]['cnt'] ?? reset($rows[0]);
         if (!is_numeric($raw)) {
-            throw new ABJ_404_Solution_ViewQueryFailureException(
+            throw new ABJ404_Solution_ViewQueryFailureException(
                 'Filtered redirect count query returned a nonnumeric aggregate.'
             );
         }
@@ -366,16 +245,16 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * @param bool $includeDiagnostics Preserve the regex reader's structured
      *   operation marker; single-table callers let their coordinator collect
      *   the full view diagnostics envelope.
-     * @throws ABJ_404_Solution_ViewQueryFailureException
+     * @throws ABJ404_Solution_ViewQueryFailureException
      */
     private function normalizeReadResult($result, string $operation, bool $includeDiagnostics = false): array {
         // The validator owns what makes a read envelope trustworthy; this
         // method owns only how a refusal is delivered here: a typed exception.
-        $confirmed = ABJ_404_Solution_DatabaseReadResultValidator::confirm($result, ucfirst($operation));
+        $confirmed = ABJ404_Solution_DatabaseReadResultValidator::confirm($result, ucfirst($operation));
         if ($confirmed['last_error'] !== '') {
             // Keep the existing machine-readable operation slug stable for
             // callers/log consumers while allowing human-readable failure text.
-            $exception = new ABJ_404_Solution_ViewQueryFailureException(
+            $exception = new ABJ404_Solution_ViewQueryFailureException(
                 $confirmed['last_error'],
                 $includeDiagnostics ? array('operation' => str_replace(' ', '_', $operation)) : array()
             );
@@ -420,7 +299,7 @@ class ABJ_404_Solution_ViewQueryBuilder {
         // The Status sort is the exception: its ties break on `timestamp, id`
         // (see ViewSortResolver::tieBreak()), so the id never rides on an index's implicit
         // primary-key suffix.
-        $where = $this->policy->buildSingleTableWhere($sub, $tableOptions, $derivedPresent);
+        $where = $this->singleTableWhere($sub, $tableOptions, $derivedPresent);
         // LIMIT inside the derived table prevents optimizer merging: even a
         // non-sargable search can examine only this many primary-key candidates.
         $bounded = !empty($tableOptions['_abj404_bounded_first_page']);
@@ -446,7 +325,7 @@ class ABJ_404_Solution_ViewQueryBuilder {
      * @return SqlFragment The statement text and the values to bind, in placeholder order.
      */
     public function buildRedirectsSingleTableCountQuery(string $sub, array $tableOptions, bool $derivedPresent = true): array {
-        $where = $this->policy->buildSingleTableWhere($sub, $tableOptions, $derivedPresent);
+        $where = $this->singleTableWhere($sub, $tableOptions, $derivedPresent);
         return array(
             'sql' => "SELECT COUNT(*) AS cnt\n"
                 . "FROM {wp_abj404_redirects}\n"
@@ -460,10 +339,10 @@ class ABJ_404_Solution_ViewQueryBuilder {
         $index = $options['_abj404_bounded_status_index'] ?? '';
         if (!in_array($index, array('idx_status_disabled_timestamp_id', 'idx_status_disabled', 'status'), true)) {
             return '(SELECT * FROM {wp_abj404_redirects} FORCE INDEX (PRIMARY) ORDER BY id DESC LIMIT '
-                . ABJ_404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT . ') recent_redirects';
+                . ABJ404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT . ') recent_redirects';
         }
         $statuses = explode(',', $this->policy->resolveStatusTypeList($sub, $options));
-        $limit = max(1, intdiv(ABJ_404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT, max(1, count($statuses))));
+        $limit = max(1, intdiv(ABJ404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT, max(1, count($statuses))));
         $branches = array();
         foreach ($statuses as $status) {
             // allow-unbounded-select: every branch ends with " LIMIT $limit" (CANDIDATE_LIMIT split across the statuses); the LIMIT lands in a separate concatenated string than SELECT/FROM
@@ -493,4 +372,31 @@ class ABJ_404_Solution_ViewQueryBuilder {
         return $this->policy->resolveOrderByColumn($tableOptions);
     }
 
+
+    /**
+     * The WHERE clause of the single-table redirects view.
+     *
+     * It lives here, assembled from the policy's public pieces, because ViewQueryPolicy shipped before this existed:
+     * a request that began on 4.4.2 holds that release's policy and would be asked for a method it does not declare.
+     * Delete with 4.4.3 update support, when ViewQueryPolicy::buildSingleTableWhere() can go too.
+     *
+     * @param string $sub
+     * @param array<string, mixed> $tableOptions
+     * @param bool $derivedPresent
+     * @return SqlFragment
+     */
+    private function singleTableWhere(string $sub, array $tableOptions, bool $derivedPresent): array {
+        $filterTextClause = $this->policy->buildFilterTextClause($sub, $tableOptions, true, $derivedPresent);
+        return array(
+            'sql' => "WHERE status IN (" . $this->policy->resolveStatusTypeList($sub, $tableOptions) . ")\n"
+                . " AND disabled = " . intval($this->policy->resolveTrashValue($tableOptions)) . "\n"
+                . " " . $this->policy->buildScoreRangeClause($tableOptions, '') . "\n"
+                . " " . $filterTextClause['sql'] . "\n",
+            'params' => $filterTextClause['params'],
+        );
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewQueryBuilder::class);
 }

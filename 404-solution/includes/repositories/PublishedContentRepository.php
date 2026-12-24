@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered by tests/ContentRepositoryDecompositionTest.php through ContentRepository facade entry points.
 
 require_once __DIR__ . '/../database/DatabaseCollationHelper.php';
@@ -20,38 +25,38 @@ require_once __DIR__ . '/../database/DatabaseCollationHelper.php';
  * therefore a SqlFragment: its text carries `%s` placeholders and its params carry the
  * values, and SqlFragmentTemplate joins the fragments into the template in one pass.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_PublishedContentRepository {
+class ABJ404_Solution_PublishedContentRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var mixed Options provider exposing getOptions(): array. */
     private $optionsProvider;
 
-    /** @var ABJ_404_Solution_DatabaseErrorClassifier */
+    /** @var ABJ404_Solution_DatabaseErrorClassifier */
     private $errorClassifier;
 
-    /** @var ABJ_404_Solution_DatabaseCollationHelper */
+    /** @var ABJ404_Solution_DatabaseCollationHelper */
     private $collationHelper;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logging
      * @param mixed $optionsProvider Object exposing getOptions(): array.
-     * @param ABJ_404_Solution_DatabaseErrorClassifier $errorClassifier
-     * @param ABJ_404_Solution_DatabaseCollationHelper $collationHelper
+     * @param ABJ404_Solution_DatabaseErrorClassifier $errorClassifier
+     * @param ABJ404_Solution_DatabaseCollationHelper $collationHelper
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $functions,
         $logging,
         $optionsProvider,
@@ -78,7 +83,7 @@ class ABJ_404_Solution_PublishedContentRepository {
 
     /** @return array<string, mixed> */
     private function getRuntimeOptions(): array {
-        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ_404_Solution_ServiceLocator::get('options_repository');
+        $provider = $this->optionsProvider !== null ? $this->optionsProvider : ABJ404_Solution_ServiceLocator::get('options_repository');
         if (is_object($provider) && method_exists($provider, 'getOptions')) {
             $options = $provider->getOptions();
             return is_array($options) ? $options : array();
@@ -112,7 +117,7 @@ class ABJ_404_Solution_PublishedContentRepository {
              (SELECT ID FROM {wp_posts} WHERE ID > %d ORDER BY ID LIMIT %d) AS post_window',
             array('query_params' => array($afterId, $limit))
         );
-        $read = ABJ_404_Solution_DatabaseReadResultValidator::confirm($result, 'Spelling post ID window');
+        $read = ABJ404_Solution_DatabaseReadResultValidator::confirm($result, 'Spelling post ID window');
         if ($read['last_error'] !== '') {
             return null;
         }
@@ -122,11 +127,11 @@ class ABJ_404_Solution_PublishedContentRepository {
             $this->logger->warn('Spelling post ID window did not return bounds.');
             return null;
         }
-        $size = ABJ_404_Solution_ExactInteger::read($row['window_size'] ?? null, 0);
+        $size = ABJ404_Solution_ExactInteger::read($row['window_size'] ?? null, 0);
         if ($size === 0) {
             return array('throughId' => $afterId, 'isLast' => true);
         }
-        $throughId = ABJ_404_Solution_ExactInteger::read($row['through_id'] ?? null, 1);
+        $throughId = ABJ404_Solution_ExactInteger::read($row['through_id'] ?? null, 1);
         if ($size === null || $size > $limit || $throughId === null || $throughId <= $afterId) {
             $this->logger->warn('Spelling post ID window returned invalid bounds.');
             return null;
@@ -194,7 +199,7 @@ class ABJ_404_Solution_PublishedContentRepository {
      */
     private function postWindowPredicate(string $idColumn, ?array $window): array {
         if ($window === null) {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
         return array(
             'sql' => "AND {$idColumn} > %d AND {$idColumn} <= %d",
@@ -235,7 +240,7 @@ class ABJ_404_Solution_PublishedContentRepository {
      */
     private function buildPostSlugClause($slug, string $postsTableName): array {
         if ($slug == "") {
-            return array('slug' => '', 'clause' => ABJ_404_Solution_SqlFragmentTemplate::none());
+            return array('slug' => '', 'clause' => ABJ404_Solution_SqlFragmentTemplate::none());
         }
 
         $cleanSlug = $this->f->sanitizeInvalidUTF8($slug);
@@ -244,7 +249,7 @@ class ABJ_404_Solution_PublishedContentRepository {
         // when the column's collation belongs to that family; otherwise the two
         // halves disagree and the engine rejects the read with errno 1253.
         if ($columnCollation !== null
-                && ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($columnCollation)) {
+                && ABJ404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($columnCollation)) {
             // isUtf8mb4Collation() has already established this sanitizes to a
             // non-empty utf8mb4 name, so there is no empty case left to handle. The name is
             // an identifier read from the schema, not visitor data, so it belongs in the text.
@@ -256,8 +261,8 @@ class ABJ_404_Solution_PublishedContentRepository {
             return array('slug' => $cleanSlug, 'clause' => $clause);
         }
 
-        if (ABJ_404_Solution_ServiceLocator::get('sanitizer')->containsUtf8mb4Characters($cleanSlug)) {
-            return array('slug' => $cleanSlug, 'clause' => ABJ_404_Solution_SqlFragmentTemplate::none());
+        if (ABJ404_Solution_ServiceLocator::get('sanitizer')->containsUtf8mb4Characters($cleanSlug)) {
+            return array('slug' => $cleanSlug, 'clause' => ABJ404_Solution_SqlFragmentTemplate::none());
         }
 
         return array('slug' => $cleanSlug, 'clause' => $this->plainSlugClause($cleanSlug));
@@ -295,7 +300,7 @@ class ABJ_404_Solution_PublishedContentRepository {
      */
     private function buildPostSearchClause($searchTerm): array {
         if ($searchTerm == "") {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
 
         // Strip control characters and validate UTF-8 before the value is bound.
@@ -314,11 +319,11 @@ class ABJ_404_Solution_PublishedContentRepository {
      */
     private function buildExtraWhereClause($extraWhereClause, array $params): array {
         if ($extraWhereClause == "") {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
         $sql = " */\n " . $extraWhereClause;
         return $params === array()
-            ? ABJ_404_Solution_SqlFragmentTemplate::literal($sql)
+            ? ABJ404_Solution_SqlFragmentTemplate::literal($sql)
             : array('sql' => $sql, 'params' => $params);
     }
 
@@ -331,9 +336,9 @@ class ABJ_404_Solution_PublishedContentRepository {
      */
     private function buildFixedClause($text, string $keyword): array {
         if (empty($text)) {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
-        return ABJ_404_Solution_SqlFragmentTemplate::literal(" */\n  " . $keyword . $text);
+        return ABJ404_Solution_SqlFragmentTemplate::literal(" */\n  " . $keyword . $text);
     }
 
     /**
@@ -341,9 +346,10 @@ class ABJ_404_Solution_PublishedContentRepository {
      * @return SqlFragment
      */
     private function buildPublishedPagesQuery(array $slots): array {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedPostCandidates.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getPublishedPostCandidatesForConnection.sql");
+        $query = strtr($query, ABJ404_Solution_DatabaseComparisonCollation::comparisonPlaceholders());
         $query = $this->dbCore->doTableNameReplacements($query);
-        return ABJ_404_Solution_SqlFragmentTemplate::fill($query, $slots);
+        return ABJ404_Solution_SqlFragmentTemplate::fill($query, $slots);
     }
 
     /**
@@ -380,14 +386,14 @@ class ABJ_404_Solution_PublishedContentRepository {
             return array('queryError' => $queryError, 'rows' => $rows);
         }
 
-        $fpreg = ABJ_404_Solution_FunctionsPreg::getInstance();
-        $fallbackQuery = $fpreg->regexReplace(
-            'CONVERT\(wpt\.name USING utf8mb4\) COLLATE [A-Za-z0-9_]+',
+        $preg = ABJ404_Solution_RegexHelperPreg::getInstance();
+        $fallbackQuery = $preg->regexReplace(
+            'CONVERT\(wpt\.name USING utf8(?:mb4)?\) COLLATE [A-Za-z0-9_]+',
             'wpt.name',
             $statement['sql']
         );
-        $fallbackQuery = $fpreg->regexReplace(
-            'CONVERT\(usefulterms\.grouped_terms USING utf8mb4\) COLLATE [A-Za-z0-9_]+',
+        $fallbackQuery = $preg->regexReplace(
+            'CONVERT\(usefulterms\.grouped_terms USING utf8(?:mb4)?\) COLLATE [A-Za-z0-9_]+',
             'usefulterms.grouped_terms',
             is_string($fallbackQuery) ? $fallbackQuery : $statement['sql']
         );
@@ -466,4 +472,8 @@ class ABJ_404_Solution_PublishedContentRepository {
         }
         return $objects;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PublishedContentRepository::class);
 }

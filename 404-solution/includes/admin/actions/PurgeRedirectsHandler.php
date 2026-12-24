@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -11,12 +16,12 @@ if (!defined('ABSPATH')) {
  * the data mutation to the redirects repository, then renders the admin
  * result message.
  */
-class ABJ_404_Solution_PurgeRedirectsHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_PurgeRedirectsHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -36,7 +41,7 @@ class ABJ_404_Solution_PurgeRedirectsHandler implements ABJ_404_Solution_AdminAc
     // with the two arguments that release passed. That call carries no verified request, so the handler takes the
     // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
-        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedHandlerPost($this);
         if ($post === null) {
             return '';
         }
@@ -141,4 +146,8 @@ class ABJ_404_Solution_PurgeRedirectsHandler implements ABJ_404_Solution_AdminAc
         /* translators: %s: the purge result code that was not recognized. */
         return sprintf(__('Error: Unknown purge result: %s', '404-solution'), esc_html($status));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PurgeRedirectsHandler::class);
 }

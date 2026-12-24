@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * in AjaxDiagnosticRequestPolicy; detach experiment assignment lives in
  * DetachAbExperiment. It owns no timing, storage, rendering, or experiments.
  */
-final class ABJ_404_Solution_AjaxRequestLedger {
+final class ABJ404_Solution_AjaxRequestLedger {
 
     /**
      * Ledger IDs are alphanumeric and 8-64 characters. Deliberately the same
@@ -64,11 +69,11 @@ final class ABJ_404_Solution_AjaxRequestLedger {
      */
     public static function readFields(RequestSource $post): array {
         return array(
-            'session_id' => ABJ_404_Solution_Utf8SafeRecord::clip(
+            'session_id' => ABJ404_Solution_Utf8SafeRecord::clip(
                 self::field($post, 'sessionId'), 64),
             'retry_parent_id' => self::normalizeId(
                 self::field($post, 'retryParentId'), ''),
-            'client_sent_at' => ABJ_404_Solution_Utf8SafeRecord::clip(
+            'client_sent_at' => ABJ404_Solution_Utf8SafeRecord::clip(
                 self::field($post, 'clientSentAt'), 64),
             'header_request_id' => self::readRequestIdHeader(),
             'cf_ray' => self::readCfRayHeader(),
@@ -90,7 +95,7 @@ final class ABJ_404_Solution_AjaxRequestLedger {
 
     /** Cloudflare's per-request trace ID, captured into the journal when present. */
     public static function readCfRayHeader(): string {
-        return ABJ_404_Solution_Utf8SafeRecord::clip(RequestInput::server()->line('HTTP_CF_RAY') ?? '', 64);
+        return ABJ404_Solution_Utf8SafeRecord::clip(RequestInput::server()->line('HTTP_CF_RAY') ?? '', 64);
     }
 
     /**
@@ -102,7 +107,7 @@ final class ABJ_404_Solution_AjaxRequestLedger {
         if ($headerRequestId === '' || $headerRequestId === $requestId) {
             return;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::record($requestId, 'request_id_header_mismatch', array(
+        ABJ404_Solution_AjaxCheckpointLogger::record($requestId, 'request_id_header_mismatch', array(
             'header_request_id' => $headerRequestId,
         ));
     }
@@ -151,4 +156,8 @@ final class ABJ_404_Solution_AjaxRequestLedger {
         $payload['requestId'] = $requestId;
         return $payload;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxRequestLedger::class);
 }

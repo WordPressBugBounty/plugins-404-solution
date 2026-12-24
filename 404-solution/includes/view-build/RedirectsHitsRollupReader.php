@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormHitsRollupSourceTest
 
 /**
@@ -24,12 +29,12 @@ if (!defined('ABSPATH')) {
  * Composed by RedirectsViewLiveResolver, which feeds the rolled-up map into the
  * per-row resolution.
  */
-class ABJ_404_Solution_RedirectsHitsRollupReader {
+class ABJ404_Solution_RedirectsHitsRollupReader {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions Used to strip invalid UTF-8 from
+    /** @var ABJ404_Solution_Functions Used to strip invalid UTF-8 from
      *  capture-derived URLs before they are bound (Pattern 10). */
     private $f;
 
@@ -37,13 +42,13 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
      * Error logging is intentionally delegated to queryAndGetResults (the
      * centralized DAO error handler), so no logger dependency is held here.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions|null $f UTF-8 sanitizer source; falls
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions|null $f UTF-8 sanitizer source; falls
      *   back to the container's functions service when not injected.
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $f = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $f = null) {
         $this->dbCore = $dbCore;
-        $this->f = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
+        $this->f = $f !== null ? $f : ABJ404_Solution_ServiceLocator::get('functions');
     }
 
     /**
@@ -76,7 +81,7 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
             // (Pattern 10). The exact match below still uses the stored value.
             $urls[] = $this->f->sanitizeInvalidUTF8($canonical);
         }
-        $list = ABJ_404_Solution_SqlFragmentTemplate::inList($urls);
+        $list = ABJ404_Solution_SqlFragmentTemplate::inList($urls);
         $query = "SELECT requested_url, SUM(logshits) AS logshits, MAX(logsid) AS logsid,"
             . " MAX(last_used) AS last_used FROM {wp_abj404_logs_hits}"
             . " WHERE requested_url IN (" . $list['sql'] . ") GROUP BY requested_url";
@@ -111,7 +116,7 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
             "/* abj404:src=RedirectsHitsRollupReader#logs_hits_table_exists */ "
                 . "SHOW TABLES LIKE %s",
             array('log_errors' => false, 'skip_repair' => true, 'query_params' => array($logsTable),
-                'timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(10,
+                'timeout' => ABJ404_Solution_StatementTimeout::interactiveRead(10,
                     'Redirect rows are displayed using their stored hit columns'))
         );
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
@@ -133,11 +138,15 @@ class ABJ_404_Solution_RedirectsHitsRollupReader {
      * @param array<array-key, mixed> $row @param string $key @return int|null
      */
     private function intFieldOrNull(array $row, string $key): ?int {
-        return ABJ_404_Solution_ExactInteger::read($row[$key] ?? null, 0);
+        return ABJ404_Solution_ExactInteger::read($row[$key] ?? null, 0);
     }
 
     /** @param string $url @return string */
     private function canonicalUrl(string $url): string {
         return '/' . trim($url, '/');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsHitsRollupReader::class);
 }

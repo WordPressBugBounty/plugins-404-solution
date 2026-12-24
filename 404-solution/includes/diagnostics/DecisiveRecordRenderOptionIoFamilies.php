@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: structural coverage is in tests/DecisiveRecordManifestTest.php and real-entry coverage is in tests/AjaxPaginationOptionAttributionTest.php
 /**
  * Manifest and discriminator contracts for option I/O inside render scopes.
  *
  */
-final class ABJ_404_Solution_DecisiveRecordRenderOptionIoFamilies {
+final class ABJ404_Solution_DecisiveRecordRenderOptionIoFamilies {
 
     /**
      * @return array<string,array{
@@ -21,7 +26,7 @@ final class ABJ_404_Solution_DecisiveRecordRenderOptionIoFamilies {
      * }>
      */
     public static function records(string $always, string $conditional): array {
-        $emitter = 'ABJ_404_Solution_RenderOptionIoOperationJournal';
+        $emitter = 'ABJ404_Solution_RenderOptionIoOperationJournal';
         return array(
             'render_option_io_instrumentation' => array(
                 'emitter' => $emitter,
@@ -209,4 +214,8 @@ final class ABJ_404_Solution_DecisiveRecordRenderOptionIoFamilies {
             'activation' => $activation,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordRenderOptionIoFamilies::class);
 }

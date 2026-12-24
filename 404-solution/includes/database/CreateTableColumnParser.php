@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parses the COLUMN declarations out of a CREATE TABLE statement -- either one
  * of the plugin's own create*Table.sql templates or the text an engine hands
  * back from SHOW CREATE TABLE -- into an ordered list of column definitions.
  *
- * The column-side counterpart of {@see ABJ_404_Solution_CreateTableIndexParser}:
+ * The column-side counterpart of {@see ABJ404_Solution_CreateTableIndexParser}:
  * pure text in, structure out, no database connection and no knowledge of what
  * any engine currently reports.
  *
@@ -37,7 +42,7 @@ if (!defined('ABSPATH')) {
  * cleans up (SQL comments, mixed case, absent backticks): correctness must not
  * depend on a caller remembering to pre-process.
  */
-class ABJ_404_Solution_CreateTableColumnParser {
+class ABJ404_Solution_CreateTableColumnParser {
 
     /**
      * The leading words that make a CREATE TABLE body entry something other
@@ -445,4 +450,8 @@ class ABJ_404_Solution_CreateTableColumnParser {
         }
         return $out;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CreateTableColumnParser::class);
 }

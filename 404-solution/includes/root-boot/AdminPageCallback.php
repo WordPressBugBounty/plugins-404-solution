@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
  * View class itself is unavailable.
  *
  * The menu registration (which points WordPress at this callback) is performed
- * by ABJ_404_Solution_WordPress_Connector on a successful boot; this file only
+ * by ABJ404_Solution_WordPress_Connector on a successful boot; this file only
  * defines the callbacks. abj404_degraded_admin_page() (the fallback) lives in
  * includes/root-boot/DegradedSupportRequest.php.
  */
@@ -69,26 +69,29 @@ if (!function_exists('abj404_admin_page_callback')) {
 
 		// The false parameter avoids triggering the autoloader. If View was not
 		// loaded during boot, we don't want to attempt loading it again here.
-		if (class_exists('ABJ_404_Solution_View', false)) {
+		if (class_exists('ABJ404_Solution_View', false)) {
 			ob_start();
 			$renderError = null;
+			$pageSent = false;
 			try {
-				ABJ_404_Solution_View::handleMainAdminPageActionAndDisplay();
+				ABJ404_Solution_View::handleMainAdminPageActionAndDisplay();
 			} catch (\Throwable $e) {
 				$renderError = $e;
 				abj404_logRuntimeWarning('Admin page rendering failed', $e);
+			} finally {
+				// ob_get_length() is false when something inside the render closed our buffer.
+				$producedBytes = ob_get_length();
+				if ($renderError === null && $producedBytes !== false && $producedBytes > 0) {
+					// The page was escaped where the View built it. Hand our buffer on to the
+					// one beneath it unchanged instead of copying it into a string and echoing it again.
+					ob_end_flush();
+					$pageSent = true;
+				} elseif ($producedBytes !== false) {
+					ob_end_clean();
+				}
 			}
-			// ob_get_length() is false when something inside the render closed our buffer.
-			$producedBytes = ob_get_length();
-
-			if ($renderError === null && $producedBytes !== false && $producedBytes > 0) {
-				// The page was escaped where the View built it. Hand our buffer on to the
-				// one beneath it unchanged instead of copying it into a string and echoing it again.
-				ob_end_flush();
+			if ($pageSent) {
 				return;
-			}
-			if ($producedBytes !== false) {
-				ob_end_clean();
 			}
 
 			if ($renderError !== null) {

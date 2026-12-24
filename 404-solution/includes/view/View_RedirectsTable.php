@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../admin/RedirectsTableColumns.php';
 require_once __DIR__ . '/../admin/RedirectDestinationWarningPolicy.php';
 require_once __DIR__ . '/../admin/RedirectDestinationLinkResolver.php';
@@ -23,29 +28,29 @@ require_once __DIR__ . '/../admin/RedirectsTablePagePresenter.php';
  *   - PluginLogic admin page entry points (echoAdminRedirectsPage)
  *   - tests/BugProof_ReleaseReadinessTest greps buildRedirectsColumnDefs source
  */
-class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_RedirectsTable extends ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_RedirectsTableColumns|null */
+    /** @var ABJ404_Solution_RedirectsTableColumns|null */
     private $redirectsTableColumns = null;
 
-    /** @var ABJ_404_Solution_RedirectDestinationWarningPolicy|null */
+    /** @var ABJ404_Solution_RedirectDestinationWarningPolicy|null */
     private $destinationWarningPolicy = null;
 
-    /** @var ABJ_404_Solution_RedirectDestinationLinkResolver|null */
+    /** @var ABJ404_Solution_RedirectDestinationLinkResolver|null */
     private $destinationLinkResolver = null;
 
-    /** @var ABJ_404_Solution_RedirectRowPresenter|null */
+    /** @var ABJ404_Solution_RedirectRowPresenter|null */
     private $redirectRowPresenter = null;
 
-    /** @var ABJ_404_Solution_RedirectAddModalPresenter|null */
+    /** @var ABJ404_Solution_RedirectAddModalPresenter|null */
     private $redirectAddModalPresenter = null;
 
-    /** @var ABJ_404_Solution_RedirectsTablePagePresenter|null */
+    /** @var ABJ404_Solution_RedirectsTablePagePresenter|null */
     private $redirectsTablePagePresenter = null;
 
     /** Load a template file from includes/html/ and trim its trailing newline. */
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -53,7 +58,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
      * @return void
      */
     public function echoAdminRedirectsPage() {
-        ABJ_404_Solution_AdminOutput::emit($this->pagePresenter()->render());
+        ABJ404_Solution_AdminOutput::emit($this->pagePresenter()->render());
     }
 
     /**
@@ -63,7 +68,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
      * @return void
      */
     public function echoAddRedirectModal($tableOptions) {
-        ABJ_404_Solution_AdminOutput::emit($this->addModalPresenter()->render($tableOptions));
+        ABJ404_Solution_AdminOutput::emit($this->addModalPresenter()->render($tableOptions));
     }
 
     /**
@@ -110,7 +115,7 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
         $columns = $this->buildRedirectsColumnDefs($tableOptions);
 
         $rows = $this->viewReadService->getRedirectsForView($sub, $tableOptions);
-        $headerColumns = ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+        $headerColumns = ABJ404_Solution_TableRenderTranslationTracer::traceScope(
             'redirect_column_headers',
             'select all|sort URL|tooltip|header templates',
             fn(): string => $this->logs->getTableColumns($sub, $columns)
@@ -128,12 +133,12 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
                 $displayedRedirectIds[] = (int) $row['id'];
             }
         }
-        $deadDestIds = ABJ_404_Solution_ServiceLocator::get('redirect_dead_destination_checker')->findDeadDestinationIds($displayedRedirectIds);
+        $deadDestIds = ABJ404_Solution_ServiceLocator::get('redirect_dead_destination_checker')->findDeadDestinationIds($displayedRedirectIds);
 
         $displayed = 0;
         $y = 1;
         $bodyRows = '';
-        $progress = ABJ_404_Solution_AjaxRowLoopProgress::begin('redirects_rows', count($typedRedirectRows));
+        $progress = ABJ404_Solution_AjaxRowLoopProgress::begin('redirects_rows', count($typedRedirectRows));
         foreach ($typedRedirectRows as $row) {
             $progress->tick($row);
             $bodyRows .= $this->buildRedirectRowHTML($row, $sub, $tableOptions, $deadDestIds, $y);
@@ -145,8 +150,8 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
             // No matches in a bounded candidate window cannot prove that the
             // full source is empty. Keep the existing quiet pending affordance.
             $incomplete = !empty($tableOptions['_abj404_allow_degraded_read'])
-                && ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded();
-            $bodyRows .= ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+                && ABJ404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded();
+            $bodyRows .= ABJ404_Solution_TableRenderTranslationTracer::traceScope(
                 'redirect_empty_state',
                 'No Redirect Records To Display|Redirects will appear here once created',
                 fn(): string => $this->f->str_replace(
@@ -189,10 +194,10 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
     }
 
     /**
-     * @param ABJ_404_Solution_RedirectDestinationWarningContext $ctx
+     * @param ABJ404_Solution_RedirectDestinationWarningContext $ctx
      * @return array{exists: string, notExists: string, text: string, destForView: string}
      */
-    public function resolveDestinationWarnings(ABJ_404_Solution_RedirectDestinationWarningContext $ctx): array {
+    public function resolveDestinationWarnings(ABJ404_Solution_RedirectDestinationWarningContext $ctx): array {
         return $this->warningPolicy()->resolve($ctx->row, $ctx->rowType, $ctx->rowFinalDest,
                 $ctx->destForView, $ctx->destinationIsMissing, $ctx->deadDestIds);
     }
@@ -224,42 +229,42 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
         return $this->linkResolver()->resolve($rowType, $rowFinalDest);
     }
 
-    private function columns(): ABJ_404_Solution_RedirectsTableColumns {
-        if (!($this->redirectsTableColumns instanceof ABJ_404_Solution_RedirectsTableColumns)) {
-            $this->redirectsTableColumns = new ABJ_404_Solution_RedirectsTableColumns();
+    private function columns(): ABJ404_Solution_RedirectsTableColumns {
+        if (!($this->redirectsTableColumns instanceof ABJ404_Solution_RedirectsTableColumns)) {
+            $this->redirectsTableColumns = new ABJ404_Solution_RedirectsTableColumns();
         }
         return $this->redirectsTableColumns;
     }
 
-    private function warningPolicy(): ABJ_404_Solution_RedirectDestinationWarningPolicy {
-        if (!($this->destinationWarningPolicy instanceof ABJ_404_Solution_RedirectDestinationWarningPolicy)) {
-            $this->destinationWarningPolicy = new ABJ_404_Solution_RedirectDestinationWarningPolicy();
+    private function warningPolicy(): ABJ404_Solution_RedirectDestinationWarningPolicy {
+        if (!($this->destinationWarningPolicy instanceof ABJ404_Solution_RedirectDestinationWarningPolicy)) {
+            $this->destinationWarningPolicy = new ABJ404_Solution_RedirectDestinationWarningPolicy();
         }
         return $this->destinationWarningPolicy;
     }
 
-    private function linkResolver(): ABJ_404_Solution_RedirectDestinationLinkResolver {
-        if (!($this->destinationLinkResolver instanceof ABJ_404_Solution_RedirectDestinationLinkResolver)) {
-            $this->destinationLinkResolver = new ABJ_404_Solution_RedirectDestinationLinkResolver($this->logger);
+    private function linkResolver(): ABJ404_Solution_RedirectDestinationLinkResolver {
+        if (!($this->destinationLinkResolver instanceof ABJ404_Solution_RedirectDestinationLinkResolver)) {
+            $this->destinationLinkResolver = new ABJ404_Solution_RedirectDestinationLinkResolver($this->logger);
         }
         return $this->destinationLinkResolver;
     }
 
-    private function rowPresenter(): ABJ_404_Solution_RedirectRowPresenter {
-        if (!($this->redirectRowPresenter instanceof ABJ_404_Solution_RedirectRowPresenter)) {
-            $this->redirectRowPresenter = new ABJ_404_Solution_RedirectRowPresenter(
+    private function rowPresenter(): ABJ404_Solution_RedirectRowPresenter {
+        if (!($this->redirectRowPresenter instanceof ABJ404_Solution_RedirectRowPresenter)) {
+            $this->redirectRowPresenter = new ABJ404_Solution_RedirectRowPresenter(
                 $this->f,
                 $this->warningPolicy(),
                 $this->linkResolver(),
-                new ABJ_404_Solution_RedirectRowActionsPresenter($this->f, $this->shared)
+                new ABJ404_Solution_RedirectRowActionsPresenter($this->f, $this->shared)
             );
         }
         return $this->redirectRowPresenter;
     }
 
-    private function addModalPresenter(): ABJ_404_Solution_RedirectAddModalPresenter {
-        if (!($this->redirectAddModalPresenter instanceof ABJ_404_Solution_RedirectAddModalPresenter)) {
-            $this->redirectAddModalPresenter = new ABJ_404_Solution_RedirectAddModalPresenter(
+    private function addModalPresenter(): ABJ404_Solution_RedirectAddModalPresenter {
+        if (!($this->redirectAddModalPresenter instanceof ABJ404_Solution_RedirectAddModalPresenter)) {
+            $this->redirectAddModalPresenter = new ABJ404_Solution_RedirectAddModalPresenter(
                 $this->f,
                 $this->optionsPresenter,
                 $this->redirectTypeUI,
@@ -269,9 +274,9 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
         return $this->redirectAddModalPresenter;
     }
 
-    private function pagePresenter(): ABJ_404_Solution_RedirectsTablePagePresenter {
-        if (!($this->redirectsTablePagePresenter instanceof ABJ_404_Solution_RedirectsTablePagePresenter)) {
-            $this->redirectsTablePagePresenter = new ABJ_404_Solution_RedirectsTablePagePresenter(
+    private function pagePresenter(): ABJ404_Solution_RedirectsTablePagePresenter {
+        if (!($this->redirectsTablePagePresenter instanceof ABJ404_Solution_RedirectsTablePagePresenter)) {
+            $this->redirectsTablePagePresenter = new ABJ404_Solution_RedirectsTablePagePresenter(
                 $this->f,
                 $this->logic,
                 $this->listTableChrome,
@@ -280,4 +285,8 @@ class ABJ_404_Solution_View_RedirectsTable extends ABJ_404_Solution_ViewComponen
         }
         return $this->redirectsTablePagePresenter;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_RedirectsTable::class);
 }

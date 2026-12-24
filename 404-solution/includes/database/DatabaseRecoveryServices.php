@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseErrorClassifier.php';
 require_once __DIR__ . '/DatabaseRepairPolicy.php';
 require_once __DIR__ . '/DatabaseNoticeRecoveryPolicy.php';
@@ -29,57 +34,57 @@ require_once __DIR__ . '/DatabaseTableRepairer.php';
  * accessors now delegate here. The public contract from
  * DatabaseCoreInterface is unchanged.
  */
-class ABJ_404_Solution_DatabaseRecoveryServices {
+class ABJ404_Solution_DatabaseRecoveryServices {
 
-    /** @var ABJ_404_Solution_DatabaseErrorClassifier */
+    /** @var ABJ404_Solution_DatabaseErrorClassifier */
     private $errorClassifier;
 
-    /** @var ABJ_404_Solution_DatabaseRepairPolicy */
+    /** @var ABJ404_Solution_DatabaseRepairPolicy */
     private $repairPolicy;
 
-    /** @var ABJ_404_Solution_DatabaseNoticeRecoveryPolicy */
+    /** @var ABJ404_Solution_DatabaseNoticeRecoveryPolicy */
     private $noticeRecoveryPolicy;
 
-    /** @var ABJ_404_Solution_DatabaseSqlErrorReporter */
+    /** @var ABJ404_Solution_DatabaseSqlErrorReporter */
     private $sqlErrorReporter;
 
-    /** @var ABJ_404_Solution_DatabaseCollationHelper */
+    /** @var ABJ404_Solution_DatabaseCollationHelper */
     private $collationHelper;
 
-    /** @var ABJ_404_Solution_DatabaseTableRepairer */
+    /** @var ABJ404_Solution_DatabaseTableRepairer */
     private $tableRepairer;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseWpdbResultHarvester $resultHarvester
-     * @param ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState
-     * @param ABJ_404_Solution_DatabaseQueryExecutor $queryExecutor
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseWpdbResultHarvester $resultHarvester
+     * @param ABJ404_Solution_DatabaseNoticeStateHolder $noticeState
+     * @param ABJ404_Solution_DatabaseQueryExecutor $queryExecutor
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseCore $core,
         $functions,
         $logger,
-        ABJ_404_Solution_DatabaseWpdbResultHarvester $resultHarvester,
-        ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState,
-        ABJ_404_Solution_DatabaseQueryExecutor $queryExecutor
+        ABJ404_Solution_DatabaseWpdbResultHarvester $resultHarvester,
+        ABJ404_Solution_DatabaseNoticeStateHolder $noticeState,
+        ABJ404_Solution_DatabaseQueryExecutor $queryExecutor
     ) {
-        $this->errorClassifier = new ABJ_404_Solution_DatabaseErrorClassifier($core, $functions, $logger);
-        $this->noticeRecoveryPolicy = new ABJ_404_Solution_DatabaseNoticeRecoveryPolicy(
+        $this->errorClassifier = new ABJ404_Solution_DatabaseErrorClassifier($core, $functions, $logger);
+        $this->noticeRecoveryPolicy = new ABJ404_Solution_DatabaseNoticeRecoveryPolicy(
             $noticeState,
             $core->queryTimeoutManager(),
             function (): bool {
                 return $this->errorClassifier->isQuotaCooldownActive();
             }
         );
-        $this->repairPolicy = new ABJ_404_Solution_DatabaseRepairPolicy($core, $this->errorClassifier, $functions, $logger);
-        $this->sqlErrorReporter = new ABJ_404_Solution_DatabaseSqlErrorReporter(
+        $this->repairPolicy = new ABJ404_Solution_DatabaseRepairPolicy($core, $this->errorClassifier, $functions, $logger);
+        $this->sqlErrorReporter = new ABJ404_Solution_DatabaseSqlErrorReporter(
             $core,
             $logger,
             $this->noticeRecoveryPolicy
         );
-        $this->collationHelper = new ABJ_404_Solution_DatabaseCollationHelper(
+        $this->collationHelper = new ABJ404_Solution_DatabaseCollationHelper(
             function (string $query, array $options) use ($core): array {
                 return $core->queryAndGetResults($query, $options);
             },
@@ -98,7 +103,7 @@ class ABJ_404_Solution_DatabaseRecoveryServices {
             },
             $logger
         );
-        $this->tableRepairer = new ABJ_404_Solution_DatabaseTableRepairer(
+        $this->tableRepairer = new ABJ404_Solution_DatabaseTableRepairer(
             function (string $query, array $options) use ($core): array {
                 return $core->queryAndGetResults($query, $options);
             },
@@ -119,33 +124,37 @@ class ABJ_404_Solution_DatabaseRecoveryServices {
         );
     }
 
-    /** @return ABJ_404_Solution_DatabaseErrorClassifier */
-    public function errorClassifier(): ABJ_404_Solution_DatabaseErrorClassifier {
+    /** @return ABJ404_Solution_DatabaseErrorClassifier */
+    public function errorClassifier(): ABJ404_Solution_DatabaseErrorClassifier {
         return $this->errorClassifier;
     }
 
-    /** @return ABJ_404_Solution_DatabaseRepairPolicy */
-    public function repairPolicy(): ABJ_404_Solution_DatabaseRepairPolicy {
+    /** @return ABJ404_Solution_DatabaseRepairPolicy */
+    public function repairPolicy(): ABJ404_Solution_DatabaseRepairPolicy {
         return $this->repairPolicy;
     }
 
-    /** @return ABJ_404_Solution_DatabaseNoticeRecoveryPolicy */
-    public function noticeRecoveryPolicy(): ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
+    /** @return ABJ404_Solution_DatabaseNoticeRecoveryPolicy */
+    public function noticeRecoveryPolicy(): ABJ404_Solution_DatabaseNoticeRecoveryPolicy {
         return $this->noticeRecoveryPolicy;
     }
 
-    /** @return ABJ_404_Solution_DatabaseSqlErrorReporter */
-    public function sqlErrorReporter(): ABJ_404_Solution_DatabaseSqlErrorReporter {
+    /** @return ABJ404_Solution_DatabaseSqlErrorReporter */
+    public function sqlErrorReporter(): ABJ404_Solution_DatabaseSqlErrorReporter {
         return $this->sqlErrorReporter;
     }
 
-    /** @return ABJ_404_Solution_DatabaseCollationHelper */
-    public function collationHelper(): ABJ_404_Solution_DatabaseCollationHelper {
+    /** @return ABJ404_Solution_DatabaseCollationHelper */
+    public function collationHelper(): ABJ404_Solution_DatabaseCollationHelper {
         return $this->collationHelper;
     }
 
-    /** @return ABJ_404_Solution_DatabaseTableRepairer */
-    public function tableRepairer(): ABJ_404_Solution_DatabaseTableRepairer {
+    /** @return ABJ404_Solution_DatabaseTableRepairer */
+    public function tableRepairer(): ABJ404_Solution_DatabaseTableRepairer {
         return $this->tableRepairer;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseRecoveryServices::class);
 }

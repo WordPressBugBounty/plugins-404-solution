@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** Reads uncached row totals from the redirects table. */
-class ABJ_404_Solution_RedirectRowCountRepository {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+/** Reads uncached row totals from the redirects table. */
+class ABJ404_Solution_RedirectRowCountRepository {
+
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_TableReadinessGate */
+    /** @var ABJ404_Solution_TableReadinessGate */
     private $readiness;
 
     public function __construct(
-        ABJ_404_Solution_DatabaseQueryInterface $dbCore,
-        ABJ_404_Solution_TableReadinessGate $readiness
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        ABJ404_Solution_TableReadinessGate $readiness
     ) {
         $this->dbCore = $dbCore;
         $this->readiness = $readiness;
@@ -75,4 +80,8 @@ class ABJ_404_Solution_RedirectRowCountRepository {
     private static function scalarToInt($value): int {
         return is_scalar($value) ? intval($value) : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectRowCountRepository::class);
 }

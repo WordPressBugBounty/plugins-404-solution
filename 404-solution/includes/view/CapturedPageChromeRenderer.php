@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders the Captured 404 URLs admin page wrapper/chrome: the subsubsub
  * filter row, subtitle, empty-trash button, bulk-action buttons, bulk-form
@@ -12,21 +17,21 @@ if (!defined('ABSPATH')) {
  * rendering (page-level wrapper, filters, bulk actions) is a distinct
  * responsibility from table-body-row rendering.
  */
-class ABJ_404_Solution_CapturedPageChromeRenderer {
+class ABJ404_Solution_CapturedPageChromeRenderer {
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
 
-    /** @var ABJ_404_Solution_View_ListTableChrome */
+    /** @var ABJ404_Solution_View_ListTableChrome */
     private $listTableChrome;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     public function __construct(
-        ABJ_404_Solution_PluginLogic $logic,
-        ABJ_404_Solution_View_ListTableChrome $listTableChrome,
-        ABJ_404_Solution_Functions $functions
+        ABJ404_Solution_PluginLogic $logic,
+        ABJ404_Solution_View_ListTableChrome $listTableChrome,
+        ABJ404_Solution_Functions $functions
     ) {
         $this->logic = $logic;
         $this->listTableChrome = $listTableChrome;
@@ -34,7 +39,7 @@ class ABJ_404_Solution_CapturedPageChromeRenderer {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -47,7 +52,7 @@ class ABJ_404_Solution_CapturedPageChromeRenderer {
         $sub = 'abj404_captured';
 
         $tableOptions = $this->logic->settingsUpdate()->getTableOptions($sub);
-        $isSimpleMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleMode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
 
         $subsubsubHtml = $this->buildSubsubsubHtml($sub, $isSimpleMode, $tableOptions);
         $display = $this->readDisplayOptions($tableOptions);
@@ -61,11 +66,9 @@ class ABJ_404_Solution_CapturedPageChromeRenderer {
 
         // Bulk form action URL + nonce field
         $formAction = $this->listTableChrome->getBulkOperationsFormURL($sub, $tableOptions);
-        ob_start();
-        wp_nonce_field('abj404_bulkProcess');
-        $nonceField = (string)ob_get_clean();
+        $nonceField = wp_nonce_field('abj404_bulkProcess', '_wpnonce', true, false);
 
-        $warmup = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/tableWarmupPlaceholder.html");
+        $warmup = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/tableWarmupPlaceholder.html");
 
         $refresh = $this->listTableChrome->paginationRefreshStrings();
 
@@ -188,4 +191,8 @@ class ABJ_404_Solution_CapturedPageChromeRenderer {
         $bulkButtons .= $this->listTableChrome->buildBulkButton('editRedirect', __('Create Redirect', '404-solution'));
         return $bulkButtons;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CapturedPageChromeRenderer::class);
 }

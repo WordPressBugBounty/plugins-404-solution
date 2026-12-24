@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The canonical definition of a table index -- its ordered column list, the
  * per-column prefix lengths, and uniqueness -- expressed identically whether it
@@ -15,13 +20,13 @@ if (!defined('ABSPATH')) {
  * invariant below. What one ROW said, field by field, is a different job --
  * coping with the case its keys arrive in and the several spellings each engine
  * uses for the same number -- and lives in
- * {@see ABJ_404_Solution_ShowIndexRowReader}. Its two neighbours own the other
+ * {@see ABJ404_Solution_ShowIndexRowReader}. Its two neighbours own the other
  * halves of the picture. Turning DDL SOURCE TEXT into
  * a spec is a regex parser over SQL rather than a normalization of driver
- * metadata, and lives in {@see ABJ_404_Solution_CreateTableIndexParser};
+ * metadata, and lives in {@see ABJ404_Solution_CreateTableIndexParser};
  * reducing either representation to a comparable signature, and deciding
  * whether the two agree, lives in
- * {@see ABJ_404_Solution_IndexDefinitionComparator}. The dependency runs one
+ * {@see ABJ404_Solution_IndexDefinitionComparator}. The dependency runs one
  * way, from the comparator down to both producers, which is what lets this
  * reader stay ignorant of the DDL parser entirely.
  *
@@ -43,7 +48,7 @@ if (!defined('ABSPATH')) {
  *
  * Everything here is read-only: it reads schema metadata and normalizes it. It
  * issues no DDL and makes no repair decisions -- that is
- * {@see ABJ_404_Solution_DatabaseUpgradeIndexes}'s job.
+ * {@see ABJ404_Solution_DatabaseUpgradeIndexes}'s job.
  *
  * Normalization follows defensive philosophy #3 (normalize before comparing)
  * and #5 (case-insensitive metadata access): SHOW INDEX column names come back
@@ -59,20 +64,20 @@ if (!defined('ABSPATH')) {
  * refuses to produce a signature for anything it says no to, so the caller
  * cannot end up comparing an index nobody described and reading the mismatch as
  * a reason to rewrite the table.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_TableIndexDefinitions {
+class ABJ404_Solution_TableIndexDefinitions {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
     /**
      * Error logging is intentionally delegated to queryAndGetResults (the
      * centralized DAO error handler), so no logger dependency is held here.
      *
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -242,7 +247,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
      * engine-variance matrix be tested at all: the row key case, and whether
      * Sub_part arrives as null / '' / '0' / '190', differ across drivers and
      * engines, and each row is read through
-     * {@see ABJ_404_Solution_ShowIndexRowReader} before it gets here.
+     * {@see ABJ404_Solution_ShowIndexRowReader} before it gets here.
      *
      * Returns NULL when a row cannot be read at all, which is a failed probe
      * rather than a description of the table -- the same "unknown, not empty"
@@ -267,7 +272,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
                 // failed instead.
                 return null;
             }
-            $fields = ABJ_404_Solution_ShowIndexRowReader::normalizedFields($row);
+            $fields = ABJ404_Solution_ShowIndexRowReader::normalizedFields($row);
             $name = isset($fields['key_name']) && is_scalar($fields['key_name'])
                 ? (string)$fields['key_name'] : '';
             $column = isset($fields['column_name']) && is_scalar($fields['column_name'])
@@ -297,7 +302,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
             // rewriting the index -- destruction over metadata nobody read.
             // Rows that contradict each other describe two different indexes,
             // so taking the first one's word for it picks one at random.
-            $reportedUnique = ABJ_404_Solution_ShowIndexRowReader::readUniqueFlag($fields);
+            $reportedUnique = ABJ404_Solution_ShowIndexRowReader::readUniqueFlag($fields);
             if ($reportedUnique === null
                     || (isset($uniqueReported[$key]) && $uniqueReported[$key] !== $reportedUnique)) {
                 $opaque[$key] = true;
@@ -305,7 +310,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
                 $uniqueReported[$key] = $reportedUnique;
                 $unique[$key] = $reportedUnique;
             }
-            if (ABJ_404_Solution_ShowIndexRowReader::readOptimizerUsableFlag($fields) !== true) {
+            if (ABJ404_Solution_ShowIndexRowReader::readOptimizerUsableFlag($fields) !== true) {
                 $optimizerUsable[$key] = false;
             }
             if ($column === '') {
@@ -323,7 +328,7 @@ class ABJ_404_Solution_TableIndexDefinitions {
                 $opaque[$key] = true;
                 continue;
             }
-            $placement = ABJ_404_Solution_ShowIndexRowReader::readColumnPlacement($fields, $column);
+            $placement = ABJ404_Solution_ShowIndexRowReader::readColumnPlacement($fields, $column);
             if ($placement === null) {
                 $opaque[$key] = true;
                 continue;
@@ -441,4 +446,8 @@ class ABJ_404_Solution_TableIndexDefinitions {
         return implode(', ', $parts);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableIndexDefinitions::class);
 }

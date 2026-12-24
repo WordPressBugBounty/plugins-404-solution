@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * N-gram filter usage telemetry.
  *
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * Used by NGramFilter::findSimilarPages() (write) and the admin diagnostics
  * UI (read via getUsageStats).
  */
-class ABJ_404_Solution_NGramUsageTelemetry {
+class ABJ404_Solution_NGramUsageTelemetry {
 
     const OPTION_KEY = 'abj404_ngram_usage_stats';
 
@@ -38,15 +43,15 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             'total_candidates_returned' => 0,
             'total_duration_ms' => 0,
             'avg_reduction_percent' => 0,
-            'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+            'last_reset' => ABJ404_Solution_ServiceLocator::clock()->now(),
         ];
-        $statsRaw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
+        $statsRaw = ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
         /** @var array<string, mixed> $stats */
         $stats = is_array($statsRaw) ? $statsRaw : $defaultStats;
 
-        $stats['total_queries'] = ABJ_404_Solution_ExactInteger::readOr($stats['total_queries'] ?? null, 0, 0) + 1;
-        $stats['total_entries_examined'] = ABJ_404_Solution_ExactInteger::readOr($stats['total_entries_examined'] ?? null, 0, 0) + $examined;
-        $stats['total_candidates_returned'] = ABJ_404_Solution_ExactInteger::readOr($stats['total_candidates_returned'] ?? null, 0, 0) + $candidates;
+        $stats['total_queries'] = ABJ404_Solution_ExactInteger::readOr($stats['total_queries'] ?? null, 0, 0) + 1;
+        $stats['total_entries_examined'] = ABJ404_Solution_ExactInteger::readOr($stats['total_entries_examined'] ?? null, 0, 0) + $examined;
+        $stats['total_candidates_returned'] = ABJ404_Solution_ExactInteger::readOr($stats['total_candidates_returned'] ?? null, 0, 0) + $candidates;
         $stats['total_duration_ms'] = (isset($stats['total_duration_ms']) && is_numeric($stats['total_duration_ms'])) ? (float)$stats['total_duration_ms'] + $duration : $duration;
 
         if ($totalInCache > 0) {
@@ -56,8 +61,8 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             $stats['avg_reduction_percent'] = (($prevAvgReduction * ($totalQueries - 1)) + $reductionPercent) / $totalQueries;
         }
 
-        $monthAgo = ABJ_404_Solution_ServiceLocator::clock()->now() - self::RESET_INTERVAL_SECONDS;
-        $lastReset = ABJ_404_Solution_ExactInteger::readOr($stats['last_reset'] ?? null, 0, 0);
+        $monthAgo = ABJ404_Solution_ServiceLocator::clock()->now() - self::RESET_INTERVAL_SECONDS;
+        $lastReset = ABJ404_Solution_ExactInteger::readOr($stats['last_reset'] ?? null, 0, 0);
         if ($lastReset < $monthAgo) {
             $stats = [
                 'total_queries' => 1,
@@ -65,7 +70,7 @@ class ABJ_404_Solution_NGramUsageTelemetry {
                 'total_candidates_returned' => $candidates,
                 'total_duration_ms' => $duration,
                 'avg_reduction_percent' => ($totalInCache > 0) ? (($totalInCache - $examined) / $totalInCache) * 100 : 0,
-                'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+                'last_reset' => ABJ404_Solution_ServiceLocator::clock()->now(),
             ];
         }
 
@@ -84,13 +89,13 @@ class ABJ_404_Solution_NGramUsageTelemetry {
             'total_candidates_returned' => 0,
             'total_duration_ms' => 0,
             'avg_reduction_percent' => 0,
-            'last_reset' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+            'last_reset' => ABJ404_Solution_ServiceLocator::clock()->now(),
         ];
-        $statsRaw = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
+        $statsRaw = ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION_KEY, $defaultStats);
         /** @var array<string, mixed> $stats */
         $stats = is_array($statsRaw) ? $statsRaw : $defaultStats;
 
-        $totalQueries = ABJ_404_Solution_ExactInteger::readOr($stats['total_queries'] ?? null, 0, 0);
+        $totalQueries = ABJ404_Solution_ExactInteger::readOr($stats['total_queries'] ?? null, 0, 0);
         $totalExamined = (isset($stats['total_entries_examined']) && is_numeric($stats['total_entries_examined'])) ? (float)$stats['total_entries_examined'] : 0;
         $totalCandidates = (isset($stats['total_candidates_returned']) && is_numeric($stats['total_candidates_returned'])) ? (float)$stats['total_candidates_returned'] : 0;
         $totalDuration = (isset($stats['total_duration_ms']) && is_numeric($stats['total_duration_ms'])) ? (float)$stats['total_duration_ms'] : 0;
@@ -107,4 +112,8 @@ class ABJ_404_Solution_NGramUsageTelemetry {
 
         return $stats;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramUsageTelemetry::class);
 }

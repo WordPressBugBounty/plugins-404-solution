@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX handler for the Cross-Plugin Importer preview step.
  *
@@ -17,13 +22,13 @@ if (!defined('ABSPATH')) {
  *   { success: true,  data: { count: N, source: '...', label: '...' } }
  *   { success: false, data: { message: '...' } }
  */
-class ABJ_404_Solution_Ajax_CrossPluginImporter {
+class ABJ404_Solution_Ajax_CrossPluginImporter {
 
     /** @return void */
     public static function handlePreview(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_crossPluginPreview');
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_crossPluginPreview');
         if ($post === null
-            || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-cross-plugin-preview', $post)) {
+            || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-cross-plugin-preview', $post)) {
             return;
         }
 
@@ -35,9 +40,9 @@ class ABJ_404_Solution_Ajax_CrossPluginImporter {
             return; // @phpstan-ignore deadCode.unreachable
         }
 
-        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
-        $importer = new ABJ_404_Solution_CrossPluginImporter($redirectsRepository, $logger);
+        $redirectsRepository = ABJ404_Solution_ServiceLocator::get('redirects_repository');
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
+        $importer = new ABJ404_Solution_CrossPluginImporter($redirectsRepository, $logger);
 
         // Count-only path: never materializes the full row set (see
         // CrossPluginImporter::countImportable() / ForeignRedirectSourceReader::countSource()).
@@ -59,8 +64,12 @@ class ABJ_404_Solution_Ajax_CrossPluginImporter {
                 'source' => $source,
                 'label'  => $label,
             ));
-        } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+        } catch (ABJ404_Solution_ImportSourceReadException $e) {
             wp_send_json_error(array('message' => $e->getMessage()));
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_CrossPluginImporter::class);
 }

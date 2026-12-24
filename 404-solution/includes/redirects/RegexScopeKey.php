@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The candidate key that the redirects table stores in `regex_scope`: the classifier that writes it and the width it is cut at.
  *
@@ -12,9 +17,9 @@ if (!defined('ABSPATH')) {
  * decides whether a source is a regex, because a request that is running while the plugin updates may already hold the
  * previous release's helper, which has neither (PluginUpdateReleasedClassConstantsTest, PluginUpdateReleasedRegexScopeTest).
  * This class did not exist in that release, so the classmap the released autoloader re-reads on a miss resolves it from the
- * files the update left. Delete with 4.4.2 update support: move both members onto ABJ_404_Solution_RegexAutoPromote.
+ * files the update left. Delete with 4.4.2 update support: move both members onto ABJ404_Solution_RegexAutoPromote.
  */
-final class ABJ_404_Solution_RegexScopeKey {
+final class ABJ404_Solution_RegexScopeKey {
 
     /** Byte width of the binary key in createRedirectsTable.sql. */
     public const BYTES = 191;
@@ -31,7 +36,7 @@ final class ABJ_404_Solution_RegexScopeKey {
      */
     public static function classify(string $url): string {
         // 4.4.2 already had looksLikeUnambiguousRegex() with this signature, so the helper in memory of a straddled request answers it.
-        if (!ABJ_404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($url)) {
+        if (!ABJ404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($url)) {
             return '';
         }
         if (preg_match('~\A\^/([-A-Za-z0-9_]+)/\(\.\*\)\$\z~', $url, $parts) === 1) {
@@ -39,4 +44,8 @@ final class ABJ_404_Solution_RegexScopeKey {
         }
         return '*';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexScopeKey::class);
 }

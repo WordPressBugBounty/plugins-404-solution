@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents the admin-only explanation block that sits below the front-end
  * suggestion list.
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by SuggestionsPageAdminNoteTest
  */
-class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
+class ABJ404_Solution_ShortcodeSuggestionsAdminNotePresenter {
 
     /** Stylesheet handle shared with the async-suggestions loading skeleton. */
     const STYLE_HANDLE = 'abj404-suggestions-loading';
@@ -65,7 +70,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
             'redirect_url' => esc_url($redirectUrl),
             'redirect_label' => $redirectLabel,
             'score_url' => esc_url(
-                ABJ_404_Solution_SettingsModeDeepLink::urlForAdvancedSetting(self::SCORE_FIELD_ANCHOR, $options)),
+                ABJ404_Solution_SettingsModeDeepLink::urlForAdvancedSetting(self::SCORE_FIELD_ANCHOR, $options)),
             'score_label' => esc_html__('Change the minimum score', '404-solution'),
         ));
     }
@@ -84,8 +89,8 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
      * @return string
      */
     private function stateLine(float $bestScore, array $options): string {
-        $threshold = ABJ_404_Solution_MinimumAutoRedirectScore::forDisplay($options);
-        $thresholdValue = ABJ_404_Solution_MinimumAutoRedirectScore::asFloat($options);
+        $threshold = ABJ404_Solution_MinimumAutoRedirectScore::forDisplay($options);
+        $thresholdValue = ABJ404_Solution_MinimumAutoRedirectScore::asFloat($options);
         $scoreText = $this->scoreText(array(
             'score' => $bestScore,
             'threshold' => $thresholdValue,
@@ -157,7 +162,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
         if ($path !== '') {
             $args['abj404_add_url'] = $path;
         }
-        return ABJ_404_Solution_AdminPageUrlBuilder::subpageUrl('abj404_redirects', $args, $options);
+        return ABJ404_Solution_AdminPageUrlBuilder::subpageUrl('abj404_redirects', $args, $options);
     }
 
     /**
@@ -202,7 +207,7 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
      * @return string
      */
     private function fillTemplate(string $name, array $vars): string {
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $template = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         $slots = [];
         foreach ($vars as $key => $value) {
             $slots['{' . $key . '}'] = $value;
@@ -210,4 +215,8 @@ class ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter {
         // One pass (KD-596): a value is never re-scanned for the other placeholders.
         return $slots === [] ? (string)$template : strtr((string)$template, $slots);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShortcodeSuggestionsAdminNotePresenter::class);
 }

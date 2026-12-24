@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parses supported redirect-import CSV shapes into canonical row arrays.
  */
-class ABJ_404_Solution_ImportCsvParser {
+class ABJ404_Solution_ImportCsvParser {
 
     /**
      * Stream canonical CSV rows, retaining the data-row index used by resume checkpoints.
@@ -66,6 +71,7 @@ class ABJ_404_Solution_ImportCsvParser {
             );
         }
 
+        /* translators: %d: Number of columns in the imported row. */
         return array('error' => sprintf(__('Invalid CSV format. %d columns found but 2 or 5 expected.', '404-solution'), count($data)));
     }
 
@@ -249,6 +255,7 @@ class ABJ_404_Solution_ImportCsvParser {
                 'to_url'   => trim((string)$columns[1]),
             );
         }
+        /* translators: %d: Number of columns in the imported row. */
         return array('error' => sprintf(__('Invalid CSV format. %d columns found but 2, 5, 6, or 7 expected.', '404-solution'), count($columns)));
     }
 
@@ -275,4 +282,8 @@ class ABJ_404_Solution_ImportCsvParser {
         }
         return ',';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportCsvParser::class);
 }

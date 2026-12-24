@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/NGramRebuildProgressState.php';
 require_once __DIR__ . '/NGramRescheduleFailureReport.php';
 require_once __DIR__ . '/NGramRebuildRetryPolicy.php';
@@ -15,31 +20,31 @@ require_once __DIR__ . '/NGramRebuildRetryPolicy.php';
  * arm its own successor. This collaborator is the only place that does it, so
  * the cadence (retry backoff), the decision not to re-arm a failure retrying
  * cannot fix, and the report of a refused WP-Cron enqueue each have a single
- * owner. {@see ABJ_404_Solution_NGramCacheRebuildBatchRunner} decides WHAT
+ * owner. {@see ABJ404_Solution_NGramCacheRebuildBatchRunner} decides WHAT
  * happened on a tick; this class decides when, and whether, the chain comes
  * back.
  */
-class ABJ_404_Solution_NGramRebuildChainRearmer {
+class ABJ404_Solution_NGramRebuildChainRearmer {
 
     /**
      * WP-Cron hook the chain reschedules itself on. The canonical
      * definition lives on the cron adapter that owns hook names
-     * (ABJ_404_Solution_CronScheduler::HOOK_REBUILD_NGRAM_CACHE); the literal
+     * (ABJ404_Solution_CronScheduler::HOOK_REBUILD_NGRAM_CACHE); the literal
      * is repeated here so the Pattern 8 coordination-key audit can see the
      * key in the file that enqueues it.
      */
     const REBUILD_CRON_HOOK = 'abj404_rebuild_ngram_cache_hook';
 
-    /** @var ABJ_404_Solution_CronScheduler */
+    /** @var ABJ404_Solution_CronScheduler */
     private $cronScheduler;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramRebuildProgressState */
+    /** @var ABJ404_Solution_NGramRebuildProgressState */
     private $progress;
 
-    /** @var ABJ_404_Solution_NGramRescheduleFailureReport */
+    /** @var ABJ404_Solution_NGramRescheduleFailureReport */
     private $rescheduleFailureReport;
 
     /**
@@ -47,31 +52,31 @@ class ABJ_404_Solution_NGramRebuildChainRearmer {
      * after a failed tick". This class decides WHAT to ask it; it does not
      * decide what a failure is worth waiting for.
      *
-     * @var ABJ_404_Solution_NGramRebuildRetryPolicy
+     * @var ABJ404_Solution_NGramRebuildRetryPolicy
      */
     private $retryPolicy;
 
     /**
-     * @param ABJ_404_Solution_NGramRebuildRuntime $runtime Database, logging and
+     * @param ABJ404_Solution_NGramRebuildRuntime $runtime Database, logging and
      *        cron: the platform a rebuild tick runs against.
-     * @param ABJ_404_Solution_NGramRebuildProgressState $progress The rebuild
+     * @param ABJ404_Solution_NGramRebuildProgressState $progress The rebuild
      *        cursor and consecutive-failure ledger of the running chain.
-     * @param ABJ_404_Solution_NGramRebuildRetryPolicy|null $retryPolicy Defaults to
+     * @param ABJ404_Solution_NGramRebuildRetryPolicy|null $retryPolicy Defaults to
      *        the shipped policy; supplied by tests that pin the jitter window.
      */
     public function __construct(
-        ABJ_404_Solution_NGramRebuildRuntime $runtime,
-        ABJ_404_Solution_NGramRebuildProgressState $progress,
-        ?ABJ_404_Solution_NGramRebuildRetryPolicy $retryPolicy = null
+        ABJ404_Solution_NGramRebuildRuntime $runtime,
+        ABJ404_Solution_NGramRebuildProgressState $progress,
+        ?ABJ404_Solution_NGramRebuildRetryPolicy $retryPolicy = null
     ) {
         $this->cronScheduler = $runtime->cronScheduler();
         $this->logger = $runtime->logger();
         $this->progress = $progress;
-        $this->rescheduleFailureReport = new ABJ_404_Solution_NGramRescheduleFailureReport(
+        $this->rescheduleFailureReport = new ABJ404_Solution_NGramRescheduleFailureReport(
             $runtime, $progress);
-        $this->retryPolicy = $retryPolicy instanceof ABJ_404_Solution_NGramRebuildRetryPolicy
+        $this->retryPolicy = $retryPolicy instanceof ABJ404_Solution_NGramRebuildRetryPolicy
             ? $retryPolicy
-            : new ABJ_404_Solution_NGramRebuildRetryPolicy();
+            : new ABJ404_Solution_NGramRebuildRetryPolicy();
     }
 
     /**
@@ -97,7 +102,7 @@ class ABJ_404_Solution_NGramRebuildChainRearmer {
         // the event and once to say what was asked for. The report used to
         // rebuild both this timestamp and these args from what it could reach,
         // and got both wrong on the multisite path -- see
-        // ABJ_404_Solution_NGramRescheduleFailureReport::report().
+        // ABJ404_Solution_NGramRescheduleFailureReport::report().
         $timestamp = $this->cronScheduler->timestampAfter($delaySeconds);
         if ($this->cronScheduler->scheduleSingleAt(self::REBUILD_CRON_HOOK, $timestamp, $args) === false) {
             $this->rescheduleFailureReport->report(array(
@@ -129,11 +134,11 @@ class ABJ_404_Solution_NGramRebuildChainRearmer {
      * A chain that is not re-armed is not a dead rebuild: the cache stays
      * honestly uninitialized, and the next 404, daily reconcile or admin
      * rebuild re-arms it through
-     * {@see ABJ_404_Solution_NGramCacheRebuildScheduler}.
+     * {@see ABJ404_Solution_NGramCacheRebuildScheduler}.
      *
      * @param string $failureText What stopped this tick, or '' when nothing did.
      *        Callers holding a drain outcome read it through
-     *        {@see ABJ_404_Solution_NGramRebuildDrain::failureTextOf()} rather
+     *        {@see ABJ404_Solution_NGramRebuildDrain::failureTextOf()} rather
      *        than testing the raw field, so every branch here and in the
      *        callers agrees on what the absence of a failure looks like.
      * @param array<int, mixed> $args Cron arguments for the next link.
@@ -156,4 +161,8 @@ class ABJ_404_Solution_NGramRebuildChainRearmer {
             $progress
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildChainRearmer::class);
 }

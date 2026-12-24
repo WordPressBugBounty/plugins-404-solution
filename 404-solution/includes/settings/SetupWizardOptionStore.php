@@ -5,10 +5,15 @@
 if (!defined('ABSPATH')) {
     exit;
 }
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 /**
  * Reads and persists setup wizard state.
  */
-class ABJ_404_Solution_SetupWizardOptionStore {
+class ABJ404_Solution_SetupWizardOptionStore {
 
     public const OPTION_NAME = 'abj404_setup_completed';
 
@@ -18,7 +23,7 @@ class ABJ_404_Solution_SetupWizardOptionStore {
      * @return bool
      */
     public static function isComplete(): bool {
-        $completed = ABJ_404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
+        $completed = ABJ404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
         return !empty($completed);
     }
 
@@ -28,7 +33,7 @@ class ABJ_404_Solution_SetupWizardOptionStore {
      * @return void
      */
     public static function markCompleteToday(): void {
-        update_option(self::OPTION_NAME, gmdate('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now()));
+        update_option(self::OPTION_NAME, gmdate('Y-m-d', ABJ404_Solution_ServiceLocator::clock()->now()));
     }
 
     /**
@@ -37,7 +42,7 @@ class ABJ_404_Solution_SetupWizardOptionStore {
      * @return array<string,mixed>
      */
     public static function loadPluginOptions(): array {
-        $optionsRepository = ABJ_404_Solution_ServiceLocator::get('options_repository');
+        $optionsRepository = ABJ404_Solution_ServiceLocator::get('options_repository');
         $options = $optionsRepository->getOptions();
         return is_array($options) ? $options : array();
     }
@@ -50,4 +55,8 @@ class ABJ_404_Solution_SetupWizardOptionStore {
         return is_string($adminEmail) ? $adminEmail : '';
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SetupWizardOptionStore::class);
 }

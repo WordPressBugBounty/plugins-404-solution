@@ -46,7 +46,7 @@ body[data-theme="mono"] {
   --abj404-surface-hover: #F6F7F7;
   --abj404-surface-muted: #F1F5F9;
   --abj404-text: #111827;
-  --abj404-text-muted: #6B7280;
+  --abj404-text-muted: #5B6270;
   --abj404-border: #E5E7EB;
 
   /* Neutral primary (used for button-primary fill, autocomplete active row).
@@ -88,7 +88,13 @@ body[data-theme="mono"] {
      here means a host theme that retargets the base var (e.g. --abj404-surface)
      automatically recolors everything that depends on it. */
   --abj404-accent-hover: var(--wp-admin-theme-color-darker-10, #135e96);
+  /* Text drawn on a fill. Each is declared for its own fill only: a theme that
+     changes a fill keeps the pair at 4.5:1 or changes the text token with it
+     (AdminThemeContrastTest.php). */
   --abj404-on-accent: #ffffff;
+  --abj404-on-primary: #ffffff;
+  --abj404-on-success: #111827;
+  --abj404-on-danger-border: #ffffff;
   --abj404-bg-hover: var(--abj404-surface-hover);
   --abj404-bg-subtle: var(--abj404-bg-muted);
   --abj404-border-light: var(--abj404-border);
@@ -97,7 +103,7 @@ body[data-theme="mono"] {
   --abj404-input-bg: var(--abj404-surface);
   --abj404-surface-alt: var(--abj404-surface-muted);
   --abj404-text-secondary: var(--abj404-text-muted);
-  --abj404-link-hover: var(--abj404-accent);
+  --abj404-link-hover: var(--abj404-accent-hover);
 
   /* Status surface families (notice / pill backgrounds). Neutrals; host themes
      can retarget. Other theme branches inherit unless they override. */
@@ -146,8 +152,8 @@ body[data-theme="mono"] {
   /* Captured-row danger highlight tints (lighter than the danger surface
      used by notices). Used by tbody row backgrounds for broken
      destinations. */
-  --abj404-danger-row-bg: #FFE7E7;
-  --abj404-danger-row-bg-hover: #FFD8D8;
+  --abj404-danger-row-bg: #FFF2F2;
+  --abj404-danger-row-bg-hover: #FFECEC;
   --abj404-danger-row-text: #A02222;
 
   /* Captured-row zebra stripe (light theme). */
@@ -181,17 +187,63 @@ body[data-theme="mono"] {
   --abj404-wizard-spinner-head: #2271b1;
 }
 
-/* Dark-theme overrides for tokens added above. */
+/* The accent where text sits on it. Declared on body too, so a theme set only there
+   is followed. */
+:root,
+body {
+  --abj404-accent-fill: var(--abj404-accent);
+}
+
+/* These WordPress accents need the darker shade for text on grey and warning-tinted
+   surfaces. Keep the original shade for controls that use it as a fill. */
+html:where(:not([data-theme]), [data-theme="mono"]) body:is(
+  .admin-color-fresh, .admin-color-light, .admin-color-blue, .admin-color-coffee,
+  .admin-color-midnight, .admin-color-ocean, .admin-color-sunrise
+):where(:not([data-theme]), [data-theme="mono"]) {
+  --abj404-accent: var(--wp-admin-theme-color-darker-10, #2271b1);
+  --abj404-link: var(--abj404-accent);
+  --abj404-accent-fill: var(--wp-admin-theme-color, #2271b1);
+}
+
+/* What every dark surface needs, whichever palette drew it: the neon and obsidian
+   themes and host dark mode. A status or tint left at its light value puts light
+   theme text on a pale fill. */
 html[data-theme="neon"],
 body[data-theme="neon"],
 html[data-theme="obsidian"],
-body[data-theme="obsidian"] {
+body[data-theme="obsidian"],
+html.wp-dark-mode-active:not([data-theme]),
+html.wp-dark-mode-active:not([data-theme]) body:not([data-theme]),
+html[data-darkmode-scheme="dark"]:not([data-theme]),
+html[data-darkmode-scheme="dark"]:not([data-theme]) body:not([data-theme]) {
+  /* Status families: keep readable on dark surfaces. */
+  --abj404-success-bg: #143626;
+  --abj404-success-border: #1F5236;
+  --abj404-success-text: #A8E8C2;
+  --abj404-info-bg: #15243C;
+  --abj404-info-border: #29456E;
+  --abj404-info-text: #B8D2F4;
+  --abj404-warning-bg: #3B2D10;
+  --abj404-warning-border: #6D4E18;
+  --abj404-warning-text: #F5D38F;
+  --abj404-danger-bg: #3B1A1B;
+  --abj404-danger-border: #6D2C2E;
+  --abj404-danger-text: #F4B8B9;
+
+  /* Row striping over dark surfaces. */
   --abj404-row-stripe-soft: rgba(255, 255, 255, 0.02);
   --abj404-row-stripe-med: rgba(255, 255, 255, 0.05);
   --abj404-cell-stripe: rgba(255, 255, 255, 0.03);
   --abj404-row-stripe: rgba(255, 255, 255, 0.02);
   --abj404-row-stripe-hover: rgba(255, 255, 255, 0.05);
+
+  /* Loading overlay scrim. Dark scrim over dark tables. */
   --abj404-loading-overlay-bg: rgba(12, 15, 19, 0.8);
+
+  /* Captured-row danger tint (subtle red wash over dark surface). */
+  --abj404-danger-row-bg: #3A1A1B;
+  --abj404-danger-row-bg-hover: #4A2122;
+  --abj404-danger-row-text: #F4B8B9;
 }
 
 /* Legacy body.abj404-dark-mode hook (used by setup wizard etc). */
@@ -246,9 +298,15 @@ html[data-darkmode-scheme="dark"]:not([data-theme]) body:not([data-theme]) {
   --abj404-text-muted: #B0BCD0;
   --abj404-border: #2B3853;
 
-  --abj404-primary: #4F7CD6;
-  --abj404-accent: var(--wp-admin-theme-color, #5B8DEF);
-  --abj404-link: var(--wp-admin-theme-color, #8AB4FF);
+  /* Primary is also link text on dark surfaces, so it is light with dark text on it. */
+  --abj404-primary: #6F98E8;
+  --abj404-on-primary: #0A0F1A;
+  /* Accent and link are text on dark surfaces. The WordPress admin colour is picked
+     for a light page, so it is used only as a fill (below). */
+  --abj404-accent: #8AB4FF;
+  /* Where WordPress sets no admin colour, the fallback is one white text passes on. */
+  --abj404-accent-fill: var(--wp-admin-theme-color, #4570D0);
+  --abj404-link: #8AB4FF;
   --abj404-focus: #8AB4FF;
   --abj404-accent-hover: var(--wp-admin-theme-color-darker-10, #3D6BCB);
 
@@ -273,36 +331,7 @@ html[data-darkmode-scheme="dark"]:not([data-theme]) body:not([data-theme]) {
   --abj404-bg-hover: var(--abj404-surface-hover);
   --abj404-bg-subtle: var(--abj404-bg-muted);
   --abj404-border-light: var(--abj404-border);
-  --abj404-link-hover: var(--abj404-accent);
-
-  /* Status families: keep readable on dark surfaces. */
-  --abj404-success-bg: #143626;
-  --abj404-success-border: #1F5236;
-  --abj404-success-text: #A8E8C2;
-  --abj404-info-bg: #15243C;
-  --abj404-info-border: #29456E;
-  --abj404-info-text: #B8D2F4;
-  --abj404-warning-bg: #3B2D10;
-  --abj404-warning-border: #6D4E18;
-  --abj404-warning-text: #F5D38F;
-  --abj404-danger-bg: #3B1A1B;
-  --abj404-danger-border: #6D2C2E;
-  --abj404-danger-text: #F4B8B9;
-
-  /* Row striping over dark surfaces. */
-  --abj404-row-stripe-soft: rgba(255, 255, 255, 0.02);
-  --abj404-row-stripe-med: rgba(255, 255, 255, 0.05);
-  --abj404-cell-stripe: rgba(255, 255, 255, 0.03);
-  --abj404-row-stripe: rgba(255, 255, 255, 0.02);
-  --abj404-row-stripe-hover: rgba(255, 255, 255, 0.05);
-
-  /* Loading overlay scrim. Dark scrim over dark tables. */
-  --abj404-loading-overlay-bg: rgba(12, 15, 19, 0.8);
-
-  /* Captured-row danger tint (subtle red wash over dark surface). */
-  --abj404-danger-row-bg: #3A1A1B;
-  --abj404-danger-row-bg-hover: #4A2122;
-  --abj404-danger-row-text: #F4B8B9;
+  --abj404-link-hover: #B3CEFF;
 
   /* Time-limit lifecycle bar: six distinct mid greys, alternating light and
      dark so neighbouring segments separate on the dark track. None matches
@@ -341,6 +370,16 @@ html[data-darkmode-scheme="dark"]:not([data-theme]) body .abj404-card-content {
   color: var(--abj404-text) !important;
 }
 
+/* Cells and filter counts inherit, or are given, WordPress's grey for a light page. */
+:where(html:not([data-theme]).wp-dark-mode-active, html:not([data-theme])[data-darkmode-scheme="dark"]) body .abj404-table {
+  color: var(--abj404-text);
+}
+
+:where(html:not([data-theme]).wp-dark-mode-active, html:not([data-theme])[data-darkmode-scheme="dark"]) body .subsubsub a .count,
+:where(html:not([data-theme]).wp-dark-mode-active, html:not([data-theme])[data-darkmode-scheme="dark"]) body .subsubsub a.current .count {
+  color: var(--abj404-text-muted);
+}
+
 /* === Calm Ops (Light) === */
 html[data-theme="calm"],
 body[data-theme="calm"] {
@@ -350,10 +389,11 @@ body[data-theme="calm"] {
   --abj404-surface-hover: #F1F6FE;  /* Light blue-gray for hover */
   --abj404-surface-muted: #E9F0FB;
   --abj404-text: #17223B;
-  --abj404-text-muted: #5A6B86;
+  --abj404-text-muted: #4F5F79;
   --abj404-border: #E1E8F5;
   --abj404-primary: #1E6BD6;
-  --abj404-accent: #00A27A;
+  --abj404-accent: #007A5C;
+  --abj404-accent-hover: #00664D;
   --abj404-info: #2B8AE2;
   --abj404-success: #20B67A;
   --abj404-warning: #F6A700;
@@ -380,6 +420,8 @@ body[data-theme="neon"] {
   --abj404-border: #273141;
   --abj404-primary: #7C3AED;
   --abj404-accent: #22D3EE;
+  --abj404-accent-hover: #67E8F9;
+  --abj404-on-accent: #0C0F13;
   --abj404-info: #60A5FA;
   --abj404-success: #34D399;
   --abj404-warning: #F59E0B;
@@ -420,6 +462,8 @@ body[data-theme="obsidian"] {
   --abj404-border: #223149;
   --abj404-primary: #1D4ED8;
   --abj404-accent: #A78BFA;
+  --abj404-accent-hover: #C4B5FD;
+  --abj404-on-accent: #0A0F1A;
   --abj404-info: #60A5FA;
   --abj404-success: #22C55E;
   --abj404-warning: #F59E0B;
@@ -474,9 +518,9 @@ html[data-theme] body.wp-admin .abj404-mode-btn.active,
 body[data-theme].wp-admin .abj404-mode-btn.active,
 html[data-theme] body .abj404-mode-btn.active,
 body[data-theme] .abj404-mode-btn.active {
-  background: var(--abj404-accent) !important;
+  background: var(--abj404-accent-fill) !important;
   border: none !important;
-  color: #fff !important;
+  color: var(--abj404-on-accent) !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12) !important;
 }
 
@@ -484,7 +528,8 @@ html[data-theme] body.wp-admin .abj404-mode-btn.active:hover,
 body[data-theme].wp-admin .abj404-mode-btn.active:hover,
 html[data-theme] body .abj404-mode-btn.active:hover,
 body[data-theme] .abj404-mode-btn.active:hover {
-  opacity: 0.9 !important;
+  background: var(--abj404-accent-hover) !important;
+  color: var(--abj404-on-accent) !important;
   transform: none !important;
 }
 
@@ -805,7 +850,7 @@ body[data-theme] .ui-autocomplete .ui-state-focus {
 html[data-theme] .ui-autocomplete .ui-menu-item-wrapper.ui-state-active,
 body[data-theme] .ui-autocomplete .ui-menu-item-wrapper.ui-state-active {
   background-color: var(--abj404-primary) !important;
-  color: #ffffff !important;
+  color: var(--abj404-on-primary) !important;
 }
 
 /* Autocomplete category headers */
@@ -818,12 +863,14 @@ body[data-theme] .ui-autocomplete-category {
 }
 
 /* Buttons */
-/* High specificity selectors to override WordPress defaults */
-html[data-theme] body.wp-admin button,
+/* High specificity selectors to override WordPress defaults. A <button> drawn as a
+   link, icon or floating pill is left out: it keeps the look its own stylesheet gives
+   it (:where adds no specificity). */
+html[data-theme] body.wp-admin button:not(:where(.abj404-modal-close, .abj404-source-trigger, .abj404-trace-toggle, .abj404-toast-close, .notice-dismiss, #abj404-refresh-available-pill)),
 html[data-theme] body.wp-admin input[type="button"],
 html[data-theme] body.wp-admin input[type="submit"],
 html[data-theme] body.wp-admin input[type="reset"],
-body[data-theme].wp-admin button,
+body[data-theme].wp-admin button:not(:where(.abj404-modal-close, .abj404-source-trigger, .abj404-trace-toggle, .abj404-toast-close, .notice-dismiss, #abj404-refresh-available-pill)),
 body[data-theme].wp-admin input[type="button"],
 body[data-theme].wp-admin input[type="submit"],
 body[data-theme].wp-admin input[type="reset"],
@@ -840,11 +887,11 @@ body[data-theme] .button-secondary {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.3) !important;
 }
 
-html[data-theme] body.wp-admin button:hover,
+html[data-theme] body.wp-admin button:not(:where(.abj404-modal-close, .abj404-source-trigger, .abj404-trace-toggle, .abj404-toast-close, .notice-dismiss, #abj404-refresh-available-pill)):hover,
 html[data-theme] body.wp-admin input[type="button"]:hover,
 html[data-theme] body.wp-admin input[type="submit"]:hover,
 html[data-theme] body.wp-admin input[type="reset"]:hover,
-body[data-theme].wp-admin button:hover,
+body[data-theme].wp-admin button:not(:where(.abj404-modal-close, .abj404-source-trigger, .abj404-trace-toggle, .abj404-toast-close, .notice-dismiss, #abj404-refresh-available-pill)):hover,
 body[data-theme].wp-admin input[type="button"]:hover,
 body[data-theme].wp-admin input[type="submit"]:hover,
 body[data-theme].wp-admin input[type="reset"]:hover,
@@ -858,21 +905,36 @@ body[data-theme] .button-secondary:hover {
   transform: translateY(-1px);
 }
 
+/* Primary actions. The <button> selectors need the element in them to outrank
+   the generic button rules above; :not(:disabled) leaves a disabled one to
+   WordPress's disabled style. */
 html[data-theme] body .button-primary,
 body[data-theme] .button-primary,
 html[data-theme] body input[type="submit"].button-primary,
-body[data-theme] input[type="submit"].button-primary {
+body[data-theme] input[type="submit"].button-primary,
+html[data-theme] body button.button-primary:not(:disabled),
+body[data-theme] button.button-primary:not(:disabled),
+html[data-theme] body button.abj404-btn-primary:not(:disabled),
+body[data-theme] button.abj404-btn-primary:not(:disabled) {
   background-color: var(--abj404-primary) !important;
   border-color: var(--abj404-primary) !important;
-  color: #ffffff !important;
+  color: var(--abj404-on-primary) !important;
   border-radius: 8px !important;
 }
 
-html[data-theme] body .button-primary:hover,
-body[data-theme] .button-primary:hover,
-html[data-theme] body input[type="submit"].button-primary:hover,
-body[data-theme] input[type="submit"].button-primary:hover {
-  opacity: 0.9;
+/* Keeps the fill under the pointer for the elements the rule above fills: the
+   generic button :hover rule would otherwise swap in a surface colour and leave
+   the on-primary text on it. */
+html[data-theme] body.wp-admin input[type="submit"].button-primary:hover,
+body[data-theme].wp-admin input[type="submit"].button-primary:hover,
+html[data-theme] body.wp-admin a.button-primary:hover,
+body[data-theme].wp-admin a.button-primary:hover,
+html[data-theme] body.wp-admin button.button-primary:not(:disabled):hover,
+body[data-theme].wp-admin button.button-primary:not(:disabled):hover,
+html[data-theme] body.wp-admin button.abj404-btn-primary:not(:disabled):hover,
+body[data-theme].wp-admin button.abj404-btn-primary:not(:disabled):hover {
+  background-color: var(--abj404-primary) !important;
+  border-color: var(--abj404-primary) !important;
 }
 
 /* Links */
@@ -882,6 +944,44 @@ body[data-theme] a {
 
 body[data-theme] a:hover {
   color: var(--abj404-accent);
+}
+
+/* Filled controls. The generic button and link rules above repaint fills and link
+   text, so each of these is restated with enough specificity to keep its pair. */
+body[data-theme] a.abj404-btn-primary,
+body[data-theme] a.abj404-btn-primary:hover {
+  color: var(--abj404-on-accent);
+}
+
+html[data-theme] body.wp-admin button.abj404-redirect-type-btn--active {
+  background-color: var(--abj404-accent-fill) !important;
+  border-color: var(--abj404-accent) !important;
+  color: var(--abj404-on-accent) !important;
+}
+
+html[data-theme] body.wp-admin button.abj404-redirect-type-btn--active:hover {
+  background-color: var(--abj404-accent-hover) !important;
+  border-color: var(--abj404-accent-hover) !important;
+}
+
+html[data-theme] body .button.abj404-empty-trash-btn,
+html[data-theme] body .button.button-link-delete:not(:disabled) {
+  background-color: var(--abj404-danger-bg) !important;
+  border-color: var(--abj404-danger-text) !important;
+  color: var(--abj404-danger-text) !important;
+}
+
+html[data-theme] body .button.abj404-empty-trash-btn:hover,
+html[data-theme] body .button.button-link-delete:not(:disabled):hover {
+  background-color: var(--abj404-danger-text) !important;
+  border-color: var(--abj404-danger-text) !important;
+  color: var(--abj404-danger-bg) !important;
+}
+
+html[data-theme] body.wp-admin button.abj404-copy-btn--done {
+  background-color: var(--abj404-success-bg) !important;
+  border-color: var(--abj404-success-border) !important;
+  color: var(--abj404-success-text) !important;
 }
 
 /* Navigation tabs */
@@ -959,6 +1059,82 @@ body[data-theme] .error {
   border-left-color: var(--abj404-danger);
 }
 
+/* WordPress core colours this text on the element itself (#1e1e1e, #1d2327 ...), so a
+   theme colouring only the box around it leaves dark text on a dark surface. */
+html[data-theme] body :is(.notice, .updated, .error) p,
+html[data-theme] body .notice-dismiss,
+html[data-theme] body .notice-dismiss::before,
+html[data-theme] body p.description code {
+  color: inherit;
+}
+
+/* The session-expired dialog keeps WordPress's light box, under the theme's link colour. */
+body[data-theme] #wp-auth-check-wrap #wp-auth-check {
+  background-color: var(--abj404-surface);
+  color: var(--abj404-text);
+}
+
+html[data-theme] body .wrap :is(h3, h4, .notice-title, .form-table th, .form-wrap label) {
+  color: var(--abj404-text);
+}
+
+html[data-theme] body :is(.subsubsub, .subsubsub .count) {
+  color: var(--abj404-text-muted);
+}
+
+body[data-theme] input::placeholder,
+body[data-theme] textarea::placeholder {
+  color: var(--abj404-text-muted);
+  opacity: 1;
+}
+
+/* Host dark mode: WordPress's link and secondary-button blue is picked for a light
+   page. :where keeps these below any rule that gives a link or button its own colour. */
+body :where(html:not([data-theme]).wp-dark-mode-active #wpbody-content) a,
+body :where(html:not([data-theme])[data-darkmode-scheme="dark"] #wpbody-content) a {
+  color: var(--abj404-link);
+}
+
+body :where(html:not([data-theme]).wp-dark-mode-active #wpbody-content) a:hover,
+body :where(html:not([data-theme])[data-darkmode-scheme="dark"] #wpbody-content) a:hover {
+  color: var(--abj404-link-hover);
+}
+
+/* Links in a notice and in the session-expired dialog carry WordPress rules of their own. */
+:where(html:not([data-theme]).wp-dark-mode-active) body :is(div.notice, div.updated, div.error, #wp-auth-check) a,
+:where(html:not([data-theme])[data-darkmode-scheme="dark"]) body :is(div.notice, div.updated, div.error, #wp-auth-check) a {
+  color: var(--abj404-link);
+}
+
+:where(html:not([data-theme]).wp-dark-mode-active) body :is(div.notice, div.updated, div.error, #wp-auth-check) a:hover,
+:where(html:not([data-theme])[data-darkmode-scheme="dark"]) body :is(div.notice, div.updated, div.error, #wp-auth-check) a:hover {
+  color: var(--abj404-link-hover);
+}
+
+.wp-core-ui :where(html:not([data-theme]).wp-dark-mode-active #wpbody-content) :is(.button, .button-secondary, .page-title-action):where(:not(.button-primary, .abj404-btn-primary, .abj404-setup-primary, .button-link-delete, .abj404-empty-trash-btn, :disabled)),
+.wp-core-ui :where(html:not([data-theme])[data-darkmode-scheme="dark"] #wpbody-content) :is(.button, .button-secondary, .page-title-action):where(:not(.button-primary, .abj404-btn-primary, .abj404-setup-primary, .button-link-delete, .abj404-empty-trash-btn, :disabled)) {
+  background-color: var(--abj404-surface-muted);
+  border-color: var(--abj404-border);
+  color: var(--abj404-link);
+}
+
+.wp-core-ui :where(html:not([data-theme]).wp-dark-mode-active #wpbody-content) :is(.button, .button-secondary, .page-title-action):where(:not(.button-primary, .abj404-btn-primary, .abj404-setup-primary, .button-link-delete, .abj404-empty-trash-btn, :disabled)):hover,
+.wp-core-ui :where(html:not([data-theme])[data-darkmode-scheme="dark"] #wpbody-content) :is(.button, .button-secondary, .page-title-action):where(:not(.button-primary, .abj404-btn-primary, .abj404-setup-primary, .button-link-delete, .abj404-empty-trash-btn, :disabled)):hover {
+  color: var(--abj404-link-hover);
+}
+
+/* A host dark mode recolours the toast's dark-on-green text to light-on-green, so the
+   toast takes the dark fill and light text of the status family instead. */
+:is(html.wp-dark-mode-active, html[data-darkmode-scheme="dark"]):not([data-theme]) body .abj404-toast {
+  background: var(--abj404-success-bg);
+  color: var(--abj404-success-text);
+}
+
+:is(html.wp-dark-mode-active, html[data-darkmode-scheme="dark"]):not([data-theme]) body .abj404-toast.error {
+  background: var(--abj404-danger-bg);
+  color: var(--abj404-danger-text);
+}
+
 /* Pagination */
 body[data-theme] .tablenav,
 body[data-theme] .tablenav-pages {
@@ -1010,71 +1186,7 @@ html[data-theme] body input[type="file"]::-webkit-file-upload-button:hover,
 body[data-theme] input[type="file"]::-webkit-file-upload-button:hover {
   background-color: var(--abj404-primary) !important;
   border-color: var(--abj404-primary) !important;
-  color: #ffffff !important;
-}
-
-/* Chips navigation - preserve scroll spy functionality */
-/* Override general button styles for chips to maintain their distinct states */
-html[data-theme] body.wp-admin .abj404-chip,
-body[data-theme].wp-admin .abj404-chip,
-html[data-theme] body .abj404-chip,
-body[data-theme] .abj404-chip {
-  background-color: var(--abj404-surface) !important;
-  border-color: var(--abj404-border) !important;
-  color: var(--abj404-text) !important;
-  border-radius: 8px !important;
-  opacity: 0.5;
-}
-
-html[data-theme] body.wp-admin .abj404-chip:hover,
-body[data-theme].wp-admin .abj404-chip:hover,
-html[data-theme] body .abj404-chip:hover,
-body[data-theme] .abj404-chip:hover {
-  background-color: var(--abj404-surface-muted) !important;
-  border-color: var(--abj404-text-muted) !important;
-  opacity: 0.7;
-}
-
-/* Section visible (pressed/shown) */
-html[data-theme] body.wp-admin .abj404-chip[aria-pressed="true"],
-body[data-theme].wp-admin .abj404-chip[aria-pressed="true"],
-html[data-theme] body .abj404-chip[aria-pressed="true"],
-body[data-theme] .abj404-chip[aria-pressed="true"] {
-  background-color: var(--abj404-bg-muted) !important;
-  border-color: var(--abj404-accent) !important;
-  box-shadow: inset 0 0 0 1px currentColor !important;
-  opacity: 0.9;
-}
-
-/* Section currently in viewport - Scroll Spy Active State */
-html[data-theme] body.wp-admin .abj404-chip.active,
-body[data-theme].wp-admin .abj404-chip.active,
-html[data-theme] body .abj404-chip.active,
-body[data-theme] .abj404-chip.active {
-  background-color: var(--abj404-accent) !important;
-  border-color: var(--abj404-accent) !important;
-  color: #fff !important;
-  font-weight: 600 !important;
-  box-shadow: 0 2px 8px rgba(34, 113, 177, 0.3) !important;
-  opacity: 1 !important;
-  transform: scale(1.05) !important;
-}
-
-html[data-theme] body.wp-admin .abj404-chip.active:hover,
-body[data-theme].wp-admin .abj404-chip.active:hover,
-html[data-theme] body .abj404-chip.active:hover,
-body[data-theme] .abj404-chip.active:hover {
-  background-color: var(--abj404-accent) !important;
-  box-shadow: 0 3px 12px rgba(34, 113, 177, 0.4) !important;
-}
-
-/* Active chip - make dot brighter/white */
-html[data-theme] body.wp-admin .abj404-chip.active .abj404-chip-dot,
-body[data-theme].wp-admin .abj404-chip.active .abj404-chip-dot,
-html[data-theme] body .abj404-chip.active .abj404-chip-dot,
-body[data-theme] .abj404-chip.active .abj404-chip-dot {
-  background: #fff !important;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.6) !important;
+  color: var(--abj404-on-primary) !important;
 }
 
 /* Special styling for dark themes */

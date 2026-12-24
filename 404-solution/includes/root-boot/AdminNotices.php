@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -12,8 +12,11 @@ if (!defined('ABSPATH')) {
  * abj404_show_runtime_integrity_notice() warns when required plugin files are
  * missing.
  *
- * abj404_show_plugin_db_notice() surfaces user-actionable database errors
- * (never the developer-level collation notices) on the plugin page.
+ * abj404_show_plugin_db_notice() is the one renderer of the database-health
+ * transient (abj404_plugin_db_notice): user-actionable database errors (never
+ * the developer-level collation notices) on the plugin page, once, in the
+ * colour the payload's severity names. Nothing else renders that transient,
+ * and nothing but database health is written into it.
  *
  * The add_action('admin_notices', ...) registrations stay in 404-solution.php;
  * this file only defines the renderers.
@@ -26,7 +29,7 @@ if (!function_exists('abj404_show_plugin_db_notice')) {
 		if (!is_admin() || !abj404_current_user_is_plugin_admin()) {
 			return;
 		}
-		if (ABJ_404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
+		if (ABJ404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
 			return;
 		}
 		$notice = get_transient('abj404_plugin_db_notice');
@@ -44,22 +47,41 @@ if (!function_exists('abj404_show_plugin_db_notice')) {
 		}
 		$guidance = isset($notice['guidance']) && is_string($notice['guidance']) ? $notice['guidance'] : '';
 		// Same native notice shape either way; only the left border colour
-		// differs. A condition the plugin degrades past (stale summary columns)
-		// must not wear the red an unusable plugin wears. Payloads written
-		// before this key existed carry no severity and stay errors.
-		$severity = isset($notice['severity']) && $notice['severity'] === ABJ_404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
+		// differs. A condition the plugin degrades past (stale summary columns,
+		// a host with a full disk or a read-only database) must not wear the red
+		// an unusable plugin wears, so each writer states its severity in the
+		// payload and this is the one place that turns it into a colour. Payloads
+		// written before this key existed carry no severity and stay errors.
+		$severity = isset($notice['severity']) && $notice['severity'] === ABJ404_Solution_DatabaseNoticeStateHolder::SEVERITY_WARNING
 			? 'notice-warning'
 			: 'notice-error';
-		echo '<div class="notice ' . esc_attr($severity) . '"><p><strong>404 Solution:</strong> ' . esc_html($noticeMessage) . '</p>';
+		$guidanceHtml = '';
 		if ($guidance !== '') {
-			echo '<p>' . esc_html($guidance) . '</p>';
+			$guidanceHtml = strtr(
+				ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/databaseNoticeGuidance.html', false),
+				array('{guidance}' => esc_html($guidance))
+			);
 		}
-		if (!empty($notice['error_string'])) {
-			$errorString = is_string($notice['error_string']) ? $notice['error_string'] : '';
-			echo '<details><summary>' . esc_html(__('Show database error details', '404-solution')) . '</summary>';
-			echo '<pre style="white-space:pre-wrap;word-break:break-all;max-width:100%;margin:6px 0;">' . esc_html($errorString) . '</pre></details>';
+		$detailsHtml = '';
+		if (!empty($notice['error_string']) && is_string($notice['error_string'])) {
+			$detailsHtml = strtr(
+				ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/databaseNoticeDetails.html', false),
+				array(
+					'{summary}' => esc_html(__('Show database error details', '404-solution')),
+					'{details}' => esc_html($notice['error_string']),
+				)
+			);
 		}
-		echo '</div>';
+		// One pass: the guidance and details are already-built markup and must not be re-scanned for tokens.
+		ABJ404_Solution_AdminOutput::emit(strtr(
+			ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/databaseNotice.html', false),
+			array(
+				'{cssClasses}' => esc_attr('notice ' . $severity),
+				'{message}' => esc_html($noticeMessage),
+				'{guidance}' => $guidanceHtml,
+				'{details}' => $detailsHtml,
+			)
+		));
 	}
 }
 
@@ -69,7 +91,7 @@ if (!function_exists('abj404_show_runtime_integrity_notice')) {
 		if (!is_admin() || !abj404_current_user_is_plugin_admin()) {
 			return;
 		}
-		if (ABJ_404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
+		if (ABJ404_Solution_SharedRuntime::get() === null || RequestInput::query()->line('page') !== ABJ404_PP) {
 			return;
 		}
 		$missing = get_transient('abj404_runtime_missing_files');

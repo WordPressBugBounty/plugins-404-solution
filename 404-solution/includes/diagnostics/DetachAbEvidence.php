@@ -4,24 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The detach A/B experiment's evidence, joined and decided server-side (Bruno
  * timeout cause matrix, gap G9 / gap-hunt iteration 2 Codex gap #2).
  *
  * The experiment produces its two halves in two different places and never in
- * the same record. ABJ_404_Solution_DetachAbExperiment::assignNextAttempt()
+ * the same record. ABJ404_Solution_DetachAbExperiment::assignNextAttempt()
  * decides whether a given table request detaches the connection, and the
  * response tail journals that decision under the request's own id. Whether
  * that same request ever COMPLETED is something only the browser can say, and
  * it says so later, about an earlier attempt, on a different request
- * (ABJ_404_Solution_ClientTransportReport). So the verdict the whole
+ * (ABJ404_Solution_ClientTransportReport). So the verdict the whole
  * experiment exists to produce -- detach causal, transient, neither, or
  * honestly inconclusive -- lives in neither record.
  *
  * Joining them was, until this class, a manual step performed by a human
  * reading JSONL at analysis time. That is the same manual step that has
  * already gone wrong once in this investigation, and it is the reason the
- * decision rule (ABJ_404_Solution_DetachAbVerdict::fromAttempts())
+ * decision rule (ABJ404_Solution_DetachAbVerdict::fromAttempts())
  * had no production caller at all.
  *
  * This class owns the join and nothing else: which mode records belong to one
@@ -45,12 +50,12 @@ if (!defined('ABSPATH')) {
  *      evidence that has merely not arrived yet, which is worse than no
  *      verdict at all.
  */
-final class ABJ_404_Solution_DetachAbEvidence {
+final class ABJ404_Solution_DetachAbEvidence {
 
     /** The journal event this class writes its decision under. */
     const VERDICT_EVENT = 'detach_ab_verdict';
 
-    /** The journal event ABJ_404_Solution_AjaxResponseEmitter writes each per-request mode under. */
+    /** The journal event ABJ404_Solution_AjaxResponseEmitter writes each per-request mode under. */
     const MODE_EVENT = 'detach_ab_mode';
 
     /** The verdict was computed from this session's own joined evidence. */
@@ -67,7 +72,7 @@ final class ABJ_404_Solution_DetachAbEvidence {
 
     /**
      * Attempts listed verbatim on the journaled record. One workload scope is
-     * ABJ_404_Solution_DetachAbExperiment::MAX_ATTEMPTS attempts.
+     * ABJ404_Solution_DetachAbExperiment::MAX_ATTEMPTS attempts.
      * This copy has headroom for a restarted scope, but the TALLY is never
      * bounded by it: only the human-readable copy is, so one long-lived
      * session cannot turn a decision record into a large one.
@@ -91,19 +96,19 @@ final class ABJ_404_Solution_DetachAbEvidence {
      * @return array<string, mixed>
      */
     public static function verdictForSession(string $sessionId): array {
-        $sessionKey = ABJ_404_Solution_DetachAbExperiment::sessionKey($sessionId);
+        $sessionKey = ABJ404_Solution_DetachAbExperiment::sessionKey($sessionId);
         $record = self::emptyRecord($sessionKey);
         try {
             if ($sessionKey === '') {
                 $record['status'] = self::STATUS_NO_SESSION;
                 return $record;
             }
-            if (!ABJ_404_Solution_DetachAbExperiment::isEnabled()) {
+            if (!ABJ404_Solution_DetachAbExperiment::isEnabled()) {
                 $record['status'] = self::STATUS_NOT_ARMED;
                 return $record;
             }
-            $source = ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource();
-            $lines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']);
+            $source = ABJ404_Solution_CheckpointJournalReader::supportCollectionSource();
+            $lines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($source['paths']);
             return self::decide($record, self::attemptsIn($lines, $sessionKey), count($lines));
         } catch (Throwable $e) {
             $record['status'] = self::STATUS_ERROR;
@@ -120,20 +125,20 @@ final class ABJ_404_Solution_DetachAbEvidence {
      * literal, so a "nothing to decide" record can never drift out of step with
      * the shape a decided one has.
      *
-     * @param string $sessionKey ABJ_404_Solution_DetachAbExperiment::sessionKey().
+     * @param string $sessionKey ABJ404_Solution_DetachAbExperiment::sessionKey().
      * @return array<string, mixed>
      */
     private static function emptyRecord(string $sessionKey): array {
         return array(
             'status' => self::STATUS_COMPUTED,
             'session_key' => $sessionKey,
-            'build_channel' => ABJ_404_Solution_PluginReleaseChannel::currentChannel(),
+            'build_channel' => ABJ404_Solution_PluginReleaseChannel::currentChannel(),
             'attempts' => array(),
             'attempts_with_mode' => 0,
             'attempts_resolved' => 0,
             'attempts_unresolved' => 0,
             'journal_lines_scanned' => 0,
-            'verdict' => ABJ_404_Solution_DetachAbVerdict::fromAttempts(array()),
+            'verdict' => ABJ404_Solution_DetachAbVerdict::fromAttempts(array()),
         );
     }
 
@@ -144,7 +149,7 @@ final class ABJ_404_Solution_DetachAbEvidence {
      * counted, listed with a null outcome, and otherwise ignored.
      *
      * @param array<string, mixed> $record
-     * @param array{attempts: array<int, ABJ_404_Solution_DetachAbAttempt>, unresolved: int,
+     * @param array{attempts: array<int, ABJ404_Solution_DetachAbAttempt>, unresolved: int,
      *   with_mode: int} $joined
      * @return array<string, mixed>
      */
@@ -164,7 +169,7 @@ final class ABJ_404_Solution_DetachAbEvidence {
         $record['attempts_resolved'] = count($resolved);
         $record['attempts_unresolved'] = $joined['unresolved'];
         $record['journal_lines_scanned'] = $linesScanned;
-        $record['verdict'] = ABJ_404_Solution_DetachAbVerdict::fromAttempts($resolved);
+        $record['verdict'] = ABJ404_Solution_DetachAbVerdict::fromAttempts($resolved);
         return $record;
     }
 
@@ -176,20 +181,20 @@ final class ABJ_404_Solution_DetachAbEvidence {
      * silent attempt, a duplicate report) is directly assertable without a
      * journal on disk that happens to contain it.
      *
-     * Attempt outcomes come from ABJ_404_Solution_DiagnosticClientVerdict, the
+     * Attempt outcomes come from ABJ404_Solution_DiagnosticClientVerdict, the
      * one extractor that already resolves a browser report to the journal key
      * its attempt was recorded under. Deriving a second keying here is exactly
      * the defect that made the browser's verdicts land on orphan placeholder
      * groups for an entire release.
      *
      * @param array<int, string> $lines JSONL lines, oldest first.
-     * @param string $sessionKey ABJ_404_Solution_DetachAbExperiment::sessionKey().
-     * @return array{attempts: array<int, ABJ_404_Solution_DetachAbAttempt>, unresolved: int,
+     * @param string $sessionKey ABJ404_Solution_DetachAbExperiment::sessionKey().
+     * @return array{attempts: array<int, ABJ404_Solution_DetachAbAttempt>, unresolved: int,
      *   with_mode: int}
      */
     public static function attemptsIn(array $lines, string $sessionKey): array {
         $parsed = self::modesInSession($lines, $sessionKey);
-        $outcomes = ABJ_404_Solution_DiagnosticClientVerdict::reportedOutcomesIn($lines);
+        $outcomes = ABJ404_Solution_DiagnosticClientVerdict::reportedOutcomesIn($lines);
 
         $attempts = array();
         $unresolved = 0;
@@ -211,13 +216,13 @@ final class ABJ_404_Solution_DetachAbEvidence {
      * Request id to parsed attempt for one session, in journal order.
      *
      * This class owns which records belong to the session; what one record
-     * MEANS belongs to ABJ_404_Solution_DetachAbAttempt, which is why the
+     * MEANS belongs to ABJ404_Solution_DetachAbAttempt, which is why the
      * mode vocabulary and the ordinal parse are not repeated here. Records
      * that are not measurements (MODE_INERT, MODE_DEFAULT) are dropped by that
      * parse rather than by a second copy of the rule.
      *
      * @param array<int, string> $lines
-     * @return array<string, ABJ_404_Solution_DetachAbAttempt>
+     * @return array<string, ABJ404_Solution_DetachAbAttempt>
      */
     private static function modesInSession(array $lines, string $sessionKey): array {
         $modes = array();
@@ -235,7 +240,7 @@ final class ABJ_404_Solution_DetachAbEvidence {
             if (self::scalarField($record, 'session_key') !== $sessionKey) {
                 continue;
             }
-            $attempt = ABJ_404_Solution_DetachAbAttempt::fromJournalRecord($record);
+            $attempt = ABJ404_Solution_DetachAbAttempt::fromJournalRecord($record);
             if ($attempt === null) {
                 continue;
             }
@@ -253,4 +258,8 @@ final class ABJ_404_Solution_DetachAbEvidence {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbEvidence::class);
 }

@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admin AJAX endpoint that advances lazy redirect-table backfills from a browser request.
  */
-class ABJ_404_Solution_Ajax_RunLazyBackfill {
+class ABJ404_Solution_Ajax_RunLazyBackfill {
 
     public const NONCE_ACTION = 'abj404_runLazyBackfill';
 
@@ -26,55 +31,58 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
     /** @return void */
     public function handle(): void {
         // Nothing in the request body is read until the nonce and capability pass.
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('abj404_run_lazy_backfill', __CLASS__);
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(
+        $context = ABJ404_Solution_AjaxRequestFields::preAuthContext('abj404_run_lazy_backfill', __CLASS__);
+        $context = ABJ404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(
             $context,
             'Ajax_RunLazyBackfill::handle'
         );
         $isPluginAdmin = false;
 
         try {
-            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            if (!empty($context['manage_output_buffer'])) {
+                @ob_start();
+            }
+            $post = ABJ404_Solution_AjaxRequestFields::source(ABJ404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 self::NONCE_ACTION,
                 $context,
                 'abj404_run_lazy_backfill'
-            );
+            ));
             if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
-            if (!ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-run-lazy-backfill', $post)) {
+            if (!ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-run-lazy-backfill', $post)) {
                 return;
             }
-            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array(
-                'subpage' => ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage'),
+            $context = ABJ404_Solution_AjaxRequestFields::extendContext($context, array(
+                'subpage' => ABJ404_Solution_AjaxRequestFields::field($post, 'subpage'),
             ));
 
-            if (ABJ_404_Solution_Ajax_Php::consumeRateLimit('run_lazy_backfill', 120, 60)) {
-                ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
+            if (ABJ404_Solution_Ajax_Php::consumeRateLimit('run_lazy_backfill', 120, 60)) {
+                ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
                     'AJAX rate limit in abj404_run_lazy_backfill.',
                     $context
                 );
-                ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-                $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+                ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+                $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
                     'Rate limit exceeded. Please try again later.',
                     null,
                     false
                 );
-                ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-                ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
+                ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+                ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
                 return;
             }
 
             if (!$this->runBackfillPass($context)) {
-                ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-                $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+                ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+                $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
                     'Server error while running lazy backfill.',
                     array('context' => $context, 'reason' => 'database_upgrades service unavailable'),
                     $isPluginAdmin
                 );
-                ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-                ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
+                ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+                ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
                 return;
             }
 
@@ -89,14 +97,14 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
             // maintenance without keeping an already-ready sort unavailable.
             $response['maintenance'] = array('complete' => $this->maintenanceComplete($response['sorts']));
 
-            ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-            ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-            ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
+            ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+            ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+            ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
                 array('success' => true, 'data' => $response),
                 200
             );
         } catch (\Throwable $e) {
-            $isPluginAdmin = ABJ_404_Solution_AjaxAdminEndpointSupport::resolveIsPluginAdminFallback($isPluginAdmin);
+            $isPluginAdmin = ABJ404_Solution_AjaxAdminEndpointSupport::resolveIsPluginAdminFallback($isPluginAdmin);
             $details = array(
                 'exception' => array(
                     'message' => $e->getMessage(),
@@ -106,23 +114,28 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
                 ),
                 'context' => $context,
             );
-            ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
+            ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
                 'AJAX exception in abj404_run_lazy_backfill.',
                 $details,
                 $e
             );
-            $capturedOutput = ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+            $capturedOutput = ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
             if ($capturedOutput !== '') {
                 $details['buffered_output'] = substr($capturedOutput, 0, 8000);
             }
 
-            ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-            $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+            ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+            $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
                 'Server error while running lazy backfill.',
                 $details,
                 $isPluginAdmin
             );
-            ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
+            ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
+        } finally {
+            // A handler that answers exits; this closes the buffer when it returns or throws instead.
+            if (!empty($context['manage_output_buffer']) && ob_get_level() > $context['ob_level_before']) {
+                ob_end_flush();
+            }
         }
     }
 
@@ -130,9 +143,9 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
      * @param array<string, mixed> $context
      */
     private function runBackfillPass(array $context): bool {
-        $upgrades = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('database_upgrades') : null;
+        $upgrades = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('database_upgrades') : null;
         if (!is_object($upgrades) || !method_exists($upgrades, 'components')) {
-            ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
+            ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure(
                 'Lazy backfill skipped because database_upgrades service is unavailable.',
                 $context
             );
@@ -140,18 +153,18 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         }
 
         $components = $upgrades->components();
-        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + self::BROWSER_REQUEST_BUDGET_SEC;
+        $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + self::BROWSER_REQUEST_BUDGET_SEC;
         if (is_object($components) && method_exists($components, 'canonicalUrlBackfillUpgrade')) {
             $canonical = $components->canonicalUrlBackfillUpgrade();
             if (is_object($canonical) && method_exists($canonical, 'backfillLogsv2CanonicalUrl')) {
-                $canonicalBudget = min(self::BROWSER_PASS_BUDGET_SEC, max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat()));
+                $canonicalBudget = min(self::BROWSER_PASS_BUDGET_SEC, max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat()));
                 $canonical->backfillLogsv2CanonicalUrl($canonicalBudget);
             }
         }
         if (is_object($components) && method_exists($components, 'redirectsDenormBackfillUpgrade')) {
             $denorm = $components->redirectsDenormBackfillUpgrade();
             if (is_object($denorm) && method_exists($denorm, 'runDeferredDenormBackfillPass')) {
-                $remainingBudget = max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
+                $remainingBudget = max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat());
                 $denorm->runDeferredDenormBackfillPass($remainingBudget);
             }
         }
@@ -164,13 +177,13 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         if (!$sorts['url']['ready'] || !$sorts['dest']['ready']) {
             return false;
         }
-        $dbCore = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('db_core') : null;
-        if (!$dbCore instanceof ABJ_404_Solution_DatabaseCore) {
+        $dbCore = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('db_core') : null;
+        if (!$dbCore instanceof ABJ404_Solution_DatabaseCore) {
             return false;
         }
         // A fresh reader avoids reusing a pre-drain request cache. Its shared
         // completion contract checks both the latch and actual NULL rows.
-        $canonical = new ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore);
+        $canonical = new ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore);
         return $canonical->isRedirectsCanonicalUrlBackfillComplete()
             && $canonical->isLogsv2CanonicalUrlBackfillComplete();
     }
@@ -179,7 +192,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
      * @return array{ready: bool, percent: int, status: string, message: string}
      */
     private function sortStatus(string $orderby): array {
-        $viewRead = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('view_read_service') : null;
+        $viewRead = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('view_read_service') : null;
         if (!is_object($viewRead)
             || !method_exists($viewRead, 'sortReadinessStatusForOrderby')
             || !method_exists($viewRead, 'sortBackfillPercentForOrderby')) {
@@ -192,7 +205,7 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
         }
 
         $status = (string)$viewRead->sortReadinessStatusForOrderby($orderby);
-        $ready = $status === ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
+        $ready = $status === ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
         $percent = $ready ? 100 : max(0, min(99, (int)$viewRead->sortBackfillPercentForOrderby($orderby)));
         $message = $ready ? '' : sprintf(
             /* translators: %d: percent of the sort preparation that is complete */
@@ -207,4 +220,8 @@ class ABJ_404_Solution_Ajax_RunLazyBackfill {
             'message' => $message,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_RunLazyBackfill::class);
 }

@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Disabled;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Job;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
 use Throwable;
 
 /** Perform no capture work and leave plugin callbacks untouched. */

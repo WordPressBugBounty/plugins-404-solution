@@ -4,17 +4,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Hands the lines of a legacy fallback file, already taken from the plugin folder, to the diagnostic log.
  *
  * The previous release appends to that file without a lock, so the migration never reads it where it lies (see
- * ABJ_404_Solution_LegacyStorageLayout::takenName). This class works on the file after it was taken: it offers the lines
+ * ABJ404_Solution_LegacyStorageLayout::takenName). This class works on the file after it was taken: it offers the lines
  * to the log one at a time, in order, and after each line the log accepted it records how far it got in the file's name.
  * A refusal, a deadline or a killed request therefore leaves the file naming the first line not yet handed on, and the
  * next pass starts there: no line is handed on twice and none is deleted unread. The one line in flight when a request
  * is killed between the log accepting it and the rename can be handed on again; the log has no way to ask it twice.
  */
-final class ABJ_404_Solution_LegacyFallbackTransfer {
+final class ABJ404_Solution_LegacyFallbackTransfer {
 
     /**
      * @param string $directory The plugin folder, with its trailing separator.
@@ -24,16 +29,16 @@ final class ABJ_404_Solution_LegacyFallbackTransfer {
      */
     public static function drain(string $directory, string $name, int $transferred, float $deadline): string {
         $cursor = $transferred;
-        $taken = $directory . ABJ_404_Solution_LegacyStorageLayout::takenName($name, $cursor);
+        $taken = $directory . ABJ404_Solution_LegacyStorageLayout::takenName($name, $cursor);
         while (true) {
-            $size = ABJ_404_Solution_LegacyFilesystem::size($taken);
+            $size = ABJ404_Solution_LegacyFilesystem::size($taken);
             if ($size === null) {
                 return 'pending';
             }
             if ($cursor >= $size) {
                 // A writer that opened the file before it was taken may have added to it meanwhile; the size just read
                 // is after that, so nothing it wrote is deleted unread.
-                return ABJ_404_Solution_LegacyFilesystem::unlink($taken) ? 'moved' : 'pending';
+                return ABJ404_Solution_LegacyFilesystem::unlink($taken) ? 'moved' : 'pending';
             }
             $lines = self::linesFrom($taken, $cursor, $size);
             if ($lines === null) {
@@ -45,8 +50,8 @@ final class ABJ_404_Solution_LegacyFallbackTransfer {
                     if (!self::handOn($line, $deadline)) {
                         return 'pending';
                     }
-                    $renamed = $directory . ABJ_404_Solution_LegacyStorageLayout::takenName($name, $end);
-                    if (!ABJ_404_Solution_LegacyFilesystem::rename($taken, $renamed)) {
+                    $renamed = $directory . ABJ404_Solution_LegacyStorageLayout::takenName($name, $end);
+                    if (!ABJ404_Solution_LegacyFilesystem::rename($taken, $renamed)) {
                         return 'pending';
                     }
                     $taken = $renamed;
@@ -57,10 +62,10 @@ final class ABJ_404_Solution_LegacyFallbackTransfer {
     }
 
     private static function handOn(string $line, float $deadline): bool {
-        if (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+        if (ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
             return false;
         }
-        $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
+        $logger = ABJ404_Solution_ServiceLocator::optional('logging');
         return is_object($logger) && is_callable(array($logger, 'importFallbackLines'))
             && $logger->importFallbackLines(array($line)) === true;
     }
@@ -73,10 +78,10 @@ final class ABJ_404_Solution_LegacyFallbackTransfer {
      * @return non-empty-list<array{0: string, 1: int, 2: int}>|null Line text, its first byte, the byte after its end.
      */
     private static function linesFrom(string $taken, int $cursor, int $size): ?array {
-        $window = ABJ_404_Solution_LogFallbackStore::MAX_BYTES + ABJ_404_Solution_LogFallbackStore::MAX_LINE_BYTES;
+        $window = ABJ404_Solution_LogFallbackStore::MAX_BYTES + ABJ404_Solution_LogFallbackStore::MAX_LINE_BYTES;
         $offset = $cursor === 0 ? max(0, $size - $window) : $cursor;
         $length = max(0, min($window, $size - $offset));
-        $bytes = ABJ_404_Solution_LegacyFilesystem::run(
+        $bytes = ABJ404_Solution_LegacyFilesystem::run(
             static fn() => file_get_contents($taken, false, null, $offset, $length), 'read legacy fallback lines', $taken);
         if (!is_string($bytes) || $bytes === '') {
             return null;
@@ -101,8 +106,12 @@ final class ABJ_404_Solution_LegacyFallbackTransfer {
             array_shift($lines); // starts inside a line
         }
         $kept = array_keys(array_filter($lines, static fn(array $line): bool => $line[0] !== ''));
-        $newest = ABJ_404_Solution_LogFallbackStore::MAX_LINES;
+        $newest = ABJ404_Solution_LogFallbackStore::MAX_LINES;
         $wanted = $cursor === 0 && count($kept) > $newest ? array_slice($lines, $kept[count($kept) - $newest]) : $lines;
         return $wanted === array() ? null : $wanted;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyFallbackTransfer::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reconcile post n-grams with permalink-cache rows.
  *
@@ -11,30 +16,34 @@ if (!defined('ABSPATH')) {
  * reports drift or backlog, and removes post entries with no source row.
  * The caller owns scheduling and the rebuild lock.
  */
-final class ABJ_404_Solution_NGramPostCacheReconciler {
+final class ABJ404_Solution_NGramPostCacheReconciler {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    // Amortize scans of already indexed posts while the writer enforces the slice deadline.
+    private const MAINTENANCE_BATCH_SIZE = 500;
+    private const ORPHAN_PAGE_SIZE = 50;
+
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var mixed */
     private $rebuilder;
 
-    private ABJ_404_Solution_NGramCacheRepository $repo;
+    private ABJ404_Solution_NGramCacheRepository $repo;
 
     /** @var mixed */
     private $coveragePolicy;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param mixed $rebuilder Object exposing updateNGramsForPages().
-     * @param ABJ_404_Solution_NGramCacheRepository $repo Owner of n-gram row deletes.
+     * @param ABJ404_Solution_NGramCacheRepository $repo Owner of n-gram row deletes.
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches().
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct($dbCore, $rebuilder, ABJ_404_Solution_NGramCacheRepository $repo, $coveragePolicy, $logger) {
+    public function __construct($dbCore, $rebuilder, ABJ404_Solution_NGramCacheRepository $repo, $coveragePolicy, $logger) {
         $this->dbCore = $dbCore;
         $this->rebuilder = $rebuilder;
         $this->repo = $repo;
@@ -99,28 +108,35 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
      * @return array<string,mixed>
      */
     public function syncMaintenance(float $deadline): array {
-        $first = $this->readMissingPostIds(50);
+        $first = $this->readMissingPostPages();
         if (isset($first['error'])) {
             return ['error' => 'Ngram missing-post read failed', 'added' => 0, 'failed' => 1, 'complete' => false, 'backlogged' => false];
         }
-        $ids = $first['ids'];
-        if ($ids === []) { return ['added' => 0, 'failed' => 0, 'complete' => true, 'backlogged' => false]; }
-        $result = $this->updateNGramsForPages($ids, $deadline);
+        $pages = $first['pages'];
+        if ($pages === []) { return ['added' => 0, 'failed' => 0, 'complete' => true, 'backlogged' => false]; }
+        $rebuilder = $this->rebuilder;
+        if ($rebuilder instanceof ABJ404_Solution_NGramRebuilder && is_callable([$rebuilder, 'updateNGramsForPageRows'])) {
+            $result = $rebuilder->updateNGramsForPageRows($pages, $deadline);
+        } else {
+            // A held release or legacy facade can still provide the by-ID writer.
+            $result = $this->updateNGramsForPages(array_column($pages, 'id'), $deadline);
+        }
         $this->logger->infoMessage('Ngram maintenance processed ' . $result['success'] . ' posts; remaining total is unknown.');
-        if ($result['failed'] > 0 || ($result['processed'] !== count($ids) && empty($result['deadline_reached']))) {
+        if ($result['failed'] > 0) {
             return ['error' => 'Ngram post batch failed', 'added' => $result['success'], 'failed' => 1, 'complete' => false, 'backlogged' => false];
         }
-        if (!empty($result['deadline_reached']) || ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
-            return ['added' => $result['success'], 'failed' => 0, 'complete' => false, 'backlogged' => count($ids) === 50];
+        if (!empty($result['deadline_reached']) || ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+            return ['added' => $result['success'], 'failed' => 0, 'complete' => false,
+                'backlogged' => count($pages) === self::MAINTENANCE_BATCH_SIZE];
         }
-        $rest = $this->readMissingPostIds(51);
+        $rest = $this->readMissingPostIds(self::MAINTENANCE_BATCH_SIZE + 1);
         if (isset($rest['error'])) {
             return ['error' => 'Ngram remaining-post read failed', 'added' => $result['success'], 'failed' => 1, 'complete' => false, 'backlogged' => false];
         }
         $remaining = $rest['ids'];
         $complete = $remaining === [];
         return ['added' => $result['success'], 'failed' => 0, 'complete' => $complete,
-            'backlogged' => count($remaining) > 50];
+            'backlogged' => count($remaining) > self::MAINTENANCE_BATCH_SIZE];
     }
 
     /**
@@ -140,12 +156,12 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
     /**
      * The one definition of "missing": a permalink-cache row with no n-gram row of type
      * 'post' for its id. A category or tag row that shares the id covers nothing. The
-     * batch of ids, the whole-gap count and the maintenance probe all read it here, and
+     * batch of pages, the whole-gap count and the remaining-id probe all read it here, and
      * this is the one place that decides whether the database gave a usable answer.
      *
-     * @param string $columns What to select: 'pc.id' for the ids, 'COUNT(*) AS c' for the gap size.
+     * @param string $columns Columns for the page batch, ID probe or gap count.
      * @param int|null $limit Cap on rows returned, null for the whole gap.
-     * @return array{rows:array<int|string,mixed>}|array{error:string}
+     * @return array{rows:array<int,array<array-key,mixed>>}|array{error:string}
      */
     private function queryMissingPosts(string $columns, ?int $limit = null): array {
         $tables = $this->tableNames();
@@ -157,7 +173,7 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
             $query .= ' LIMIT %d';
             $options = ['query_params' => [$limit]];
         }
-        $read = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
+        $read = ABJ404_Solution_DatabaseReadResultValidator::confirm(
             $this->dbCore->queryAndGetResults($query, $options), 'Missing-post query');
         if ($read['last_error'] !== '') {
             return ['error' => $read['last_error']];
@@ -178,13 +194,36 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
         }
         $ids = [];
         foreach ($read['rows'] as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
             if ($id === null) {
                 return ['error' => 'Missing-post query returned an unreadable id'];
             }
             $ids[] = $id;
         }
         return ['ids' => $ids];
+    }
+
+    /**
+     * Read the bounded batch with its URLs so a deleted permalink cannot leave
+     * an ID that the writer has to look up again.
+     *
+     * @return array{pages:list<array{id:int,url:string}>}|array{error:string}
+     */
+    private function readMissingPostPages(): array {
+        $read = $this->queryMissingPosts('pc.id, pc.url', self::MAINTENANCE_BATCH_SIZE);
+        if (isset($read['error'])) {
+            return $read;
+        }
+        $pages = [];
+        foreach ($read['rows'] as $row) {
+            $id = ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1);
+            $url = $row['url'] ?? null;
+            if ($id === null || !is_string($url)) {
+                return ['error' => 'Missing-post query returned an unreadable permalink row'];
+            }
+            $pages[] = ['id' => $id, 'url' => $url];
+        }
+        return ['pages' => $pages];
     }
 
     /**
@@ -211,7 +250,7 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
             return null;
         }
         $first = reset($rows[0]);
-        return ABJ_404_Solution_ExactInteger::read($first, 0);
+        return ABJ404_Solution_ExactInteger::read($first, 0);
     }
 
     /**
@@ -247,59 +286,71 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
     }
 
     /**
-     * @return array{deleted:int, errors:int}|array{error:string, deleted:int, errors:int}
+     * @return array{deleted:int, errors:int, error?:string}
      */
     public function cleanupOrphaned(): array {
-        $orphaned = $this->readOrphanedPostIds();
-        if (isset($orphaned['error'])) {
-            $orphanedError = $orphaned['error'];
-            if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($orphanedError)) {
-                $this->logger->errorMessage("Failed to query for orphaned post ngram entries: " . $orphanedError);
+        // A request that began before an update can hold the released repository, which cannot delete a page of
+        // orphans; the next run is on the new files.
+        if (!is_callable([$this->repo, 'deleteOrphans'])) {
+            return ['deleted' => 0, 'errors' => 0, 'error' => 'The loaded n-gram cache repository predates a plugin update.'];
+        }
+        $afterId = null;
+        $deleted = 0;
+        $deleteErrors = 0;
+        $unreadable = 0;
+        try {
+            do {
+                $orphaned = $this->readOrphanedPostIds(self::ORPHAN_PAGE_SIZE, $afterId);
+                if (isset($orphaned['error'])) {
+                    $error = $orphaned['error'];
+                    if (!$this->dbCore->errorClassifier()->classifyAndHandleInfrastructureError($error)) {
+                        $this->logger->errorMessage("Failed to query for orphaned post ngram entries: " . $error);
+                    }
+                    return ['error' => $error, 'deleted' => $deleted, 'errors' => $deleteErrors + $unreadable];
+                }
+
+                $ids = $orphaned['ids'];
+                $deletion = $this->repo->deleteOrphans('post', $ids);
+                $deleted += $deletion['deleted'];
+                $deleteErrors += $deletion['errors'];
+                $unreadable += $orphaned['unreadable'];
+                // Only a full readable page can advance. Use its last ID even when a delete was refused.
+                $afterId = $ids[self::ORPHAN_PAGE_SIZE - 1] ?? null;
+            } while ($afterId !== null);
+        } finally {
+            if ($deleted > 0 || $deleteErrors > 0) {
+                $this->invalidateCoverageCaches();
             }
-            return ['error' => $orphanedError, 'deleted' => 0, 'errors' => 0];
         }
 
-        $found = count($orphaned['ids']) + $orphaned['unreadable'];
-        if ($found === 0) {
-            $this->logger->debugMessage("No orphaned post ngram entries found.");
-            return ['deleted' => 0, 'errors' => 0];
-        }
-
-        $this->logger->infoMessage("Found " . $found . " orphaned post ngram entries. Deleting...");
-
-        $deletion = $this->repo->deleteOrphans('post', $orphaned['ids']);
-        $deleted = $deletion['deleted'];
-
-        if ($deleted > 0 || $deletion['errors'] > 0) {
-            $this->invalidateCoverageCaches();
-        }
-
-        return ['deleted' => $deleted, 'errors' => $deletion['errors'] + $orphaned['unreadable']];
+        return ['deleted' => $deleted, 'errors' => $deleteErrors + $unreadable];
     }
 
     /**
      * The one definition of an orphaned post n-gram row: a row of type 'post' with no permalink-cache row for its
-     * id. The full cleanup reads every one; daily maintenance reads a page of them in id order. A timed-out or
-     * unconfirmed read is an error, never "no orphans", so neither caller reports a clean cache it never checked.
+     * id. Both maintenance paths read one page in ID order. A timed-out or unconfirmed read is an error,
+     * never "no orphans", so neither caller reports a clean cache it never checked.
      *
-     * @param int|null $limit Page size for daily maintenance, null for every orphan.
-     * @return array{ids:array<int,int>, unreadable:int}|array{error:string} unreadable: rows without a readable
+     * @param int $limit Maximum rows in this page.
+     * @param int|null $afterId Last ID of a previous page, or null to read from the beginning.
+     * @return array{ids:list<int>, unreadable:int}|array{error:string} unreadable: rows without a readable
      *     positive id, left in place.
      */
-    public function readOrphanedPostIds(?int $limit = null): array {
+    public function readOrphanedPostIds(int $limit, ?int $afterId = null): array {
         $tables = $this->tableNames();
         $query = "SELECT ng.id, ng.type
                   FROM {$tables['ngram']} ng
                   LEFT JOIN {$tables['permalinks']} pc ON ng.id = pc.id AND ng.type = 'post'
-                  WHERE ng.type = 'post' AND pc.id IS NULL
-                  ORDER BY ng.id";
-        $options = ['result_type' => ARRAY_A];
-        if ($limit !== null) {
-            $query .= ' LIMIT %d';
-            $options['query_params'] = [$limit];
+                  WHERE ng.type = 'post' AND pc.id IS NULL";
+        $params = [$limit];
+        if ($afterId !== null) {
+            $query .= ' AND ng.id > %d';
+            $params = [$afterId, $limit];
         }
-        $read = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
-            $this->dbCore->queryAndGetResults($query, $options), 'Orphaned post n-gram query');
+        $query .= ' ORDER BY ng.id LIMIT %d';
+        $read = ABJ404_Solution_DatabaseReadResultValidator::confirm(
+            $this->dbCore->queryAndGetResults($query, ['result_type' => ARRAY_A, 'query_params' => $params]),
+            'Orphaned post n-gram query');
         if ($read['last_error'] !== '') {
             return ['error' => $read['last_error']];
         }
@@ -312,12 +363,12 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
      * unreadable, never silently skipped.
      *
      * @param array<int,mixed> $entries
-     * @return array<int,int>
+     * @return list<int>
      */
     private function orphanedPostIds(array $entries): array {
         $ids = [];
         foreach ($entries as $entry) {
-            $id = is_array($entry) ? ABJ_404_Solution_ExactInteger::read($entry['id'] ?? null, 1) : null;
+            $id = is_array($entry) ? ABJ404_Solution_ExactInteger::read($entry['id'] ?? null, 1) : null;
             if ($id !== null) { $ids[] = $id; }
         }
         return $ids;
@@ -334,9 +385,9 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
         }
         $stats = $deadline === null ? $rebuilder->updateNGramsForPages($pageIds) : $rebuilder->updateNGramsForPages($pageIds, $deadline);
         return [
-            'processed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['processed'] ?? null, 0, 0) : 0,
-            'success' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0) : 0,
-            'failed' => is_array($stats) ? ABJ_404_Solution_ExactInteger::readOr($stats['failed'] ?? null, 0, 0) : 0,
+            'processed' => is_array($stats) ? ABJ404_Solution_ExactInteger::readOr($stats['processed'] ?? null, 0, 0) : 0,
+            'success' => is_array($stats) ? ABJ404_Solution_ExactInteger::readOr($stats['success'] ?? null, 0, 0) : 0,
+            'failed' => is_array($stats) ? ABJ404_Solution_ExactInteger::readOr($stats['failed'] ?? null, 0, 0) : 0,
             'deadline_reached' => is_array($stats) && !empty($stats['deadline_reached']),
         ];
     }
@@ -349,4 +400,8 @@ final class ABJ_404_Solution_NGramPostCacheReconciler {
         }
         $coveragePolicy->invalidateCoverageCaches();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramPostCacheReconciler::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads a plugin option whose stored shape is known, and recovers when the
  * object cache answers with a value of another shape.
@@ -35,7 +40,7 @@ if (!defined('ABSPATH')) {
  * the type the re-read returned, for sites that want to report or count a
  * misbehaving object cache.
  */
-final class ABJ_404_Solution_OptionShapeRead {
+final class ABJ404_Solution_OptionShapeRead {
 
     /** Booleans, integers, floats and strings: what update_option() stores for a flag, cursor or version. */
     const SHAPE_SCALAR = 'scalar';
@@ -235,6 +240,10 @@ final class ABJ_404_Solution_OptionShapeRead {
             wp_cache_delete($networkId . ':notoptions', 'site-options');
             return;
         }
-        ABJ_404_Solution_OptionCacheInvalidator::site($name);
+        ABJ404_Solution_OptionCacheInvalidator::site($name);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OptionShapeRead::class);
 }

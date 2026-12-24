@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * distinguishable from a healthy zero when a request dies under transient
  * LiteSpeed or CloudLinux pressure.
  */
-final class ABJ_404_Solution_HostPressureSampler {
+final class ABJ404_Solution_HostPressureSampler {
 
     /**
      * Capture host pressure while paying the process-wide procfs walk once
@@ -37,7 +42,7 @@ final class ABJ_404_Solution_HostPressureSampler {
         }
         $procRoot = rtrim($procRoot, '/\\');
         $environment = self::processEnvironment();
-        $procfs = ABJ_404_Solution_HostProcfsPressureProbe::capture($procRoot, $requestScope);
+        $procfs = ABJ404_Solution_HostProcfsPressureProbe::capture($procRoot, $requestScope);
 
         return array(
             'sys_loadavg' => self::systemLoadAverage(),
@@ -47,15 +52,15 @@ final class ABJ_404_Solution_HostPressureSampler {
             'proc_self_limits' => $procfs['proc_self_limits'],
             'proc_self_cgroup' => $procfs['proc_self_cgroup'],
             'same_uid_processes' => $procfs['same_uid_processes'],
-            'cloudlinux_lve_server_vars' => ABJ_404_Solution_HostServerCounterProbe::capture(
+            'cloudlinux_lve_server_vars' => ABJ404_Solution_HostServerCounterProbe::capture(
                 '/^(?:LVE_|CLOUDLINUX_)/i',
                 $environment
             ),
-            'litespeed_server_vars' => ABJ_404_Solution_HostServerCounterProbe::capture(
+            'litespeed_server_vars' => ABJ404_Solution_HostServerCounterProbe::capture(
                 '/^(?:LSAPI_|LITESPEED_|LSWS_)/i',
                 $environment
             ),
-            'filesystem_quota_probes' => ABJ_404_Solution_HostFilesystemPressureProbe::capture(),
+            'filesystem_quota_probes' => ABJ404_Solution_HostFilesystemPressureProbe::capture(),
         );
     }
 
@@ -63,7 +68,7 @@ final class ABJ_404_Solution_HostPressureSampler {
      * PHPUnit workers simulate multiple requests in one PHP process.
      */
     public static function resetForTests(): void {
-        ABJ_404_Solution_HostProcfsPressureProbe::resetCache();
+        ABJ404_Solution_HostProcfsPressureProbe::resetCache();
     }
 
     /**
@@ -262,4 +267,8 @@ final class ABJ_404_Solution_HostPressureSampler {
             abj404_logPhpFallback('host-pressure', $message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HostPressureSampler::class);
 }

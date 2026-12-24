@@ -5,15 +5,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * mbstring-backed implementation of ABJ_404_Solution_RegexHelper.
+ * mbstring-backed implementation of ABJ404_Solution_RegexHelper.
  *
  * Use when the PHP mbstring extension is loaded. The regex methods wrap
  * mb_ereg / mb_eregi / mb_ereg_replace, which use POSIX regex syntax (no
  * delimiters, no PCRE shorthand like \d). Callers wanting PCRE syntax must
  * use RegexHelperPreg directly.
  */
-class ABJ_404_Solution_RegexHelperMb extends ABJ_404_Solution_RegexHelper {
+class ABJ404_Solution_RegexHelperMb extends ABJ404_Solution_RegexHelper {
 
     /** @var self|null */
     private static $instance = null;
@@ -105,4 +110,8 @@ class ABJ_404_Solution_RegexHelperMb extends ABJ_404_Solution_RegexHelper {
             restore_error_handler();
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexHelperMb::class);
 }

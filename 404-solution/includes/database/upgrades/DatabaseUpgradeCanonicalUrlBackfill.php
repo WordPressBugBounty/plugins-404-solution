@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Chunked, time-budgeted backfill of canonical_url on legacy redirect/logsv2 rows.
  *
@@ -14,10 +19,10 @@ if (!defined('ABSPATH')) {
  * drains until every row has been populated, at which point reads can drop the
  * COALESCE fallback entirely.
  *
- * Reached by {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance} (daily cron)
+ * Reached by {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance} (daily cron)
  * and the browser-triggered lazy-backfill AJAX endpoint.
  */
-class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     private const REDIRECTS_CANONICAL_URL_BACKFILL_CURSOR_OPTION =
         'abj404_redirects_canonical_url_backfill_cursor';
@@ -26,7 +31,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
 
     // Backfill tuning values live on the coordinator and are exposed through
     // DatabaseUpgradeComponent accessors so the delegate does not duplicate
-    // constants owned by ABJ_404_Solution_DatabaseUpgradesEtc.
+    // constants owned by ABJ404_Solution_DatabaseUpgradesEtc.
 
     /**
      * Populate {wp_abj404_redirects}.canonical_url for any rows still NULL,
@@ -99,17 +104,17 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
 
     /** Drain redirects first, then logsv2, under one fifteen-second deadline. */
     public function continueCanonicalUrlBackfills(): void {
-        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + (float)$this->getLogsv2CanonicalUrlBackfillTimeBudgetSec();
+        $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + (float)$this->getLogsv2CanonicalUrlBackfillTimeBudgetSec();
         $redirects = $this->runCanonicalUrlBackfill(
             'redirects',
-            max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat())
+            max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat())
         );
         if ($redirects['state'] === 'failed') {
             return;
         }
         $logs = $this->runCanonicalUrlBackfill(
             'logsv2',
-            max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat())
+            max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat())
         );
         if ($logs['state'] === 'failed') {
             return;
@@ -120,14 +125,18 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
         }
     }
 
-    /** @return array{table_token:string,source_column:string,cursor_option:string,completion_option:string,label:string,default_budget:float} */
+    /** @return array{table_token:string,source_column:string,cursor_option:string,batch_size_option:string,completion_option:string,publish_completion:callable():bool,label:string,default_budget:float} */
     private function canonicalUrlTarget(string $target): array {
         if ($target === 'redirects') {
             return array(
                 'table_token' => '{wp_abj404_redirects}',
                 'source_column' => 'url',
                 'cursor_option' => self::REDIRECTS_CANONICAL_URL_BACKFILL_CURSOR_OPTION,
-                'completion_option' => $this->getRedirectsCanonicalUrlBackfillCompleteOption(),
+                'batch_size_option' => 'abj404_redirects_canonical_url_backfill_batch_size',
+                'completion_option' => ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_CANONICAL_URL_BACKFILL_COMPLETE_OPTION,
+                'publish_completion' => static fn(): bool => update_option(
+                    ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_CANONICAL_URL_BACKFILL_COMPLETE_OPTION, '1', false
+                ),
                 'label' => 'backfillRedirectsCanonicalUrl',
                 'default_budget' => (float)$this->getCanonicalUrlBackfillTimeBudgetSec(),
             );
@@ -137,7 +146,11 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
                 'table_token' => '{wp_abj404_logsv2}',
                 'source_column' => 'requested_url',
                 'cursor_option' => self::LOGSV2_CANONICAL_URL_BACKFILL_CURSOR_OPTION,
-                'completion_option' => $this->getLogsv2CanonicalUrlBackfillCompleteOption(),
+                'batch_size_option' => 'abj404_logsv2_canonical_url_backfill_batch_size',
+                'completion_option' => ABJ404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_COMPLETE_OPTION,
+                'publish_completion' => static fn(): bool => update_option(
+                    ABJ404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_COMPLETE_OPTION, '1', false
+                ),
                 'label' => 'backfillLogsv2CanonicalUrl',
                 'default_budget' => (float)$this->getLogsv2CanonicalUrlBackfillTimeBudgetSec(),
             );
@@ -155,7 +168,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
         // would log a benign missing-table error during fresh installation.
         // @utf8-audit: opt-out - $tableName is doTableNameReplacements() of the fixed '{wp_abj404_redirects}' / '{wp_abj404_logsv2}' placeholders (lowercase prefix + literal suffix); system-controlled, cannot contain invalid UTF-8.
         // DAO-bypass-approved: schema existence probe.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($tableName) . "'");
+        $found = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($tableName) . "'");
         $lastError = isset($wpdb->last_error) && is_scalar($wpdb->last_error)
             ? (string)$wpdb->last_error : '';
         if ($lastError !== '') {
@@ -183,13 +196,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             return array('updated' => 0, 'state' => 'complete');
         }
         $budget = $timeBudgetSec === null ? $target['default_budget'] : max(0.0, $timeBudgetSec);
-        $progress = $this->backfillCanonicalUrlByPrimaryKey(
-            $tableName,
-            $target['source_column'],
-            $target['cursor_option'],
-            $budget,
-            $target['label']
-        );
+        $progress = $this->backfillCanonicalUrlByPrimaryKey($tableName, $target, $budget);
         if ($progress['failed']) {
             return array('updated' => $progress['updated'], 'state' => 'failed');
         }
@@ -204,13 +211,13 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
         return $result;
     }
 
-    /** @param array{completion_option:string,cursor_option:string,label:string} $target */
+    /** @param array{completion_option:string,publish_completion:callable():bool,cursor_option:string,batch_size_option:string,label:string} $target */
     private function publishCanonicalUrlCompletion(array $target, string $tableName): ?bool {
         if (!function_exists('get_option') || !function_exists('update_option')) {
             return null;
         }
         $option = $target['completion_option'];
-        $reader = new ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper($this->dbCore);
+        $reader = new ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper($this->dbCore);
         $backlogEmpty = $reader->canonicalUrlBacklogIsEmpty(array(
             'table' => $tableName,
             'after_id' => $this->readCursorOption($target['cursor_option']),
@@ -218,16 +225,19 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
         if ($backlogEmpty !== true) {
             return $backlogEmpty;
         }
-        if (!ABJ_404_Solution_OptionShapeRead::scalar($option)) {
-            update_option($option, '1', false);
+        if (!ABJ404_Solution_OptionShapeRead::scalar($option)) {
+            ($target['publish_completion'])();
             $this->logger->infoMessage($target['label'] . ': backlog cleared -- flipped ' . $option . '.');
+        }
+        if (function_exists('delete_option') && $this->readCursorOption($target['batch_size_option']) > 0) {
+            delete_option($target['batch_size_option']);
         }
         return true;
     }
 
     private function scheduleCanonicalUrlContinuation(): void {
-        $cron = $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler();
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_LOGSV2_CANONICAL_BACKFILL;
+        $cron = $this->cronScheduler ?? ABJ404_Solution_ServiceLocator::cronScheduler();
+        $hook = ABJ404_Solution_CronScheduler::HOOK_LOGSV2_CANONICAL_BACKFILL;
         if ($cron->nextScheduled($hook) === false && !$cron->scheduleSingle($hook, 60)) {
             $this->logger->warn('Canonical URL backfill continuation could not be scheduled.');
         }
@@ -242,30 +252,28 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
      * catches rows inserted or reset behind the persisted cursor.
      *
      * @param string $tableName
-     * @param string $sourceColumn Trusted source column: url or requested_url.
-     * @param string $cursorOption
+     * @param array{source_column:string,cursor_option:string,batch_size_option:string,label:string} $target
      * @param float $timeBudgetSec
-     * @param string $label
      * @return array{updated:int,failed:bool}
      */
-    private function backfillCanonicalUrlByPrimaryKey(
-        string $tableName,
-        string $sourceColumn,
-        string $cursorOption,
-        float $timeBudgetSec,
-        string $label
-    ): array {
-        $batchSizer = new ABJ_404_Solution_DatabaseMaintenanceBatchSizer(array(
-            'initial_size' => (int)$this->getCanonicalUrlBackfillChunkSize(),
+    private function backfillCanonicalUrlByPrimaryKey(string $tableName, array $target, float $timeBudgetSec): array {
+        $sourceColumn = $target['source_column'];
+        $cursorOption = $target['cursor_option'];
+        $batchSizeOption = $target['batch_size_option'];
+        $label = $target['label'];
+        $defaultSize = $this->getCanonicalUrlBackfillChunkSize();
+        $retrySize = $this->readCursorOption($batchSizeOption);
+        $batchSizer = new ABJ404_Solution_DatabaseMaintenanceBatchSizer(array(
+            'initial_size' => min($defaultSize, $retrySize ?: $defaultSize),
             'maximum_size' => 20000,
         ));
-        $start = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $start = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $cursor = $this->readCursorOption($cursorOption);
         $wrapped = false;
         $totalUpdated = 0;
 
-        while ((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) < max(0.0, $timeBudgetSec)) {
-            $iterationStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        while ((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start) < max(0.0, $timeBudgetSec)) {
+            $iterationStart = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
             $chunkSize = $batchSizer->limit();
             $result = $this->dbCore->queryAndGetResults(
                 "SELECT id FROM " . $tableName .
@@ -294,8 +302,10 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
                 " SET canonical_url = CONCAT('/', TRIM(BOTH '/' FROM " . $sourceColumn . "))" .
                 " WHERE id BETWEEN " . $firstId . " AND " . $lastId . " AND canonical_url IS NULL";
             $updateResult = $this->dbCore->queryAndGetResults($update);
-            $rowsAffected = $this->readCanonicalUpdateCount($updateResult, count($boundedIds));
-            if ($rowsAffected === null) {
+            $rowsAffected = ABJ404_Solution_ExactInteger::read($updateResult['rows_affected'] ?? null, 0);
+            if (!$this->canonicalQueryResultIsHealthy($updateResult)
+                || $rowsAffected === null || $rowsAffected > count($boundedIds)) {
+                $this->writeCursorOption($batchSizeOption, max(1, intdiv(count($boundedIds), 2)));
                 $this->logger->warn($label . ': canonical write failed; preserving cursor.');
                 return array('updated' => $totalUpdated, 'failed' => true);
             }
@@ -303,7 +313,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             $cursor = $lastId;
             $this->writeCursorOption($cursorOption, $cursor);
             $totalUpdated += $rowsAffected;
-            $batchSizer->observe($boundedIds, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
+            $batchSizer->observe($boundedIds, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $iterationStart);
         }
 
         if ($totalUpdated > 0) {
@@ -311,7 +321,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
                 '%s: populated canonical_url on %d rows in %.2fs.',
                 $label,
                 $totalUpdated,
-                ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start
+                ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start
             ));
         }
         return array('updated' => $totalUpdated, 'failed' => false);
@@ -332,7 +342,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             if (!is_array($row) || !array_key_exists('id', $row)) {
                 return null;
             }
-            $id = ABJ_404_Solution_ExactInteger::read($row['id'], 1);
+            $id = ABJ404_Solution_ExactInteger::read($row['id'], 1);
             if ($id === null || $id <= $previous) {
                 return null;
             }
@@ -340,16 +350,6 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             $previous = $id;
         }
         return count($ids) <= $chunkSize ? $ids : null;
-    }
-
-    /** @param array<string,mixed> $result */
-    private function readCanonicalUpdateCount(array $result, int $maxRows): ?int {
-        if (!$this->canonicalQueryResultIsHealthy($result)
-            || !array_key_exists('rows_affected', $result)) {
-            return null;
-        }
-        $rowsAffected = ABJ_404_Solution_ExactInteger::read($result['rows_affected'], 0);
-        return $rowsAffected !== null && $rowsAffected <= $maxRows ? $rowsAffected : null;
     }
 
     /** @param array<string,mixed> $result */
@@ -416,7 +416,7 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
      * is what verifyColumns() also runs as the safety net.
      *
      * The matching idx_canonical_url is added by the standard
-     * ABJ_404_Solution_DatabaseUpgradeIndexes::verifyIndexes() flow. Index adds
+     * ABJ404_Solution_DatabaseUpgradeIndexes::verifyIndexes() flow. Index adds
      * use online DDL by default on InnoDB 5.6 or newer, so a separate ensure
      * helper isn't required for the index.
      *
@@ -493,4 +493,8 @@ class ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill extends ABJ_404_Solut
             $this->logger->infoMessage("Added canonical_url to {$tableName} (bare ALTER fallback).");
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill::class);
 }

@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The one-time migration of stored redirect URLs from absolute to relative paths (upgrade from versions before 2.37.0),
  * for sites whose WordPress home URL has a subdirectory. It owns the migration and the resume record it keeps between
- * upgrade passes; ABJ_404_Solution_DatabaseUpgradeBootstrap runs it on every createDatabaseTables() pass until it
+ * upgrade passes; ABJ404_Solution_DatabaseUpgradeBootstrap runs it on every createDatabaseTables() pass until it
  * reports itself complete.
  */
-class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
+class ABJ404_Solution_DatabaseUpgradeRelativePathMigration {
 
     /**
      * Where migrate() keeps its place between passes: array(subdirectory, after_id, updated, pending?). Present
@@ -26,10 +31,10 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
     /** What the finished migration reports; display-only, nothing reads it back. */
     const RESULTS_OPTION = 'abj404_migration_results';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -41,7 +46,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
      * Rewrites the rows in id order, one bounded batch at a time (KD-510): a single UPDATE over every matching row of a
      * large table holds its locks until it finishes and is killed half way by a host's statement time limit. Each batch
      * is the next ids after the last row already rewritten (a read), then one UPDATE of exactly those ids, paced by the
-     * shared ABJ_404_Solution_BoundedWriteSweep (batch halves after a slow statement, 20 s budget). A rewritten row can
+     * shared ABJ404_Solution_BoundedWriteSweep (batch halves after a slow statement, 20 s budget). A rewritten row can
      * still match the subdirectory (a stored "/blog/blog/x" becomes "/blog/x"), so the table cannot be its own place
      * marker the way it is for a delete, and a batch must never be rewritten twice (KD-594). The place is therefore
      * kept in PROGRESS_OPTION until the migration finishes, and the batch is written ahead: its ids and url lengths are
@@ -63,7 +68,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
     public function migrate(): array {
         global $wpdb;
 
-        $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
+        $abj404logging = ABJ404_Solution_ServiceLocator::get('logging');
 
         // Get current WordPress subdirectory
         $homeURL = get_home_url();
@@ -88,23 +93,28 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
             return $results;
         }
 
-        $startTime = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $startTime = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $tableNames = $this->dbCore->tableNameResolver();
         $redirectsTable = $tableNames->getPrefixedTableName('abj404_redirects');
         // Use a read-only inventory so this optional column check cannot repair
         // a missing table ahead of the non-repairing migration UPDATE.
-        $printer = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, true);
+        $printer = ABJ404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, true);
         try {
             $columns = $tableNames->getTableColumnNames($redirectsTable);
         } finally {
-            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printer);
+            ABJ404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printer);
         }
         $columns = array_map('strtolower', $columns);
-        $scopeReset = in_array('regex_scope', $columns, true) ? ', regex_scope = NULL' : '';
+        $derivedKeyReset = '';
+        foreach (array('regex_scope', 'query_order_key') as $column) {
+            if (in_array($column, $columns, true)) {
+                $derivedKeyReset .= ', ' . $column . ' = NULL';
+            }
+        }
 
         $abj404logging->infoMessage("Migrating redirects table to relative paths...");
 
-        $pass = $this->rewriteRowsUnderSubdirectory($subdirectory, $scopeReset);
+        $pass = $this->rewriteRowsUnderSubdirectory($subdirectory, $derivedKeyReset);
         $finished = $pass['finished'];
         $updated = $pass['updated'];
         $afterId = $pass['after_id'];
@@ -114,7 +124,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
         $results['redirects_updated'] = $updated;
 
         if ($results['errors'] === array() && $finished) {
-            $duration = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startTime;
+            $duration = ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startTime;
             $abj404logging->infoMessage(sprintf(
                 "Migrated %d redirects in %.4f seconds.",
                 $results['redirects_updated'],
@@ -149,12 +159,14 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
      * @return string Empty when the flag is stored; otherwise the logged failure.
      */
     private function recordCompletion(array $results): string {
-        if (!$this->storeOption(self::COMPLETE_FLAG_OPTION, '1')) {
+        // @cache-write-audit: opt-out - stores an upgrade completion flag.
+        if (!$this->confirmOptionWrite(self::COMPLETE_FLAG_OPTION, '1', update_option(self::COMPLETE_FLAG_OPTION, '1'))) {
             return $this->logFailure('The relative path migration finished but its completion flag (' . self::COMPLETE_FLAG_OPTION
                 . ') did not store. Its progress record is kept, so the next pass rewrites nothing twice and sets the flag.');
         }
-        if (!$this->storeOption(self::RESULTS_OPTION, $results)) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn('The relative path migration could not store its results ('
+        // @cache-write-audit: opt-out - stores upgrade bookkeeping.
+        if (!$this->confirmOptionWrite(self::RESULTS_OPTION, $results, update_option(self::RESULTS_OPTION, $results))) {
+            ABJ404_Solution_ServiceLocator::get('logging')->warn('The relative path migration could not store its results ('
                 . self::RESULTS_OPTION . '); the migration itself is complete.');
         }
         delete_option(self::RELATIVE_PATHS_PROGRESS_OPTION);
@@ -167,11 +179,11 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
      * after it, and a batch the record still lists as pending is replayed (guarded) before any new one is read.
      *
      * @param string $subdirectory The decoded subdirectory, such as "/blog".
-     * @param string $scopeReset ", regex_scope = NULL" when the column exists, else "".
+     * @param string $derivedKeyReset SET assignments clearing available URL-derived keys.
      * @return array{finished: bool, updated: int, after_id: int, error: string} finished is true only when no row
      *     under the subdirectory is left after after_id; an empty error with finished false means the budget ran out.
      */
-    private function rewriteRowsUnderSubdirectory(string $subdirectory, string $scopeReset): array {
+    private function rewriteRowsUnderSubdirectory(string $subdirectory, string $derivedKeyReset): array {
         global $wpdb;
 
         // Uses CHAR_LENGTH() for UTF-8 multibyte character safety
@@ -209,7 +221,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
         $updated = $progress['updated'];
         $pending = $progress['pending'];
         // skip_repair: this optional step must not repair a missing table ahead of the schema pass that owns that.
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore, array('skip_repair' => true));
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore, array('skip_repair' => true));
         $finished = false;
         $error = '';
 
@@ -252,7 +264,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
                      WHEN canonical_url IS NULL THEN NULL
                      ELSE CONCAT('/', TRIM(BOTH '/' FROM (" . $canonicalCase . ")))
                  END,
-                 url = " . $canonicalCase . $scopeReset . "
+                 url = " . $canonicalCase . $derivedKeyReset . "
              WHERE id IN (" . implode(',', array_keys($pending)) . ")
                  AND CHAR_LENGTH(url) = CASE id " . implode(' ', $guardCases) . " END
                  AND " . $underSubdirectory,
@@ -286,20 +298,20 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
      * now. The length is counted by the database, in the column's own character set, so the guarded UPDATE later
      * compares like with like whatever the connection charset.
      *
-     * @param ABJ_404_Solution_BoundedWriteSweep $sweep Sends the statement.
+     * @param ABJ404_Solution_BoundedWriteSweep $sweep Sends the statement.
      * @param string $underSubdirectory The WHERE condition selecting the rows the migration rewrites.
      * @param array<int, string> $underSubdirectoryParams Values for that condition's placeholders.
      * @param int $afterId Only rows with a greater id are read.
      * @param int $limit The most rows to read.
      * @return array{error: string, pending: array<int, int>} pending maps id to url length, in id order.
      */
-    private function readNextBatch(ABJ_404_Solution_BoundedWriteSweep $sweep, string $underSubdirectory,
+    private function readNextBatch(ABJ404_Solution_BoundedWriteSweep $sweep, string $underSubdirectory,
             array $underSubdirectoryParams, int $afterId, int $limit): array {
         $result = $sweep->send(
             sprintf('SELECT id, CHAR_LENGTH(url) AS url_length FROM {wp_abj404_redirects} WHERE %s AND id > %%d ORDER BY id LIMIT %%d', $underSubdirectory),
             array_merge($underSubdirectoryParams, array($afterId, $limit))
         );
-        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+        $error = ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
             $result,
             'The relative path migration read did not confirm success.'
         );
@@ -309,8 +321,8 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
         $pending = array();
         $rows = isset($result['rows']) && is_array($result['rows']) ? $result['rows'] : array();
         foreach ($rows as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
-            $urlLength = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['url_length'] ?? null, 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            $urlLength = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['url_length'] ?? null, 1) : null;
             if ($id === null || $urlLength === null) {
                 return array('error' => 'The relative path migration read returned a row without a usable id and url length.',
                     'pending' => array());
@@ -327,13 +339,13 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
      * @return array{after_id: int, updated: int, pending: array<int, int>}
      */
     private function relativePathsProgress(string $subdirectory): array {
-        $stored = ABJ_404_Solution_OptionShapeRead::arrayValue(self::RELATIVE_PATHS_PROGRESS_OPTION, array());
+        $stored = ABJ404_Solution_OptionShapeRead::arrayValue(self::RELATIVE_PATHS_PROGRESS_OPTION, array());
         if (!is_array($stored) || ($stored['subdirectory'] ?? null) !== $subdirectory) {
             return array('after_id' => 0, 'updated' => 0, 'pending' => array());
         }
         return array(
-            'after_id' => ABJ_404_Solution_ExactInteger::readOr($stored['after_id'] ?? null, 0, 0),
-            'updated' => ABJ_404_Solution_ExactInteger::readOr($stored['updated'] ?? null, 0, 0),
+            'after_id' => ABJ404_Solution_ExactInteger::readOr($stored['after_id'] ?? null, 0, 0),
+            'updated' => ABJ404_Solution_ExactInteger::readOr($stored['updated'] ?? null, 0, 0),
             'pending' => $this->readPendingBatch($stored['pending'] ?? null),
         );
     }
@@ -353,8 +365,8 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
         $readable = is_array($stored);
         if (is_array($stored)) {
             foreach ($stored as $id => $value) {
-                $key = ABJ_404_Solution_ExactInteger::read($id, 1);
-                $urlLength = ABJ_404_Solution_ExactInteger::read($value, 1);
+                $key = ABJ404_Solution_ExactInteger::read($id, 1);
+                $urlLength = ABJ404_Solution_ExactInteger::read($value, 1);
                 if ($key === null || $urlLength === null) {
                     $readable = false;
                     break;
@@ -363,7 +375,7 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
             }
         }
         if (!$readable) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn('The relative path migration found an unreadable pending batch in '
+            ABJ404_Solution_ServiceLocator::get('logging')->warn('The relative path migration found an unreadable pending batch in '
                 . self::RELATIVE_PATHS_PROGRESS_OPTION . ' and discarded it.');
             return array();
         }
@@ -382,27 +394,26 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
         if ($pending !== array()) {
             $record['pending'] = $pending;
         }
-        return $this->storeOption(self::RELATIVE_PATHS_PROGRESS_OPTION, $record, false);
+        return $this->confirmOptionWrite(
+            self::RELATIVE_PATHS_PROGRESS_OPTION,
+            $record,
+            // @cache-write-audit: opt-out - stores the upgrade resume record.
+            update_option(self::RELATIVE_PATHS_PROGRESS_OPTION, $record, false)
+        );
     }
 
     /**
-     * Write an option and confirm it stored. update_option() returns false both when the write failed and when the row
-     * already holds the value, so a false counts as a failure only when a fresh read of the row differs.
-     *
+     * Confirm a native option write. A false result can also mean the row already holds the value.
      * @param mixed $value
-     * @param bool|null $autoload null leaves WordPress's default.
-     * @return bool
      */
-    private function storeOption(string $name, $value, ?bool $autoload = null): bool {
-        // @cache-write-audit: opt-out - stores upgrade bookkeeping (a resume record, a completion flag), not a query result
-        $written = $autoload === null ? update_option($name, $value) : update_option($name, $value, $autoload);
+    private function confirmOptionWrite(string $name, $value, bool $written): bool {
         if ($written) {
             return true;
         }
-        ABJ_404_Solution_OptionCacheInvalidator::site($name);
-        $stored = ABJ_404_Solution_OptionShapeRead::read(array(
+        ABJ404_Solution_OptionCacheInvalidator::site($name);
+        $stored = ABJ404_Solution_OptionShapeRead::read(array(
             'name' => $name,
-            'shape' => is_array($value) ? ABJ_404_Solution_OptionShapeRead::SHAPE_ARRAY : ABJ_404_Solution_OptionShapeRead::SHAPE_SCALAR,
+            'shape' => is_array($value) ? ABJ404_Solution_OptionShapeRead::SHAPE_ARRAY : ABJ404_Solution_OptionShapeRead::SHAPE_SCALAR,
             'default' => null,
         ));
         return $stored === $value;
@@ -410,8 +421,12 @@ class ABJ_404_Solution_DatabaseUpgradeRelativePathMigration {
 
     /** Log a failure that stops the pass and hand its text back for the pass's result. */
     private function logFailure(string $message): string {
-        ABJ_404_Solution_ServiceLocator::get('logging')->errorMessage($message);
+        ABJ404_Solution_ServiceLocator::get('logging')->errorMessage($message);
         return $message;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeRelativePathMigration::class);
 }

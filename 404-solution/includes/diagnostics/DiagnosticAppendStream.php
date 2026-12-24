@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One open append handle per diagnostic sink, for the life of the request.
  *
@@ -62,7 +67,7 @@ if (!defined('ABSPATH')) {
  * handle, and a diagnostic must never be the reason a worker runs out of
  * descriptors.
  */
-final class ABJ_404_Solution_DiagnosticAppendStream {
+final class ABJ404_Solution_DiagnosticAppendStream {
 
     /**
      * How many sinks may be held open at once. Four exist today (checkpoint
@@ -107,12 +112,12 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
             return array('status' => 'failed', 'reason' => 'open_failed', 'bytes' => 0, 'warning' => $openFailure);
         }
         $length = strlen($line);
-        $write = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $write = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($stream, $line) { return fwrite($stream['handle'], $line); }
         );
         self::reportFilesystemWarning('diagnostic append write', $write['warning']);
         $written = $write['result'];
-        $flush = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $flush = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($stream) { return fflush($stream['handle']); }
         );
         self::reportFilesystemWarning('diagnostic append flush', $flush['warning']);
@@ -157,29 +162,68 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
      * Revalidate that the held descriptor still names the live path and return
      * that file's current size.
      *
-     * Rotation callers use this only when the cached size says a destructive
-     * rename is imminent. A sibling may already have rotated the descriptor's
-     * inode aside; acting on that stale inode's near-cap size would delete the
-     * retained generation and rotate a small live file in its place. The
-     * ordinary append path keeps its bounded revalidation window, while the
-     * destructive boundary always pays one identity check.
+     * Callers holding the journal's rotation lock use this to establish the
+     * live file before writing. Retiring generations can be discarded after
+     * rotation, so those callers cannot use the bounded revalidation window.
      */
     public static function revalidatedSizeOf(string $path): int {
         $stream = self::stream($path);
         if ($stream === null) {
             return 0;
         }
-        $identity = ABJ_404_Solution_DiagnosticSinkIdentity::inspect($stream['handle'], $path);
-        if (!$identity['still_names_path']) {
+        $identity = ABJ404_Solution_DiagnosticSinkIdentity::inspect($stream['handle'], $path);
+        if (!$identity['still_names_path'] || $identity['bytes'] === null) {
             self::invalidate($path);
             $stream = self::stream($path);
             return $stream === null ? 0 : $stream['bytes'];
         }
-        $bytes = is_int($identity['bytes']) ? $identity['bytes'] : $stream['bytes'];
+        $bytes = $identity['bytes'];
         $stream['bytes'] = $bytes;
         $stream['appends'] = 1;
         self::$streams[$path] = $stream;
         return $bytes;
+    }
+
+    /**
+     * Lock the live append descriptor without waiting and measure its exact size.
+     * A non-null size leaves the lock held for append() or rotation. The caller
+     * must then release() the path, or invalidate() it after moving the file.
+     *
+     * @return array{bytes: int|null, reason: string, warning: string}
+     */
+    public static function acquireCurrentExclusive(string $path): array {
+        // A nested append must not spend capacity reserved by its caller or
+        // close the descriptor that caller locked.
+        if ((self::$streams[$path]['locked'] ?? 0) > 0) {
+            return array('bytes' => null, 'reason' => 'already_held', 'warning' => '');
+        }
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $lock = self::acquireExclusive($path, 0);
+            if ($lock['status'] === 'failed') {
+                return array('bytes' => null, 'reason' => $lock['reason'], 'warning' => $lock['warning']);
+            }
+            $stream = self::$streams[$path];
+            $identity = ABJ404_Solution_DiagnosticSinkIdentity::inspect($stream['handle'], $path);
+            if (!$identity['still_names_path']) {
+                // A retired descriptor may still be busy. Its lock says
+                // nothing about whether we can claim the replacement.
+                self::invalidate($path);
+                continue;
+            }
+            if ($lock['status'] !== 'complete') {
+                return array('bytes' => null, 'reason' => $lock['reason'], 'warning' => $lock['warning']);
+            }
+            $bytes = $identity['bytes'];
+            if ($bytes === null) {
+                self::invalidate($path);
+                return array('bytes' => null, 'reason' => 'size_unavailable', 'warning' => '');
+            }
+            $stream['bytes'] = $bytes;
+            $stream['appends'] = 1;
+            self::$streams[$path] = $stream;
+            return array('bytes' => $bytes, 'reason' => '', 'warning' => '');
+        }
+        return array('bytes' => null, 'reason' => 'generation_changed', 'warning' => '');
     }
 
     /**
@@ -218,7 +262,7 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
         $measurable = function_exists('hrtime');
         $startedNs = self::monotonicNanoseconds();
         do {
-            $lock = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $lock = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($stream) { return flock($stream['handle'], LOCK_EX | LOCK_NB); }
             );
             self::reportFilesystemWarning('diagnostic lock acquire', $lock['warning']);
@@ -239,8 +283,7 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
     }
 
     /**
-     * Release a lock taken by acquireExclusive(). Only the outermost holder
-     * actually unlocks.
+     * Release an acquired lock. Only the outermost holder actually unlocks.
      *
      * @return array{status: string, reason: string}
      */
@@ -252,7 +295,7 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
         if (self::$streams[$path]['locked'] > 0) {
             return array('status' => 'complete', 'reason' => 'still_nested');
         }
-        $unlock = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $unlock = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) { return flock(self::$streams[$path]['handle'], LOCK_UN); }
         );
         self::reportFilesystemWarning('diagnostic lock release', $unlock['warning']);
@@ -272,13 +315,13 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
         }
         $handle = self::$streams[$path]['handle'];
         if (self::$streams[$path]['locked'] > 0) {
-            $unlock = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $unlock = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($handle) { return flock($handle, LOCK_UN); }
             );
             self::reportFilesystemWarning('diagnostic lock invalidate', $unlock['warning']);
         }
         unset(self::$streams[$path]);
-        $close = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $close = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($handle) { return fclose($handle); }
         );
         self::reportFilesystemWarning('diagnostic stream close', $close['warning']);
@@ -317,7 +360,17 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
     private static function stream(string $path, string &$openFailure = '') {
         if (isset(self::$streams[$path])) {
             $stream = self::$streams[$path];
-            if (ABJ_404_Solution_DiagnosticSinkIdentity::isUnlinked($stream['handle'])) {
+            $unlinked = ABJ404_Solution_DiagnosticSinkIdentity::isUnlinked($stream['handle']);
+            if ($stream['locked'] > 0) {
+                // A lock belongs to this descriptor. Reopening here could
+                // let the caller write through a different, unlocked inode.
+                if ($unlinked) {
+                    $openFailure = 'the locked diagnostic inode was unlinked';
+                    return null;
+                }
+                return $stream;
+            }
+            if ($unlinked) {
                 // Nothing links to this inode any more, so every byte written
                 // through this descriptor is reachable by nobody. Re-resolve
                 // the path: if the directory survived, the record lands in a
@@ -336,7 +389,7 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
                     );
                     return self::$streams[$path];
                 }
-                $identity = ABJ_404_Solution_DiagnosticSinkIdentity::inspect($stream['handle'], $path);
+                $identity = ABJ404_Solution_DiagnosticSinkIdentity::inspect($stream['handle'], $path);
                 if ($identity['still_names_path']) {
                     // The window is spent either way: reset it, and take the size
                     // the descriptor itself reports so a sibling's appends do not
@@ -360,11 +413,11 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
         // 'ab' creates without truncating and positions at the end on every
         // write, which is what both a journal and a lock file need. 'cb' is the
         // fallback for a filesystem that refuses the append mode outright.
-        $appendOpen = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'ab');
+        $appendOpen = ABJ404_Solution_HostFilesystemCall::fopen($path, 'ab');
         $handle = $appendOpen['result'];
         $openWarnings = $appendOpen['warning'] !== null ? array($appendOpen['warning']) : array();
         if ($handle === false) {
-            $createOpen = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'cb');
+            $createOpen = ABJ404_Solution_HostFilesystemCall::fopen($path, 'cb');
             $handle = $createOpen['result'];
             if ($createOpen['warning'] !== null) {
                 $openWarnings[] = $createOpen['warning'];
@@ -382,7 +435,7 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
         }
         self::evictOldestWhenFull();
         clearstatcache(true, $path);
-        $metadataResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $metadataResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($handle) { return fstat($handle); }
         );
         self::reportFilesystemWarning('diagnostic sink stat', $metadataResult['warning']);
@@ -423,4 +476,8 @@ final class ABJ_404_Solution_DiagnosticAppendStream {
             abj404_logPhpFallback('logger-internal', $operation . ': ' . $warning);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticAppendStream::class);
 }

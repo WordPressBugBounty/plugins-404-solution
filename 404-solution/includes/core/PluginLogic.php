@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* the glue that holds it together / everything else. */
 
 require_once __DIR__ . '/PluginLogicUrlNormalization.php';
@@ -25,36 +30,36 @@ require_once __DIR__ . '/../services/PreviousRequestCookieTracker.php';
 /**
  * @phpstan-type PageObject object{id: int, post_parent: int, depth: int, post_type: string, post_title: string}
  */
-class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterface {
+class ABJ404_Solution_PluginLogic implements ABJ404_Solution_PluginLogicInterface {
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f = null;
 
-	/** @var ABJ_404_Solution_DataAccess */
+	/** @var ABJ404_Solution_DataAccess */
 	private $dao = null;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger = null;
 
-	/** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+	/** @var ABJ404_Solution_RedirectsRepositoryInterface */
 	private $redirectsRepo;
 
-	/** @var ABJ_404_Solution_ViewReadServiceInterface */
+	/** @var ABJ404_Solution_ViewReadServiceInterface */
 	private $viewRead;
 
-	/** @var ABJ_404_Solution_ContentRepositoryInterface */
+	/** @var ABJ404_Solution_ContentRepositoryInterface */
 	private $contentRepo;
 
-	/** @var ABJ_404_Solution_StatsRepositoryInterface */
+	/** @var ABJ404_Solution_StatsRepositoryInterface */
 	private $statsRepo;
 
-	/** @var ABJ_404_Solution_DatabaseCoreInterface&ABJ_404_Solution_DatabaseQueryInterface */
+	/** @var ABJ404_Solution_DatabaseCoreInterface&ABJ404_Solution_DatabaseQueryInterface */
 	private $dbCore;
 
-/** @var ABJ_404_Solution_ExportService|null */
+/** @var ABJ404_Solution_ExportService|null */
 	private $exportService = null;
 
-	/** @var ABJ_404_Solution_ImportService|null */
+	/** @var ABJ404_Solution_ImportService|null */
 	private $importService = null;
 
 	/** @var string|null */
@@ -66,19 +71,19 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
 	/** @var self|null */
     private static $instance = null;
 
-    /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @var ABJ404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $adminActions;
 
-    /** @var ABJ_404_Solution_PluginLogicImportExport */
+    /** @var ABJ404_Solution_PluginLogicImportExport */
     private $importExport;
 
-    /** @var ABJ_404_Solution_PluginLogicSettingsUpdate */
+    /** @var ABJ404_Solution_PluginLogicSettingsUpdate */
     private $settingsUpdate;
 
-    /** @var ABJ_404_Solution_PluginLogicPageOrdering */
+    /** @var ABJ404_Solution_PluginLogicPageOrdering */
     private $pageOrdering;
 
     // (no instance-level options resolver cache; resolved via the service
@@ -87,7 +92,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
     /**
      * Non-resolving accessor for the cached singleton. Returns whatever is
      * currently stored in self::$instance without falling back to the
-     * service container or building a new instance. Used by ABJ_404_Solution_ServiceLocator::get()
+     * service container or building a new instance. Used by ABJ404_Solution_ServiceLocator::get()
      * to honor a test-installed singleton override (or any other code that
      * has populated $instance directly) without forcing the container to
      * cache a stale binding.
@@ -113,22 +118,22 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         self::$instance = $instance;
     }
 
-    /** @return ABJ_404_Solution_PluginLogic The singleton instance of the class. */
+    /** @return ABJ404_Solution_PluginLogic The singleton instance of the class. */
     public static function getInstance() {
         if (self::$instance !== null) {
             return self::$instance;
         }
 
         // If the DI container is initialized, prefer it.
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $resolved = ABJ_404_Solution_ServiceContainer::safeGet('plugin_logic');
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $resolved = ABJ404_Solution_ServiceContainer::safeGet('plugin_logic');
             if ($resolved instanceof self) {
                 self::$instance = $resolved;
                 return self::$instance;
             }
         }
 
-    	self::$instance = new ABJ_404_Solution_PluginLogic();
+        self::$instance = new ABJ404_Solution_PluginLogic();
 
     	return self::$instance;
     }
@@ -136,17 +141,17 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
     /**
      * Constructor with dependency injection.
      *
-     * @param ABJ_404_Solution_Functions|null $functions String manipulation utilities
-     * @param ABJ_404_Solution_DataAccess|null $dataAccess Data access layer
-     * @param ABJ_404_Solution_Logging|null $logging Logging service
-     * @param ABJ_404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
+     * @param ABJ404_Solution_Functions|null $functions String manipulation utilities
+     * @param ABJ404_Solution_DataAccess|null $dataAccess Data access layer
+     * @param ABJ404_Solution_Logging|null $logging Logging service
+     * @param ABJ404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
      */
     function __construct($functions = null, $dataAccess = null, $logging = null, $statsRepository = null) {
-        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->dao = $dataAccess !== null ? $dataAccess : ABJ_404_Solution_ServiceLocator::get('data_access');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->dao = $dataAccess !== null ? $dataAccess : ABJ404_Solution_ServiceLocator::get('data_access');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
 
-        if ($this->dao instanceof ABJ_404_Solution_DataAccess && get_class($this->dao) === ABJ_404_Solution_DataAccess::class) {
+        if ($this->dao instanceof ABJ404_Solution_DataAccess && ABJ404_Solution_PluginClassLoader::canonicalName(get_class($this->dao)) === ABJ404_Solution_DataAccess::class) {
     	    $this->redirectsRepo = $this->dao->getRedirectsRepo();
     	    $this->viewRead = $this->dao->getViewReadService();
     	    $this->contentRepo = $this->dao->getContentRepo();
@@ -168,7 +173,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         }
 
 	    	// Fix HIGH #2 (4th review): Decode subdirectory for consistency with runtime processing
-	        $decodedPath = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(rtrim($urlPath, '/'));
+	        $decodedPath = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(rtrim($urlPath, '/'));
 	        if (!is_string($decodedPath)) {
 	        	$decodedPath = '';
 	        }
@@ -178,33 +183,33 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
     	$this->urlHomeDirectoryLength = $this->f->strlen($this->urlHomeDirectory);
 
     	// Initialize standalone composition classes
-    	$this->urlNormalization = new ABJ_404_Solution_PluginLogicUrlNormalization(
+        $this->urlNormalization = new ABJ404_Solution_PluginLogicUrlNormalization(
     	    $this->f, $this->urlHomeDirectory, $this->urlHomeDirectoryLength
     	);
 
     	$self = $this;
-    	$this->importExport = new ABJ_404_Solution_PluginLogicImportExport(
+        $this->importExport = new ABJ404_Solution_PluginLogicImportExport(
     	    function() use ($self) { return $self->getExportService(); },
     	    function() use ($self) { return $self->getImportService(); }
     	);
 
-    	$this->settingsUpdate = new ABJ_404_Solution_PluginLogicSettingsUpdate(
-            $this->f, $this->logger, $this->contentRepo, $this,
+        $this->settingsUpdate = new ABJ404_Solution_PluginLogicSettingsUpdate(
+            $this->f, $this->logger, $this->contentRepo,
             null,
-            new ABJ_404_Solution_SettingsFieldValidator()
+            new ABJ404_Solution_SettingsFieldValidator()
     	);
 
-    	$this->pageOrdering = new ABJ_404_Solution_PluginLogicPageOrdering(
+        $this->pageOrdering = new ABJ404_Solution_PluginLogicPageOrdering(
     	    $this->f,
             $this->logger,
             $this->contentRepo,
             $this->statsRepo,
             $this->urlNormalization,
-            ABJ_404_Solution_ServiceLocator::get('not_found_response')
+            ABJ404_Solution_ServiceLocator::get('not_found_response')
     	);
 
-    	$this->adminActions = new ABJ_404_Solution_PluginLogicAdminActions(
-    	    new ABJ_404_Solution_AdminActionsDependencies(
+        $this->adminActions = new ABJ404_Solution_PluginLogicAdminActions(
+            new ABJ404_Solution_AdminActionsDependencies(
     	        $this->f, $this->logger, $this->redirectsRepo, $this->viewRead,
     	        $this->contentRepo, $this->dbCore, $this->dao, $this->urlNormalization, $this
     	    )
@@ -243,20 +248,20 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         }
     }
 
-    /** @param ABJ_404_Solution_StatsRepositoryInterface|null $provided */
-    private function resolveStatsRepository($provided): ABJ_404_Solution_StatsRepositoryInterface {
-        if ($provided instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+    /** @param ABJ404_Solution_StatsRepositoryInterface|null $provided */
+    private function resolveStatsRepository($provided): ABJ404_Solution_StatsRepositoryInterface {
+        if ($provided instanceof ABJ404_Solution_StatsRepositoryInterface) {
             return $provided;
         }
 
-        $service = class_exists('ABJ_404_Solution_ServiceContainer')
-            ? ABJ_404_Solution_ServiceContainer::safeGet('stats_repository')
+        $service = class_exists('ABJ404_Solution_ServiceContainer')
+            ? ABJ404_Solution_ServiceContainer::safeGet('stats_repository')
             : null;
-        if ($service instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+        if ($service instanceof ABJ404_Solution_StatsRepositoryInterface) {
             return $service;
         }
 
-        return ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
+        return ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
     }
 
     /** @param array<int, string> $methods */
@@ -269,53 +274,53 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
                 continue;
             }
             $reflection = new ReflectionMethod($this->dao, $method);
-            if ($reflection->getDeclaringClass()->getName() !== ABJ_404_Solution_DataAccess::class) {
+            if ($reflection->getDeclaringClass()->getName() !== ABJ404_Solution_DataAccess::class) {
                 return true;
             }
         }
         return false;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @return ABJ404_Solution_PluginLogicUrlNormalization */
     public function urlNormalization() {
         return $this->urlNormalization;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicAdminActions */
+    /** @return ABJ404_Solution_PluginLogicAdminActions */
     public function adminActions() {
         return $this->adminActions;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicImportExport */
+    /** @return ABJ404_Solution_PluginLogicImportExport */
     public function importExport() {
         return $this->importExport;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicSettingsUpdate */
+    /** @return ABJ404_Solution_PluginLogicSettingsUpdate */
     public function settingsUpdate() {
         return $this->settingsUpdate;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicPageOrdering */
+    /** @return ABJ404_Solution_PluginLogicPageOrdering */
     public function pageOrdering() {
         return $this->pageOrdering;
     }
 
     /**
      * Access the composed options resolver. Returns whichever object is
-     * registered as ABJ_404_Solution_ServiceLocator::get('options_repository') (the same instance is
+     * registered as ABJ404_Solution_ServiceLocator::get('options_repository') (the same instance is
      * exposed there for auth-time callers that must avoid the plugin_logic
      * resolution cycle). Duck-typed at runtime: any object responding to
      * getOptions()/updateOptions() is accepted so tests can install lightweight
      * stubs without subclassing the concrete resolver. The declared return
      * type is the concrete class so PHPStan can resolve caller chains.
      *
-     * @return ABJ_404_Solution_PluginLogicOptionsResolver
+     * @return ABJ404_Solution_PluginLogicOptionsResolver
      */
     public function optionsResolver() {
         // No instance-level cache: tests can swap the registered service
         // mid-run, and the service container singleton already deduplicates.
-        $candidate = ABJ_404_Solution_ServiceLocator::optional('options_repository');
+        $candidate = ABJ404_Solution_ServiceLocator::optional('options_repository');
         if (is_object($candidate) && method_exists($candidate, 'getOptions')) {
             return $candidate;
         }
@@ -325,7 +330,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         // collaborator instead of null. Routed through new rather than
         // ::getInstance() so lint-getinstance-callers does not flag this
         // bootstrap fallback.
-        return new ABJ_404_Solution_PluginLogicOptionsResolver();
+        return new ABJ404_Solution_PluginLogicOptionsResolver();
     }
 
     /**
@@ -335,18 +340,18 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * extracted from PluginLogic live here.
      *
      * Returns whichever object is registered as
-     * ABJ_404_Solution_ServiceLocator::get('not_found_response'). Duck-typed at runtime so tests
+     * ABJ404_Solution_ServiceLocator::get('not_found_response'). Duck-typed at runtime so tests
      * can install lightweight doubles without subclassing the concrete
      * service.
      *
-     * @return ABJ_404_Solution_NotFoundResponseService
+     * @return ABJ404_Solution_NotFoundResponseService
      */
     public function notFoundResponse() {
-        $candidate = ABJ_404_Solution_ServiceLocator::optional('not_found_response');
+        $candidate = ABJ404_Solution_ServiceLocator::optional('not_found_response');
         if (is_object($candidate) && method_exists($candidate, 'sendTo404Page')) {
             return $candidate;
         }
-        return new ABJ_404_Solution_NotFoundResponseService();
+        return new ABJ404_Solution_NotFoundResponseService();
     }
 
     /**
@@ -354,14 +359,14 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * initializeIgnoreValues() and tryNormalPostQuery() methods
      * extracted from PluginLogic live here.
      *
-     * @return ABJ_404_Solution_RequestIgnoreNormalizer
+     * @return ABJ404_Solution_RequestIgnoreNormalizer
      */
     public function requestIgnoreNormalizer() {
-        $candidate = ABJ_404_Solution_ServiceLocator::optional('request_ignore_normalizer');
+        $candidate = ABJ404_Solution_ServiceLocator::optional('request_ignore_normalizer');
         if (is_object($candidate) && method_exists($candidate, 'tryNormalPostQuery')) {
             return $candidate;
         }
-        return new ABJ_404_Solution_RequestIgnoreNormalizer();
+        return new ABJ404_Solution_RequestIgnoreNormalizer();
     }
 
     /**
@@ -370,14 +375,14 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * setCookieWithPreviousRequest() methods extracted from PluginLogic
      * live here.
      *
-     * @return ABJ_404_Solution_PreviousRequestCookieTracker
+     * @return ABJ404_Solution_PreviousRequestCookieTracker
      */
     public function previousRequestCookieTracker() {
-        $candidate = ABJ_404_Solution_ServiceLocator::optional('previous_request_cookie_tracker');
+        $candidate = ABJ404_Solution_ServiceLocator::optional('previous_request_cookie_tracker');
         if (is_object($candidate) && method_exists($candidate, 'setCookieWithPreviousRequest')) {
             return $candidate;
         }
-        return new ABJ_404_Solution_PreviousRequestCookieTracker();
+        return new ABJ404_Solution_PreviousRequestCookieTracker();
     }
 
     /**
@@ -394,7 +399,7 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
      * the three responsibilities behind one wrapper would be a
      * pass-through facade flagged by [[modularity-extraction]].
      *
-     * @return ABJ_404_Solution_NotFoundResponseService
+     * @return ABJ404_Solution_NotFoundResponseService
      */
     public function requestDispatcher() {
         return $this->notFoundResponse();
@@ -402,16 +407,16 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
 
     /**
      * Access the composed version upgrader. Returns whichever object is
-     * registered as ABJ_404_Solution_ServiceLocator::get('version_upgrade'). Duck-typed at runtime:
+     * registered as ABJ404_Solution_ServiceLocator::get('version_upgrade'). Duck-typed at runtime:
      * any object responding to upgradeIfNeeded()/runUpgradeAction()/
      * stampDbVersion() is accepted so tests can install lightweight stubs
      * without subclassing the concrete upgrader. The declared return type
      * is the concrete class so PHPStan can resolve caller chains.
      *
-     * @return ABJ_404_Solution_PluginLogicVersionUpgrader
+     * @return ABJ404_Solution_PluginLogicVersionUpgrader
      */
     public function versionUpgrader() {
-        $candidate = ABJ_404_Solution_ServiceLocator::get('version_upgrade');
+        $candidate = ABJ404_Solution_ServiceLocator::get('version_upgrade');
         if (is_object($candidate) && method_exists($candidate, 'upgradeIfNeeded')) {
             return $candidate;
         }
@@ -420,46 +425,39 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
         // Construct via `new` with individual services resolved so we route
         // through the container's dependency wiring without going through
         // the singleton entry (lint-getinstance-callers).
-        $dao = ABJ_404_Solution_ServiceLocator::get('data_access');
+        $dao = ABJ404_Solution_ServiceLocator::get('data_access');
         $dbCore = is_object($dao) && method_exists($dao, 'getDbCore') ? $dao->getDbCore() : $dao;
-        return new ABJ_404_Solution_PluginLogicVersionUpgrader(
-            ABJ_404_Solution_ServiceLocator::get('functions'),
-            ABJ_404_Solution_ServiceLocator::get('logging'),
+        return new ABJ404_Solution_PluginLogicVersionUpgrader(
+            ABJ404_Solution_ServiceLocator::get('functions'),
+            ABJ404_Solution_ServiceLocator::get('logging'),
             is_object($dbCore) ? $dbCore : (object)[]
         );
     }
 
-    /** @return ABJ_404_Solution_ExportService */
+    /** @return ABJ404_Solution_ExportService */
     private function getExportService() {
         if ($this->exportService !== null) {
             return $this->exportService;
         }
 
-        if (!class_exists('ABJ_404_Solution_ExportService')) {
-            require_once __DIR__ . '/../import/ExportService.php';
-        }
 
-        $this->exportService = new ABJ_404_Solution_ExportService(
-            ABJ_404_Solution_ServiceLocator::get('view_read_service'),
+        $this->exportService = new ABJ404_Solution_ExportService(
+            ABJ404_Solution_ServiceLocator::get('view_read_service'),
             $this->logger,
-            ABJ_404_Solution_ServiceLocator::get('redirects_repository')
+            ABJ404_Solution_ServiceLocator::get('redirects_repository')
         );
         return $this->exportService;
     }
 
-    /** @return ABJ_404_Solution_ImportService */
+    /** @return ABJ404_Solution_ImportService */
     private function getImportService() {
         if ($this->importService !== null) {
             return $this->importService;
         }
 
-        if (!class_exists('ABJ_404_Solution_ImportService')) {
-            require_once __DIR__ . '/../import/ImportService.php';
-        }
-
-        $this->importService = new ABJ_404_Solution_ImportService(
-            ABJ_404_Solution_ServiceLocator::get('redirects_repository'),
-            ABJ_404_Solution_ServiceLocator::get('content_repository'),
+        $this->importService = new ABJ404_Solution_ImportService(
+            ABJ404_Solution_ServiceLocator::get('redirects_repository'),
+            ABJ404_Solution_ServiceLocator::get('content_repository'),
             $this->logger
         );
         return $this->importService;
@@ -467,7 +465,11 @@ class ABJ_404_Solution_PluginLogic implements ABJ_404_Solution_PluginLogicInterf
 
     /** Instance counterpart used by the Data layer through PluginLogicInterface. */
     public function registerCrons(): void {
-        ABJ_404_Solution_PluginLogicLifecycle::doRegisterCrons();
+        ABJ404_Solution_PluginLogicLifecycle::doRegisterCrons();
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogic::class);
 }

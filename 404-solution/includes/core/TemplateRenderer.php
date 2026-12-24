@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Fills a template with values: the one place the plugin's `{token}` passes run, and the one place their
  * order is decided.
@@ -16,12 +21,12 @@ if (!defined('ABSPATH')) {
  * the WordPress translation catalog), so it holds no state and takes no collaborator: the one thing it must
  * report, a failed translation pass, goes out through a callable the caller supplies.
  *
- * ABJ_404_Solution_Functions keeps its released public methods (str_replace(), replaceKnownConstants(),
+ * ABJ404_Solution_Functions keeps its released public methods (str_replace(), replaceKnownConstants(),
  * renderTemplate()) as the facade every caller already uses and forwards the work here.
  *
- * @see ABJ_404_Solution_Functions
+ * @see ABJ404_Solution_Functions
  */
-final class ABJ_404_Solution_TemplateRenderer {
+final class ABJ404_Solution_TemplateRenderer {
 
     /**
      * str_replace() for an array of needles, with ONE difference from the native function: the substitution is
@@ -190,4 +195,8 @@ final class ABJ_404_Solution_TemplateRenderer {
         $stringable = is_scalar($value) || $value === null || (is_object($value) && method_exists($value, '__toString'));
         return $stringable ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TemplateRenderer::class);
 }

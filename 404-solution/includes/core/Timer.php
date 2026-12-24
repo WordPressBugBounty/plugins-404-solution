@@ -5,7 +5,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_Timer {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_Timer {
 
     /** @var float */
     private $start = 0;
@@ -27,7 +32,7 @@ class ABJ_404_Solution_Timer {
      */
     public function __construct(?callable $currentTime = null) {
         $this->currentTime = $currentTime ?: static function (): float {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         };
         $this->start();
     }
@@ -77,4 +82,8 @@ class ABJ_404_Solution_Timer {
     	return $this->start;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Timer::class);
 }

@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
 
 /** @internal */
 final class ConsentGate
@@ -25,6 +25,12 @@ final class ConsentGate
     public function allowsAutomatic(): bool
     {
         return $this->config->consent();
+    }
+
+    /** Whether a send may proceed now: an explicit user act always, an automatic one only while consent holds. */
+    public function permits(bool $explicit): bool
+    {
+        return $explicit || $this->allowsAutomatic();
     }
 
     /** Check the package marker or the plugin codec's legacy attestation. */

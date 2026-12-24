@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies boolean settings while respecting the simple vs advanced settings form.
  *
@@ -11,11 +16,10 @@ if (!defined('ABSPATH')) {
  * only true for a checkbox the submitted form rendered: the simple form renders just three of them, and the
  * advanced-only ones are left as they are when the simple form is saved.
  */
-class ABJ_404_Solution_SettingsBooleanModePolicy {
+class ABJ404_Solution_SettingsBooleanModePolicy {
 
     /** Every boolean the advanced form renders. */
     const ADVANCED_FORM_OPTIONS = array(
-        'remove_matches',
         'debug_mode',
         'suggest_cats',
         'suggest_tags',
@@ -57,4 +61,8 @@ class ABJ_404_Solution_SettingsBooleanModePolicy {
 
         return "";
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsBooleanModePolicy::class);
 }

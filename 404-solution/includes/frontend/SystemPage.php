@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
@@ -23,13 +28,13 @@ require_once __DIR__ . '/../repositories/LegacySuggestionPageRecovery.php';
  * What is shown to people about the page (deleted-page notice, editor notices,
  * front-end banner) is SystemPageNotices; this class owns the page itself.
  */
-class ABJ_404_Solution_SystemPage {
+class ABJ404_Solution_SystemPage {
 
     /** Post meta key used to identify the system page. */
-    const META_KEY = ABJ_404_Solution_LegacySuggestionPageRecovery::META_KEY;
+    const META_KEY = ABJ404_Solution_LegacySuggestionPageRecovery::META_KEY;
 
     /** SEO-plugin noindex metadata shared by created and recovered pages. */
-    private const NOINDEX_META = ABJ_404_Solution_LegacySuggestionPageRecovery::NOINDEX_META;
+    private const NOINDEX_META = ABJ404_Solution_LegacySuggestionPageRecovery::NOINDEX_META;
 
     /** @var self|null */
     private static $instance = null;
@@ -61,22 +66,7 @@ class ABJ_404_Solution_SystemPage {
      * @return int The page ID, or 0 if not found.
      */
     public function getSystemPageId(): int {
-        $pages = get_posts(array(
-            'post_type'      => 'page',
-            'post_status'    => array('publish', 'draft', 'private'),
-            'meta_key'       => self::META_KEY,
-            'meta_value'     => '1',
-            'posts_per_page' => 1,
-            'fields'         => 'ids',
-            'no_found_rows'  => true,
-            'cache_results'  => false,
-        ));
-
-        if (!empty($pages) && is_array($pages)) {
-            return (int) $pages[0];
-        }
-
-        return 0;
+        return ABJ404_Solution_WordPressRequestHooks::systemPageId();
     }
 
     /**
@@ -117,22 +107,23 @@ class ABJ_404_Solution_SystemPage {
      * @return int The published page ID, or 0 on failure.
      */
     public function createSystemPage(): int {
-        $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-        if (!$lock->acquire()) { return 0; }
-        try {
-            // Setup, first reads and recreation all arbitrate at this boundary.
-            // Suppress cached query results taken before another creator committed.
-            $existingId = $this->getSystemPageId();
-            if ($existingId > 0) {
-                if (get_post_status($existingId) === 'publish') { return $existingId; }
-                // If the page exists but is trashed/drafted, try to republish it.
-                $result = wp_update_post(array('ID' => $existingId, 'post_status' => 'publish'), true);
-                return !is_wp_error($result) && (int)$result > 0 ? $existingId : 0;
+        return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+            function (): int {
+                // Setup, first reads and recreation all arbitrate at this boundary.
+                // Suppress cached query results taken before another creator committed.
+                $existingId = $this->getSystemPageId();
+                if ($existingId > 0) {
+                    if (get_post_status($existingId) === 'publish') { return $existingId; }
+                    // If the page exists but is trashed/drafted, try to republish it.
+                    $result = wp_update_post(array('ID' => $existingId, 'post_status' => 'publish'), true);
+                    return !is_wp_error($result) && (int)$result > 0 ? $existingId : 0;
+                }
+                return $this->insertSystemPage();
+            },
+            static function (): int {
+                return 0;
             }
-            return $this->insertSystemPage();
-        } finally {
-            $lock->release();
-        }
+        );
     }
 
     /** @return int ID of the new page; called only while creation is locked. */
@@ -171,7 +162,7 @@ class ABJ_404_Solution_SystemPage {
 
         // Metadata writes can be declined independently of the post INSERT.
         // Judge the durable end state, not update_post_meta's changed-byte flag.
-        if (!(new ABJ_404_Solution_LegacySuggestionPageRecovery())->persistPageMetadata((int)$pageId, array_merge(array(self::META_KEY => '1'), self::NOINDEX_META))) {
+        if (!(new ABJ404_Solution_LegacySuggestionPageRecovery())->persistPageMetadata((int)$pageId, array_merge(array(self::META_KEY => '1'), self::NOINDEX_META))) {
             abj404_logPhpFallback('system-page-creation', 'Metadata incomplete for new page ' . (int)$pageId
                 . '; rolling back the incomplete suggestion destination.');
             $deleted = wp_delete_post((int)$pageId, true);
@@ -219,23 +210,23 @@ class ABJ_404_Solution_SystemPage {
      * @return void
      */
     public function handleSystemPageDeleted(): void {
-        $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (!isset($options['dest404_behavior']) || $options['dest404_behavior'] !== 'suggest') {
             return;
         }
         // Corrected only while the stored behavior is still 'suggest': a behavior
         // another request has chosen since this request read its settings stays.
-        $result = ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(
+        $result = ABJ404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(
             array(
                 'dest404_behavior' => 'theme_default',
                 'dest404page' => '0|' . ABJ404_TYPE_404_DISPLAYED,
             ),
             array('dest404_behavior' => 'suggest')
         );
-        if ($result === ABJ_404_Solution_PluginLogicOptionsResolver::STORED_UPDATE_WRITTEN) {
-            set_transient(ABJ_404_Solution_SystemPageNotices::DELETED_TRANSIENT, '1', DAY_IN_SECONDS);
+        if ($result === ABJ404_Solution_PluginLogicOptionsResolver::STORED_UPDATE_WRITTEN) {
+            set_transient(ABJ404_Solution_SystemPageNotices::DELETED_TRANSIENT, '1', DAY_IN_SECONDS);
         }
     }
 
@@ -246,8 +237,8 @@ class ABJ_404_Solution_SystemPage {
      * @return void
      */
     public function verifySystemPageOnRequest(): void {
-        $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (!isset($options['dest404_behavior']) || $options['dest404_behavior'] !== 'suggest') {
             return;
@@ -284,7 +275,7 @@ class ABJ_404_Solution_SystemPage {
             return;
         }
 
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             return;
         }
 
@@ -296,8 +287,8 @@ class ABJ_404_Solution_SystemPage {
         $pageId = $instance->createSystemPage();
 
         if ($pageId > 0) {
-            $logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-            ABJ_404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(array(
+            $logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
+            ABJ404_Solution_ServiceLocator::get('options_repository')->updateStoredOptions(array(
                 'dest404_behavior' => 'suggest',
                 'dest404page' => $pageId . '|' . ABJ404_TYPE_POST,
             ));
@@ -305,10 +296,10 @@ class ABJ_404_Solution_SystemPage {
 
         // Redirect back to settings page (without the action param)
         $settingsUrl = admin_url('options-general.php?page=' . ABJ404_PP . '&subpage=abj404_options');
-        if (is_callable(array('ABJ_404_Solution_RedirectLoopGuard', 'permitsDestination'))
-            && !ABJ_404_Solution_RedirectLoopGuard::permitsDestination($settingsUrl)) {
-            if (is_callable(array('ABJ_404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
-                ABJ_404_Solution_WPNotices::respondToRedirectRefusal($settingsUrl);
+        if (is_callable(array('ABJ404_Solution_RedirectLoopGuard', 'permitsDestination'))
+            && !ABJ404_Solution_RedirectLoopGuard::permitsDestination($settingsUrl)) {
+            if (is_callable(array('ABJ404_Solution_WPNotices', 'respondToRedirectRefusal'))) {
+                ABJ404_Solution_WPNotices::respondToRedirectRefusal($settingsUrl);
             }
             // Keep rendering the current admin page; the guard's existing
             // notice path explains the refused destination.
@@ -360,28 +351,32 @@ class ABJ_404_Solution_SystemPage {
      */
     public static function registerHooks(): void {
         // Deletion protection
-        add_action('before_delete_post', array(__CLASS__, 'onPostDeleteOrTrash'));
-        add_action('wp_trash_post', array(__CLASS__, 'onPostDeleteOrTrash'));
+        ABJ404_Solution_GuardedHooks::addAction('before_delete_post', array(__CLASS__, 'onPostDeleteOrTrash'));
+        ABJ404_Solution_GuardedHooks::addAction('wp_trash_post', array(__CLASS__, 'onPostDeleteOrTrash'));
 
         // Admin notices
-        add_action('admin_notices', array(ABJ_404_Solution_SystemPageNotices::class, 'maybeShowDeletedPageNotice'));
+        ABJ404_Solution_GuardedHooks::addAction('admin_notices', array(ABJ404_Solution_SystemPageNotices::class, 'maybeShowDeletedPageNotice'));
 
         // Recreate action
-        add_action('admin_init', array(__CLASS__, 'handleRecreateAction'));
+        ABJ404_Solution_GuardedHooks::addAction('admin_init', array(__CLASS__, 'handleRecreateAction'));
 
         // Editor notice (classic editor)
-        add_action('edit_form_after_title', array(ABJ_404_Solution_SystemPageNotices::class, 'showEditorNotice'));
+        ABJ404_Solution_GuardedHooks::addAction('edit_form_after_title', array(ABJ404_Solution_SystemPageNotices::class, 'showEditorNotice'));
 
         // Editor notice (block editor / Gutenberg)
-        add_action('enqueue_block_editor_assets', array(ABJ_404_Solution_SystemPageNotices::class, 'enqueueBlockEditorNotice'));
+        ABJ404_Solution_GuardedHooks::addAction('enqueue_block_editor_assets', array(ABJ404_Solution_SystemPageNotices::class, 'enqueueBlockEditorNotice'));
 
         // Exclude from sitemaps (WordPress 5.5+ native robots)
-        add_filter('wp_robots', array(__CLASS__, 'addNoindexToSystemPage'));
+        ABJ404_Solution_GuardedHooks::addFilter('wp_robots', array(__CLASS__, 'addNoindexToSystemPage'));
 
         // Exclude from page menus
-        add_filter('wp_page_menu_args', array(__CLASS__, 'excludeFromPageMenu'));
+        ABJ404_Solution_GuardedHooks::addFilter('wp_page_menu_args', array(__CLASS__, 'excludeFromPageMenu'));
 
         // Admin-only frontend 404 banner
-        add_action('template_redirect', array(ABJ_404_Solution_SystemPageNotices::class, 'maybeShowAdminFrontend404Banner'));
+        ABJ404_Solution_GuardedHooks::addAction('template_redirect', array(ABJ404_Solution_SystemPageNotices::class, 'maybeShowAdminFrontend404Banner'));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SystemPage::class);
 }

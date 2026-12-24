@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/NGramRebuildProgressState.php';
 
 /**
@@ -33,7 +38,7 @@ require_once __DIR__ . '/NGramRebuildProgressState.php';
  * Assumes the caller has already switched to whichever site is being rebuilt;
  * this class rebuilds "whatever is currently switched in".
  */
-class ABJ_404_Solution_NGramRebuildDrain {
+class ABJ404_Solution_NGramRebuildDrain {
 
     /**
      * Rows rebuilt per batch, and batches per call.
@@ -53,21 +58,21 @@ class ABJ_404_Solution_NGramRebuildDrain {
      * Held as a callable rather than as the whole object because rebuildCache()
      * is genuinely all this class uses, and because the rebuilder arrives
      * duck-typed: DatabaseUpgradeNGram::resolveNGramRebuilder() may hand over an
-     * ABJ_404_Solution_NGramRebuilder, a legacy facade, or any object exposing
+     * ABJ404_Solution_NGramRebuilder, a legacy facade, or any object exposing
      * the method, so there is no single interface to typehint against.
      *
      * @var callable(int, int): mixed
      */
     private $rebuildCache;
 
-    /** @var ABJ_404_Solution_NGramRebuildProgressState */
+    /** @var ABJ404_Solution_NGramRebuildProgressState */
     private $progress;
 
     /**
      * @param callable $rebuildCache Bound rebuildCache() of the validated rebuilder.
-     * @param ABJ_404_Solution_NGramRebuildProgressState $progress Owns the cursor.
+     * @param ABJ404_Solution_NGramRebuildProgressState $progress Owns the cursor.
      */
-    public function __construct($rebuildCache, ABJ_404_Solution_NGramRebuildProgressState $progress) {
+    public function __construct($rebuildCache, ABJ404_Solution_NGramRebuildProgressState $progress) {
         $this->rebuildCache = $rebuildCache;
         $this->progress = $progress;
     }
@@ -230,9 +235,13 @@ class ABJ_404_Solution_NGramRebuildDrain {
      */
     private function runRebuildBatch(int $offset): array {
         $stats = ($this->rebuildCache)(self::BATCH_SIZE, $offset);
-        return ABJ_404_Solution_NGramRebuildBatchResult::normalize($stats, array(
+        return ABJ404_Solution_NGramRebuildBatchResult::normalize($stats, array(
             'size' => self::BATCH_SIZE,
             'afterId' => $offset,
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildDrain::class);
 }

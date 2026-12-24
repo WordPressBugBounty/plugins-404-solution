@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * How per-callback timing ticks are laid into a WordPress action's WP_Hook
  * registry, and how the callbacks between ticks are read back after the
@@ -16,9 +21,9 @@ if (!defined('ABSPATH')) {
  * callables and accepted_args, so has_action, remove_action, argument
  * passing and by-reference arguments behave exactly as before; nothing is
  * wrapped. The action's head (PHP_INT_MIN) and tail (PHP_INT_MAX) callbacks
- * bound the whole run. Used by ABJ_404_Solution_RequestTimeRecorder.
+ * bound the whole run. Used by ABJ404_Solution_RequestTimeRecorder.
  */
-final class ABJ_404_Solution_HookTickLayout {
+final class ABJ404_Solution_HookTickLayout {
 
     /** Key of the tick placed before each priority's first callback. */
     const LEAD_KEY = 'abj404_rt_lead';
@@ -99,4 +104,8 @@ final class ABJ_404_Solution_HookTickLayout {
         $groups[] = $current;
         return $groups;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookTickLayout::class);
 }

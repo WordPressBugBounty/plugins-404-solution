@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The head of a JSON AJAX response: its headers, its status code, and which of
  * those two this request has actually emitted.
  *
- * Split out of ABJ_404_Solution_AjaxResponseEmitter (which owns the body encode
+ * Split out of ABJ404_Solution_AjaxResponseEmitter (which owns the body encode
  * + echo boundary and the connection-detach/exit tail) because the head is
  * emitted on its own, from elsewhere, before any body exists:
- * ABJ_404_Solution_AjaxCanaryStepRunner commits it before the canary ladder's
- * `stream` step flushes, and ABJ_404_Solution_AjaxAdminEndpointSupport re-arms
+ * ABJ404_Solution_AjaxCanaryStepRunner commits it before the canary ladder's
+ * `stream` step flushes, and ABJ404_Solution_AjaxAdminEndpointSupport re-arms
  * it at the start of every request. Those are calls on the head, not on the
  * emitter, and they were reaching through it.
  *
@@ -24,7 +29,7 @@ if (!defined('ABSPATH')) {
  * left `trace_finish_end` followed by nothing, indistinguishable from a worker
  * kill.
  */
-final class ABJ_404_Solution_JsonResponseHead {
+final class ABJ404_Solution_JsonResponseHead {
 
     /** The two independently-completing halves of the response head. */
     const STEP_HEADERS = 'headers';
@@ -90,7 +95,7 @@ final class ABJ_404_Solution_JsonResponseHead {
         if (self::isComplete() || headers_sent()) {
             return;
         }
-        self::emit(ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext(), $httpStatus);
+        self::emit(ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext(), $httpStatus);
     }
 
     /**
@@ -107,7 +112,7 @@ final class ABJ_404_Solution_JsonResponseHead {
      * @return void
      */
     public static function emit(
-            ABJ_404_Solution_AjaxRequestIdScopes $scopes, $httpStatus): void {
+            ABJ404_Solution_AjaxRequestIdScopes $scopes, $httpStatus): void {
         $ledgerRequestId = $scopes->ledger();
         $ctx = isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])
             ? $GLOBALS['abj404_ajax_context'] : array();
@@ -135,7 +140,7 @@ final class ABJ_404_Solution_JsonResponseHead {
             if (!$scopes->hasCheckpoints()) {
                 $emitHeaders();
             } else {
-                ABJ_404_Solution_AjaxCheckpointLogger::around(
+                ABJ404_Solution_AjaxCheckpointLogger::around(
                     $scopes->checkpoint(), self::STEP_HEADERS, $emitHeaders);
             }
             self::$completedSteps[self::STEP_HEADERS] = true;
@@ -148,7 +153,7 @@ final class ABJ_404_Solution_JsonResponseHead {
                 // those callbacks inside the existing outer status boundary:
                 // completed callbacks followed by a missing status_header_end
                 // then isolate the remaining stall to WordPress/core emission.
-                ABJ_404_Solution_ResponseControlFilterTracer::traceDispatch(
+                ABJ404_Solution_ResponseControlFilterTracer::traceDispatch(
                     'status_header',
                     static function () use ($httpStatus) {
                         status_header($httpStatus);
@@ -161,10 +166,14 @@ final class ABJ_404_Solution_JsonResponseHead {
         if (!$scopes->hasCheckpoints()) {
             $emitStatus();
         } else {
-            ABJ_404_Solution_AjaxCheckpointLogger::around(
+            ABJ404_Solution_AjaxCheckpointLogger::around(
                 $scopes->checkpoint(), self::STEP_STATUS, $emitStatus,
                 array('http_status' => $httpStatus));
         }
         self::$completedSteps[self::STEP_STATUS] = true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_JsonResponseHead::class);
 }

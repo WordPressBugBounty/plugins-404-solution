@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What the browser said about which SERVER requests failed.
  *
@@ -27,8 +32,8 @@ if (!defined('ABSPATH')) {
  * Resolving "which request id does this record condemn" is therefore its own
  * decision, and it lives here rather than inside a ranking class because two
  * unrelated callers need it: the per-journal ranking
- * (ABJ_404_Solution_DiagnosticEvidencePriority) folds each verdict into the
- * condemned request's group, while ABJ_404_Solution_DiagnosticJournalExcerpt
+ * (ABJ404_Solution_DiagnosticEvidencePriority) folds each verdict into the
+ * condemned request's group, while ABJ404_Solution_DiagnosticJournalExcerpt
  * builds a CROSS-journal index from it and wants no grouping, no ranking and no
  * budget at all. One extractor for both is the point: the browser writes its
  * verdicts to one journal only, and two extractors would be two chances for the
@@ -36,7 +41,7 @@ if (!defined('ABSPATH')) {
  *
  * This class reads no files, holds no budget policy, and formats nothing.
  */
-final class ABJ_404_Solution_DiagnosticClientVerdict {
+final class ABJ404_Solution_DiagnosticClientVerdict {
 
     /**
      * The browser's account of an EARLIER attempt, journaled against whichever
@@ -80,7 +85,7 @@ final class ABJ_404_Solution_DiagnosticClientVerdict {
      *
      * Split out of condemnedRequestId() because two callers need opposite
      * halves of the same answer: ranking only cares which attempts FAILED,
-     * while the detach A/B verdict (ABJ_404_Solution_DetachAbEvidence) needs
+     * while the detach A/B verdict (ABJ404_Solution_DetachAbEvidence) needs
      * the successes too -- an experiment that separates "ON completed" from
      * "OFF did not" cannot be decided from failures alone. Resolved once here
      * so the two can never disagree about which attempt a report is about.
@@ -155,7 +160,7 @@ final class ABJ_404_Solution_DiagnosticClientVerdict {
      *
      * The plugin keeps two independent journals for one request, but the
      * browser's verdicts land in only ONE of them: both events above are
-     * written by ABJ_404_Solution_ClientTransportReport through the checkpoint
+     * written by ABJ404_Solution_ClientTransportReport through the checkpoint
      * logger. Ranking each journal purely from its own contents therefore left
      * the stage trace unable to see the one failure mode only the browser can
      * report, and an attempt in that state is indistinguishable from healthy
@@ -239,6 +244,10 @@ final class ABJ_404_Solution_DiagnosticClientVerdict {
         if (!is_scalar($raw) || (string)$raw === '') {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($raw);
+        return ABJ404_Solution_AjaxRequestLedger::normalizeId($raw);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticClientVerdict::class);
 }

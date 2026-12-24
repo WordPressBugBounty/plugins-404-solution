@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Repository for the wp_abj404_lookup table (lkup_value to id mapping).
  *
@@ -17,24 +22,24 @@ if (!defined('ABSPATH')) {
  * writes (insertLookupValueAndGetID) and by DatabaseUpgradeTableRepair (via
  * the LogsRepository facade) for duplicate cleanup.
  */
-class ABJ_404_Solution_LogsLookupRepository {
+class ABJ404_Solution_LogsLookupRepository {
 
     /** Duplicated logins one listing of still-referenced duplicate lookup rows returns. */
     const DUPLICATE_SWEEP_LIST_SIZE = 100;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging|null $logging
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logging = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $logging = null) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
     }
 
     /**
@@ -58,14 +63,14 @@ class ABJ_404_Solution_LogsLookupRepository {
     }
 
     /**
-     * Reverse-lookup an id for an existing value. Returns -1 if missing.
+     * Reverse-lookup the oldest id for an existing value while legacy duplicates may remain.
+     * Returns -1 if missing.
      *
      * @param string $userName
      * @return int
      */
     public function getLookupIDForUser($userName) {
-        // allow-unbounded-select: single lkup_value equality; only the first row is used
-        $query = "select id from {wp_abj404_lookup} where lkup_value = %s";
+        $query = "select id from {wp_abj404_lookup} where lkup_value = %s ORDER BY id LIMIT 1";
         $results = $this->dbCore->queryAndGetResults($query, array('query_params' => array($userName)));
         $lookupRows = is_array($results['rows']) ? $results['rows'] : array();
         if (count($lookupRows) > 0) {
@@ -94,7 +99,7 @@ class ABJ_404_Solution_LogsLookupRepository {
      * duplicate in batches until a statement moves fewer than its limit; phase two,
      * which starts only once a listing finds no referenced duplicate left, removes the duplicates nothing points
      * at, in batches. The pace (batch size, shrinking after a slow statement, the time and statement budget) is
-     * ABJ_404_Solution_BoundedWriteSweep's, and a sweep that ends on its budget is not a failure: the
+     * ABJ404_Solution_BoundedWriteSweep's, and a sweep that ends on its budget is not a failure: the
      * sweep keeps no state of its own, because the tables are its state (a login's log rows either point at its
      * oldest row or they do not), so the next run starts from whatever this one left and the unique key can be
      * added once a run finishes.
@@ -112,11 +117,11 @@ class ABJ_404_Solution_LogsLookupRepository {
             return;
         }
 
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore, $options);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore, $options);
         $sql = array();
         foreach (array('listReferencedDuplicateLookupRows.sql', 'repointDuplicateLookupReferences.sql',
                 'deleteUnreferencedDuplicateLookupRows.sql') as $file) {
-            $sql[$file] = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/' . $file);
+            $sql[$file] = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../sql/' . $file);
         }
 
         $repointed = $this->repointReferencedDuplicates($sweep, $sql);
@@ -134,15 +139,15 @@ class ABJ_404_Solution_LogsLookupRepository {
      * Phase one: move the log rows of every duplicate lookup row that a log row still points at onto the login's
      * oldest row, batch by batch.
      *
-     * @param ABJ_404_Solution_BoundedWriteSweep $sweep The sweep's pace; every statement goes through it.
+     * @param ABJ404_Solution_BoundedWriteSweep $sweep The sweep's pace; every statement goes through it.
      * @param array<string, string> $sql The sweep's statement templates by file name.
      * @return array{error: string, complete: bool} complete is true only when a listing found no referenced
      *     duplicate left, which is what lets phase two start; an empty error with complete false means the sweep
      *     spent its budget and the next run resumes.
      */
-    private function repointReferencedDuplicates(ABJ_404_Solution_BoundedWriteSweep $sweep, array $sql): array {
+    private function repointReferencedDuplicates(ABJ404_Solution_BoundedWriteSweep $sweep, array $sql): array {
         while (!$sweep->isSpent()) {
-            $listed = ABJ_404_Solution_DatabaseReadResultValidator::confirm(
+            $listed = ABJ404_Solution_DatabaseReadResultValidator::confirm(
                 $sweep->send($sql['listReferencedDuplicateLookupRows.sql'], array(self::DUPLICATE_SWEEP_LIST_SIZE)),
                 'The duplicate lookup rows listing');
             if ($listed['last_error'] !== '') {
@@ -153,8 +158,8 @@ class ABJ_404_Solution_LogsLookupRepository {
             }
             foreach ($listed['rows'] as $pair) {
                 $pair = is_array($pair) ? $pair : array();
-                $duplicateId = ABJ_404_Solution_ExactInteger::read($pair['duplicate_id'] ?? null, 1);
-                $keptId = ABJ_404_Solution_ExactInteger::read($pair['kept_id'] ?? null, 1);
+                $duplicateId = ABJ404_Solution_ExactInteger::read($pair['duplicate_id'] ?? null, 1);
+                $keptId = ABJ404_Solution_ExactInteger::read($pair['kept_id'] ?? null, 1);
                 if ($duplicateId === null || $keptId === null) {
                     return array('error' => 'The duplicate lookup rows listing returned a row without readable ids.',
                         'complete' => false);
@@ -171,4 +176,8 @@ class ABJ_404_Solution_LogsLookupRepository {
         }
         return array('error' => '', 'complete' => false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsLookupRepository::class);
 }

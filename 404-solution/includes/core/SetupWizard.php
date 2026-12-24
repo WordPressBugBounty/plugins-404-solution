@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/../repositories/SiteResourceLock.php';
@@ -12,7 +17,7 @@ require_once __DIR__ . '/../settings/BoundSettingsRead.php';
 /**
  * Raised when a setup wizard presentation asset cannot be loaded.
  */
-class ABJ_404_Solution_SetupWizardAssetException extends RuntimeException {
+class ABJ404_Solution_SetupWizardAssetException extends RuntimeException {
 }
 
 /**
@@ -21,12 +26,12 @@ class ABJ_404_Solution_SetupWizardAssetException extends RuntimeException {
  *
  * @since 3.0.5
  */
-class ABJ_404_Solution_SetupWizard {
+class ABJ404_Solution_SetupWizard {
 
     /**
      * Option name for storing setup completion date
      */
-    const OPTION_NAME = ABJ_404_Solution_SetupWizardOptionStore::OPTION_NAME;
+    const OPTION_NAME = ABJ404_Solution_SetupWizardOptionStore::OPTION_NAME;
 
     /**
      * Initialize the setup wizard functionality
@@ -38,14 +43,14 @@ class ABJ_404_Solution_SetupWizard {
         // handleFormSubmission() verifies the nonce and reads the form; here only the request method is needed.
         if (is_admin() && RequestInput::method() === 'POST') {
             // Use admin_init to ensure WordPress is fully loaded for nonce verification
-            add_action('admin_init', array(__CLASS__, 'handleFormSubmission'), 1);
+            ABJ404_Solution_GuardedHooks::addAction('admin_init', array(__CLASS__, 'handleFormSubmission'), 1);
         }
 
         // AJAX handler for skip/close (no page reload needed)
-        add_action(ABJ_404_Solution_PluginAjaxActions::hook('abj404_dismiss_setup_wizard'), array(__CLASS__, 'handleAjaxDismiss'));
+        ABJ404_Solution_GuardedHooks::addAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_dismiss_setup_wizard'), array(__CLASS__, 'handleAjaxDismiss'));
 
         // Enqueue assets and output modal on 404 Solution pages
-        add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueueAssets'));
+        ABJ404_Solution_GuardedHooks::addAction('admin_enqueue_scripts', array(__CLASS__, 'enqueueAssets'));
     }
 
     /**
@@ -53,9 +58,9 @@ class ABJ_404_Solution_SetupWizard {
      * @return void
      */
     public static function handleAjaxDismiss(): void {
-        ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_setup_wizard');
+        ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_setup_wizard');
 
-        ABJ_404_Solution_SetupWizardOptionStore::markCompleteToday();
+        ABJ404_Solution_SetupWizardOptionStore::markCompleteToday();
 
         // Response is intentionally minimal; the UI uses a fire-and-forget request.
         wp_send_json_success(array('message' => ''));
@@ -67,7 +72,7 @@ class ABJ_404_Solution_SetupWizard {
      * @return bool True if wizard should display
      */
     private static function shouldShowWizard() {
-        return !ABJ_404_Solution_SetupWizardOptionStore::isComplete();
+        return !ABJ404_Solution_SetupWizardOptionStore::isComplete();
     }
 
     /**
@@ -107,7 +112,7 @@ class ABJ_404_Solution_SetupWizard {
         }
 
         // Verify plugin-admin access with error feedback (Bug #10 fix)
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             wp_die(
                 esc_html__('You do not have permission to access this page.', '404-solution'),
                 esc_html__('Error', '404-solution'),
@@ -115,11 +120,11 @@ class ABJ_404_Solution_SetupWizard {
             );
         }
 
-        $answers = ABJ_404_Solution_SetupWizardAnswerPolicy::answersFromRequest($post);
+        $answers = ABJ404_Solution_SetupWizardAnswerPolicy::answersFromRequest($post);
 
         // If user clicked "Save & Get Started", apply their settings
         if ($action === 'save') {
-            $repository = ABJ_404_Solution_ServiceLocator::get('options_repository');
+            $repository = ABJ404_Solution_ServiceLocator::get('options_repository');
             $checkedWriter = is_callable(array($repository, 'getRawSettingsSnapshot'))
                 && is_callable(array($repository, 'updateOptionsChecked'));
             if (!$checkedWriter) {
@@ -128,24 +133,27 @@ class ABJ_404_Solution_SetupWizard {
                     esc_html__('Error', '404-solution'), array('response' => 503, 'back_link' => true)
                 );
             }
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
+            $saved = ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                static function (ABJ404_Solution_SiteResourceLock $lock) use ($repository, $answers): bool {
+                    $written = self::saveAnswersChecked($repository, $answers, $lock);
+                    if ($written) {
+                        // Completion is durable only after the checked settings write.
+                        ABJ404_Solution_SetupWizardOptionStore::markCompleteToday();
+                    }
+                    return $written;
+                },
+                static function (): ?bool {
+                    return null;
+                }
+            );
+            // wp_die terminates PHP without running finally. Respond only
+            // after the connection-owned lock has been released.
+            if ($saved === null) {
                 wp_die(
                     esc_html__('Settings could not be saved because another update is in progress. Reload this page and try again.', '404-solution') . ' [ABJ404_SETTINGS_WRITE_BUSY]',
                     esc_html__('Error', '404-solution'), array('response' => 409, 'back_link' => true)
                 );
             }
-            try {
-                $saved = self::saveAnswersChecked($repository, $answers, $lock);
-                if ($saved) {
-                    // Completion is durable only after the checked settings write.
-                    ABJ_404_Solution_SetupWizardOptionStore::markCompleteToday();
-                }
-            } finally {
-                $lock->release();
-            }
-            // wp_die terminates PHP without running finally. Respond only
-            // after the connection-owned lock has been released.
             if (!$saved) {
                 wp_die(
                     esc_html__('Settings could not be saved. Reload this page and try again.', '404-solution') . ' [ABJ404_SETTINGS_SAVE_REFUSED]',
@@ -153,13 +161,13 @@ class ABJ_404_Solution_SetupWizard {
                 );
             }
         } else {
-            ABJ_404_Solution_SetupWizardOptionStore::markCompleteToday();
+            ABJ404_Solution_SetupWizardOptionStore::markCompleteToday();
         }
 
-        $redirect_url = ABJ_404_Solution_SetupWizardAnswerPolicy::redirectPath($answers);
+        $redirect_url = ABJ404_Solution_SetupWizardAnswerPolicy::redirectPath($answers);
         $destination = admin_url($redirect_url);
-        if (!ABJ_404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
-            ABJ_404_Solution_WPNotices::respondToRedirectRefusal($destination);
+        if (!ABJ404_Solution_RedirectLoopGuard::permitsDestination($destination)) {
+            ABJ404_Solution_WPNotices::respondToRedirectRefusal($destination);
             // Keep rendering this admin page. The guard queues the existing
             // plugin notice so the refusal is visible without a new surface.
             return;
@@ -171,27 +179,27 @@ class ABJ_404_Solution_SetupWizard {
     /**
      * Apply answers only against the exact settings snapshot which produced them.
      * This operation returns refusal so its caller can release the lock before responding.
-     * @param ABJ_404_Solution_PluginLogicOptionsResolver $repository
+     * @param ABJ404_Solution_PluginLogicOptionsResolver $repository
      * @param array{q1:string,q2:string,q3:string} $answers
      */
     private static function saveAnswersChecked($repository, array $answers,
-        ABJ_404_Solution_SiteResourceLock $lock): bool {
+        ABJ404_Solution_SiteResourceLock $lock): bool {
         // Keep the answer base and the raw compare authority paired: the options read may repair or
         // default-persist the row while the lock is held, and the checked write refuses if it moved.
-        $bound = ABJ_404_Solution_BoundSettingsRead::read($repository,
-            static fn(): array => ABJ_404_Solution_SetupWizardOptionStore::loadPluginOptions());
+        $bound = ABJ404_Solution_BoundSettingsRead::read($repository,
+            static fn(): array => ABJ404_Solution_SetupWizardOptionStore::loadPluginOptions());
         if ($bound === null) {
             return false;
         }
         $options = $bound['options'];
         $expected = $bound['expected'];
-        $options = ABJ_404_Solution_SetupWizardAnswerPolicy::applyToOptions(
-            $options, $answers, ABJ_404_Solution_SetupWizardOptionStore::adminEmail()
+        $options = ABJ404_Solution_SetupWizardAnswerPolicy::applyToOptions(
+            $options, $answers, ABJ404_Solution_SetupWizardOptionStore::adminEmail()
         );
         try {
             $saved = $repository->updateOptionsChecked($options, $expected, $lock);
         } catch (Throwable $e) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn('Setup settings write refused: ' . $e->getMessage());
+            ABJ404_Solution_ServiceLocator::get('logging')->warn('Setup settings write refused: ' . $e->getMessage());
             $saved = false;
         }
         if ($saved !== true) {
@@ -218,15 +226,15 @@ class ABJ_404_Solution_SetupWizard {
         }
 
         // Only for users authorized for this plugin admin surface.
-        if (!ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
+        if (!ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin()) {
             return;
         }
 
         // The stylesheet and the footer script, with its translated strings.
-        ABJ_404_Solution_SetupWizardPresenter::enqueueAssets();
+        ABJ404_Solution_SetupWizardPresenter::enqueueAssets();
 
         // Output modal HTML in footer; WordPress prints footer scripts after admin_footer.
-        add_action('admin_footer', array(__CLASS__, 'outputModalHTML'));
+        ABJ404_Solution_GuardedHooks::addAction('admin_footer', array(__CLASS__, 'outputModalHTML'));
     }
 
     /**
@@ -234,6 +242,13 @@ class ABJ_404_Solution_SetupWizard {
      * @return void
      */
     public static function outputModalHTML(): void {
-        ABJ_404_Solution_SetupWizardPresenter::outputModalHTML();
+        ABJ404_Solution_SetupWizardPresenter::outputModalHTML();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_SetupWizardAssetException::class,
+        ABJ404_Solution_SetupWizard::class
+    );
 }

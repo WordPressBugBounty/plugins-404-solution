@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
@@ -13,8 +18,8 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  *
  * One subject: the plugin's schema as the server currently reports it, read
  * through `information_schema` and `SHOW INDEX`. Reads about the SERVER's own
- * configuration live in ABJ_404_Solution_MysqlServerStateProbe; reads about
- * the rollup's freshness live in ABJ_404_Solution_RollupFreshnessProbe.
+ * configuration live in ABJ404_Solution_MysqlServerStateProbe; reads about
+ * the rollup's freshness live in ABJ404_Solution_RollupFreshnessProbe.
  *
  * Every probe here iterates a candidate table list and isolates each table in
  * its own try/catch, so a missing table (rebuild race, repair pending, an
@@ -28,7 +33,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * data, so DatabaseCore's repair-and-retry recovery does not apply (see
  * docs/adr/dataaccess-refactor.md).
  */
-class ABJ_404_Solution_PluginSchemaMetadataProbe {
+class ABJ404_Solution_PluginSchemaMetadataProbe {
 
     /**
      * The c584 definitional verdict over installed plugin tables, counts only.
@@ -53,7 +58,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
             if (!is_array($row)) {
                 throw new \RuntimeException('invalid shape: index metadata row');
             }
-            $fields = ABJ_404_Solution_ShowIndexRowReader::normalizedFields($row);
+            $fields = ABJ404_Solution_ShowIndexRowReader::normalizedFields($row);
             $table = isset($fields['table_name']) && is_string($fields['table_name']) ? $fields['table_name'] : '';
             if (isset($targets[$table])) {
                 $byTable[$table][] = $row;
@@ -63,9 +68,9 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
         }
         $count = 0;
         foreach ($byTable as $table => $tableRows) {
-            $definitions = ABJ_404_Solution_TableIndexDefinitions::fromShowIndexRows($tableRows);
+            $definitions = ABJ404_Solution_TableIndexDefinitions::fromShowIndexRows($tableRows);
             $narrowed = $definitions === null ? null
-                : ABJ_404_Solution_IndexDefinitionComparator::countNarrowedCompositeIndexes($definitions, $targets[$table]);
+                : ABJ404_Solution_IndexDefinitionComparator::countNarrowedCompositeIndexes($definitions, $targets[$table]);
             if ($narrowed === null) {
                 throw new \RuntimeException('invalid shape: incomplete index definitions');
             }
@@ -100,7 +105,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 throw new \RuntimeException('invalid shape: index metadata query could not be prepared');
             }
             // DAO-bypass-approved: information_schema metadata only; never reads or writes plugin records.
-            $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $query, ARRAY_A);
+            $rows = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $query, ARRAY_A);
             if (!empty($wpdb->last_error) || !is_array($rows)) {
                 throw new \RuntimeException('index definition SQL probe failed: ' . (string)($wpdb->last_error ?? 'non-array'));
             }
@@ -121,7 +126,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
      */
     private function compositeIndexTargets(): array {
         global $wpdb;
-        $upgrades = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('database_upgrades') : null;
+        $upgrades = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('database_upgrades') : null;
         if (!is_object($upgrades) || !method_exists($upgrades, 'components')) {
             throw new \RuntimeException('service unavailable: database_upgrades');
         }
@@ -131,9 +136,9 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
             if (preg_match('/^abj404_[A-Za-z0-9_]+$/D', $entry['bareTableName']) !== 1) {
                 continue;
             }
-            $specs = ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql($entry['ddlContent']);
+            $specs = ABJ404_Solution_CreateTableIndexParser::fromCreateTableSql($entry['ddlContent']);
             foreach ($specs as $name => $spec) {
-                if (count(ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns'])) > 1) {
+                if (count(ABJ404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns'])) > 1) {
                     $targets[$prefix . $entry['bareTableName']][$name] = $spec;
                 }
             }
@@ -201,7 +206,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 );
                 if ($prepared === null) { continue; }
                 // DAO-bypass-approved: information_schema probe; no plugin tables touched, no error class repair would apply.
-                $row = ABJ_404_Solution_DatabaseDriverCall::getRow($wpdb, $prepared, ARRAY_A);
+                $row = ABJ404_Solution_DatabaseDriverCall::getRow($wpdb, $prepared, ARRAY_A);
                 if (!is_array($row)) { continue; }
                 $dl = 0; $il = 0; $df = 0;
                 foreach ($row as $col => $val) {
@@ -219,7 +224,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 );
             } catch (\Throwable $e) {
                 // allow-silent-catch: per-table probe is best-effort; a missing-table or permissions error must not abort the whole map. Aggregated failure is rethrown after the loop when ALL attempts failed (see $errors check below) so the recordProbe wrapper can write the marker key.
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'collectPluginTableSizes probe failed for ' . $table . ': ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'collectPluginTableSizes probe failed for ' . $table . ': ' . $e->getMessage());
                 $errors++;
             }
         }
@@ -268,7 +273,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 $quotedTable = str_replace('`', '``', $table);
                 $prepared = 'SHOW INDEX FROM `' . $quotedTable . '`';
                 // DAO-bypass-approved: SHOW INDEX is read-only metadata; no plugin-table writes possible.
-                $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
+                $rows = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $prepared, ARRAY_A);
                 if (!is_array($rows)) {
                     continue;
                 }
@@ -278,7 +283,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 }
             } catch (\Throwable $e) {
                 // allow-silent-catch: per-table probe is best-effort; a missing-table or permissions error must not abort the whole map. Aggregated failure is rethrown after the loop when ALL attempts failed (see $errors check below) so the recordProbe wrapper can write the marker key.
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probeIndexCardinality failed for ' . $table . ': ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'probeIndexCardinality failed for ' . $table . ': ' . $e->getMessage());
                 $errors++;
             }
         }
@@ -308,7 +313,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                 if ($clow === 'key_name' && is_scalar($val)) { $idxName = (string)$val; }
                 // read(), not readOr(): NULL means the engine has no estimate
                 // yet, and 0 is a real answer this map uses to spot damaged indexes.
-                if ($clow === 'cardinality') { $card = ABJ_404_Solution_ExactInteger::read($val, 0); }
+                if ($clow === 'cardinality') { $card = ABJ404_Solution_ExactInteger::read($val, 0); }
             }
             if ($idxName === '' || $card === null) { continue; }
             if (!isset($byIndex[$idxName]) || $card > $byIndex[$idxName]) {
@@ -364,7 +369,7 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
                     }
                 } catch (\Throwable $e) {
                     // allow-silent-catch: per-column probe is best-effort; missing-table / permissions errors must not abort the whole map. Aggregated failure is rethrown after the loop when ALL attempts failed (see $errors check below) so the recordProbe wrapper can write the marker key.
-                    ABJ_404_Solution_FeedbackTransportLog::log('warn', 'probeDbCollation probe failed for ' . $table . '.' . $col . ': ' . $e->getMessage());
+                    ABJ404_Solution_FeedbackTransportLog::log('warn', 'probeDbCollation probe failed for ' . $table . '.' . $col . ': ' . $e->getMessage());
                     $errors++;
                 }
             }
@@ -396,7 +401,11 @@ class ABJ_404_Solution_PluginSchemaMetadataProbe {
         );
         if ($prepared === null) { return ''; }
         // DAO-bypass-approved: information_schema metadata probe; no plugin-table writes.
-        $value = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $prepared);
+        $value = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, $prepared);
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginSchemaMetadataProbe::class);
 }

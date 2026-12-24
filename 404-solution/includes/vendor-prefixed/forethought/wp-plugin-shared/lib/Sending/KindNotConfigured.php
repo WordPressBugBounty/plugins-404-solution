@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** Identify the configured store required for an operation. */
 final class KindNotConfigured extends PackageError

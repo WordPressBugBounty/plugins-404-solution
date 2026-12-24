@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a queryAndGetResults() envelope proves that a write (DELETE, UPDATE, TRUNCATE and the like) completed.
  *
- * The writer-side counterpart of ABJ_404_Solution_DatabaseReadResultValidator, which does the same for reads. A write
+ * The writer-side counterpart of ABJ404_Solution_DatabaseReadResultValidator, which does the same for reads. A write
  * has no rows to prove it with, so it is confirmed by what the envelope does say: no database error, no timeout and an
  * explicit successful status. Anything else (a null driver return, a dropped flag) is a write that is not known to have
  * happened, never a quiet success.
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * It only reports. What a caller does with a refusal (log it, show it to an administrator, stop a batch) stays with
  * the caller, because queryAndGetResults() has already logged the database error itself.
  */
-final class ABJ_404_Solution_DatabaseMutationResultValidator {
+final class ABJ404_Solution_DatabaseMutationResultValidator {
 
     /**
      * Report whether one write envelope confirms the write.
@@ -64,4 +69,8 @@ final class ABJ_404_Solution_DatabaseMutationResultValidator {
             && array_key_exists('query_succeeded', $result) && $result['query_succeeded'] === true
             && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseMutationResultValidator::class);
 }

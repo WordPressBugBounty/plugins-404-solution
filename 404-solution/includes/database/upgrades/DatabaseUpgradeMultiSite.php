@@ -4,7 +4,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_DatabaseUpgradeComponent {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_DatabaseUpgradeMultiSite extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /**
      * Schedule a background multisite batch operation.
@@ -16,13 +21,17 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      * @return void
      */
     private function scheduleBackgroundMultisiteBatch(string $optionPrefix, string $hookName, string $label, int $alreadyProcessedBlogId): void {
-        $key = ABJ_404_Solution_LockOwnerStore::NETWORK_MAINTENANCE_KEY;
+        $key = ABJ404_Solution_NetworkLockScope::NETWORK_MAINTENANCE_KEY;
         $lock = $this->syncUtils->synchronizerAcquireLockTry($key);
         if ($lock !== '') {
             try {
-                if (!ABJ_404_Solution_OptionShapeRead::networkScalar($optionPrefix . '_in_progress', false)) {
-                    update_site_option($optionPrefix . '_processed_blogs', array($alreadyProcessedBlogId));
-                    update_site_option($optionPrefix . '_in_progress', true);
+                if (!ABJ404_Solution_OptionShapeRead::networkScalar($optionPrefix . '_in_progress', false)) {
+                    $this->saveProcessedBlogs($optionPrefix, array($alreadyProcessedBlogId));
+                    if ($optionPrefix === 'abj404_activation') {
+                        update_site_option('abj404_activation_in_progress', true);
+                    } else {
+                        update_site_option('abj404_upgrade_in_progress', true);
+                    }
                 }
             } finally {
                 $this->syncUtils->synchronizerReleaseLock($lock, $key);
@@ -30,15 +39,9 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
         }
         // When another network worker owns the lock, the event itself retains
         // the request. That worker or a later dispatch initializes it safely.
-        if (ABJ_404_Solution_ServiceLocator::cronScheduler()->nextScheduled($hookName)) {
-            $this->logger->debugMessage("Background multisite $label already scheduled.");
-            return;
-        }
-
-        $scheduled = ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle($hookName, 30);
-
+        $scheduled = ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleNetworkMaintenanceWake($hookName, 30);
         if ($scheduled === false) {
-            $this->logger->errorMessage("Failed to schedule background multisite $label. Remaining sites will not be processed automatically.");
+            $this->logger->warn("Failed to schedule background multisite $label on the main site.");
         } else {
             $this->logger->infoMessage("Background multisite $label scheduled successfully.");
         }
@@ -54,7 +57,10 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
      * @return bool True if all sites are done, false if more batches needed.
      */
     public function processMultisiteBatch(string $optionPrefix, string $hookName, string $label, callable $perSiteAction, ?float $deadline = null): bool {
-        $processedBlogs = ABJ_404_Solution_OptionShapeRead::networkArrayValue($optionPrefix . '_processed_blogs', array());
+        if ($optionPrefix !== 'abj404_activation' && $optionPrefix !== 'abj404_upgrade') {
+            throw new InvalidArgumentException('Unsupported multisite batch option prefix: ' . esc_html($optionPrefix));
+        }
+        $processedBlogs = ABJ404_Solution_OptionShapeRead::networkArrayValue($optionPrefix . '_processed_blogs', array());
         if (!is_array($processedBlogs)) {
             $processedBlogs = array();
         }
@@ -63,7 +69,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
         $allSites = array();
         if (is_array($allSitesRaw)) {
             foreach ($allSitesRaw as $siteId) {
-                $siteIdInt = ABJ_404_Solution_ExactInteger::read($siteId, 1);
+                $siteIdInt = ABJ404_Solution_ExactInteger::read($siteId, 1);
                 if ($siteIdInt !== null) {
                     $allSites[] = $siteIdInt;
                 }
@@ -71,7 +77,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
         }
         $processedBlogIds = array();
         foreach ($processedBlogs as $blogId) {
-            $blogIdInt = ABJ_404_Solution_ExactInteger::read($blogId, 1);
+            $blogIdInt = ABJ404_Solution_ExactInteger::read($blogId, 1);
             if ($blogIdInt !== null) {
                 $processedBlogIds[] = $blogIdInt;
             }
@@ -96,7 +102,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
 
         $processedThisRun = 0;
         foreach ($sitesToProcess as $siteId) {
-            if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
+            if ($deadline !== null && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) { break; }
             try {
                 switch_to_blog($siteId);
                 $this->logger->debugMessage(sprintf("Processing $label for site ID %d...", $siteId));
@@ -104,7 +110,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 $perSiteAction((int)$siteId);
 
                 $processedBlogs[] = $siteId;
-                update_site_option($optionPrefix . '_processed_blogs', $processedBlogs);
+                $this->saveProcessedBlogs($optionPrefix, $processedBlogs);
 
                 $this->logger->debugMessage(sprintf("Successfully processed $label for site ID %d", $siteId));
             } catch (Throwable $e) {
@@ -114,7 +120,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                     $e->getMessage()
                 ));
                 $processedBlogs[] = $siteId;
-                update_site_option($optionPrefix . '_processed_blogs', $processedBlogs);
+                $this->saveProcessedBlogs($optionPrefix, $processedBlogs);
             } finally {
                 restore_current_blog();
             }
@@ -127,13 +133,22 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 "Batch complete. Rescheduling for %d remaining sites.",
                 $stillRemaining
             ));
-            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingle($hookName, 30);
+            ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleNetworkMaintenanceWake($hookName, 30);
             return false;
         } else {
             delete_site_option($optionPrefix . '_processed_blogs');
             delete_site_option($optionPrefix . '_in_progress');
             $this->logger->infoMessage("Background multisite $label complete. All sites processed.");
             return true;
+        }
+    }
+
+    /** @param array<mixed> $processedBlogs */
+    private function saveProcessedBlogs(string $optionPrefix, array $processedBlogs): void {
+        if ($optionPrefix === 'abj404_activation') {
+            update_site_option('abj404_activation_processed_blogs', $processedBlogs);
+        } else {
+            update_site_option('abj404_upgrade_processed_blogs', $processedBlogs);
         }
     }
 
@@ -147,7 +162,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
     public function scheduleBackgroundMultisiteActivation(int $alreadyProcessedBlogId): void {
         $this->scheduleBackgroundMultisiteBatch(
             'abj404_activation',
-            ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND,
+            ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND,
             'activation',
             $alreadyProcessedBlogId
         );
@@ -165,7 +180,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
     public function processMultisiteActivationBatch(?float $deadline = null): bool {
         return $this->processMultisiteBatch(
             'abj404_activation',
-            ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND,
+            ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND,
             'activation',
             function (int $siteId): void {
                 $this->upgrades()->bootstrapUpgrade()->runInitialCreateTables();
@@ -181,7 +196,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
 
                 $this->logic->registerCrons();
 
-                ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
+                ABJ404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
             }, $deadline
         );
     }
@@ -196,7 +211,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
     public function scheduleBackgroundMultisiteUpgrade(int $alreadyProcessedBlogId): void {
         $this->scheduleBackgroundMultisiteBatch(
             'abj404_upgrade',
-            ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND,
+            ABJ404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND,
             'upgrade',
             $alreadyProcessedBlogId
         );
@@ -214,7 +229,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
     public function processMultisiteUpgradeBatch(?float $deadline = null): bool {
         return $this->processMultisiteBatch(
             'abj404_upgrade',
-            ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND,
+            ABJ404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND,
             'upgrade',
             function (int $siteId): void {
                 // Run the full upgrade sequence for this site without going through
@@ -233,7 +248,7 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
                 // as the daily cron tick.
                 $this->upgrades()->selfHealUpgrade()->runSelfHealPrologue();
 
-                ABJ_404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
+                ABJ404_Solution_ServiceLocator::get('version_upgrade')->stampDbVersion();
             }, $deadline
         );
     }
@@ -317,4 +332,8 @@ class ABJ_404_Solution_DatabaseUpgradeMultiSite extends ABJ_404_Solution_Databas
         }
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeMultiSite::class);
 }

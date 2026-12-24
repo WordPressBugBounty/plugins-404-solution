@@ -8,8 +8,9 @@ The global `abj404_*` functions that the WordPress plugin entry-point file
 delegates to: early settings/path helpers, the runtime clock/logging helpers,
 request benchmarking instrumentation, the boot-failure shutdown handler, the
 degraded-install admin surface, cron-action listeners, the locale filter,
-admin-notice renderers, localhost diagnostics, and the `admin_init` readiness
-handlers.
+admin-notice renderers, localhost diagnostics, the `admin_init` readiness
+handlers, the boot lifecycle diagnostics (`BootDiagnostics.php`) and the service wiring
+that loads `Loader.php` (`PluginServicesBoot.php`); `FullBoot.php` is the sequence that calls them.
 
 The class autoloader itself stays in `404-solution.php` (it cannot be moved here
 because `AutoloaderTraitDependenciesCompletenessTest` reads its
@@ -22,10 +23,12 @@ global functions with stable names and signatures. They are intentionally NOT
 converted to class methods or traits: doing so would change the hook
 registration contract.
 
-Each file here is `require_once`'d from `404-solution.php` immediately after the
-autoloader is registered, so every function is defined before any top-level
-executable statement (the `add_action`/`add_filter` registrations, the option
-read, the benchmark calls) that references it runs.
+Only `OpcacheUpgradeGuard.php` and `Autoloader.php` of this directory load on every request; the rest loads from `abj404_full_boot()`. `404-solution.php` loads 8 lean files (the opcache guard,
+the error-log fallback, the release boundary, the guarded hooks, the beacon guard, the autoloader and
+`includes/core/LeanBootRegistrar.php`) and nothing else; the registrar's hook callbacks call
+`abj404_full_boot()` (FullBoot.php, idempotent), which loads the rest of this directory and registers the
+plugin's hooks, only when the request is a 404, one of the plugin's own surfaces, or has work due. Rules and
+checker: `docs/boot-cost-rules.md`. A file added here is loaded by `abj404_full_boot()`, never by the main file (`scripts/lint/lint-boot-cost.php` refuses a top-level load there).
 
 ## What does NOT belong here
 

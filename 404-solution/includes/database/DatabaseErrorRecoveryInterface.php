@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Error classification + self-healing recovery: classify infrastructure
  * errors, detect OOM, REPAIR TABLE for crashed tables, fix duplicate
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * /'rethrow' classifier) intentionally lives outside this database-layer
  * interface: those tokens are not database recovery vocabulary.
  */
-interface ABJ_404_Solution_DatabaseErrorRecoveryInterface {
+interface ABJ404_Solution_DatabaseErrorRecoveryInterface {
 
     /**
      * Classify an error as infrastructure (server-side) and handle it.
@@ -57,8 +62,12 @@ interface ABJ_404_Solution_DatabaseErrorRecoveryInterface {
     /**
      * Inject the clock instance for testability.
      *
-     * @param ABJ_404_Solution_Clock $clock
+     * @param ABJ404_Solution_Clock $clock
      * @return void
      */
-    public function setClock(ABJ_404_Solution_Clock $clock): void;
+    public function setClock(ABJ404_Solution_Clock $clock): void;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseErrorRecoveryInterface::class);
 }

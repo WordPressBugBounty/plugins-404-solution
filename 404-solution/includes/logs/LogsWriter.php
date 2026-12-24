@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/../database/DatabaseCollationHelper.php';
@@ -25,36 +30,33 @@ require_once __DIR__ . '/LogsQueueFlusher.php';
  * Extracted from LogsRepository under M201. Consumed by the LogsRepository
  * facade.
  */
-class ABJ_404_Solution_LogsWriter {
+class ABJ404_Solution_LogsWriter {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
-    private $f;
-
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseErrorClassifier */
+    /** @var ABJ404_Solution_DatabaseErrorClassifier */
     private $errorClassifier;
 
-    /** @var ABJ_404_Solution_DatabaseCollationHelper */
+    /** @var ABJ404_Solution_DatabaseCollationHelper */
     private $collationHelper;
 
-    /** @var ABJ_404_Solution_LogsLookupRepository */
+    /** @var ABJ404_Solution_LogsLookupRepository */
     private $lookups;
 
-    /** @var ABJ_404_Solution_LogsEntrySanitizer */
+    /** @var ABJ404_Solution_LogsEntrySanitizer */
     private $entrySanitizer;
 
-    /** @var ABJ_404_Solution_LogsRequestedUrlColumnMetadata */
+    /** @var ABJ404_Solution_LogsRequestedUrlColumnMetadata */
     private $requestedUrlColumnMetadata;
 
-    /** @var ABJ_404_Solution_LogsWriteRecoveryPolicy */
+    /** @var ABJ404_Solution_LogsWriteRecoveryPolicy */
     private $recoveryPolicy;
 
-    /** @var ABJ_404_Solution_LogsQueueFlusher */
+    /** @var ABJ404_Solution_LogsQueueFlusher */
     private $queueFlusher;
 
     /** @var array<int, array<string, mixed>> Queue of log entries to be flushed at shutdown */
@@ -84,27 +86,25 @@ class ABJ_404_Solution_LogsWriter {
     }
 
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Functions $f,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $logger,
-        ABJ_404_Solution_DatabaseErrorClassifier $errorClassifier,
-        ABJ_404_Solution_DatabaseCollationHelper $collationHelper,
-        ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState,
-        ABJ_404_Solution_LogsLookupRepository $lookups
+        ABJ404_Solution_DatabaseErrorClassifier $errorClassifier,
+        ABJ404_Solution_DatabaseCollationHelper $collationHelper,
+        ABJ404_Solution_DatabaseNoticeStateHolder $noticeState,
+        ABJ404_Solution_LogsLookupRepository $lookups
     ) {
         $this->dbCore = $dbCore;
-        $this->f = $f;
         $this->logger = $logger;
         $this->errorClassifier = $errorClassifier;
         $this->collationHelper = $collationHelper;
         $this->lookups = $lookups;
-        $this->entrySanitizer = new ABJ_404_Solution_LogsEntrySanitizer();
-        $this->requestedUrlColumnMetadata = new ABJ_404_Solution_LogsRequestedUrlColumnMetadata($logger);
-        $this->recoveryPolicy = new ABJ_404_Solution_LogsWriteRecoveryPolicy(
+        $this->entrySanitizer = new ABJ404_Solution_LogsEntrySanitizer();
+        $this->requestedUrlColumnMetadata = new ABJ404_Solution_LogsRequestedUrlColumnMetadata($logger);
+        $this->recoveryPolicy = new ABJ404_Solution_LogsWriteRecoveryPolicy(
             $logger,
             $noticeState
         );
-        $this->queueFlusher = new ABJ_404_Solution_LogsQueueFlusher($dbCore, $logger, $this->entrySanitizer, $this->recoveryPolicy);
+        $this->queueFlusher = new ABJ404_Solution_LogsQueueFlusher($dbCore, $logger, $this->entrySanitizer, $this->recoveryPolicy);
     }
 
     /**
@@ -118,16 +118,16 @@ class ABJ_404_Solution_LogsWriter {
      * replaces the earlier one, and keeps the earlier one's pipeline trace when it has none of its
      * own (the steps the plugin tried are what the Logs page shows for the visit).
      */
-    public function logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry $entry): void {
+    public function logRedirectHit(ABJ404_Solution_RedirectHitLogEntry $entry): void {
         $requested_url = $entry->requestedUrl;
         $action = $entry->action;
         $matchReason = $entry->matchReason;
         $requestedURLDetail = $entry->requestedUrlDetail;
         $pipelineTrace = $entry->pipelineTrace;
         global $wpdb;
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
         $logTableName = $this->dbCore->doTableNameReplacements("{wp_abj404_logsv2}");
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         $requested_url = preg_replace('/[\x00-\x1F\x7F]/u', '', $requested_url) ?? $requested_url;
         $requested_url = $abj404logic->urlNormalization()->normalizeToRelativePath($requested_url);
 
@@ -138,7 +138,7 @@ class ABJ_404_Solution_LogsWriter {
             $requestedUrlCharset = is_array($columnMeta) ? ($columnMeta['charset_name'] ?? null) : null;
             $requestedUrlCollation = is_array($columnMeta) ? ($columnMeta['collation_name'] ?? null) : null;
             if (!empty($requestedUrlCharset) && strpos(strtolower($requestedUrlCharset), 'utf8') === false) {
-                $requested_url = ABJ_404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($requested_url);
+                $requested_url = ABJ404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($requested_url);
                 $this->requestedUrlColumnMetadata->warnLogsCharsetMismatchOnce($logTableName, $requestedUrlCharset);
             }
         } catch (Exception $e) {
@@ -146,7 +146,7 @@ class ABJ_404_Solution_LogsWriter {
                 . ', column requested_url; logging the URL as-is.', $e);
         }
 
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
         $referer = function_exists('wp_get_referer') ? wp_get_referer() : '';
         if ($referer !== null && $referer !== false) {
             $referer = function_exists('esc_url_raw') ? esc_url_raw($referer) : (string)$referer;
@@ -157,7 +157,7 @@ class ABJ_404_Solution_LogsWriter {
         $current_user = null;
         if (function_exists('wp_get_current_user')) {
             try {
-                $current_user = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+                $current_user = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
             } catch (\Throwable $e) {
                 // allow-silent-catch: optional WP user context for log enrichment; absence leaves user_login blank.
                 $current_user = null;
@@ -169,7 +169,7 @@ class ABJ_404_Solution_LogsWriter {
             ? (function_exists('esc_sql') ? esc_sql($ipAddressToSave) : $ipAddressToSave)
             : '';
         if (!array_key_exists('log_raw_ips', $options) || $options['log_raw_ips'] != '1') {
-            $ipAddressToSave = $this->f->md5lastOctet($ipAddressToSave);
+            $ipAddressToSave = ABJ404_Solution_VisitorIpPseudonym::forAddress($ipAddressToSave);
         }
         if (!empty($ipAddressToSave)) {
             $ipAddressToSave = substr($ipAddressToSave, 0, 512);
@@ -178,28 +178,28 @@ class ABJ_404_Solution_LogsWriter {
         }
 
         // Probe whether the requested_url is new to logsv2. The result becomes the
-        // min_log_id flag on the row about to be enqueued. CAST + COLLATE makes
-        // the lookup case-sensitive even on a ci-collated column; the raw
-        // equality fallback handles non-utf8 columns and strict-mode CAST errors.
+        // min_log_id flag on the row about to be enqueued. CAST + COLLATE
+        // harmonizes the charset. The raw comparison handles other column
+        // charsets and strict-mode CAST errors.
         $minLogID = false;
-        $comparisonCollation = $this->resolveUtf8mb4ComparisonCollation(
-            isset($requestedUrlCollation) ? $requestedUrlCollation : null
-        );
         $requestedUrlCharsetLower = isset($requestedUrlCharset) ? strtolower((string)$requestedUrlCharset) : '';
         $canUseUtf8Cast = ($requestedUrlCharsetLower === '' || strpos($requestedUrlCharsetLower, 'utf8') !== false);
         if ($canUseUtf8Cast) {
+            $comparison = ABJ404_Solution_DatabaseComparisonCollation::comparisonPair($requestedUrlCollation);
+            $comparisonCollation = $comparison['charset'] === 'utf8mb4'
+                ? $this->resolveUtf8mb4ComparisonCollation($requestedUrlCollation, $comparison['collation'])
+                : $comparison['collation'];
             // Index-assisted: the bare `requested_url = %s` predicate is sargable
             // on the requested_url(190) prefix index and narrows to the rows
             // sharing this URL; the CAST...COLLATE refinement then enforces the
-            // utf8mb4-harmonized comparison (its original purpose -- it equalizes
-            // utf8 vs utf8mb4 charset, not case). Without the bare predicate the
+            // comparison in the shared charset. Without the bare predicate the
             // CAST wraps the column and forces a full table scan of logsv2 on
             // EVERY 404 log write -- the hottest path under scanner-flood traffic
             // on a large log table. A bound %s is collation-coercible to the
             // column, so the prefilter neither throws an illegal-mix error nor
             // changes which row is found (min_log_id only drives the admin logs
             // unique-URL dropdown, so the comparison need not be byte-exact).
-            $checkMinIDSql = "SELECT id FROM `" . $logTableName . "` \n WHERE requested_url = %s AND CAST(requested_url AS CHAR CHARACTER SET utf8mb4) COLLATE " . $comparisonCollation . " = %s \n LIMIT 1";
+            $checkMinIDSql = "SELECT id FROM `" . $logTableName . "` \n WHERE requested_url = %s AND CAST(requested_url AS CHAR CHARACTER SET " . $comparison['charset'] . ") COLLATE " . $comparisonCollation . " = %s \n LIMIT 1";
             $checkMinIDParams = array($requested_url, $requested_url);
         } else {
             $checkMinIDSql = "SELECT id FROM `" . $logTableName . "` \n WHERE requested_url = %s \n LIMIT 1";
@@ -219,10 +219,10 @@ class ABJ_404_Solution_LogsWriter {
             $action = function_exists('esc_url_raw') ? esc_url_raw($action) : $action;
         }
 
-        $helperFunctions = ABJ_404_Solution_ServiceLocator::get('functions');
-        $reasonMessage = trim(implode(", ", array_filter(array(ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_doprocess ?: '', ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess ?: ''))));
+        $helperFunctions = ABJ404_Solution_ServiceLocator::get('functions');
+        $reasonMessage = trim(implode(", ", array_filter(array(ABJ404_Solution_ServiceLocator::get('request_context')->ignore_doprocess ?: '', ABJ404_Solution_ServiceLocator::get('request_context')->ignore_donotprocess ?: ''))));
         $permalinksKept = '(not set)';
-        $ctx = ABJ_404_Solution_ServiceLocator::get('request_context');
+        $ctx = ABJ404_Solution_ServiceLocator::get('request_context');
         if ($this->logger->isDebug() && !empty($ctx->permalinks_found)) {
             $permalinksKept = $ctx->permalinks_kept;
         }
@@ -230,7 +230,7 @@ class ABJ_404_Solution_LogsWriter {
         $escapeHtml = function($value) {
             return function_exists('esc_html') ? esc_html($value) : htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
         };
-        $this->logger->debugMessage("Logging redirect. Referer: " . $escapeHtml($referer) . " | Current user: " . $current_user_name . " | From: " . ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUri) . $escapeHtml(" to: ") . $escapeHtml($action) . ', Reason: ' . $matchReason . ", Ignore msg(s): " . $reasonMessage . ', Execution time: ' . round((float)$helperFunctions->getExecutionTime(), 2) . ' seconds, permalinks found: ' . $permalinksKept);
+        $this->logger->debugMessage("Logging redirect. Referer: " . $escapeHtml($referer) . " | Current user: " . $current_user_name . " | From: " . ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUri) . $escapeHtml(" to: ") . $escapeHtml($action) . ', Reason: ' . $matchReason . ", Ignore msg(s): " . $reasonMessage . ', Execution time: ' . round((float)$helperFunctions->getExecutionTime(), 2) . ' seconds, permalinks found: ' . $permalinksKept);
 
         $usernameLookupID = $this->lookups->insertLookupValueAndGetID($current_user_name);
 
@@ -244,6 +244,12 @@ class ABJ_404_Solution_LogsWriter {
             'pipeline_trace' => $this->entrySanitizer->serializePipelineTrace($pipelineTrace),
             'canonical_url' => '/' . trim($reqUrlForLogStr, '/'),
         ]);
+    }
+
+    /** Prefer the column's normalized utf8mb4 collation, then the site's choice. */
+    private function resolveUtf8mb4ComparisonCollation(?string $columnCollation, string $normalizedCollation): string {
+        return ABJ404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($columnCollation)
+            ? $normalizedCollation : $this->collationHelper->getPreferredUtf8mb4Collation();
     }
 
     /**
@@ -263,27 +269,6 @@ class ABJ_404_Solution_LogsWriter {
         }
         $this->queueLogEntry($entry);
         self::$visitHitIndex = count(self::$logQueue) - 1;
-    }
-
-    /**
-     * The collation for a comparison whose charset is pinned to utf8mb4.
-     *
-     * The lookup CASTs requested_url to a hard-coded `CHARACTER SET utf8mb4`,
-     * so the collation beside it must belong to that family or the engine
-     * refuses the statement outright ("COLLATION 'x' is not valid for CHARACTER
-     * SET 'utf8mb4'", errno 1253). Preference order is the column's own
-     * collation, so the comparison keeps the column's semantics, then the
-     * site's, then the guaranteed-present default.
-     *
-     * @param mixed $requestedUrlCollation The requested_url column's collation,
-     *   or null when it could not be read.
-     * @return string A collation valid for CHARACTER SET utf8mb4.
-     */
-    private function resolveUtf8mb4ComparisonCollation($requestedUrlCollation): string {
-        if (ABJ_404_Solution_DatabaseCollationHelper::isUtf8mb4Collation($requestedUrlCollation)) {
-            return ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($requestedUrlCollation);
-        }
-        return $this->collationHelper->getPreferredUtf8mb4Collation();
     }
 
     /**
@@ -334,4 +319,8 @@ class ABJ_404_Solution_LogsWriter {
     public function sanitizeLogEntry(array $entry): ?array {
         return $this->entrySanitizer->sanitizeLogEntry($entry);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsWriter::class);
 }

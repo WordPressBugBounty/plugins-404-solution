@@ -170,7 +170,7 @@ function triggerStatsBackgroundRefreshIfEnabled() {
             : {kind: kind};
     };
 
-    var action = $config.attr('data-stats-refresh-action') || 'ajaxRefreshStatsDashboard';
+    var action = 'abj404_refresh_stats_dashboard';
     var refreshAvailableText = $config.attr('data-stats-refresh-available-text') || 'Refresh available';
     var currentHash = $config.attr('data-stats-refresh-current-hash') || '';
 

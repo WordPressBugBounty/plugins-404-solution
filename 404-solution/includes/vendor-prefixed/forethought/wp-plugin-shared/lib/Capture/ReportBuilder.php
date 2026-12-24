@@ -3,15 +3,15 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Clock;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Clock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
 use Throwable;
 
 /** Normalize diagnostic values once before they reach the configured sinks. */
@@ -35,7 +35,12 @@ final class ReportBuilder
         $this->log = $log;
         $this->outbox = $outbox;
         $this->clock = $clock;
-        $this->redactor = new Redactor($runtime->section('log')['redactor']['redactIps'] ?? true);
+        $this->redactor = new Redactor(
+            $runtime->section('log')['redactor']['redactIps'] ?? true,
+            Redactor::DIAGNOSTIC,
+            [],
+            true
+        );
         $this->includeMessage = $includeMessage;
     }
 

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/CrashBeacon.php';
 require_once __DIR__ . '/CrashBeaconStore.php';
 
@@ -24,7 +29,7 @@ require_once __DIR__ . '/CrashBeaconStore.php';
  * server-side signature length cap cannot truncate it away. No new wire field
  * and no server change is required; the report is an ordinary `error` report.
  */
-class ABJ_404_Solution_CrashBeaconReporter {
+class ABJ404_Solution_CrashBeaconReporter {
 
     /** Transient key prefix for the per-signature cooldown. */
     const COOLDOWN_TRANSIENT_PREFIX = 'abj404_crash_beacon_sent_';
@@ -37,7 +42,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
      *  its writer finishes. */
     const CORRUPT_DISCARD_AGE_SECONDS = 300;
 
-    /** @var ABJ_404_Solution_CrashBeaconStore */
+    /** @var ABJ404_Solution_CrashBeaconStore */
     private $store;
     /** @var callable fn(string $message): string */
     private $normalizer;
@@ -49,14 +54,14 @@ class ABJ_404_Solution_CrashBeaconReporter {
     private $clock;
 
     /**
-     * @param ABJ_404_Solution_CrashBeaconStore $store
+     * @param ABJ404_Solution_CrashBeaconStore $store
      * @param callable|null $normalizer     fn(string $message): string. Default: canonical normalizeErrorSignature.
      * @param callable|null $payloadBuilder fn(string $type, array $extra): array. Default: FeedbackPayloadBuilder::build.
      * @param callable|null $sender         fn(array $payload, string $type): bool. Default: gated outbox enqueue.
-     * @param callable|null $clock          fn(): int epoch seconds. Default: ABJ_404_Solution_ServiceLocator::clock()->now().
+     * @param callable|null $clock          fn(): int epoch seconds. Default: ABJ404_Solution_ServiceLocator::clock()->now().
      */
     public function __construct(
-        ABJ_404_Solution_CrashBeaconStore $store,
+        ABJ404_Solution_CrashBeaconStore $store,
         $normalizer = null,
         $payloadBuilder = null,
         $sender = null,
@@ -64,28 +69,28 @@ class ABJ_404_Solution_CrashBeaconReporter {
     ) {
         $this->store = $store;
         $this->normalizer = is_callable($normalizer) ? $normalizer : function (string $message): string {
-            return (new ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures())->normalizeErrorSignature($message);
+            return (new ABJ404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures())->normalizeErrorSignature($message);
         };
         $this->payloadBuilder = is_callable($payloadBuilder) ? $payloadBuilder : function (string $type, array $extra): array {
-            return ABJ_404_Solution_FeedbackPayloadBuilder::build($type, $extra);
+            return ABJ404_Solution_FeedbackPayloadBuilder::build($type, $extra);
         };
         $this->sender = is_callable($sender) ? $sender : function (array $payload, string $type): bool {
-            return ABJ_404_Solution_FeedbackSubmitter::enqueueError($payload);
+            return ABJ404_Solution_FeedbackSubmitter::enqueueError($payload);
         };
         $this->clock = is_callable($clock) ? $clock : function (): int {
-            return ABJ_404_Solution_ServiceLocator::clock()->now();
+            return ABJ404_Solution_ServiceLocator::clock()->now();
         };
     }
 
     /** Claim the on-disk beacon before enqueueing it from maintenance. */
     public static function drainCurrentSite(): bool {
-        $store = ABJ_404_Solution_CrashBeaconStore::forCurrentSite();
-        if (!$store->exists()) {
-            return false;
-        }
-        $key = ABJ_404_Solution_LegacyFileLocations::LOCK_KEY;
         try {
-            $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
+            $store = ABJ404_Solution_CrashBeaconStore::forCurrentSite();
+            if (!$store->exists()) {
+                return false;
+            }
+            $key = ABJ404_Solution_LegacyFileLocations::LOCK_KEY;
+            $sync = ABJ404_Solution_ServiceLocator::get('sync_utils');
             $owner = $sync->synchronizerAcquireLockTry($key);
             if ($owner === '') {
                 return false;
@@ -96,7 +101,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
                 $sync->synchronizerReleaseLock($owner, $key);
             }
         } catch (Throwable $error) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'Crash beacon drain failed (' . get_class($error) . ' code ' . $error->getCode() . ').'
             );
             return false;
@@ -117,7 +122,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
         try {
             $result = $this->store->read();
             $status = isset($result['status']) ? (string)$result['status'] : 'absent';
-            $beacon = isset($result['beacon']) && $result['beacon'] instanceof ABJ_404_Solution_CrashBeacon
+            $beacon = isset($result['beacon']) && $result['beacon'] instanceof ABJ404_Solution_CrashBeacon
                 ? $result['beacon'] : null;
 
             if ($status === 'absent' || $status === 'future') {
@@ -137,7 +142,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
             }
 
             $cooldownKey = self::COOLDOWN_TRANSIENT_PREFIX . md5($beacon->signatureKey());
-            if (get_transient($cooldownKey) !== false) {
+            if (ABJ404_Solution_ExpiringKeyStore::get($cooldownKey) !== null) {
                 // Already reported this signature recently. Clear the file so a
                 // different future crash can be captured (first-crash-wins frees up).
                 $this->store->clear();
@@ -150,7 +155,12 @@ class ABJ_404_Solution_CrashBeaconReporter {
             if ($frame !== null) {
                 $excerpt .= "\n" . json_encode(array('abj404_original_requests' => array(
                     'records' => array(array('request_id' => $frame['request_id'], 'status' => 'available', 'frame' => $frame)),
-                    'collector_runtime' => ABJ_404_Solution_RequestFailureFrame::runtimeIdentity())));
+                    'collector_runtime' => ABJ404_Solution_RequestFailureFrame::runtimeIdentity())));
+            }
+            // Read from the record, not an accessor: a request that booted on 4.4.x holds that release's beacon class.
+            $linkEvidence = ((array)($beacon->toArray()['failure_frame'] ?? array()))['link_evidence'] ?? null;
+            if ($linkEvidence !== null) {
+                $excerpt .= "\n" . json_encode(array('abj404_link_evidence' => $linkEvidence));
             }
             $extra = array(
                 'error_signature' => $reportText['signature'],
@@ -174,7 +184,7 @@ class ABJ_404_Solution_CrashBeaconReporter {
 
             $sent = (bool) call_user_func($this->sender, $payload, 'error');
             if ($sent) {
-                set_transient($cooldownKey, 1, self::COOLDOWN_SECONDS);
+                ABJ404_Solution_ExpiringKeyStore::set($cooldownKey, 1, self::COOLDOWN_SECONDS);
                 $this->store->clear();
             }
             return $sent;
@@ -197,10 +207,10 @@ class ABJ_404_Solution_CrashBeaconReporter {
      * Build the canonical signature and restore a safe plugin-relative file
      * token in the diagnostic excerpt. Both use the normalized message.
      *
-     * @param ABJ_404_Solution_CrashBeacon $beacon
+     * @param ABJ404_Solution_CrashBeacon $beacon
      * @return array{signature: string, excerpt: string}
      */
-    private function buildReportText(ABJ_404_Solution_CrashBeacon $beacon): array {
+    private function buildReportText(ABJ404_Solution_CrashBeacon $beacon): array {
         $marker = '[abj404-crash-beacon:v1 plugin=' . $beacon->pluginVersion() . '] ';
         $file = str_replace('\\', '/', $beacon->relativeFile());
         $basename = basename($file);
@@ -225,4 +235,8 @@ class ABJ_404_Solution_CrashBeaconReporter {
     private function now(): int {
         return (int) call_user_func($this->clock);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CrashBeaconReporter::class);
 }

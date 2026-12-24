@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Is the JavaScript that executed in the browser the JavaScript this install
  * shipped? (Bruno timeout cause matrix, cause A8 "wrong, duplicated, or stale
@@ -40,7 +45,7 @@ if (!defined('ABSPATH')) {
  *     class extracts the same named functions from the file and joins them
  *     the same way.
  */
-final class ABJ_404_Solution_ClientBuildFingerprint {
+final class ABJ404_Solution_ClientBuildFingerprint {
 
     /** Markers delimiting a whole-module function expression. Comments, so they never reach toString(). */
     const START_MARKER = '/* abj404-client-module:start */';
@@ -163,7 +168,7 @@ final class ABJ_404_Solution_ClientBuildFingerprint {
         }
         $path = dirname(__DIR__) . DIRECTORY_SEPARATOR
             . str_replace('/', DIRECTORY_SEPARATOR, (string)$module['file']);
-        $readResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $readResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) {
                 if (!is_file($path)) {
                     return false;
@@ -386,4 +391,8 @@ final class ABJ_404_Solution_ClientBuildFingerprint {
             'unreported_modules' => $unreported,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ClientBuildFingerprint::class);
 }

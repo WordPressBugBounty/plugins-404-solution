@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Self-healing table repair + invalid-data retry for plugin SQL queries.
  *
@@ -36,15 +41,18 @@ if (!defined('ABSPATH')) {
  *     (signature: function(string, string, string, string): void);
  *   - a connection-reset callable bound over
  *     DatabaseConnectionManager::resetForRetry (signature: function(string): bool);
- *   - ABJ_404_Solution_Functions for regex/string helpers and the plugin logger.
+ *   - ABJ404_Solution_Functions for regex/string helpers and the plugin logger.
  *
  * The recursion guards are static properties on this class (they must survive
  * across helper invocations within a single request) and are functionally
  * identical to the former DatabaseCore::$tableRepairInProgress and
  * DatabaseCore::$invalidDataRetryInProgress.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_DatabaseTableRepairer {
+class ABJ404_Solution_DatabaseTableRepairer {
+    private const TEMP_TABLE_NOTICE_COOLDOWN = 'abj404_corrupted_temp_table_notice_until';
+    private const FOREIGN_TABLE_NOTICE_COOLDOWN = 'abj404_corrupted_foreign_table_notice_until';
+
 
     /** @var bool Prevent recursive auto-repair attempts on SQL errors. */
     private static $tableRepairInProgress = false;
@@ -64,10 +72,10 @@ class ABJ_404_Solution_DatabaseTableRepairer {
     /** @var callable(string): bool */
     private $connectionResetter;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
@@ -83,8 +91,8 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      *   Persists a plugin-db admin notice (type, message, guidance, errorString).
      * @param callable(string): bool $connectionResetter
      *   Resets the active wpdb connection before a recovery retry.
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
         callable $queryRunner,
@@ -158,7 +166,7 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      * @return bool True when an owned-table repair was attempted.
      */
     public function repairTable(string $errorMessage): bool {
-        $corruption = ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::corruptionTableFromError($errorMessage, $this->f);
+        $corruption = ABJ404_Solution_DatabaseSchemaErrorTaxonomy::corruptionTableFromError($errorMessage, $this->f);
         if ($corruption === null) {
             return false;
         }
@@ -199,13 +207,16 @@ class ABJ_404_Solution_DatabaseTableRepairer {
 
     /** @param string $type @param string $tableName @param string $errorMessage @return void */
     private function setCorruptionNotice(string $type, string $tableName, string $errorMessage): void {
-        $cooldownKey = 'abj404_' . $type . '_notice_until';
+        $isTemporary = $type === 'corrupted_temp_table';
+        $cooldownKey = $isTemporary
+            ? self::TEMP_TABLE_NOTICE_COOLDOWN
+            : self::FOREIGN_TABLE_NOTICE_COOLDOWN;
         $alreadyNotified = function_exists('get_transient') ? get_transient($cooldownKey) : false;
         if ($alreadyNotified) {
             return;
         }
         $errorCode = $this->corruptionErrorCode($errorMessage);
-        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($type, $tableName, $errorMessage, $errorCode): void {
+        ABJ404_Solution_DeferredTranslation::whenReady(function () use ($type, $tableName, $errorMessage, $errorCode): void {
             if ($type === 'corrupted_temp_table') {
                 $message = sprintf(
                     /* translators: 1: Database temporary table name, 2: MySQL error number. */
@@ -232,7 +243,11 @@ class ABJ_404_Solution_DatabaseTableRepairer {
         });
         if (function_exists('set_transient')) {
             // @cache-write-audit: opt-out - existing admin-notice dedup cooldown.
-            set_transient($cooldownKey, 1, 86400);
+            if ($isTemporary) {
+                set_transient(self::TEMP_TABLE_NOTICE_COOLDOWN, 1, 86400);
+            } else {
+                set_transient(self::FOREIGN_TABLE_NOTICE_COOLDOWN, 1, 86400);
+            }
         }
     }
 
@@ -300,13 +315,13 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      *
      * @param string $query
      * @param array<string, mixed> $result Passed by reference.
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function repairCorruptedTableAndRetry(
         string $query,
         array &$result,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         $errorMessage = is_string($result['last_error']) ? $result['last_error'] : '';
         $repairedOwnedTable = $this->repairTable($errorMessage);
@@ -357,13 +372,13 @@ class ABJ_404_Solution_DatabaseTableRepairer {
      *
      * @param string $query
      * @param array<string, mixed> $result Passed by reference.
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function attemptInvalidDataRetry(
         $query,
         &$result,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ) {
         if (self::$invalidDataRetryInProgress) {
             return;
@@ -441,16 +456,16 @@ class ABJ_404_Solution_DatabaseTableRepairer {
             }
 
             $filename = ABJ404_PATH . 'includes/php/wordpress/WPDBExtension.php';
-            if (!file_exists($filename)) {
+            if (ABJ404_Solution_ReleaseBoundary::replaced() || !file_exists($filename)) {
                 return null;
             }
             require_once $filename;
 
             $my_custom_db = null;
-            if (class_exists('ABJ_404_Solution_WPDBExtension_PHP7')) {
-                $my_custom_db = new ABJ_404_Solution_WPDBExtension_PHP7(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
-            } else if (class_exists('ABJ_404_Solution_WPDBExtension_PHP5')) {
-                $my_custom_db = new ABJ_404_Solution_WPDBExtension_PHP5(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+            if (class_exists('ABJ404_Solution_WPDBExtension_PHP7')) {
+                $my_custom_db = new ABJ404_Solution_WPDBExtension_PHP7(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+            } else if (class_exists('ABJ404_Solution_WPDBExtension_PHP5')) {
+                $my_custom_db = new ABJ404_Solution_WPDBExtension_PHP5(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
             }
             if ($my_custom_db == null) {
                 return null;
@@ -472,4 +487,8 @@ class ABJ_404_Solution_DatabaseTableRepairer {
         }
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableRepairer::class);
 }

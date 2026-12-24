@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through public WP-CLI command entry points in tests/WPCLICommandsTest.php
 
 /**
  * Presents WP-CLI command results through the WP_CLI output API.
  */
-class ABJ_404_Solution_WPCLICommandPresenter {
+class ABJ404_Solution_WPCLICommandPresenter {
 
     /**
      * @param array<string, mixed> $result
@@ -113,4 +118,8 @@ class ABJ_404_Solution_WPCLICommandPresenter {
     public function confirm(string $question, array $assocArgs): void {
         \WP_CLI::confirm($question, $assocArgs);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPCLICommandPresenter::class);
 }

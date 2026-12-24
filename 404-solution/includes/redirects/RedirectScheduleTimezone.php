@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Converts between the WP-site-local calendar dates shown in the redirect
  * schedule form ("Active From" / "Active Until") and the UTC epoch stored
@@ -14,13 +19,13 @@ if (!defined('ABSPATH')) {
  * timezone-independent UTC epoch. Both the write path (parsing the admin's
  * "2026-07-15" input) and the read path (redisplaying that epoch in the
  * edit form) must anchor to the same true-UTC convention using the site's
- * configured timezone (ABJ_404_Solution_SiteTimezone), not PHP's implicit
+ * configured timezone (ABJ404_Solution_SiteTimezone), not PHP's implicit
  * default timezone (frequently UTC regardless of what the WordPress site is
  * configured to). Using PHP's default timezone instead of the site's
  * silently shifts the activation moment by the site's UTC offset on every
  * non-UTC site.
  */
-final class ABJ_404_Solution_RedirectScheduleTimezone {
+final class ABJ404_Solution_RedirectScheduleTimezone {
 
     /**
      * Parse a "Y-m-d" (or any DateTime-parseable) date plus a literal time
@@ -38,7 +43,7 @@ final class ABJ_404_Solution_RedirectScheduleTimezone {
             return null;
         }
         try {
-            $dt = new DateTimeImmutable($dateRaw . ' ' . $time, ABJ_404_Solution_SiteTimezone::resolve());
+            $dt = new DateTimeImmutable($dateRaw . ' ' . $time, ABJ404_Solution_SiteTimezone::resolve());
         } catch (Exception $e) {
             // $dateRaw is non-empty here (the empty-string case returns
             // above) but failed to parse as a date -- a real, unexpected
@@ -63,6 +68,10 @@ final class ABJ_404_Solution_RedirectScheduleTimezone {
      * @return string
      */
     public static function toDateString(int $epoch): string {
-        return (new DateTimeImmutable('@' . $epoch))->setTimezone(ABJ_404_Solution_SiteTimezone::resolve())->format('Y-m-d');
+        return (new DateTimeImmutable('@' . $epoch))->setTimezone(ABJ404_Solution_SiteTimezone::resolve())->format('Y-m-d');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectScheduleTimezone::class);
 }

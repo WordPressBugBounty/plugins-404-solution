@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The concurrent-control browser receipt: how it is journaled, and what makes
  * one complete enough to be believed.
@@ -17,15 +22,15 @@ if (!defined('ABSPATH')) {
  *
  * Those three joins, plus the browser's own observation, are what
  * `isCompleteJournalRecord()` checks. It is a contract with two consumers
- * outside this file (ABJ_404_Solution_DiagnosticCollectionManifest decides from
+ * outside this file (ABJ404_Solution_DiagnosticCollectionManifest decides from
  * it whether required evidence is available;
- * ABJ_404_Solution_CanaryReceiptEvidence decides from it whether a ladder run
+ * ABJ404_Solution_CanaryReceiptEvidence decides from it whether a ladder run
  * can be interpreted), which is why the record owns its own class rather than
- * living inside ABJ_404_Solution_ClientTransportReport -- that class reads and
+ * living inside ABJ404_Solution_ClientTransportReport -- that class reads and
  * bounds whatever the browser sent, and this one knows what this particular
  * record means.
  */
-final class ABJ_404_Solution_ConcurrentControlReceipt {
+final class ABJ404_Solution_ConcurrentControlReceipt {
 
     /** The browser's own name for this report kind, on the wire. */
     const KIND = 'concurrent_control_browser_receipt';
@@ -85,14 +90,14 @@ final class ABJ_404_Solution_ConcurrentControlReceipt {
         $report = $receipt['report'];
         $controlRequestId = self::ledgerIdOrEmpty($report['controlRequestId'] ?? '');
         $controlForRequestId = self::ledgerIdOrEmpty($report['controlForRequestId'] ?? '');
-        ABJ_404_Solution_AjaxCheckpointLogger::record(
+        ABJ404_Solution_AjaxCheckpointLogger::record(
             $controlRequestId !== '' ? $controlRequestId : $carrierRequestId,
             self::JOURNAL_EVENT,
             array(
                 'carried_by' => $carrierRequestId,
                 'control_for_request_id' => $controlForRequestId,
                 'control_request_id' => $controlRequestId,
-                'session_key' => ABJ_404_Solution_DetachAbExperiment::sessionKey($receipt['sessionId']),
+                'session_key' => ABJ404_Solution_DetachAbExperiment::sessionKey($receipt['sessionId']),
                 'report' => $report,
             )
         );
@@ -127,7 +132,7 @@ final class ABJ_404_Solution_ConcurrentControlReceipt {
 
     /** @param array<mixed, mixed> $record */
     private static function hasJournalJoins(array $record): bool {
-        return ($record['envelope'] ?? '') === ABJ_404_Solution_CheckpointRecordFactory::ENVELOPE_FULL
+        return ($record['envelope'] ?? '') === ABJ404_Solution_CheckpointRecordFactory::ENVELOPE_FULL
             && ($record['event'] ?? '') === self::JOURNAL_EVENT
             && is_string($record['carried_by'] ?? null)
             && $record['carried_by'] !== ''
@@ -143,7 +148,7 @@ final class ABJ_404_Solution_ConcurrentControlReceipt {
         $receipt = is_array($report['receipt'] ?? null) ? $report['receipt'] : array();
         $overlap = is_array($report['overlap'] ?? null) ? $report['overlap'] : array();
         $overlapState = $overlap['state'] ?? '';
-        $durationMs = ABJ_404_Solution_ExactInteger::read($overlap['durationMs'] ?? null, 0);
+        $durationMs = ABJ404_Solution_ExactInteger::read($overlap['durationMs'] ?? null, 0);
         $validOverlap = $overlapState === self::OVERLAP_UNAVAILABLE
             || ($overlapState === self::OVERLAP_COMPUTED
                 && $durationMs !== null);
@@ -164,4 +169,8 @@ final class ABJ_404_Solution_ConcurrentControlReceipt {
         $id = is_scalar($value) ? (string)$value : '';
         return preg_match('/^[a-zA-Z0-9]{8,64}$/', $id) === 1 ? $id : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ConcurrentControlReceipt::class);
 }

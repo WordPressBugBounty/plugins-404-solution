@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** WordPress option persistence for the canonical-redirect hook census. */
-final class ABJ_404_Solution_CanonicalHookCensusStore {
+final class ABJ404_Solution_CanonicalHookCensusStore {
 
     const OPTION_NAME = 'abj404_canonical_hook_census';
 
@@ -17,7 +22,7 @@ final class ABJ_404_Solution_CanonicalHookCensusStore {
             if (!function_exists('get_option')) {
                 return array();
             }
-            $raw = ABJ_404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
+            $raw = ABJ404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
             if ($raw === '') {
                 return array();
             }
@@ -59,7 +64,7 @@ final class ABJ_404_Solution_CanonicalHookCensusStore {
             return;
         }
         // encode() reports the JSON error on the durable WARN channel itself.
-        $encoded = ABJ_404_Solution_Utf8SafeRecord::encode($record, 'canonical hook census');
+        $encoded = ABJ404_Solution_Utf8SafeRecord::encode($record, 'canonical hook census');
         if ($encoded === '') {
             return;
         }
@@ -78,4 +83,8 @@ final class ABJ_404_Solution_CanonicalHookCensusStore {
         wp_cache_delete(self::OPTION_NAME, 'options');
         wp_cache_delete('notoptions', 'options');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanonicalHookCensusStore::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
@@ -13,7 +18,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * requires several engine-specific probes. Keeping those probes here prevents
  * the transport from growing a second database-detection responsibility.
  */
-class ABJ_404_Solution_FeedbackDatabaseIdentity {
+class ABJ404_Solution_FeedbackDatabaseIdentity {
 
     /**
      * Detect the active database family and printable version without letting
@@ -33,7 +38,7 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
                 $raw = $wpdb->db_version();
                 $dbVersion = is_scalar($raw) ? (string)$raw : '';
             } catch (\Throwable $e) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport db_version probe failed: ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport db_version probe failed: ' . $e->getMessage());
             }
         }
 
@@ -43,12 +48,12 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
         if (is_object($wpdb) && method_exists($wpdb, 'get_var')) {
             try {
                 // DAO-bypass-approved: SELECT VERSION() is a parameterless server-introspection probe with no plugin tables involved; routing through queryAndGetResults() would force a missing-table-repair detour for a query that cannot fail with that error class
-                $probed = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT VERSION()');
+                $probed = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, 'SELECT VERSION()');
                 if (is_scalar($probed) && trim((string)$probed) !== '') {
                     $fullVersion = (string)$probed;
                 }
             } catch (\Throwable $e) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport SELECT VERSION() probe failed: ' . $e->getMessage());
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport SELECT VERSION() probe failed: ' . $e->getMessage());
             }
         }
 
@@ -103,7 +108,7 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
             $schema = wp_get_db_schema();
             return is_string($schema) ? $schema : '';
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport wp_get_db_schema probe failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport wp_get_db_schema probe failed: ' . $e->getMessage());
             return '';
         }
     }
@@ -171,8 +176,12 @@ class ABJ_404_Solution_FeedbackDatabaseIdentity {
             $info = $wpdb->db_server_info();
             return is_scalar($info) ? (string)$info : '';
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport db_server_info probe failed: ' . $e->getMessage());
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackTransport db_server_info probe failed: ' . $e->getMessage());
             return '';
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackDatabaseIdentity::class);
 }

@@ -14,33 +14,38 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseNoticeRecoveryPolicy.php';
 
-class ABJ_404_Solution_DatabaseSqlErrorReporter {
+class ABJ404_Solution_DatabaseSqlErrorReporter {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseNoticeRecoveryPolicy */
+    /** @var ABJ404_Solution_DatabaseNoticeRecoveryPolicy */
     private $noticeRecoveryPolicy;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseNoticeRecoveryPolicy|null $noticeRecoveryPolicy
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseNoticeRecoveryPolicy|null $noticeRecoveryPolicy
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseCore $core,
         $logger,
-        ?ABJ_404_Solution_DatabaseNoticeRecoveryPolicy $noticeRecoveryPolicy = null
+        ?ABJ404_Solution_DatabaseNoticeRecoveryPolicy $noticeRecoveryPolicy = null
     ) {
         $this->core = $core;
         $this->logger = $logger;
         $this->noticeRecoveryPolicy = $noticeRecoveryPolicy
-            ?? new ABJ_404_Solution_DatabaseNoticeRecoveryPolicy(
+            ?? new ABJ404_Solution_DatabaseNoticeRecoveryPolicy(
                 $core->noticeState(),
                 $core->queryTimeoutManager(),
                 function () use ($core): bool {
@@ -207,8 +212,8 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
      * @param array<string, mixed> $result
      * @param array<string, mixed> $options
      * @param array<int|string, string> $ignoreErrorStrings
-     * @param ABJ_404_Solution_Timer $timer
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_Timer $timer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function handleFinalSqlErrorReporting(
@@ -216,8 +221,8 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
         array &$result,
         array $options,
         array $ignoreErrorStrings,
-        ABJ_404_Solution_Timer $timer,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ABJ404_Solution_Timer $timer,
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         $lastError = isset($result['last_error']) && is_scalar($result['last_error'])
             ? (string)$result['last_error'] : '';
@@ -277,14 +282,14 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
      * @param string $query
      * @param array<string, mixed> $result
      * @param string $lastError
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     private function runCorruptionRepairHook(
         string $query,
         array &$result,
         string $lastError,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         $classifier = $this->core->errorClassifier();
         $isCrashedTable = $classifier->taxonomy()->schema()->isCrashedTableError($lastError);
@@ -322,13 +327,13 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
      *
      * @param string $query
      * @param string $lastError
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     private function runDuplicateIdRepairHook(
         string $query,
         string $lastError,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         if (strpos($lastError, "ALTER TABLE causes auto_increment resequencing") !== false &&
                 strpos($lastError, "resulting in duplicate entry") !== false) {
@@ -360,10 +365,10 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
     /**
      * @param string $query
      * @param string $lastError
-     * @param ABJ_404_Solution_Timer $timer
+     * @param ABJ404_Solution_Timer $timer
      * @return void
      */
-    private function logDetailedFinalSqlError(string $query, string $lastError, ABJ_404_Solution_Timer $timer): void {
+    private function logDetailedFinalSqlError(string $query, string $lastError, ABJ404_Solution_Timer $timer): void {
         global $wpdb;
 
         $strippedQuery = 'n/a';
@@ -376,9 +381,9 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
             "@@sql_big_selects as sql_big_selects, " .
             "@@character_set_database as character_set_database";
         // The read is diagnostics: wpdb goes on reporting the failed statement.
-        $someMySQLVariables = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
+        $someMySQLVariables = ABJ404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
             // DAO-bypass-approved: SQL-error diagnostics must read server variables without recursive DAO error handling.
-            static fn() => ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $extraDataQuery, ARRAY_A));
+            static fn() => ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $extraDataQuery, ARRAY_A));
         $variables = print_r($someMySQLVariables, true);
 
         $sqlInfo = $this->core->queryDiagnostics()->sqlForErrorLog($query);
@@ -391,4 +396,8 @@ class ABJ_404_Solution_DatabaseSqlErrorReporter {
                 ", stripped_query: " . $strippedQuery);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseSqlErrorReporter::class);
 }

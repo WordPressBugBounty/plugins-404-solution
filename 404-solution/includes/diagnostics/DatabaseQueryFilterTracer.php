@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Separates WordPress `query` filter time from database-driver time.
  *
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * privacy-safe attribution, then a final PHP_INT_MAX query callback writes the
  * driver-entry sentinel immediately before wpdb proceeds.
  */
-final class ABJ_404_Solution_DatabaseQueryFilterTracer {
+final class ABJ404_Solution_DatabaseQueryFilterTracer {
 
     const MAX_CALLBACK_RECORDS = 64;
 
@@ -37,9 +42,9 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
     private $recording = false;
     /** @var string */
     private $resolvedDirectory;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{mode:string,fields:array<string,mixed>,started_at?:float|null}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{mode:string,fields:array<string,mixed>,started_at?:float|null}|null> */
     private $instrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
     /** @var string */
     private $attemptId;
@@ -61,7 +66,7 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
      * @return T
      */
     public static function trace(?array $queryIdentity, callable $queryCall) {
-        $requestId = ABJ_404_Solution_AjaxQueryTimeline::armedRequestId();
+        $requestId = ABJ404_Solution_AjaxQueryTimeline::armedRequestId();
         if ($requestId === '' || $queryIdentity === null) {
             return $queryCall();
         }
@@ -105,15 +110,15 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
         $this->recoveryId = $recoveryId;
         $this->recoveryBranch = $recoveryBranch;
         $this->resolvedDirectory =
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
                 $requestId
             );
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'database_query_filter',
             $this->resolvedDirectory
         );
-        $this->instrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->instrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -164,10 +169,10 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
                     && isset($GLOBALS['wp_filter'])
                     && is_array($GLOBALS['wp_filter'])) {
                 $sentinelRegistered = (bool)$this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
                     'query',
                     function (): bool {
-                        return (bool)add_filter(
+                        return (bool)ABJ404_Solution_GuardedHooks::addFilter(
                             'query',
                             array($this, 'recordDriverEntry'),
                             PHP_INT_MAX,
@@ -234,16 +239,16 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
         }
         $fields = array_merge($this->queryFields(), array(
             'operation_id' => $this->operationId($registeredHook, $callbackOrdinal),
-            'registered_hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($registeredHook),
+            'registered_hook' => ABJ404_Solution_HookCallbackIdentity::hookName($registeredHook),
             'hook' => 'query',
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
             'callback_ordinal' => $callbackOrdinal,
         ));
         if (self::$budgetRecordCount + 2 > self::MAX_CALLBACK_RECORDS) {
             $this->recordCapOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'query_filter_callback',
                 'active',
@@ -262,7 +267,7 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
             return;
         }
         if ($token['mode'] === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'query_filter_callback',
                 'complete',
@@ -292,7 +297,7 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
         if ($sentinelRegistered && function_exists('remove_filter')) {
             try {
                 $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
                     'query',
                     function (): void {
                         remove_filter(
@@ -342,7 +347,7 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::append(
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::append(
                 $this->requestId,
                 $event,
                 $fields,
@@ -357,7 +362,7 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
     }
 
     private static function nowFloat(): ?float {
-        return class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
+        return class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null;
     }
 
     private static function elapsedMilliseconds(?float $startedAt): ?int {
@@ -395,4 +400,8 @@ final class ABJ_404_Solution_DatabaseQueryFilterTracer {
         $safe = preg_replace('/[^A-Za-z0-9_\\\\-]/', '_', $className);
         return substr(is_string($safe) ? $safe : 'Throwable', 0, 96);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryFilterTracer::class);
 }

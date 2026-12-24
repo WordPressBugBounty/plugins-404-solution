@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable write-ahead journal for one admin AJAX request.
  *
@@ -18,17 +23,17 @@ if (!defined('ABSPATH')) {
  *
  * This class owns the request's stages while it runs. What happens to the
  * process AFTER the response is complete belongs to
- * ABJ_404_Solution_AjaxTeardownRecorder, which the sentinels below delegate to.
+ * ABJ404_Solution_AjaxTeardownRecorder, which the sentinels below delegate to.
  */
-final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_DiagnosticInternalHookObserver {
+final class ABJ404_Solution_AjaxRequestTrace implements ABJ404_Solution_DiagnosticInternalHookObserver {
 
     const SCHEMA_VERSION = 1;
 
     /** @var array<string, scalar> */
     private $context;
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
-    /** @var ABJ_404_Solution_AjaxTraceJournal Durable storage + retention for this request's records. */
+    /** @var ABJ404_Solution_AjaxTraceJournal Durable storage + retention for this request's records. */
     private $journal;
     /** @var float */
     private $requestStartedAt;
@@ -42,9 +47,9 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     private $active = true;
     /** @var float|null Set when finish() runs; lets the teardown recorder measure PHP-shutdown lag after the response was logically complete. */
     private $responseEmittedAt = null;
-    /** @var ABJ_404_Solution_AjaxTeardownRecorder Owns everything after the response is complete. */
+    /** @var ABJ404_Solution_AjaxTeardownRecorder Owns everything after the response is complete. */
     private $teardownRecorder;
-    /** @var ABJ_404_Solution_ShutdownCallbackTracer|null */
+    /** @var ABJ404_Solution_ShutdownCallbackTracer|null */
     private $shutdownCallbackTracer;
     /**
      * Every trace in this process whose PHP-shutdown sentinels are still
@@ -66,28 +71,28 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     public static function start(array $context): ?self {
         try {
             $unfiltered = null;
-            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve($context, $unfiltered);
+            $directory = ABJ404_Solution_DiagnosticDirectoryResolver::resolve($context, $unfiltered);
             if ($directory === '') {
                 self::reportStaticFailure('AJAX trace uploads directory is unavailable.');
                 return null;
             }
-            $preparedDirectory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            $preparedDirectory = ABJ404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
             if ($preparedDirectory === '') {
                 self::reportStaticFailure('AJAX trace directory could not be created: ' . $directory);
                 return null;
             }
             $directory = $preparedDirectory;
-            $trace = new self($context, $directory, ABJ_404_Solution_ServiceLocator::clock());
+            $trace = new self($context, $directory, ABJ404_Solution_ServiceLocator::clock());
             $trace->journal->recoverAbandoned();
             // Handler-entry and response-time sentinels preserve evidence if one
             // shutdown mechanism is skipped. The tracer brackets WordPress's
             // shutdown action and attributes its callbacks through shared hook
             // instrumentation. finish() does not disarm them; PHPUnit retires
             // them between simulated requests via disarmTeardownSentinelsForTests().
-            register_shutdown_function(array($trace, 'recordShutdown'));
+            ABJ404_Solution_GuardedHooks::registerShutdownFunction(array($trace, 'recordShutdown'));
             self::$tracesWithArmedSentinels[] = $trace;
             if (function_exists('add_action')) {
-                $trace->shutdownCallbackTracer = new ABJ_404_Solution_ShutdownCallbackTracer(
+                $trace->shutdownCallbackTracer = new ABJ404_Solution_ShutdownCallbackTracer(
                     (string)($trace->context['request_id'] ?? ''), rtrim($directory, '/\\') . DIRECTORY_SEPARATOR
                 );
                 $trace->shutdownCallbackTracer->registerSentinels(array($trace, 'recordShutdownActionEarly'),
@@ -103,7 +108,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     /**
      * @param array<string, mixed> $context
      */
-    private function __construct(array $context, string $directory, ABJ_404_Solution_Clock $clock) {
+    private function __construct(array $context, string $directory, ABJ404_Solution_Clock $clock) {
         $this->clock = $clock;
         $this->requestStartedAt = $clock->nowFloat();
         $this->context = $this->normalizeContext($context);
@@ -111,10 +116,10 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         $pendingPath = $directory . 'abj404_ajax_trace_'
             . $this->context['request_id'] . '_' . $this->context['part'] . '_'
             . $this->context['retry_count'] . '_'
-            . ABJ_404_Solution_ProcessIdentity::processToken()
+            . ABJ404_Solution_ProcessIdentity::processToken()
             . '_' . $stamp . '.pending.jsonl';
-        $this->journal = new ABJ_404_Solution_AjaxTraceJournal($directory, $pendingPath, $clock);
-        $this->teardownRecorder = new ABJ_404_Solution_AjaxTeardownRecorder(
+        $this->journal = new ABJ404_Solution_AjaxTraceJournal($directory, $pendingPath, $clock);
+        $this->teardownRecorder = new ABJ404_Solution_AjaxTeardownRecorder(
             $clock, $directory, $this->journal);
 
         // request_start MUST be the first flushed write for this request: it is
@@ -134,7 +139,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     /**
      * The request_start record: the ledger/event fields this class owns,
      * merged with the process/build/runtime capture that
-     * ABJ_404_Solution_RequestEnvironmentFingerprint owns.
+     * ABJ404_Solution_RequestEnvironmentFingerprint owns.
      *
      * @param array<string, mixed> $rawContext
      * @return array<string, mixed>
@@ -143,12 +148,12 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         $clientSentAtRaw = $rawContext['client_sent_at'] ?? '';
         $handlerClassRaw = $rawContext['handler_class'] ?? '';
         $handlerClass = is_scalar($handlerClassRaw) && (string)$handlerClassRaw !== '' ? (string)$handlerClassRaw : null;
-        $environment = new ABJ_404_Solution_RequestEnvironmentFingerprint($this->clock);
+        $environment = new ABJ404_Solution_RequestEnvironmentFingerprint($this->clock);
 
         return array_merge(array(
             'event' => 'request_start',
             'client_sent_at' => is_scalar($clientSentAtRaw)
-                ? ABJ_404_Solution_Utf8SafeRecord::clip((string)$clientSentAtRaw, 64) : '',
+                ? ABJ404_Solution_Utf8SafeRecord::clip((string)$clientSentAtRaw, 64) : '',
         ), $environment->capture($handlerClass, 'abj404_trace_probe_' . $this->context['request_id']));
     }
 
@@ -241,7 +246,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         }
         $this->active = false;
         $this->journal->promote();
-        register_shutdown_function(array($this, 'recordShutdownAtResponseTime'));
+        ABJ404_Solution_GuardedHooks::registerShutdownFunction(array($this, 'recordShutdownAtResponseTime'));
     }
 
     /**
@@ -257,22 +262,22 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
      */
     public function recordShutdown(): void {
         $this->recordTeardown('shutdown',
-            ABJ_404_Solution_AjaxTeardownRecorder::MECHANISM_SHUTDOWN_FUNCTION,
-            ABJ_404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
+            ABJ404_Solution_AjaxTeardownRecorder::MECHANISM_SHUTDOWN_FUNCTION,
+            ABJ404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
     }
 
     /** Response-time teardown sentinel; armed a second time in finish(). */
     public function recordShutdownAtResponseTime(): void {
         $this->recordTeardown('shutdown_response_time',
-            ABJ_404_Solution_AjaxTeardownRecorder::MECHANISM_SHUTDOWN_FUNCTION,
-            ABJ_404_Solution_AjaxTeardownRecorder::ARMED_RESPONSE_TIME);
+            ABJ404_Solution_AjaxTeardownRecorder::MECHANISM_SHUTDOWN_FUNCTION,
+            ABJ404_Solution_AjaxTeardownRecorder::ARMED_RESPONSE_TIME);
     }
 
     /**
      * WP 'shutdown' action at PHP_INT_MIN: the earliest possible read on
      * shutdown-time state, before any other plugin's own shutdown hook has
      * had a chance to run. Opens the WordPress-shutdown-action bracket; see
-     * ABJ_404_Solution_ShutdownTeardownBracket.
+     * ABJ404_Solution_ShutdownTeardownBracket.
      */
     public function recordShutdownActionEarly(): void {
         // The earliest point at which post-detach work begins. A census row
@@ -280,13 +285,13 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         // process slot while owing the browser nothing -- the shape report 193
         // showed four times over, and a different failure from one stranded
         // before the response was delivered.
-        ABJ_404_Solution_SameSiteRequestCensus::markPhase(
-            ABJ_404_Solution_SameSiteRequestCensus::PHASE_SHUTDOWN);
-        ABJ_404_Solution_AjaxStageDiagnostics::recordRequestPhase((string)($this->context['request_id'] ?? ''), 'wordpress_shutdown');
+        ABJ404_Solution_SameSiteRequestCensus::markPhase(
+            ABJ404_Solution_SameSiteRequestCensus::PHASE_SHUTDOWN);
+        ABJ404_Solution_AjaxStageDiagnostics::recordRequestPhase((string)($this->context['request_id'] ?? ''), 'wordpress_shutdown');
         $this->teardownRecorder->noteWpActionStart($this->clock->nowFloat());
         $this->recordTeardown('shutdown_action_min',
-            ABJ_404_Solution_AjaxTeardownRecorder::MECHANISM_WP_ACTION,
-            ABJ_404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
+            ABJ404_Solution_AjaxTeardownRecorder::MECHANISM_WP_ACTION,
+            ABJ404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
     }
 
     /**
@@ -298,9 +303,9 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     public function recordShutdownActionLate(): void {
         $this->teardownRecorder->noteWpActionEnd($this->clock->nowFloat());
         $this->recordTeardown('shutdown_action_max',
-            ABJ_404_Solution_AjaxTeardownRecorder::MECHANISM_WP_ACTION,
-            ABJ_404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
-        ABJ_404_Solution_AjaxStageDiagnostics::recordRequestPhase((string)($this->context['request_id'] ?? ''), 'wordpress_shutdown', 'complete');
+            ABJ404_Solution_AjaxTeardownRecorder::MECHANISM_WP_ACTION,
+            ABJ404_Solution_AjaxTeardownRecorder::ARMED_HANDLER_ENTRY);
+        ABJ404_Solution_AjaxStageDiagnostics::recordRequestPhase((string)($this->context['request_id'] ?? ''), 'wordpress_shutdown', 'complete');
     }
 
     /**
@@ -339,7 +344,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
      * both cases where nothing was recorded, and marking the request torn down
      * on either would discard the one remaining chance to record it.
      *
-     * @param string $mechanism One of ABJ_404_Solution_AjaxTeardownRecorder's
+     * @param string $mechanism One of ABJ404_Solution_AjaxTeardownRecorder's
      *                          MECHANISM_* constants.
      * @param string $armedAt   One of its ARMED_* constants.
      */
@@ -381,7 +386,7 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
     private function normalizeContext(array $context): array {
         $part = self::readScalarString($context, 'part', 'all');
         $retryCountRaw = $context['retry_count'] ?? 0;
-        $retryCount = ABJ_404_Solution_ExactInteger::readOr($retryCountRaw, 0, 0);
+        $retryCount = ABJ404_Solution_ExactInteger::readOr($retryCountRaw, 0, 0);
         return array(
             // Immutable request ledger (matrix coverage req. 1): the trace journal
             // is one of the channels a request ID must be recoverable from; the
@@ -391,14 +396,14 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
             // along so a retried request can be joined back to its parent attempt.
             'request_id' => self::readIdField($context, 'request_id', 'unknown00'),
             'plugin_version' => defined('ABJ404_VERSION') ? (string)ABJ404_VERSION : 'unknown',
-            'action' => ABJ_404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'action'), 64),
-            'subpage' => ABJ_404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'subpage'), 64),
-            'part' => ABJ_404_Solution_Utf8SafeRecord::clip($part, 32),
+            'action' => ABJ404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'action'), 64),
+            'subpage' => ABJ404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'subpage'), 64),
+            'part' => ABJ404_Solution_Utf8SafeRecord::clip($part, 32),
             'retry_count' => max(0, min(2, $retryCount)),
-            'session_id' => ABJ_404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'session_id'), 64),
+            'session_id' => ABJ404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'session_id'), 64),
             'retry_parent_id' => self::readIdField($context, 'retry_parent_id', ''),
             'header_request_id' => self::readIdField($context, 'header_request_id', ''),
-            'cf_ray' => ABJ_404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'cf_ray'), 64),
+            'cf_ray' => ABJ404_Solution_Utf8SafeRecord::clip(self::readScalarString($context, 'cf_ray'), 64),
         );
     }
 
@@ -423,4 +428,8 @@ final class ABJ_404_Solution_AjaxRequestTrace implements ABJ_404_Solution_Diagno
         // Unconditional; see AjaxCheckpointLogger::reportFailure().
         abj404_logPhpFallback('ajax-trace', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxRequestTrace::class);
 }

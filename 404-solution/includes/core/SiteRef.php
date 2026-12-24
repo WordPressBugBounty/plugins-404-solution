@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for a WordPress site (multisite blog) as passed to
  * the `wp_initialize_site` action and returned by `get_site()` /
@@ -55,7 +60,7 @@ if (!defined('ABSPATH')) {
  * positive integer: without it the VO cannot serve its primary purpose
  * (driving `switch_to_blog`).
  */
-final class ABJ_404_Solution_SiteRef {
+final class ABJ404_Solution_SiteRef {
 
     /** @var int */
     private $blogId;
@@ -302,7 +307,7 @@ final class ABJ_404_Solution_SiteRef {
      * @param mixed $v
      */
     private static function scalarToInt($v): int {
-        return ABJ_404_Solution_ExactInteger::readOr($v, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($v, 0, 0);
     }
 
     /**
@@ -331,4 +336,8 @@ final class ABJ_404_Solution_SiteRef {
         }
         return $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SiteRef::class);
 }

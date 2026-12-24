@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which redirects one Edit Redirect request named, as one of four states.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *              all. Deliberately not "the first N of them": editing a subset
  *              of what the admin selected, with no way to see which was
  *              dropped, is worse than refusing (see
- *              ABJ_404_Solution_RedirectEditRequest::MAX_SELECTED_IDS).
+ *              ABJ404_Solution_RedirectEditRequest::MAX_SELECTED_IDS).
  *   - EXPIRED: a POST named redirects but its nonce did not verify (a page left open past the nonce
  *              lifetime), so it was not read and names NO ids. Deliberately not "nothing was selected":
  *              the admin did select redirects, and the screen tells them the link expired.
@@ -31,7 +36,7 @@ if (!defined('ABSPATH')) {
  * `requestedCount` survives on every state that read the request, including REFUSED, because the
  * refusal has to name the real number back to the admin. EXPIRED reads nothing, so its count is 0.
  */
-final class ABJ_404_Solution_RequestedRedirectIds {
+final class ABJ404_Solution_RequestedRedirectIds {
 
     /** Exactly one redirect, named through the GET or POST `id` parameter. */
     const KIND_SINGLE = 'single';
@@ -55,7 +60,7 @@ final class ABJ_404_Solution_RequestedRedirectIds {
      */
     private $kind;
 
-    /** @var string One of ABJ_404_Solution_RedirectEditRequest's SOURCE_* values. */
+    /** @var string One of ABJ404_Solution_RedirectEditRequest's SOURCE_* values. */
     private $source;
 
     /** @var array<int, int> The ids to act on. Always empty when refused. */
@@ -119,7 +124,7 @@ final class ABJ_404_Solution_RequestedRedirectIds {
      * before its nonce verifies, so there are no ids and no count. The screen says the link expired and
      * sends the admin back, as WordPress's own expired-link page does for a failed check_admin_referer().
      *
-     * @param string $source Which of ABJ_404_Solution_RedirectEditRequest's POST sources was present.
+     * @param string $source Which of ABJ404_Solution_RedirectEditRequest's POST sources was present.
      */
     public static function refusedAsExpiredLink(string $source): self {
         return new self(array('kind' => self::KIND_REFUSED_EXPIRED_LINK, 'source' => $source,
@@ -166,4 +171,8 @@ final class ABJ_404_Solution_RequestedRedirectIds {
     public function wasRefusedAsExpiredLink(): bool {
         return $this->kind === self::KIND_REFUSED_EXPIRED_LINK;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestedRedirectIds::class);
 }

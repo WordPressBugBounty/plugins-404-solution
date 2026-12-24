@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admits tiered required-evidence units into a fixed byte allowance.
  *
- * ABJ_404_Solution_RequiredCheckpointEvidence decides what must survive
+ * ABJ404_Solution_RequiredCheckpointEvidence decides what must survive
  * ranking and how much each record is worth; this class decides what fits.
  * The split exists because the reservation is charged to the checkpoint
  * budget ahead of the ranked failing-request groups, so an unbounded
@@ -30,7 +35,7 @@ if (!defined('ABSPATH')) {
  *  - Admitted lines keep their original order, and anything omitted is counted
  *    in a trailing line, so the loss is readable from the report itself.
  */
-final class ABJ_404_Solution_RequiredCheckpointEvidenceBudget {
+final class ABJ404_Solution_RequiredCheckpointEvidenceBudget {
 
     /** Bytes held back for the trailing "trimmed" line, so stating the loss cannot cause one. */
     const OMISSION_NOTICE_RESERVE_BYTES = 192;
@@ -100,4 +105,8 @@ final class ABJ_404_Solution_RequiredCheckpointEvidenceBudget {
         }
         return $bytes;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequiredCheckpointEvidenceBudget::class);
 }

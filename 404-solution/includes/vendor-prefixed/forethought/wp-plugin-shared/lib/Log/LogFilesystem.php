@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 use ErrorException;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** @internal */
 final class LogFilesystem
@@ -22,6 +22,7 @@ final class LogFilesystem
     public static function capture(callable $operation, ?ErrorException &$warning)
     {
         $warning = null;
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- scopes a handler around one native file call to capture its warning, then restores the previous handler
         set_error_handler(static function (int $severity, string $message) use (&$warning): bool {
             // A failed open can first emit the specific restriction, then a generic stream warning.
             $warning = $warning ?? new ErrorException($message, $severity, $severity);
@@ -48,6 +49,7 @@ final class LogFilesystem
     /** @param resource $handle A log handle whose operation has already completed. */
     public static function close($handle): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- appends and rotates under flock on the inode it just opened; WP_Filesystem has no lock, fstat or inode check and may need FTP credentials a log write cannot ask for
         $closed = self::capture(static fn (): bool => fclose($handle), $warning);
         if (!$closed || $warning !== null) {
             Diagnostic::write(new PackageError(

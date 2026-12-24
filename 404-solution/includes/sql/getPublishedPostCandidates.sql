@@ -1,3 +1,5 @@
+/* Frozen for requests running released PHP during an update.
+   Current readers use getPublishedPostCandidatesForConnection.sql. */
 /* UNBOUNDED-OK: runtime LIMIT injected by the comment-break templating trick
    below (see the limit-results slot near the end of this file). Do NOT write a
    placeholder token in braces inside this comment: the repository replaces such

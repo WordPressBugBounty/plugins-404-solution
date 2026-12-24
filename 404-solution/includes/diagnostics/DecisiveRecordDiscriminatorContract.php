@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DecisiveRecordQueryFilterFamilies.php';
 require_once __DIR__ . '/DecisiveRecordFailureFamilies.php';
 require_once __DIR__ . '/DecisiveRecordRenderFamilies.php';
@@ -17,7 +22,7 @@ require_once __DIR__ . '/DecisiveRecordStatusCountFamilies.php';
  * owns the executable record-shape rules consumed by PHP and browser-backed
  * principal gates, independently of the evaluator that interprets them.
  */
-final class ABJ_404_Solution_DecisiveRecordDiscriminatorContract {
+final class ABJ404_Solution_DecisiveRecordDiscriminatorContract {
     /** @return array<string, array<string, mixed>> */
     public static function contracts(): array {
         $hookRequirements = self::hookRequirements();
@@ -181,11 +186,11 @@ final class ABJ_404_Solution_DecisiveRecordDiscriminatorContract {
         );
         return array_merge(
             $contracts,
-            ABJ_404_Solution_DecisiveRecordQueryFilterFamilies::contracts(),
-            ABJ_404_Solution_DecisiveRecordFailureFamilies::contracts(),
-            ABJ_404_Solution_DecisiveRecordRenderFamilies::contracts(),
-            ABJ_404_Solution_DecisiveRecordRenderOptionIoFamilies::contracts(),
-            ABJ_404_Solution_DecisiveRecordStatusCountFamilies::contracts()
+            ABJ404_Solution_DecisiveRecordQueryFilterFamilies::contracts(),
+            ABJ404_Solution_DecisiveRecordFailureFamilies::contracts(),
+            ABJ404_Solution_DecisiveRecordRenderFamilies::contracts(),
+            ABJ404_Solution_DecisiveRecordRenderOptionIoFamilies::contracts(),
+            ABJ404_Solution_DecisiveRecordStatusCountFamilies::contracts()
         );
     }
 
@@ -422,23 +427,25 @@ final class ABJ_404_Solution_DecisiveRecordDiscriminatorContract {
             'value' => 'attempt_resolved',
         );
         $transientRequirements = array();
-        foreach (array('get_transient', 'set_transient') as $operation) {
-            foreach (array('start', 'end') as $edge) {
-                $required = $operationFields;
-                if ($edge === 'end') {
-                    $required = array_merge($required, array('status', 'result'));
-                }
-                $transientRequirements[] = array(
-                    'id' => 'detach_ab_' . $operation . '_' . $edge,
-                    'event' => 'detach_ab_operation_' . $edge,
-                    'match' => array('operation' => $operation),
-                    'required_fields' => $required,
-                    'non_empty_fields' => $required,
-                    'all_matches' => true,
-                    'activation' => $operationActivation,
-                );
+        foreach (array('start', 'end') as $edge) {
+            $required = $operationFields;
+            if ($edge === 'end') {
+                $required = array_merge($required, array('status', 'result'));
             }
+            $transientRequirements[] = array(
+                'id' => 'detach_ab_increment_cache_counter_' . $edge,
+                'event' => 'detach_ab_operation_' . $edge,
+                'match' => array('operation' => 'increment_cache_counter'),
+                'required_fields' => $required,
+                'non_empty_fields' => $required,
+                'all_matches' => true,
+                'activation' => $operationActivation,
+            );
         }
         return $transientRequirements;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordDiscriminatorContract::class);
 }

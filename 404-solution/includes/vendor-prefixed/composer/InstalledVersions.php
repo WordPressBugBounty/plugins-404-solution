@@ -10,10 +10,10 @@
  * file that was distributed with this source code.
  */
 
-namespace ABJ_404_Solution_Vendor\Composer;
+namespace ABJ404_Solution_Vendor\Composer;
 
-use ABJ_404_Solution_Vendor\Composer\Autoload\ClassLoader;
-use ABJ_404_Solution_Vendor\Composer\Semver\VersionParser;
+use ABJ404_Solution_Vendor\Composer\Autoload\ClassLoader;
+use ABJ404_Solution_Vendor\Composer\Semver\VersionParser;
 
 /**
  * This class is copied in every Composer installed project and available to all
@@ -121,7 +121,7 @@ class InstalledVersions
      *
      * e.g. If you want to know whether version 2.3+ of package foo/bar is installed, you would call:
      *
-     *   ABJ_404_Solution_Vendor\Composer\InstalledVersions::satisfies(new VersionParser, 'foo/bar', '^2.3')
+     *   ABJ404_Solution_Vendor\Composer\InstalledVersions::satisfies(new VersionParser, 'foo/bar', '^2.3')
      *
      * @param  VersionParser $parser      Install composer/semver to have access to this class and functionality
      * @param  string        $packageName
@@ -347,7 +347,7 @@ class InstalledVersions
     private static function getInstalled()
     {
         if (null === self::$canGetVendors) {
-            self::$canGetVendors = method_exists('ABJ_404_Solution_Vendor\Composer\Autoload\ClassLoader', 'getRegisteredLoaders');
+            self::$canGetVendors = method_exists('ABJ404_Solution_Vendor\Composer\Autoload\ClassLoader', 'getRegisteredLoaders');
         }
 
         $installed = array();

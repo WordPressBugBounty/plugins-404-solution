@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * and $pagenow are read as well. Keeping the layers in one class means a fix
  * to the detection reaches every caller.
  */
-class ABJ_404_Solution_RequestKind {
+class ABJ404_Solution_RequestKind {
 
     const KIND_ADMIN_AJAX = 'admin-ajax';
     const KIND_REST = 'rest';
@@ -98,4 +103,8 @@ class ABJ_404_Solution_RequestKind {
         }
         return $action;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestKind::class);
 }

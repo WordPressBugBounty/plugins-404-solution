@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Owns the plugin's database notice and runtime-flag state.
  *
@@ -25,12 +30,12 @@ if (!defined('ABSPATH')) {
  * introduces no cyclic coupling. The callable signature is:
  *   function(): bool
  */
-class ABJ_404_Solution_DatabaseNoticeStateHolder {
+class ABJ404_Solution_DatabaseNoticeStateHolder {
 
     /** @var int Cooldown when DB is read-only or storage is full. */
     const DB_WRITE_BLOCK_COOLDOWN_SECONDS = 900;
 
-    /** @var ABJ_404_Solution_Clock|null */
+    /** @var ABJ404_Solution_Clock|null */
     private $clock = null;
 
     /** @var callable(): bool */
@@ -46,7 +51,7 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
      * @param callable(): bool $quotaCooldownChecker Returns true when a DB quota
      *   cooldown is currently active. Supplied by DatabaseCore as a bound closure
      *   over its error classifier so this class needs no DatabaseCore reference.
-     * @param ABJ_404_Solution_Clock|null $clock Optional clock; resolved lazily
+     * @param ABJ404_Solution_Clock|null $clock Optional clock; resolved lazily
      *   from the service container (or a SystemClock fallback) when omitted.
      */
     public function __construct(callable $quotaCooldownChecker, $clock = null) {
@@ -57,28 +62,28 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
     /**
      * Inject the clock instance for testability.
      *
-     * @param ABJ_404_Solution_Clock $clock
+     * @param ABJ404_Solution_Clock $clock
      * @return void
      */
-    public function setClock(ABJ_404_Solution_Clock $clock): void {
+    public function setClock(ABJ404_Solution_Clock $clock): void {
         $this->clock = $clock;
     }
 
     /**
      * Resolve the clock instance (injected, container, or SystemClock fallback).
      *
-     * @return ABJ_404_Solution_Clock
+     * @return ABJ404_Solution_Clock
      */
-    public function clock(): ABJ_404_Solution_Clock {
+    public function clock(): ABJ404_Solution_Clock {
         if ($this->clock !== null) { return $this->clock; }
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $resolved = ABJ_404_Solution_ServiceContainer::safeGet('clock');
-            if ($resolved instanceof ABJ_404_Solution_Clock) {
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $resolved = ABJ404_Solution_ServiceContainer::safeGet('clock');
+            if ($resolved instanceof ABJ404_Solution_Clock) {
                 $this->clock = $resolved;
                 return $this->clock;
             }
         }
-        $this->clock = new ABJ_404_Solution_SystemClock();
+        $this->clock = new ABJ404_Solution_SystemClock();
         return $this->clock;
     }
 
@@ -94,9 +99,45 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
      * @return void
      */
     public function setRuntimeFlag(string $key, $value, int $ttlSeconds): void {
-        if (function_exists('set_transient')) {
-            // allow-cache-empty: passthrough helper. Callers store admin-notice payloads, cooldown timestamps, and lock-state markers, not query results.
-            set_transient($key, $value, $ttlSeconds);
+        if (!function_exists('set_transient') || $value === false || $value === null || $value === array()) {
+            return;
+        }
+        // Runtime flags hold notice payloads and cooldown markers.
+        switch ($key) {
+            case 'abj404_db_disk_full_until':
+                set_transient('abj404_db_disk_full_until', $value, $ttlSeconds);
+                return;
+            case 'abj404_db_quota_cooldown_until':
+                set_transient('abj404_db_quota_cooldown_until', $value, $ttlSeconds);
+                return;
+            case 'abj404_db_read_only_until':
+                set_transient('abj404_db_read_only_until', $value, $ttlSeconds);
+                return;
+            case 'abj404_plugin_db_notice':
+                set_transient('abj404_plugin_db_notice', $value, $ttlSeconds);
+                return;
+            case 'abj404_missing_table_repair_cooldown':
+                set_transient('abj404_missing_table_repair_cooldown', $value, $ttlSeconds);
+                return;
+            case 'abj404_collation_recovery_cooldown':
+                set_transient('abj404_collation_recovery_cooldown', $value, $ttlSeconds);
+                return;
+            case 'abj404_logs_hits_last_refreshed_at':
+                set_transient('abj404_logs_hits_last_refreshed_at', $value, $ttlSeconds);
+                return;
+            case 'abj404_logs_hits_last_scheduled_at':
+                set_transient('abj404_logs_hits_last_scheduled_at', $value, $ttlSeconds);
+                return;
+            case 'abj404_logs_hits_deferred_rebuild_at':
+                set_transient('abj404_logs_hits_deferred_rebuild_at', $value, $ttlSeconds);
+                return;
+            case 'abj404_logs_hits_deferred_rebuild_at_stats':
+                set_transient('abj404_logs_hits_deferred_rebuild_at_stats', $value, $ttlSeconds);
+                return;
+        }
+        $logger = ABJ404_Solution_ServiceLocator::optional('logging');
+        if ($logger !== null) {
+            $logger->warn('Cannot write an undeclared database runtime flag.');
         }
     }
 
@@ -119,9 +160,18 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
      * @return void
      */
     public function setDurableFlag(string $key, $value): void {
-        if (function_exists('update_option')) {
-            update_option($key, $value, false);
+        if (!function_exists('update_option')) {
+            return;
         }
+        switch ($key) {
+            case 'abj404_logs_hits_first_stale_detected_at':
+                update_option('abj404_logs_hits_first_stale_detected_at', $value, false);
+                return;
+            case 'abj404_redirects_denorm_reconcile_cursor':
+                update_option('abj404_redirects_denorm_reconcile_cursor', $value, false);
+                return;
+        }
+        throw new InvalidArgumentException('Unsupported durable database flag: ' . esc_html($key));
     }
 
     /**
@@ -133,7 +183,7 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
      */
     public function getDurableFlag(string $key) {
         if (function_exists('get_option')) {
-            return ABJ_404_Solution_OptionShapeRead::scalar($key, false);
+            return ABJ404_Solution_OptionShapeRead::scalar($key, false);
         }
         return false;
     }
@@ -280,4 +330,8 @@ class ABJ_404_Solution_DatabaseNoticeStateHolder {
     public function markServerSideIssueChecked(): void {
         $this->serverSideIssueChecked = true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseNoticeStateHolder::class);
 }

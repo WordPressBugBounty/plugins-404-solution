@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Answers questions about what the WordPress cron store currently holds.
  *
  * The read half of plugin cron access, split from
- * {@see ABJ_404_Solution_CronScheduler} (which owns the writes). It exists as
+ * {@see ABJ404_Solution_CronScheduler} (which owns the writes). It exists as
  * its own module because a truthful answer is not simply "call
  * wp_next_scheduled()": within a request that has already written to the `cron`
  * option, or failed to, the cached copy WordPress reads back can disagree with
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * It never writes. It depends on no other plugin service, so the scheduler can
  * depend on it without a cycle.
  */
-class ABJ_404_Solution_ScheduledEventInspector {
+class ABJ404_Solution_ScheduledEventInspector {
 
     /**
      * WordPress's own duplicate-event window (10 * MINUTE_IN_SECONDS, see
@@ -85,7 +90,7 @@ class ABJ_404_Solution_ScheduledEventInspector {
                 return null;
             }
             $eventTimestamp = is_object($event)
-                ? ABJ_404_Solution_ExactInteger::read($event->timestamp ?? null, 0)
+                ? ABJ404_Solution_ExactInteger::read($event->timestamp ?? null, 0)
                 : null;
             if ($eventTimestamp === null) {
                 throw new UnexpectedValueException(
@@ -280,7 +285,7 @@ class ABJ_404_Solution_ScheduledEventInspector {
      * md5(serialize($args)), so none of them can see a chain whose links carry
      * a cursor, an offset or an execution count in their args. Asking one of
      * them anyway is how a self-rescheduling chain fails to recognize itself:
-     * ABJ_404_Solution_NGramCacheRebuildScheduler::armedRebuildTimestamp()
+     * ABJ404_Solution_NGramCacheRebuildScheduler::armedRebuildTimestamp()
      * documents the same trap from the other side, and worked around it by
      * probing the two arg shapes that chain can hold.
      *
@@ -473,12 +478,12 @@ class ABJ_404_Solution_ScheduledEventInspector {
      * under its own key, and a site that has never scheduled anything caches
      * its absence in `notoptions`. Only a bundle containing cron is discarded;
      * unrelated autoloaded values survive, using the same policy as
-     * ABJ_404_Solution_OptionCacheInvalidator::site().
+     * ABJ404_Solution_OptionCacheInvalidator::site().
      *
      * @return void
      */
     public function refreshCronStoreReads(): void {
-        ABJ_404_Solution_OptionCacheInvalidator::site('cron');
+        ABJ404_Solution_OptionCacheInvalidator::site('cron');
     }
 
     /**
@@ -488,4 +493,8 @@ class ABJ_404_Solution_ScheduledEventInspector {
     private function listArgs(array $args): array {
         return array_values($args);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ScheduledEventInspector::class);
 }

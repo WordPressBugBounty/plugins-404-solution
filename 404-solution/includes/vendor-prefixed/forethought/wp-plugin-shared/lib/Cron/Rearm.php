@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** @internal */
@@ -70,7 +70,7 @@ final class Rearm
             return false;
         }
         if ($event['kind'] === 'single') {
-            if (!EventStore::scheduleSingle(self::first($event, 1), $event['hook'], $event['args'])) {
+            if (!EventStore::scheduleSingle(self::first($event, 1), $event['hook'], $event['args'], $event['write'])) {
                 self::report($event);
             }
             return true;
@@ -88,16 +88,20 @@ final class Rearm
             self::report($event);
             return;
         }
-        // Resolve first() before removing anything, so a throwing callback leaves the old occurrence in place.
         $first = $repair['missing'] ? self::first($event, $interval) : null;
+        if ($first !== null && !EventStore::scheduleRecurring($first, $event['schedule'], $event['hook'], $repair['args'], $event['write'])) {
+            self::report($event);
+            return;
+        }
         foreach ($repair['stale'] as $stored) {
+            // A write at the same timestamp overwrites this tuple's stale entry.
+            if ($stored['timestamp'] === $first) {
+                continue;
+            }
             if (!EventStore::unschedule($stored)) {
                 self::report($event);
                 return;
             }
-        }
-        if ($first !== null && !EventStore::scheduleRecurring($first, $event['schedule'], $event['hook'], $repair['args'])) {
-            self::report($event);
         }
     }
 

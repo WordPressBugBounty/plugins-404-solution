@@ -7,20 +7,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// allow-no-test-found: covered through DatabaseErrorClassifier facade by tests/InfrastructureErrorClassificationTest.php and tests/MultisiteCrossPrefixErrorTest.php
-class ABJ_404_Solution_DatabasePrefixDiagnostics {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+// allow-no-test-found: covered through DatabaseErrorClassifier facade by tests/InfrastructureErrorClassificationTest.php and tests/MultisiteCrossPrefixErrorTest.php
+class ABJ404_Solution_DatabasePrefixDiagnostics {
+
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $logger) {
         $this->core = $core;
         $this->logger = $logger;
     }
@@ -42,9 +47,9 @@ class ABJ_404_Solution_DatabasePrefixDiagnostics {
             // of '*abj404_redirects' tables across subsite prefixes. 50 is well above any plausible
             // legitimate count and prevents an unbounded information_schema sweep on the degraded path.
             // The read is diagnostics: wpdb goes on reporting the failed statement.
-            $rows = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
+            $rows = ABJ404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb,
                 // DAO-bypass-approved: read-only information_schema prefix diagnostic when a plugin table is missing.
-                static fn() => ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb,
+                static fn() => ABJ404_Solution_DatabaseDriverCall::getResults($wpdb,
                     "SELECT table_name FROM information_schema.tables "
                     . "WHERE table_schema = '{$dbNameStr}' "
                     . "AND LOWER(table_name) LIKE '%abj404\_redirects' "
@@ -120,4 +125,8 @@ class ABJ_404_Solution_DatabasePrefixDiagnostics {
         $pattern = '/^' . preg_quote($basePrefix, '/') . '(\d+)_abj404_/';
         return preg_match($pattern, $referencedTable) === 1;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabasePrefixDiagnostics::class);
 }

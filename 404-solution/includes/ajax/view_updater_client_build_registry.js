@@ -18,7 +18,7 @@
  * executing source; flat modules (top-level function declarations rather than
  * an IIFE) hand over their functions in file order instead. The server
  * independently extracts the same text out of the shipped .js file
- * (ABJ_404_Solution_ClientBuildFingerprint) and hashes it the same way, so
+ * (ABJ404_Solution_ClientBuildFingerprint) and hashes it the same way, so
  * nothing is kept in sync by hand: editing a module changes both sides at
  * once because both derive their value from the same bytes.
  *
@@ -82,7 +82,7 @@
 
     /**
      * FNV-1a, 32-bit, lowercase hex, over the string's UTF-8 bytes. Byte for
-     * byte identical to ABJ_404_Solution_ClientBuildFingerprint::hashOf().
+     * byte identical to ABJ404_Solution_ClientBuildFingerprint::hashOf().
      * Written as shift-and-add because the multiply form overflows
      * JavaScript's exactly-representable integer range and stops matching PHP.
      *

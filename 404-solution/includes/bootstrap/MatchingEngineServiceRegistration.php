@@ -4,22 +4,27 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Registers redirect matching engines and the filterable engine list.
  */
-class ABJ_404_Solution_MatchingEngineServiceRegistration {
+class ABJ404_Solution_MatchingEngineServiceRegistration {
 
     /**
-     * @param ABJ_404_Solution_ServiceContainer $container
+     * @param ABJ404_Solution_ServiceContainer $container
      * @return void
      */
     public static function register($container): void {
         $container->set('old_permalink_structure_store', function($c) {
-            return new ABJ_404_Solution_OldPermalinkStructureStore();
+            return new ABJ404_Solution_OldPermalinkStructureStore();
         });
 
         $container->set('old_permalink_structure_resolver', function($c) {
-            return new ABJ_404_Solution_OldPermalinkStructureResolver(
+            return new ABJ404_Solution_OldPermalinkStructureResolver(
                 $c->get('old_permalink_structure_store'),
                 $c->get('content_repository'),
                 $c->get('logging')
@@ -27,17 +32,17 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         });
 
         $container->set('engine_old_permalink_structure', function($c) {
-            return new ABJ_404_Solution_OldPermalinkStructureEngine(
+            return new ABJ404_Solution_OldPermalinkStructureEngine(
                 $c->get('old_permalink_structure_resolver')
             );
         });
 
         $container->set('engine_slug', function($c) {
-            return new ABJ_404_Solution_SlugMatchingEngine($c->get('spell_checker'));
+            return new ABJ404_Solution_SlugMatchingEngine($c->get('spell_checker'));
         });
 
         $container->set('engine_url_fix', function($c) {
-            return new ABJ_404_Solution_UrlFixEngine(
+            return new ABJ404_Solution_UrlFixEngine(
                 $c->get('spell_checker'),
                 $c->get('functions'),
                 $c->get('logging')
@@ -45,7 +50,7 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         });
 
         $container->set('engine_title', function($c) {
-            return new ABJ_404_Solution_TitleMatchingEngine(
+            return new ABJ404_Solution_TitleMatchingEngine(
                 $c->get('content_repository'),
                 $c->get('functions'),
                 $c->get('logging')
@@ -53,7 +58,7 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         });
 
         $container->set('engine_category_tag', function($c) {
-            return new ABJ_404_Solution_CategoryTagMatchingEngine(
+            return new ABJ404_Solution_CategoryTagMatchingEngine(
                 $c->get('content_repository'),
                 $c->get('functions'),
                 $c->get('logging'),
@@ -62,7 +67,7 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         });
 
         $container->set('engine_content', function($c) {
-            return new ABJ_404_Solution_ContentMatchingEngine(
+            return new ABJ404_Solution_ContentMatchingEngine(
                 $c->get('content_repository'),
                 $c->get('functions'),
                 $c->get('logging')
@@ -70,11 +75,11 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         });
 
         $container->set('engine_spelling', function($c) {
-            return new ABJ_404_Solution_SpellingMatchingEngine($c->get('spell_checker'));
+            return new ABJ404_Solution_SpellingMatchingEngine($c->get('spell_checker'));
         });
 
         $container->set('engine_archive_fallback', function($c) {
-            return new ABJ_404_Solution_ArchiveFallbackEngine(
+            return new ABJ404_Solution_ArchiveFallbackEngine(
                 $c->get('functions'),
                 $c->get('logging')
             );
@@ -87,7 +92,7 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
         // not redirected. Shared instance: producer and consumer must see the
         // same recorder within a request.
         $container->set('near_miss_recorder', function($c) {
-            return new ABJ_404_Solution_NearMissRecorder();
+            return new ABJ404_Solution_NearMissRecorder();
         });
 
         $container->set('matching_engines', function($c) {
@@ -99,4 +104,8 @@ class ABJ_404_Solution_MatchingEngineServiceRegistration {
             return $engines;
         });
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MatchingEngineServiceRegistration::class);
 }

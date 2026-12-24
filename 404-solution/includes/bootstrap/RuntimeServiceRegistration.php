@@ -4,24 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Registers frontend runtime, admin presentation, AJAX, and shortcode services.
  */
-class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Abj404ServiceRegistrationContract {
+class ABJ404_Solution_RuntimeServiceRegistration implements ABJ404_Solution_Abj404ServiceRegistrationContract {
 
     /** @return string[] */
     public static function serviceNames(): array {
-        return ABJ_404_Solution_Abj404ServiceRegistrationContract::SERVICE_NAMES;
+        return ABJ404_Solution_Abj404ServiceRegistrationContract::SERVICE_NAMES;
     }
 
     /**
-     * @param ABJ_404_Solution_ServiceContainer $container
+     * @param ABJ404_Solution_ServiceContainer $container
      * @return void
      */
     public static function register($container): void {
         $container->set('maintenance_drain', function($c) {
-            return new ABJ_404_Solution_MaintenanceDrain([
-                'store' => new ABJ_404_Solution_MaintenancePassRepository(),
+            return new ABJ404_Solution_MaintenanceDrain([
+                'store' => new ABJ404_Solution_MaintenancePassRepository(),
                 'sync' => $c->get('sync_utils'), 'cron' => $c->get('cron_scheduler'),
                 'logger' => $c->get('logging'),
                 'retention' => $c->get('redirects_retention_service'),
@@ -30,13 +35,13 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('previous_request_cookie_tracker', function($c) {
-            return new ABJ_404_Solution_PreviousRequestCookieTracker(
+            return new ABJ404_Solution_PreviousRequestCookieTracker(
                 $c->get('logging')
             );
         });
 
         $container->set('redirect_chain_walker', function($c) {
-            return new ABJ_404_Solution_RedirectChainWalker(null, null, $c->get('functions'));
+            return new ABJ404_Solution_RedirectChainWalker(null, null, $c->get('functions'));
         });
 
         // The legacy metadata repository owns source reads. This callback
@@ -45,15 +50,15 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         $container->set('redirectioner_row_importer', function($c) {
             /**
              * @param array<int, array<string, mixed>> $rows
-             * @param array{core: ABJ_404_Solution_DatabaseCore, functions: ABJ_404_Solution_Functions,
-             *   logging: ABJ_404_Solution_Logging} $dependencies The source reader's dependencies.
+             * @param array{core: ABJ404_Solution_DatabaseCore, functions: ABJ404_Solution_Functions,
+             *   logging: ABJ404_Solution_Logging} $dependencies The source reader's dependencies.
              * @return array{imported: int, issues: array<int, string>}
              */
             return static function(array $rows, array $dependencies): array {
                 $core = $dependencies['core'];
                 $logger = $dependencies['logging'];
-                $importer = new ABJ_404_Solution_CrossPluginImporter(
-                    new ABJ_404_Solution_RedirectsRepository($core, $dependencies['functions'], $logger),
+                $importer = new ABJ404_Solution_CrossPluginImporter(
+                    new ABJ404_Solution_RedirectsRepository($core, $dependencies['functions'], $logger),
                     $logger,
                     $core
                 );
@@ -62,8 +67,8 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('not_found_response', function($c) {
-            return new ABJ_404_Solution_NotFoundResponseService(
-                new ABJ_404_Solution_NotFoundResponseDependencies(
+            return new ABJ404_Solution_NotFoundResponseService(
+                new ABJ404_Solution_NotFoundResponseDependencies(
                     $c->get('functions'),
                     $c->get('redirects_repository'),
                     $c->get('logs_repository'),
@@ -75,27 +80,27 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('wordpress_connector', function($c) {
-            return new ABJ_404_Solution_WordPress_Connector(
-                new ABJ_404_Solution_WordPressConnectorDependencies($c->get('plugin_logic'),
+            return new ABJ404_Solution_WordPress_Connector(
+                new ABJ404_Solution_WordPressConnectorDependencies($c->get('plugin_logic'),
                     $c->get('redirects_repository'), $c->get('logging'), $c->get('functions'),
                     $c->get('spell_checker'), $c->get('logs_repository'), $c->get('stats_repository')));
         });
 
         $container->set('slug_change_handler', function($c) {
-            $delivery = new ABJ_404_Solution_PostChangeRedirectDelivery(array(
-                'intents' => new ABJ_404_Solution_RedirectIntentRepository($c->get('db_core')),
+            $delivery = new ABJ404_Solution_PostChangeRedirectDelivery(array(
+                'intents' => new ABJ404_Solution_RedirectIntentRepository($c->get('db_core')),
                 'redirects' => $c->get('redirects_repository'),
                 'transactions' => $c->get('db_core')->transactionExecutor(),
                 'options' => $c->get('options_repository'),
                 'requestContext' => $c->get('request_context'),
                 'clock' => $c->get('clock'), 'logger' => $c->get('logging'),
             ));
-            return new ABJ_404_Solution_SlugChangeHandler($c->get('content_repository'),
+            return new ABJ404_Solution_SlugChangeHandler($c->get('content_repository'),
                 $c->get('redirects_repository'), $c->get('logging'), $delivery);
         });
 
         $container->set('auto_redirect_snapshot_service', function($c) {
-            return new ABJ_404_Solution_AutoRedirectSnapshotService(
+            return new ABJ404_Solution_AutoRedirectSnapshotService(
                 $c->get('redirects_repository'),
                 $c->get('options_repository'),
                 $c->get('logging'),
@@ -108,10 +113,10 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         // from the content repository it was injected with, because the provider
         // is stateful (batch cursor, restricted ids) and must scan the caller's
         // repository, not a globally-shared one. See
-        // ABJ_404_Solution_SpellPostListeners::initializePublishedPostsProvider.
+        // ABJ404_Solution_SpellPostListeners::initializePublishedPostsProvider.
 
         $container->set('sync_utils', function($c) {
-            return new ABJ_404_Solution_SynchronizationUtils();
+            return new ABJ404_Solution_SynchronizationUtils();
         });
 
         $container->set('request_context', function($c) {
@@ -120,7 +125,7 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
             // this factory share the same intra-request message bus.
             // Producing a fresh instance here forks request-scoped state
             // between the two paths.
-            return ABJ_404_Solution_RequestContext::resolveForContainer();
+            return ABJ404_Solution_RequestContext::resolveForContainer();
         });
 
         $container->set('ajax_security_gate', function($c) {
@@ -133,11 +138,11 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('ajax_failure_logger', function($c) {
-            return self::buildAjaxFailureLogger(ABJ_404_Solution_ServiceLocator::get('logging'));
+            return self::buildAjaxFailureLogger(ABJ404_Solution_ServiceLocator::get('logging'));
         });
 
         $container->set('view', function($c) {
-            return new ABJ_404_Solution_View(
+            return new ABJ404_Solution_View(
                 $c->get('functions'),
                 $c->get('plugin_logic'),
                 $c->get('view_read_service'),
@@ -147,13 +152,13 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
         });
 
         $container->set('view_suggestions', function($c) {
-            return new ABJ_404_Solution_View_Suggestions(
+            return new ABJ404_Solution_View_Suggestions(
                 $c->get('functions')
             );
         });
 
         $container->set('shortcode', function($c) {
-            return new ABJ_404_Solution_ShortCode();
+            return new ABJ404_Solution_ShortCode();
         });
     }
 
@@ -165,20 +170,24 @@ class ABJ_404_Solution_RuntimeServiceRegistration implements ABJ_404_Solution_Ab
      *
      * @param object|null|string $adminAccessPolicy Service exposing isPluginAdmin().
      * @param object|null|string $logging Service exposing infoMessage().
-     * @return ABJ_404_Solution_AjaxSecurityGate
+     * @return ABJ404_Solution_AjaxSecurityGate
      */
     private static function buildAjaxSecurityGate(
-        $adminAccessPolicy = ABJ_404_Solution_AjaxSecurityGate::RESOLVE_FROM_CONTAINER,
-        $logging = ABJ_404_Solution_AjaxSecurityGate::RESOLVE_FROM_CONTAINER
+        $adminAccessPolicy = ABJ404_Solution_AjaxSecurityGate::RESOLVE_FROM_CONTAINER,
+        $logging = ABJ404_Solution_AjaxSecurityGate::RESOLVE_FROM_CONTAINER
     ) {
-        return new ABJ_404_Solution_AjaxSecurityGate($adminAccessPolicy, $logging);
+        return new ABJ404_Solution_AjaxSecurityGate($adminAccessPolicy, $logging);
     }
 
     /**
      * @param object|null $logging Service exposing writeLineToDebugFile().
-     * @return ABJ_404_Solution_AjaxFailureLogger
+     * @return ABJ404_Solution_AjaxFailureLogger
      */
     private static function buildAjaxFailureLogger($logging) {
-        return new ABJ_404_Solution_AjaxFailureLogger($logging);
+        return new ABJ404_Solution_AjaxFailureLogger($logging);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RuntimeServiceRegistration::class);
 }

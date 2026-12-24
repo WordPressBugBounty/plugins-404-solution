@@ -4,23 +4,28 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The read-only question "which of this table's shipped indexes does the live
  * table lack or carry in the wrong shape, and in what order should they be
  * repaired?".
  *
  * The three modules of the table-index domain each answer one thing:
- * {@see ABJ_404_Solution_TableIndexDefinitions} reads what the engine reports,
- * {@see ABJ_404_Solution_IndexDefinitionComparator} says whether two
- * definitions agree, and {@see ABJ_404_Solution_TableIndexWriter} issues the
+ * {@see ABJ404_Solution_TableIndexDefinitions} reads what the engine reports,
+ * {@see ABJ404_Solution_IndexDefinitionComparator} says whether two
+ * definitions agree, and {@see ABJ404_Solution_TableIndexWriter} issues the
  * DDL. This class is the decision between them: it reads the live table, sets
  * it against the shipped CREATE TABLE statement, and classifies every shipped
  * index as missing, drifted, or none of the plugin's business. It writes
- * nothing, so the repair ({@see ABJ_404_Solution_DatabaseUpgradeIndexes}) and
+ * nothing, so the repair ({@see ABJ404_Solution_DatabaseUpgradeIndexes}) and
  * the foreground "is there index work pending" question share one
  * classification and cannot disagree about what is missing.
  */
-class ABJ_404_Solution_IndexRepairPlanner {
+class ABJ404_Solution_IndexRepairPlanner {
 
     /**
      * Redirect admin-view performance goals, most valuable first. An index
@@ -46,15 +51,15 @@ class ABJ_404_Solution_IndexRepairPlanner {
         'idx_canonical_url',
     );
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore Reads the live index and column metadata.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore Reads the live index and column metadata.
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $logger) {
         $this->dbCore = $dbCore;
@@ -80,7 +85,7 @@ class ABJ_404_Solution_IndexRepairPlanner {
         // Pattern matches lines starting with "KEY" / "UNIQUE KEY" - handles composite indexes with commas inside parens
         // Indexes: treat the CREATE TABLE SQL as source of truth, and treat the database as truth
         // for what exists (SHOW INDEX). Avoid parsing SHOW CREATE TABLE output, which is vendor/format dependent.
-        $goalSpecsByName = ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql($createTableStatementGoal);
+        $goalSpecsByName = ABJ404_Solution_CreateTableIndexParser::fromCreateTableSql($createTableStatementGoal);
         if (empty($goalSpecsByName)) {
             return null;
         }
@@ -93,7 +98,7 @@ class ABJ_404_Solution_IndexRepairPlanner {
         // idx_status_disabled_logshits_id defined as (status, disabled, id).
         // A name-only check called that present and left the admin sort it was
         // built for filesorting the whole table on every load, forever.
-        $definitions = new ABJ_404_Solution_TableIndexDefinitions($this->dbCore);
+        $definitions = new ABJ404_Solution_TableIndexDefinitions($this->dbCore);
         $liveDefinitions = $definitions->readLive($tableName);
         if ($liveDefinitions === null) {
             // Could not read the schema (missing table, denied permission, dead
@@ -106,7 +111,9 @@ class ABJ_404_Solution_IndexRepairPlanner {
         // Read the columns next to the indexes, not between deciding and acting:
         // both callers need it, and a table whose schema cannot be read is
         // not a table to issue ALTERs against for any reason.
-        $existingColumns = $definitions->readColumnNames($tableName);
+        // The released definitions class (a request that began before an update) cannot list columns: skip this check.
+        $existingColumns = method_exists($definitions, 'readColumnNames') // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            ? $definitions->readColumnNames($tableName) : null;
         if ($existingColumns === null) {
             $this->logger->debugMessage("Skipping the index check on {$tableName}: its column metadata could not be read.");
             return null;
@@ -116,7 +123,7 @@ class ABJ_404_Solution_IndexRepairPlanner {
         $driftedIndexNames = [];
         foreach ($goalSpecsByName as $indexName => $spec) {
             $live = $liveDefinitions[strtolower((string)$indexName)] ?? null;
-            if (ABJ_404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
+            if (ABJ404_Solution_IndexDefinitionComparator::signatureOfDdlSpec($spec) === null) {
                 // Our OWN SQL template did not parse into a column list this
                 // time -- a create*Table.sql truncated mid-write on a host that
                 // hit its disk quota, say. There is no goal to compare against
@@ -127,7 +134,7 @@ class ABJ_404_Solution_IndexRepairPlanner {
                     . "definition could not be read out of the plugin's own SQL.");
             } else if ($live === null) {
                 $missingIndexNames[] = $indexName;
-            } else if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($live)) {
+            } else if (!ABJ404_Solution_TableIndexDefinitions::isDescribable($live)) {
                 // The index is present but the engine described it in a form we
                 // cannot compare (a functional index reports no Column_name; a
                 // driver that never reported Non_unique says nothing about its
@@ -136,7 +143,7 @@ class ABJ_404_Solution_IndexRepairPlanner {
                 // would rewrite the table on a difference we never established.
                 $this->logger->debugMessage("Leaving index {$indexName} on {$tableName} alone: "
                     . "the engine reports it in a form this version cannot describe.");
-            } else if (ABJ_404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
+            } else if (ABJ404_Solution_IndexDefinitionComparator::isDriftedFromDdlSpec($live, $spec)) {
                 $driftedIndexNames[] = $indexName;
             }
         }
@@ -178,4 +185,8 @@ class ABJ_404_Solution_IndexRepairPlanner {
         return $indexNames;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_IndexRepairPlanner::class);
 }

@@ -3,6 +3,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Composite database infrastructure error taxonomy.
  *
@@ -27,42 +32,42 @@ require_once __DIR__ . '/DatabaseHostStateErrorTaxonomy.php';
 require_once __DIR__ . '/DatabaseSchemaErrorTaxonomy.php';
 
 // allow-no-test-found: covered through DatabaseErrorClassifier facade by tests/SuppressWpdbErrorsTest.php and tests/DataAccessRetrySemanticsTest.php / tests/DataAccessInfraErrorNoticeLifecycleTest.php
-class ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy {
+class ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy {
 
     public const QUERY_RETRY_NONE = 'none';
     public const QUERY_RETRY_IMMEDIATE = 'immediate';
     public const QUERY_RETRY_BACKOFF = 'backoff';
 
-    /** @var ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy */
+    /** @var ABJ404_Solution_DatabaseConnectivityErrorTaxonomy */
     private $connectivity;
 
-    /** @var ABJ_404_Solution_DatabaseHostStateErrorTaxonomy */
+    /** @var ABJ404_Solution_DatabaseHostStateErrorTaxonomy */
     private $hostState;
 
-    /** @var ABJ_404_Solution_DatabaseSchemaErrorTaxonomy */
+    /** @var ABJ404_Solution_DatabaseSchemaErrorTaxonomy */
     private $schema;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct($functions) {
-        $this->connectivity = new ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy($functions);
-        $this->hostState = new ABJ_404_Solution_DatabaseHostStateErrorTaxonomy($functions);
-        $this->schema = new ABJ_404_Solution_DatabaseSchemaErrorTaxonomy($functions);
+        $this->connectivity = new ABJ404_Solution_DatabaseConnectivityErrorTaxonomy($functions);
+        $this->hostState = new ABJ404_Solution_DatabaseHostStateErrorTaxonomy($functions);
+        $this->schema = new ABJ404_Solution_DatabaseSchemaErrorTaxonomy($functions);
     }
 
-    /** @return ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy */
-    public function connectivity(): ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
+    /** @return ABJ404_Solution_DatabaseConnectivityErrorTaxonomy */
+    public function connectivity(): ABJ404_Solution_DatabaseConnectivityErrorTaxonomy {
         return $this->connectivity;
     }
 
-    /** @return ABJ_404_Solution_DatabaseHostStateErrorTaxonomy */
-    public function hostState(): ABJ_404_Solution_DatabaseHostStateErrorTaxonomy {
+    /** @return ABJ404_Solution_DatabaseHostStateErrorTaxonomy */
+    public function hostState(): ABJ404_Solution_DatabaseHostStateErrorTaxonomy {
         return $this->hostState;
     }
 
-    /** @return ABJ_404_Solution_DatabaseSchemaErrorTaxonomy */
-    public function schema(): ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
+    /** @return ABJ404_Solution_DatabaseSchemaErrorTaxonomy */
+    public function schema(): ABJ404_Solution_DatabaseSchemaErrorTaxonomy {
         return $this->schema;
     }
 
@@ -127,4 +132,8 @@ class ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy {
             'reason' => '',
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::class);
 }

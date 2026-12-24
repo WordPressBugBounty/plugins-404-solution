@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read-only proof that a held append descriptor still reaches the file its path
  * names.
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  * nothing else: it never opens, closes, evicts or writes. The stream table and
  * the decision about what to do with the answer stay with DiagnosticAppendStream.
  */
-final class ABJ_404_Solution_DiagnosticSinkIdentity {
+final class ABJ404_Solution_DiagnosticSinkIdentity {
 
     /**
      * Has this descriptor's file been unlinked out from under it?
@@ -40,7 +45,7 @@ final class ABJ_404_Solution_DiagnosticSinkIdentity {
      * @return bool True only when the descriptor reports zero directory entries.
      */
     public static function isUnlinked($handle): bool {
-        $openResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $openResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($handle) { return fstat($handle); }
         );
         self::reportFilesystemWarning('diagnostic sink link check', $openResult['warning']);
@@ -67,18 +72,18 @@ final class ABJ_404_Solution_DiagnosticSinkIdentity {
      */
     public static function inspect($handle, string $path): array {
         clearstatcache(true, $path);
-        $onDiskCheck = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $onDiskCheck = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) { return is_file($path); }
         );
         self::reportFilesystemWarning('diagnostic sink path check', $onDiskCheck['warning']);
         if ($onDiskCheck['result']) {
-            $onDiskResult = ABJ_404_Solution_HostFilesystemCall::stat($path);
+            $onDiskResult = ABJ404_Solution_HostFilesystemCall::stat($path);
             self::reportFilesystemWarning('diagnostic sink path stat', $onDiskResult['warning']);
             $onDisk = $onDiskResult['result'];
         } else {
             $onDisk = false;
         }
-        $openResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $openResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($handle) { return fstat($handle); }
         );
         self::reportFilesystemWarning('diagnostic sink descriptor stat', $openResult['warning']);
@@ -112,4 +117,8 @@ final class ABJ_404_Solution_DiagnosticSinkIdentity {
             abj404_logPhpFallback('logger-internal', $operation . ': ' . $warning);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticSinkIdentity::class);
 }

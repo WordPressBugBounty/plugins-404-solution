@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Immutable value object describing one redirect to be created via
- * {@see ABJ_404_Solution_RedirectsRepositoryInterface::setupRedirect()}.
+ * {@see ABJ404_Solution_RedirectsRepositoryInterface::setupRedirect()}.
  *
  * Replaces an 8-position parameter list (queue task c738; audit source
  * design-audit-2026-05-29.md, criterion 220 Interface Size). The previous
@@ -31,7 +36,7 @@ if (!defined('ABSPATH')) {
  *   - score:   optional match score (float|null).
  *   - timestamp: optional source timestamp for migrations (int|null).
  */
-final class ABJ_404_Solution_RedirectSpec {
+final class ABJ404_Solution_RedirectSpec {
 
     /** @var string|null */
     private $queryMode;
@@ -119,7 +124,7 @@ final class ABJ_404_Solution_RedirectSpec {
             array_key_exists('timestamp', $fields) && $fields['timestamp'] !== null
                 ? self::requiredInt($fields, 'timestamp')
                 : null,
-            ABJ_404_Solution_QueryStringHelper::queryMode($fields['query_mode'] ?? null)
+            ABJ404_Solution_QueryStringHelper::queryMode($fields['query_mode'] ?? null)
         );
     }
 
@@ -250,4 +255,8 @@ final class ABJ_404_Solution_RedirectSpec {
             $this->queryMode
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectSpec::class);
 }

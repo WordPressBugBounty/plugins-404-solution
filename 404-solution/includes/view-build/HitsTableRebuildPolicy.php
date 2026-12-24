@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether the wp_abj404_logs_hits aggregate-rollup table needs a
  * rebuild before the admin redirect-list view renders a hits/last-used column.
@@ -18,25 +23,25 @@ if (!defined('ABSPATH')) {
  * view-read facade keeps a single responsibility: serving the staged view-read
  * pipeline. This class owns the rebuild-or-skip lifecycle.
  */
-class ABJ_404_Solution_HitsTableRebuildPolicy {
+class ABJ404_Solution_HitsTableRebuildPolicy {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_LogsRepository */
+    /** @var ABJ404_Solution_LogsRepository */
     private $logsRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_LogsRepository $logsRepo
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_LogsRepository $logsRepo
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_LogsRepository $logsRepo,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_LogsRepository $logsRepo,
         $logger
     ) {
         $this->dbCore = $dbCore;
@@ -70,4 +75,8 @@ class ABJ_404_Solution_HitsTableRebuildPolicy {
 
         $this->logsRepo->scheduleHitsTableRebuild();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HitsTableRebuildPolicy::class);
 }

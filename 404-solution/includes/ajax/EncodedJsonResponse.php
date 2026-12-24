@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The outcome of encoding one AJAX response body: a JSON string that is always
  * a string, plus how much had to be given up to get one.
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *
  * @since 4.3.5
  */
-final class ABJ_404_Solution_EncodedJsonResponse {
+final class ABJ404_Solution_EncodedJsonResponse {
 
     /** json_encode() succeeded on the first, unmodified attempt. */
     const STRATEGY_DIRECT = 'direct';
@@ -135,4 +140,8 @@ final class ABJ_404_Solution_EncodedJsonResponse {
             'json_last_error_msg' => $this->errorMessage,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EncodedJsonResponse::class);
 }

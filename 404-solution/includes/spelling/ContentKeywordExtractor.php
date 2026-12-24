@@ -2,8 +2,13 @@
 
 if (!defined('ABSPATH')) { exit; }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Pure keyword normalization shared by cache builders independently of their storage. */
-final class ABJ_404_Solution_ContentKeywordExtractor {
+final class ABJ404_Solution_ContentKeywordExtractor {
     public const MAX_CONTENT_KEYWORDS = 30;
     public const MIN_KEYWORD_LENGTH = 3;
 
@@ -51,7 +56,7 @@ final class ABJ_404_Solution_ContentKeywordExtractor {
             return '';
         }
 
-        $stopLookup = array_flip(ABJ_404_Solution_StopWords::$common);
+        $stopLookup = array_flip(ABJ404_Solution_StopWords::$common);
         $freq = [];
 
         foreach ($words as $word) {
@@ -79,4 +84,8 @@ final class ABJ_404_Solution_ContentKeywordExtractor {
 
         return implode(' ', $top);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentKeywordExtractor::class);
 }

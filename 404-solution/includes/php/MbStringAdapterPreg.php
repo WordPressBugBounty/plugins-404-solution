@@ -5,14 +5,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * Native string-backed implementation of ABJ_404_Solution_MbStringAdapter.
+ * Native string-backed implementation of ABJ404_Solution_MbStringAdapter.
  *
  * Use when the PHP mbstring extension is unavailable. Regex primitives
- * live on ABJ_404_Solution_RegexHelperPreg (sibling extraction, task
+ * live on ABJ404_Solution_RegexHelperPreg (sibling extraction, task
  * i826).
  */
-class ABJ_404_Solution_MbStringAdapterPreg extends ABJ_404_Solution_MbStringAdapter {
+class ABJ404_Solution_MbStringAdapterPreg extends ABJ404_Solution_MbStringAdapter {
 
     /** @var self|null */
     private static $instance = null;
@@ -104,4 +109,8 @@ class ABJ_404_Solution_MbStringAdapterPreg extends ABJ_404_Solution_MbStringAdap
         $sanitized = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $sanitized) ?? $sanitized;
         return $sanitized;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MbStringAdapterPreg::class);
 }

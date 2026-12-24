@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
 use mysqli;
 use mysqli_sql_exception;
@@ -12,13 +12,27 @@ use Throwable;
 /** @internal */
 final class WpdbConnection
 {
-    /** Use the current site, including after switch_to_blog(). */
+    /**
+     * Use the current site, including after switch_to_blog(), with no result queued on its handle.
+     *
+     * Every checked operation takes its handle here before any WordPress or native call, so this is the one place that
+     * can clear a multi-result statement another plugin abandoned. wpdb::flush() would spin on it: next_result() fails
+     * while more_results() stays true with the current packet unread, and the error-only recovery never runs.
+     *
+     * @throws DatabaseError OUT_OF_SYNC when the queue cannot be drained, before the operation sends anything.
+     */
     public static function current(string $name): object
     {
         global $wpdb;
         if (!is_object($wpdb)) {
-            throw ErrorClassifier::classify(\esc_html($name), 'WordPress has no database connection.');
+            throw DatabaseError::unclassified(
+                \esc_html($name),
+                'DATABASE_NO_CONNECTION',
+                'WordPress has no database connection.',
+                'Run this operation after WordPress has set up its global $wpdb.'
+            );
         }
+        PendingResults::settle($wpdb, $name);
         return $wpdb;
     }
 
@@ -42,14 +56,25 @@ final class WpdbConnection
         // WordPress 5.0 can emit a native mysqli warning even with its SQL printer suppressed.
         $accepted = self::scope($db, $name, static fn () => $expectFailure ? @$db->query($sql) : $db->query($sql));
         if ($accepted === false) {
+            if (RoutingDropIn::handles($db) && !RoutingDropIn::connected($db)) {
+                // The drop-in returns false and records nothing when the link it routed to will not open.
+                throw ErrorClassifier::classify(\esc_html($name), 'Lost connection: the database drop-in could not connect.');
+            }
             // Core can refuse a statement without updating either error signal.
-            throw ErrorClassifier::classify(\esc_html($name), 'WordPress refused the database statement.');
+            throw DatabaseError::unclassified(
+                \esc_html($name),
+                'DATABASE_STATEMENT_REFUSED',
+                'WordPress refused the database statement.',
+                'Check the connection, any query filter and the database drop-in (wp-content/db.php).'
+            );
         }
+        $rows = self::rows($db->last_result ?? [], $name);
         return [
-            'rows' => self::rows($db->last_result ?? [], $name),
+            'rows' => $rows,
             'write' => new WriteResult(
                 (int) ($db->rows_affected ?? 0),
-                preg_match('/^\s*(?:INSERT|REPLACE)\b/i', $sql) === 1 ? (int) ($db->insert_id ?? 0) : 0
+                preg_match('/^\s*(?:INSERT|REPLACE)\b/i', $sql) === 1 ? (int) ($db->insert_id ?? 0) : 0,
+                $rows
             ),
         ];
     }
@@ -112,9 +137,10 @@ final class WpdbConnection
         $before = count(self::errors());
         $stale = self::clearError($db);
         $previous = $db->suppress_errors(true);
+        $release = RoutingDropIn::handles($db) ? RoutingDropIn::guard($db, $name) : null;
         try {
             try {
-                $result = self::withoutMysqliErrorWarnings($operation);
+                $result = MysqliReports::withoutErrorWarnings($operation);
             } catch (Throwable $error) {
                 if ($error instanceof DatabaseError) {
                     // A nested checked statement already has its own classified failure.
@@ -138,60 +164,22 @@ final class WpdbConnection
             }
             return $result;
         } finally {
+            if ($release !== null) {
+                $release();
+            }
             $db->suppress_errors($previous);
         }
     }
 
     /**
-     * Prevent non-strict mysqli errors from reaching PHP error handlers before classification.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
+     * Try non-bailing connection recovery before $sql, or an opaque WordPress call when null, is sent again.
+     * A routing drop-in is asked for the link that statement uses; a call's route is unknown, so it gets a read's.
      */
-    public static function withoutMysqliErrorWarnings(callable $operation)
+    public static function reconnect(object $db, ?string $sql = null): bool
     {
-        $driver = class_exists(\mysqli_driver::class, false) ? new \mysqli_driver() : null;
-        $mode = $driver->report_mode ?? 0;
-        if ($driver === null || ($mode & (MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT)) !== MYSQLI_REPORT_ERROR) {
-            return $operation();
-        }
-        $driver->report_mode = $mode & ~MYSQLI_REPORT_ERROR;
-        try {
-            return $operation();
-        } finally {
-            $driver->report_mode = $mode;
-        }
-    }
-
-    /** Try WordPress's ordinary non-bailing connection recovery. */
-    public static function reconnect(object $db): bool
-    {
-        return (bool) self::scope($db, 'database.reconnect', static fn () => $db->check_connection(false));
-    }
-
-    /** Clear pending results before a retry, without handing an unbounded queue to wpdb::flush(). */
-    public static function drain(object $db): bool
-    {
-        return self::withoutMysqliErrorWarnings(static function () use ($db): bool {
-            $handle = $db->dbh ?? null;
-            if ($handle instanceof mysqli) {
-                for ($i = 0; $i < 64 && mysqli_more_results($handle); $i++) {
-                    if (!@mysqli_next_result($handle)) {
-                        return false;
-                    }
-                    $result = mysqli_store_result($handle);
-                    if ($result instanceof \mysqli_result) {
-                        $result->free();
-                    }
-                }
-                if (mysqli_more_results($handle)) {
-                    return false;
-                }
-            }
-            $db->flush();
-            return true;
-        });
+        return (bool) self::scope($db, 'database.reconnect', static fn () => RoutingDropIn::handles($db)
+            ? RoutingDropIn::reconnect($db, $sql ?? 'SELECT 1')
+            : $db->check_connection(false));
     }
 
     /** @return array{0: ?int, 1: ?string} */
@@ -199,7 +187,9 @@ final class WpdbConnection
     {
         $handle = $db->dbh ?? null;
         try {
+            // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_error -- reads the driver error number, SQLSTATE and message of wpdb's own mysqli handle to classify a lost connection, which wpdb does not expose
             if ($handle instanceof mysqli && $text !== '' && mysqli_error($handle) === $text) {
+                // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_errno,WordPress.DB.RestrictedFunctions.mysql_mysqli_sqlstate -- reads the driver error number, SQLSTATE and message of wpdb's own mysqli handle to classify a lost connection, which wpdb does not expose
                 return [mysqli_errno($handle) ?: null, mysqli_sqlstate($handle)];
             }
         } catch (\Error $closed) {

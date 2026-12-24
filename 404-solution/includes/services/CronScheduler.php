@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/CronExactEventConsumer.php';
 
 /**
@@ -15,12 +20,12 @@ require_once __DIR__ . '/CronExactEventConsumer.php';
  *
  * It performs the writes but does not judge them: what a refused write means,
  * and what gets said about it, belongs to
- * {@see ABJ_404_Solution_CronWriteOutcome} (whose reads go through
- * {@see ABJ_404_Solution_ScheduledEventInspector}), because WordPress reports
+ * {@see ABJ404_Solution_CronWriteOutcome} (whose reads go through
+ * {@see ABJ404_Solution_ScheduledEventInspector}), because WordPress reports
  * several already-satisfied outcomes as failures and believing them mails the
  * plugin author an ERROR about work that was already done.
  */
-class ABJ_404_Solution_CronScheduler {
+class ABJ404_Solution_CronScheduler {
 
     const HOOK_CLEANUP = 'abj404_cleanupCronAction';
     const HOOK_GSC_FETCH = 'abj404_gsc_fetch_cron';
@@ -35,7 +40,7 @@ class ABJ_404_Solution_CronScheduler {
     const HOOK_REDIRECTS_DENORM_RECONCILE_RESUME = 'abj404_redirects_denorm_reconcile_resume';
     const HOOK_REDIRECTS_SORT_KEY_BACKFILL = 'abj404_redirects_sort_key_backfill';
     /** Package outbox wakeup. Legacy events with a UUID are removed by the upgrade. */
-    const HOOK_SEND_QUEUED_REPORT = 'abj404_send_queued_report';
+    const HOOK_SEND_QUEUED_REPORT = ABJ404_Solution_WordPressRequestHooks::QUEUED_REPORT_HOOK;
     const HOOK_REFRESH_STATUS_COUNTS = 'abj404_refresh_status_counts';
     const HOOK_REPAIR_COLLATIONS = 'abj404_repair_collations';
     const HOOK_REPAIR_ADMIN_TABLES = 'abj404_admin_table_repair';
@@ -54,28 +59,28 @@ class ABJ_404_Solution_CronScheduler {
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $statusCountOperationTracer = null;
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
 
-    /** @var ABJ_404_Solution_CronWriteOutcome Decides what a refused write meant, and reports it. */
+    /** @var ABJ404_Solution_CronWriteOutcome Decides what a refused write meant, and reports it. */
     private $outcome;
 
-    /** @var ABJ_404_Solution_ScheduledEventInspector Read side of the cron store. */
+    /** @var ABJ404_Solution_ScheduledEventInspector Read side of the cron store. */
     private $inspector;
 
     /**
-     * @param ABJ_404_Solution_Clock $clock
-     * @param ABJ_404_Solution_Logging|null $logger
-     * @param ABJ_404_Solution_ScheduledEventInspector|null $inspector Defaults to a plain one; it owns no state.
+     * @param ABJ404_Solution_Clock $clock
+     * @param ABJ404_Solution_Logging|null $logger
+     * @param ABJ404_Solution_ScheduledEventInspector|null $inspector Defaults to a plain one; it owns no state.
      */
     public function __construct(
-        ABJ_404_Solution_Clock $clock,
+        ABJ404_Solution_Clock $clock,
         $logger = null,
-        ?ABJ_404_Solution_ScheduledEventInspector $inspector = null
+        ?ABJ404_Solution_ScheduledEventInspector $inspector = null
     ) {
         $this->clock = $clock;
-        $this->inspector = $inspector !== null ? $inspector : new ABJ_404_Solution_ScheduledEventInspector();
-        $this->outcome = new ABJ_404_Solution_CronWriteOutcome($logger, $this->inspector);
+        $this->inspector = $inspector !== null ? $inspector : new ABJ404_Solution_ScheduledEventInspector();
+        $this->outcome = new ABJ404_Solution_CronWriteOutcome($logger, $this->inspector);
     }
 
     /** @param callable(string,array<string,mixed>,callable):mixed|null $tracer */
@@ -151,6 +156,12 @@ class ABJ_404_Solution_CronScheduler {
         return $this->scheduleSingle($hook, $delaySeconds, $args);
     }
 
+    /** Schedule the wake on the site that owns network maintenance and its lease. */
+    public function scheduleNetworkMaintenanceWake(string $hook, int $delaySeconds = 0): bool {
+        return ABJ404_Solution_NetworkLockScope::run(ABJ404_Solution_NetworkLockScope::NETWORK_MAINTENANCE_KEY,
+            fn(): bool => $this->scheduleSingleIfMissing($hook, $delaySeconds), false);
+    }
+
     /**
      * @param string $hook
      * @param array<int, mixed> $args
@@ -178,16 +189,43 @@ class ABJ_404_Solution_CronScheduler {
             ));
             return false;
         }
-        $scheduled = self::traceStatusCountOperation(
-            $hook,
-            'scheduling_write',
-            fn() => wp_schedule_single_event(
-                $timestamp,
-                $hook,
-                array_values($args),
-                true
-            )
+        $eventArgs = array_values($args);
+        $writers = array(
+            self::HOOK_CLEANUP => static fn() => wp_schedule_single_event($timestamp, 'abj404_cleanupCronAction', $eventArgs, true),
+            self::HOOK_GSC_FETCH => static fn() => wp_schedule_single_event($timestamp, 'abj404_gsc_fetch_cron', $eventArgs, true),
+            self::HOOK_GSC_BACKGROUND_REFRESH => static fn() => wp_schedule_single_event($timestamp, 'abj404_gsc_background_refresh', $eventArgs, true),
+            self::HOOK_UPDATE_PERMALINK_CACHE => static fn() => wp_schedule_single_event($timestamp, 'abj404_updatePermalinkCacheAction', $eventArgs, true),
+            self::HOOK_UPDATE_LOGS_HITS_TABLE => static fn() => wp_schedule_single_event($timestamp, 'abj404_updateLogsHitsTableAction', $eventArgs, true),
+            self::HOOK_SEND_DIGEST => static fn() => wp_schedule_single_event($timestamp, 'abj404_send_digest', $eventArgs, true),
+            self::HOOK_REBUILD_NGRAM_CACHE => static fn() => wp_schedule_single_event($timestamp, 'abj404_rebuild_ngram_cache_hook', $eventArgs, true),
+            self::HOOK_LOGSV2_CANONICAL_BACKFILL => static fn() => wp_schedule_single_event($timestamp, 'abj404_logsv2_canonical_backfill', $eventArgs, true),
+            self::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL => static fn() => wp_schedule_single_event($timestamp, 'abj404_logsv2_min_log_id_backfill', $eventArgs, true),
+            self::HOOK_REDIRECTS_DENORM_BACKFILL => static fn() => wp_schedule_single_event($timestamp, 'abj404_redirects_denorm_backfill', $eventArgs, true),
+            self::HOOK_REDIRECTS_DENORM_RECONCILE_RESUME => static fn() => wp_schedule_single_event($timestamp, 'abj404_redirects_denorm_reconcile_resume', $eventArgs, true),
+            self::HOOK_REDIRECTS_SORT_KEY_BACKFILL => static fn() => wp_schedule_single_event($timestamp, 'abj404_redirects_sort_key_backfill', $eventArgs, true),
+            self::HOOK_SEND_QUEUED_REPORT => static fn() => wp_schedule_single_event($timestamp, 'abj404_send_queued_report', $eventArgs, true),
+            self::HOOK_REFRESH_STATUS_COUNTS => static fn() => wp_schedule_single_event($timestamp, 'abj404_refresh_status_counts', $eventArgs, true),
+            self::HOOK_REPAIR_COLLATIONS => static fn() => wp_schedule_single_event($timestamp, 'abj404_repair_collations', $eventArgs, true),
+            self::HOOK_REPAIR_ADMIN_TABLES => static fn() => wp_schedule_single_event($timestamp, 'abj404_admin_table_repair', $eventArgs, true),
+            self::HOOK_LEGACY_PAGE_RECOVERY => static fn() => wp_schedule_single_event($timestamp, 'abj404_legacy_page_recovery', $eventArgs, true),
+            self::HOOK_NETWORK_ACTIVATION => static fn() => wp_schedule_single_event($timestamp, 'abj404_network_activation_hook', $eventArgs, true),
+            self::HOOK_NETWORK_ACTIVATION_BACKGROUND => static fn() => wp_schedule_single_event($timestamp, 'abj404_network_activation_background', $eventArgs, true),
+            self::HOOK_NETWORK_UPGRADE_BACKGROUND => static fn() => wp_schedule_single_event($timestamp, 'abj404_network_upgrade_background', $eventArgs, true),
         );
+        $write = $writers[$hook] ?? null;
+        if ($write === null) {
+            $this->outcome->reportScheduleFailure(array(
+                'hook' => $hook,
+                'recurrence' => null,
+                'timestamp' => $timestamp,
+                'args' => $args,
+                'errorCode' => 'cron_hook_not_registered',
+                'detail' => 'No single-event writer for this hook',
+                'now' => $this->clock->now(),
+            ));
+            return false;
+        }
+        $scheduled = self::traceStatusCountOperation($hook, 'scheduling_write', $write);
         if ($this->outcome->reportsFailure($scheduled)) {
             return $this->outcome->resolveSingleWrite(array(
                 'writeResult' => $scheduled,
@@ -219,24 +257,6 @@ class ABJ_404_Solution_CronScheduler {
             array('family' => 'status_refresh_cron'),
             $work
         );
-    }
-
-    /**
-     * @param string $hook
-     * @param string $recurrence
-     * @param array<int, mixed> $args
-     * @return bool
-     */
-    public function scheduleRecurringIfMissing(string $hook, string $recurrence, int $delaySeconds = 0, array $args = array()): bool {
-        if ($this->nextScheduled($hook, $args) !== false) {
-            return true;
-        }
-        return $this->scheduleRecurringAt(array(
-            'hook' => $hook,
-            'recurrence' => $recurrence,
-            'timestamp' => $this->timestampAfter($delaySeconds),
-            'args' => $args,
-        ));
     }
 
     /**
@@ -276,56 +296,27 @@ class ABJ_404_Solution_CronScheduler {
 
     /** @param array{timestamp:int,hook:string,args:array<int,mixed>} $request */
     public function consumeExactEvent(array $request): bool {
-        return (new ABJ_404_Solution_CronExactEventConsumer($this->inspector, $this->outcome))->consume($request);
+        return (new ABJ404_Solution_CronExactEventConsumer($this->inspector, $this->outcome))->consume($request);
+    }
+
+    /** Choose the first daily occurrence in the site's local off-peak window. */
+    public static function dailyWindowTimestamp(int $startHour, int $endHour): int {
+        $timeForEvent = sprintf('%02d:%02d:%02d', random_int($startHour, $endHour), random_int(10, 59), random_int(10, 59));
+        return (new DateTimeImmutable('today ' . $timeForEvent, ABJ404_Solution_SiteTimezone::resolve()))->getTimestamp();
+    }
+
+    /** Upgrade-only: 4.4.x activation code calls this after an update swapped the files. The current schedule is applied by the next request. */
+    public function scheduleDailyInWindowIfMissing(string $hook, int $startHour, int $endHour): bool {
+        return false;
     }
 
     /**
-     * @return bool
+     * Upgrade-only: the 4.4.x recurrence code calls this after an update swapped the files. Nothing is written.
+     *
+     * @param array<string, mixed> $request
      */
-    public function scheduleDailyInWindowIfMissing(string $hook, int $startHour, int $endHour): bool {
-        $startHour = max(0, min(23, $startHour));
-        $endHour = max(0, min(23, $endHour));
-        $hourRange = max(1, $endHour - $startHour + 1);
-        $hour = $startHour + (random_int(0, 23) % $hourRange);
-        $timeForEvent = sprintf(
-            '%02d:%02d:%02d',
-            $hour,
-            random_int(10, 59),
-            random_int(10, 59)
-        );
-        // The requested [$startHour, $endHour] window is a WP-site-local
-        // off-peak window (e.g. "0-5am, when this site has the least
-        // traffic"). wp_schedule_event() below compares the resulting
-        // timestamp against WP-Cron's true-UTC clock, so the wall-clock
-        // hour must be anchored to the site's configured timezone
-        // (SiteTimezone) rather than PHP's implicit default timezone --
-        // otherwise the "local off-peak" window silently lands at the
-        // wrong local hour whenever the two timezones differ (e.g. a
-        // managed host running PHP in UTC for a site configured to
-        // America/Los_Angeles).
-        try {
-            $timestamp = (new DateTimeImmutable('today ' . $timeForEvent, ABJ_404_Solution_SiteTimezone::resolve()))->getTimestamp();
-        } catch (Exception $e) {
-            $this->outcome->reportScheduleFailure(array(
-                'hook' => $hook,
-                'recurrence' => 'daily',
-                'timestamp' => 0,
-                'args' => array(),
-                'errorCode' => 'schedule_timestamp_calculation_failed',
-                'detail' => 'failed to calculate daily schedule timestamp: ' . $e->getMessage(),
-                'now' => $this->clock->now(),
-            ));
-            return false;
-        }
-        if ($this->nextScheduled($hook) !== false) {
-            return true;
-        }
-        return $this->scheduleRecurringAt(array(
-            'hook' => $hook,
-            'recurrence' => 'daily',
-            'timestamp' => $timestamp,
-            'args' => array(),
-        ));
+    public function scheduleRecurringAt(array $request): bool {
+        return false;
     }
 
     /**
@@ -415,67 +406,16 @@ class ABJ_404_Solution_CronScheduler {
      * @return array<int, string>
      */
     public static function registeredHooks(): array {
-        return array(
-            self::HOOK_CLEANUP,
-            self::HOOK_GSC_FETCH,
-            self::HOOK_GSC_BACKGROUND_REFRESH,
-            self::HOOK_UPDATE_PERMALINK_CACHE,
-            self::HOOK_UPDATE_LOGS_HITS_TABLE,
-            self::HOOK_SEND_DIGEST,
-            self::HOOK_REBUILD_NGRAM_CACHE,
-            self::HOOK_LOGSV2_CANONICAL_BACKFILL,
-            self::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL,
-            self::HOOK_REDIRECTS_DENORM_BACKFILL,
-            self::HOOK_REDIRECTS_DENORM_RECONCILE_RESUME,
-            self::HOOK_REDIRECTS_SORT_KEY_BACKFILL,
-            self::HOOK_SEND_QUEUED_REPORT,
-            self::HOOK_REFRESH_STATUS_COUNTS,
-            self::HOOK_REPAIR_COLLATIONS,
-            self::HOOK_REPAIR_ADMIN_TABLES,
-            self::HOOK_LEGACY_PAGE_RECOVERY,
-            self::HOOK_NETWORK_ACTIVATION,
-            self::HOOK_NETWORK_ACTIVATION_BACKGROUND,
-            self::HOOK_NETWORK_UPGRADE_BACKGROUND,
+        if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+            return array();
+        }
+        $cron = require dirname(__DIR__) . '/data/cron-listeners.php';
+        return array_merge(array_keys($cron['listeners']), $cron['runtimeHooks'], array(
             self::HOOK_DUPLICATE_LEGACY,
             self::HOOK_REMOVE_DUPLICATES_LEGACY,
             self::HOOK_DELETE_OLD_REDIRECTS_LEGACY,
             self::HOOK_REBUILD_VIEW_DONE_LEGACY,
-        );
-    }
-
-    /**
-     * @param array{hook: string, recurrence: string, timestamp: int, args?: array<int, mixed>} $request
-     * @return bool
-     */
-    public function scheduleRecurringAt(array $request): bool {
-        $hook = $request['hook'];
-        $recurrence = $request['recurrence'];
-        $timestamp = $request['timestamp'];
-        $args = isset($request['args']) ? $request['args'] : array();
-        if (!function_exists('wp_schedule_event')) {
-            $this->outcome->reportScheduleFailure(array(
-                'hook' => $hook,
-                'recurrence' => $recurrence,
-                'timestamp' => $timestamp,
-                'args' => $args,
-                'errorCode' => 'cron_primitive_unavailable',
-                'detail' => 'wp_schedule_event unavailable',
-                'now' => $this->clock->now(),
-            ));
-            return false;
-        }
-        $scheduled = wp_schedule_event($timestamp, $recurrence, $hook, array_values($args), true);
-        if ($this->outcome->reportsFailure($scheduled)) {
-            return $this->outcome->resolveRecurringWrite(array(
-                'writeResult' => $scheduled,
-                'hook' => $hook,
-                'recurrence' => $recurrence,
-                'args' => $args,
-                'timestamp' => $timestamp,
-                'now' => $this->clock->now(),
-            ));
-        }
-        return true;
+        ));
     }
 
     /**
@@ -495,4 +435,8 @@ class ABJ_404_Solution_CronScheduler {
         return $this->clock->now() + max(0, $delaySeconds);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CronScheduler::class);
 }

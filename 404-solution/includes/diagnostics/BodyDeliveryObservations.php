@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What the checkpoint journal actually says, as three typed maps.
  *
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  *
  * That question has teeth. `streamFlushReachedSapi` and
  * `streamWhitespaceBytes` both feed
- * ABJ_404_Solution_ResponseBodyRewriteVerdict, and each has a value that is a
+ * ABJ404_Solution_ResponseBodyRewriteVerdict, and each has a value that is a
  * real, consequential observation (`false` = this host cannot stream; `0` = the
  * step put no prefix on the wire) sitting immediately next to the value that
  * means the record did not say. Coercion between those two is not a rounding
@@ -31,15 +36,15 @@ if (!defined('ABSPATH')) {
  * are all directly assertable without a journal on disk that happens to
  * contain one.
  */
-final class ABJ_404_Solution_BodyDeliveryObservations {
+final class ABJ404_Solution_BodyDeliveryObservations {
 
-    /** The browser's per-step receipt, written by ABJ_404_Solution_Ajax_CanaryLadder. */
+    /** The browser's per-step receipt, written by ABJ404_Solution_Ajax_CanaryLadder. */
     const RECEIPT_EVENT = 'canary_step_client_receipt';
 
-    /** The post-encode size record written by ABJ_404_Solution_AjaxResponseEmitter. */
+    /** The post-encode size record written by ABJ404_Solution_AjaxResponseEmitter. */
     const ENCODE_EVENT = 'json_encode';
 
-    /** The `stream` step's own flush findings, written by ABJ_404_Solution_AjaxCanaryStepRunner. */
+    /** The `stream` step's own flush findings, written by ABJ404_Solution_AjaxCanaryStepRunner. */
     const STREAM_FLUSH_EVENT = 'canary_stream_flush_outcome';
 
     /**
@@ -64,15 +69,15 @@ final class ABJ_404_Solution_BodyDeliveryObservations {
                 continue;
             }
             $step = self::scalarField($record, 'step');
-            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
+            $requestId = ABJ404_Solution_AjaxRequestLedger::normalizeId(
                 $record['step_request_id'] ?? null, '');
             if ($step === '' || $requestId === ''
-                    || !in_array($step, ABJ_404_Solution_CanaryLadderStep::DISPATCHED, true)) {
+                    || !in_array($step, ABJ404_Solution_CanaryLadderStep::DISPATCHED, true)) {
                 continue;
             }
             $receipts[$step] = array(
                 'request_id' => $requestId,
-                'delivered_bytes' => ABJ_404_Solution_MeasuredBodyBytes::disclosed($record['decoded_body_bytes'] ?? null),
+                'delivered_bytes' => ABJ404_Solution_MeasuredBodyBytes::disclosed($record['decoded_body_bytes'] ?? null),
                 'resource_timing_state' => self::scalarField($record, 'resource_timing_state'),
             );
         }
@@ -96,7 +101,7 @@ final class ABJ_404_Solution_BodyDeliveryObservations {
                 continue;
             }
             $requestId = self::scalarField($record, 'request_id');
-            $bytes = ABJ_404_Solution_MeasuredBodyBytes::disclosed($record['bytes'] ?? null);
+            $bytes = ABJ404_Solution_MeasuredBodyBytes::disclosed($record['bytes'] ?? null);
             if ($requestId === '' || $bytes === null) {
                 continue;
             }
@@ -209,4 +214,8 @@ final class ABJ_404_Solution_BodyDeliveryObservations {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_BodyDeliveryObservations::class);
 }

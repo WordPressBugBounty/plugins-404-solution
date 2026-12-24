@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/AjaxRequestContractSchemaRepository.php';
@@ -18,7 +23,7 @@ require_once __DIR__ . '/AjaxRequestContractEnforcementPolicy.php';
  * bubbles so handlers never continue past a failed validation when the
  * wp_send_json_error stub does not exit.
  */
-class ABJ_404_Solution_AjaxContractViolationException extends RuntimeException {
+class ABJ404_Solution_AjaxContractViolationException extends RuntimeException {
 }
 
 /**
@@ -29,29 +34,27 @@ class ABJ_404_Solution_AjaxContractViolationException extends RuntimeException {
  * on any breach. The live paths -- requireValidCurrentRequest() (reads the
  * superglobals) and requireValidLivePayload() (validates a decoded packed
  * payload, e.g. the settings-save handler) -- both apply the production
- * tolerance encoded in ABJ_404_Solution_AjaxRequestContractEnforcementPolicy:
+ * tolerance encoded in ABJ404_Solution_AjaxRequestContractEnforcementPolicy:
  * foreign-plugin keys in shared superglobals are tolerated everywhere, and any
  * other breach (a substantive value breach OR a missing/corrupt schema file)
  * is logged-and-allowed on production while still failing fast off production.
  * That keeps a deployment fault (a lost schema file) from bricking a core
  * feature for real users while preserving the dev/CI signal.
  */
-class ABJ_404_Solution_AjaxRequestContractValidator {
+class ABJ404_Solution_AjaxRequestContractValidator {
 
     const MESSAGE = 'Invalid AJAX request.';
-    /**
-     * The violation a refused released caller is told about (see refuseReleasedCaller()). Diagnostic text, never a field name.
-     */
-    const RELEASED_CALLER_VIOLATION = 'Request refused: the caller was built before a plugin update and sent no verified request.';
-    const UNEXPECTED_FIELD_PREFIX = ABJ_404_Solution_AjaxRequestContractSchemaValidator::UNEXPECTED_FIELD_PREFIX;
+    /** The violation a refused released caller is told about (see ABJ404_Solution_AjaxUpdateWindow). */
+    const RELEASED_CALLER_VIOLATION = ABJ404_Solution_AjaxUpdateWindow::VIOLATION;
+    const UNEXPECTED_FIELD_PREFIX = ABJ404_Solution_AjaxRequestContractSchemaValidator::UNEXPECTED_FIELD_PREFIX;
 
-    /** @var ABJ_404_Solution_AjaxRequestContractSchemaRepository|null */
+    /** @var ABJ404_Solution_AjaxRequestContractSchemaRepository|null */
     private static $schemaRepository = null;
 
-    /** @var ABJ_404_Solution_AjaxRequestContractSchemaValidator|null */
+    /** @var ABJ404_Solution_AjaxRequestContractSchemaValidator|null */
     private static $schemaValidator = null;
 
-    /** @var ABJ_404_Solution_AjaxRequestContractEnforcementPolicy|null */
+    /** @var ABJ404_Solution_AjaxRequestContractEnforcementPolicy|null */
     private static $enforcementPolicy = null;
 
     /**
@@ -60,25 +63,19 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
      */
     public static function enforceCurrentRequest(string $contractId, ?RequestSource $post = null): void {
         if (!self::requireValidCurrentRequest($contractId, $post)) {
-            throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
+            throw new ABJ404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
         }
     }
 
     /**
-     * Refuse a request whose caller was built before a plugin update: send the 400 error JSON the released handlers
-     * already understand, then stop the request. A request already running when WordPress swaps the plugin files holds
-     * the previous release's AJAX handlers, which ask for the request's contents (the retired request reader) or
-     * validate it before their nonce check. The current build reads a request only through a POST source its nonce has
-     * verified, so there is nothing to hand such a caller and nothing it may read: the request is turned away, the
-     * visitor's next request runs entirely on the new code, and no write has started. Delete with 4.4.2 update support.
+     * The 4.4.3 callers, still in memory while an update replaces the files, refuse a released caller here.
+     * Delete with 4.4.3 update support.
      *
      * @return never
-     * @throws ABJ_404_Solution_AjaxContractViolationException After the error is sent (wp_send_json_error ends the request
-     *                                                         first in production).
+     * @throws ABJ404_Solution_AjaxContractViolationException
      */
     public static function refuseReleasedCaller(string $contractId) {
-        self::sendValidationError($contractId, array(self::RELEASED_CALLER_VIOLATION));
-        throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
+        ABJ404_Solution_AjaxUpdateWindow::refuse($contractId);
     }
 
     /**
@@ -86,7 +83,7 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
      */
     public static function enforcePayload(string $contractId, array $payload): void {
         if (!self::requireValidPayload($contractId, $payload)) {
-            throw new ABJ_404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
+            throw new ABJ404_Solution_AjaxContractViolationException(esc_html(self::MESSAGE));
         }
     }
 
@@ -156,7 +153,7 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
         $schema = self::schemaRepository()->loadSchema($contractId);
         if (!is_array($schema)) {
             return self::invalid(array(
-                ABJ_404_Solution_AjaxRequestContractEnforcementPolicy::SCHEMA_NOT_FOUND_PREFIX . $contractId,
+                ABJ404_Solution_AjaxRequestContractEnforcementPolicy::SCHEMA_NOT_FOUND_PREFIX . $contractId,
             ));
         }
 
@@ -184,23 +181,23 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
         return $payload;
     }
 
-    private static function schemaRepository(): ABJ_404_Solution_AjaxRequestContractSchemaRepository {
+    private static function schemaRepository(): ABJ404_Solution_AjaxRequestContractSchemaRepository {
         if (self::$schemaRepository === null) {
-            self::$schemaRepository = new ABJ_404_Solution_AjaxRequestContractSchemaRepository();
+            self::$schemaRepository = new ABJ404_Solution_AjaxRequestContractSchemaRepository();
         }
         return self::$schemaRepository;
     }
 
-    private static function schemaValidator(): ABJ_404_Solution_AjaxRequestContractSchemaValidator {
+    private static function schemaValidator(): ABJ404_Solution_AjaxRequestContractSchemaValidator {
         if (self::$schemaValidator === null) {
-            self::$schemaValidator = new ABJ_404_Solution_AjaxRequestContractSchemaValidator();
+            self::$schemaValidator = new ABJ404_Solution_AjaxRequestContractSchemaValidator();
         }
         return self::$schemaValidator;
     }
 
-    private static function enforcementPolicy(): ABJ_404_Solution_AjaxRequestContractEnforcementPolicy {
+    private static function enforcementPolicy(): ABJ404_Solution_AjaxRequestContractEnforcementPolicy {
         if (self::$enforcementPolicy === null) {
-            self::$enforcementPolicy = new ABJ_404_Solution_AjaxRequestContractEnforcementPolicy();
+            self::$enforcementPolicy = new ABJ404_Solution_AjaxRequestContractEnforcementPolicy();
         }
         return self::$enforcementPolicy;
     }
@@ -224,4 +221,11 @@ class ABJ_404_Solution_AjaxRequestContractValidator {
     private static function invalid(array $violations): array {
         return array('valid' => false, 'violations' => array_values($violations));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_AjaxContractViolationException::class,
+        ABJ404_Solution_AjaxRequestContractValidator::class
+    );
 }

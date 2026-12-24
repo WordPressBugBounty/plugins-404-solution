@@ -5,8 +5,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Return some of the published pages when requested. */
-class ABJ_404_Solution_PublishedPostsProvider {
+class ABJ404_Solution_PublishedPostsProvider {
     
 	/** Track which rows to get from the database using limit.
 	 * @var integer 	 */
@@ -44,14 +49,14 @@ class ABJ_404_Solution_PublishedPostsProvider {
 	}
 
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
 	/**
-	 * @param ABJ_404_Solution_ContentRepository|null $contentRepository Content repository
+	 * @param ABJ404_Solution_ContentRepository|null $contentRepository Content repository
 	 */
 	public function __construct($contentRepository = null) {
-		$this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository');
+		$this->contentRepository = $contentRepository !== null ? $contentRepository : ABJ404_Solution_ServiceLocator::get('content_repository');
 	}
 
 	public static function resetForTests(?self $replacement = null): void {
@@ -61,7 +66,7 @@ class ABJ_404_Solution_PublishedPostsProvider {
 	/** @return self */
 	public static function getInstance() {
 		if (self::$instance == null) {
-			self::$instance = new ABJ_404_Solution_PublishedPostsProvider();
+			self::$instance = new ABJ404_Solution_PublishedPostsProvider();
 		}
 
 		return self::$instance;
@@ -109,7 +114,7 @@ class ABJ_404_Solution_PublishedPostsProvider {
     		return $this->getNextBatchFromLocalData($permalinkLength, $batchSize, $maxAcceptableDistance);
     	}
 
-		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$budget = ABJ404_Solution_MatchingTimeBudget::current();
 		if ($budget !== null && !$this->hasRestrictedIds() && $this->contentRepositoryReadsPostWindows()) {
 			return $this->getNextPostWindow($permalinkLength, $batchSize, $budget);
 		}
@@ -139,8 +144,15 @@ class ABJ_404_Solution_PublishedPostsProvider {
     private function getNextPostWindow(
         int $permalinkLength,
         int $batchSize,
-        ABJ_404_Solution_MatchingTimeBudget $budget
+        ABJ404_Solution_MatchingTimeBudget $budget
     ): array {
+        // The caller already chose offset pages for a released repository; these two checks say so at the calls.
+        if (!method_exists($this->contentRepository, 'readPostIdWindow')) {
+            return array();
+        }
+        if (!method_exists($this->contentRepository, 'readPublishedPostWindow')) {
+            return array();
+        }
         while ($this->postWindowCursor !== null && $budget->hasTimeFor(0.0)) {
             $afterId = $this->postWindowCursor;
             $window = $this->contentRepository->readPostIdWindow($afterId, $batchSize);
@@ -232,4 +244,8 @@ class ABJ_404_Solution_PublishedPostsProvider {
     	$this->restrictedIds = null;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PublishedPostsProvider::class);
 }

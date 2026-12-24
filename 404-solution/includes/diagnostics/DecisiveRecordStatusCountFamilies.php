@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Manifest and discriminator contracts for foreground status-count work.
  */
-final class ABJ_404_Solution_DecisiveRecordStatusCountFamilies {
+final class ABJ404_Solution_DecisiveRecordStatusCountFamilies {
 
     /**
      * @return array<string, array{
@@ -21,7 +26,7 @@ final class ABJ_404_Solution_DecisiveRecordStatusCountFamilies {
     public static function records(string $conditional): array {
         return array(
             'status_count_operation' => array(
-                'emitter' => 'ABJ_404_Solution_StatusCountOperationJournal',
+                'emitter' => 'ABJ404_Solution_StatusCountOperationJournal',
                 'events' => array(
                     'status_count_operation_start',
                     'status_count_operation_end',
@@ -34,14 +39,14 @@ final class ABJ_404_Solution_DecisiveRecordStatusCountFamilies {
                 'sentinel' => 'stage_start.stage=redirect_status_counts|captured_status_counts|canary_summary',
             ),
             'status_count_instrumentation' => array(
-                'emitter' => 'ABJ_404_Solution_StatusCountOperationJournal',
+                'emitter' => 'ABJ404_Solution_StatusCountOperationJournal',
                 'events' => array('status_count_instrumentation'),
                 'presence' => $conditional,
                 'reserve' => null,
                 'sentinel' => 'status_count_operation_start.operation=status_count_scope',
             ),
             'status_count_operation_capped' => array(
-                'emitter' => 'ABJ_404_Solution_StatusCountOperationJournal',
+                'emitter' => 'ABJ404_Solution_StatusCountOperationJournal',
                 'events' => array('status_count_operation_capped'),
                 'presence' => $conditional,
                 'reserve' => null,
@@ -210,4 +215,8 @@ final class ABJ_404_Solution_DecisiveRecordStatusCountFamilies {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordStatusCountFamilies::class);
 }

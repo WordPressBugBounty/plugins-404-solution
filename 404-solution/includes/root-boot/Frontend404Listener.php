@@ -1,6 +1,6 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -33,9 +33,9 @@ function abj404_404listener() {
 	if (!$is404) {
         // Performance: do NOT load the whole plugin on every frontend request unless we must.
     	if (!empty($runtimeFlags['redirect_all_requests'])) {
-    		require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
+            ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
     		try {
-    			$connector = ABJ_404_Solution_WordPress_Connector::getInstance();
+                $connector = ABJ404_Solution_WordPress_Connector::getInstance();
     			$connector->processRedirectAllRequests();
     		} catch (\Throwable $e) {
     			// This runs on every front-end request when "redirect all
@@ -77,8 +77,10 @@ function abj404_404listener() {
     	}
 
     	if ($has404StatusCookie) {
-   			// clear the cookie
-			setcookie($cookieName404, 'false', abj404_now() - 5, "/");
+			// Clear the cookie while response headers can still be changed.
+			if (!headers_sent()) {
+				setcookie($cookieName404, 'false', abj404_now() - 5, "/");
+			}
     		// we're going to a custom 404 page so set the status to 404.
 	    	status_header(404);
     	}
@@ -98,11 +100,13 @@ function abj404_404listener() {
     	if ($originalURL !== null) {
 			// clear the cookie, and hand the sanitized URL to the head callback as an argument
             $sanitizedOriginal = wp_strip_all_tags($originalURL, true);
-			setcookie($cookieName, '', abj404_now() - 5, "/");
+			if (!headers_sent()) {
+				setcookie($cookieName, '', abj404_now() - 5, "/");
+			}
 
-			require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-			add_action('wp_head', static function () use ($sanitizedOriginal) {
-				ABJ_404_Solution_ShortCode::updateURLbarIfNecessary($sanitizedOriginal);
+			ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+			ABJ404_Solution_GuardedHooks::addAction('wp_head', static function () use ($sanitizedOriginal) {
+				ABJ404_Solution_ShortCode::updateURLbarIfNecessary($sanitizedOriginal);
 			});
     	}
 		return;
@@ -121,9 +125,9 @@ function abj404_404listener() {
 		return;
 	}
 
-    require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
+    ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
     try {
-        $connector = ABJ_404_Solution_WordPress_Connector::getInstance();
+        $connector = ABJ404_Solution_WordPress_Connector::getInstance();
         $connector->process404();
     } catch (\Throwable $e) {
         // This is the plugin's core entry point, hit on every genuine 404 a

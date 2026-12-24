@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -46,7 +51,7 @@ if (!defined('ABSPATH')) {
  * returns (Forethought\WpPluginShared\Input\RequestSource), the one place request input is unslashed and sanitized.
  * The URL pattern and the engine list are read with literal(): a regex pattern keeps its `<` and every other byte.
  */
-final class ABJ_404_Solution_EngineProfileSaveRequest {
+final class ABJ404_Solution_EngineProfileSaveRequest {
 
     /** @var int */
     private $id;
@@ -166,4 +171,19 @@ final class ABJ_404_Solution_EngineProfileSaveRequest {
             'status'          => $this->status,
         );
     }
+
+    /**
+     * Upgrade-only: 4.4.2's engine profile handler, still in memory during an update, passes $_POST after it has
+     * verified its nonce; the same fields are read here through the sanitizing reader. Delete with 4.4.2 update support.
+     *
+     * @param array<mixed, mixed> $post Unused: the request itself is read.
+     */
+    public static function fromPost(array $post): self {
+        check_ajax_referer('abj404_engine_profiles_nonce', 'nonce');
+        return self::fromRequest(\ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput::post());
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EngineProfileSaveRequest::class);
 }

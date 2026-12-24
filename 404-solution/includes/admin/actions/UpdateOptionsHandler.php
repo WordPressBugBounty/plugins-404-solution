@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,12 +19,12 @@ if (!defined('ABSPATH')) {
  * This is the one handler that uses wp_verify_nonce() against the POST field 'nonce'
  * (not check_admin_referer), preserving the pre-refactor behavior exactly.
  */
-class ABJ_404_Solution_UpdateOptionsHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_UpdateOptionsHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -39,7 +44,7 @@ class ABJ_404_Solution_UpdateOptionsHandler implements ABJ_404_Solution_AdminAct
     // with the two arguments that release passed. That call carries no verified request, so the handler takes the
     // POST source from its own nonce check and reads nothing before it passes. Delete with 4.4.2 update support.
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
-        $post = $post ?? ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($this);
+        $post = $post ?? ABJ404_Solution_AdminActionNonce::verifiedHandlerPost($this);
         if ($post === null) {
             return '';
         }
@@ -52,24 +57,14 @@ class ABJ_404_Solution_UpdateOptionsHandler implements ABJ_404_Solution_AdminAct
     }
 
     /**
-     * Delete the debug file and describe the outcome. Called directly by the settings save for its
-     * deleteDebugFile request, whose nonce and capability the AJAX gate already verified.
+     * Delete the debug file and describe the outcome. Called by the 4.4.3 settings save, which this release's
+     * settings save replaced with ABJ404_Solution_DebugFileDeletion. Delete with 4.4.3 update support.
      */
     public function deleteDebugFile(): string {
-        $logger = $this->parent->getLogger();
-        $filepath = $logger->getDebugFilePath();
-        // A logger that booted on 4.4.2 and is still in memory while an update replaces the files has no buffer to
-        // ask; it has nothing buffered. Delete with 4.4.2 update support.
-        $bufferedLines = is_callable(array($logger, 'getBufferedDebugLines')) ? $logger->getBufferedDebugLines() : array();
-        if (!file_exists($filepath) && $bufferedLines === array()) {
-            /* translators: %s: the path of the debug file. */
-            return sprintf(__("Debug file not found. (%s)", '404-solution'), $filepath);
-        } else if ($logger->deleteDebugFile()) {
-            /* translators: %s: the path of the debug file. */
-            return sprintf(__("Debug file(s) deleted. (%s)", '404-solution'), $filepath);
-        } else {
-            /* translators: %s: the path of the debug file. */
-            return sprintf(__("Issue deleting debug file. (%s)", '404-solution'), $filepath);
-        }
+        return ABJ404_Solution_DebugFileDeletion::run($this->parent->getLogger());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UpdateOptionsHandler::class);
 }

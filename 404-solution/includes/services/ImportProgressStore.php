@@ -4,16 +4,22 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Stores resumable import checkpoints keyed by uploaded CSV content hash.
  */
-class ABJ_404_Solution_ImportProgressStore {
+class ABJ404_Solution_ImportProgressStore {
 
-    /** @var string */
-    private $optionKey;
+    private const PROGRESS_OPTION = 'abj404_import_progress';
 
     function __construct(string $optionKey) {
-        $this->optionKey = $optionKey;
+        if ($optionKey !== self::PROGRESS_OPTION) {
+            throw new InvalidArgumentException('Unsupported import checkpoint option: ' . esc_html($optionKey));
+        }
     }
 
     /**
@@ -24,7 +30,7 @@ class ABJ_404_Solution_ImportProgressStore {
         if ($contentHash === '' || !function_exists('get_option')) {
             return null;
         }
-        $progress = ABJ_404_Solution_OptionShapeRead::arrayValue($this->optionKey, null);
+        $progress = ABJ404_Solution_OptionShapeRead::arrayValue(self::PROGRESS_OPTION, null);
         if (!is_array($progress) || !isset($progress['hash']) || !is_string($progress['hash'])) {
             return null;
         }
@@ -45,7 +51,7 @@ class ABJ_404_Solution_ImportProgressStore {
             return;
         }
         $state['hash'] = $contentHash;
-        update_option($this->optionKey, $state);
+        update_option(self::PROGRESS_OPTION, $state);
     }
 
     /**
@@ -53,7 +59,7 @@ class ABJ_404_Solution_ImportProgressStore {
      */
     function clearImportProgress() {
         if (function_exists('delete_option')) {
-            delete_option($this->optionKey);
+            delete_option(self::PROGRESS_OPTION);
         }
     }
 
@@ -67,10 +73,14 @@ class ABJ_404_Solution_ImportProgressStore {
         if (!isset($progress[$key])) {
             return $default;
         }
-        return ABJ_404_Solution_ExactInteger::readOr(
+        return ABJ404_Solution_ExactInteger::readOr(
             $progress[$key],
             PHP_INT_MIN,
             $default
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportProgressStore::class);
 }

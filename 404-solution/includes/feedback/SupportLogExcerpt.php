@@ -1,7 +1,14 @@
 <?php
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\HostPathRedactor;
+
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/FeedbackTransportLog.php';
@@ -24,7 +31,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * yields a sentence instead. Three copies of a silent path could each be fixed
  * three times; one shared path can only be fixed once.
  */
-final class ABJ_404_Solution_SupportLogExcerpt {
+final class ABJ404_Solution_SupportLogExcerpt {
 
     /** Prefix every stated reason carries, so a reader can grep for them. */
     const REASON_PREFIX = '[404 Solution] Sanitized debug log unavailable: ';
@@ -99,10 +106,10 @@ final class ABJ_404_Solution_SupportLogExcerpt {
      * @return string Never empty.
      */
     public static function resolve(string $context, int $maxBytes = 0): string {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
+        if (!class_exists('ABJ404_Solution_ServiceLocator')) {
             return self::REASON_PREFIX . 'the plugin service container is not loaded in this request.';
         }
-        $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
+        $logger = ABJ404_Solution_ServiceLocator::optional('logging');
         if (!is_object($logger) || !method_exists($logger, 'getSanitizedLogExcerptForSupport')) {
             return self::REASON_PREFIX . 'the logging service is not available on this install.';
         }
@@ -114,18 +121,24 @@ final class ABJ_404_Solution_SupportLogExcerpt {
             if ($excerpt === '') {
                 return self::REASON_PREFIX . 'the log excerpt came back empty.';
             }
+            $excerpt = HostPathRedactor::redact($excerpt) ?? '[Path redaction failed]';
             return $maxBytes > 0 && strlen($excerpt) > $maxBytes
                 ? substr($excerpt, -$maxBytes) : $excerpt;
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn',
                 $context . ' debug-log excerpt unavailable: ' . $e->getMessage()
             );
             // The underlying message is carried, not just logged: the site that
             // hit this is the one site whose log we cannot read, so the debug
             // log is exactly where this explanation would NOT reach anyone.
+            $detail = HostPathRedactor::redact($e->getMessage()) ?? '[Path redaction failed]';
             return self::REASON_PREFIX . 'reading it failed ('
-                . substr($e->getMessage(), 0, self::MAX_REASON_DETAIL_LENGTH) . ').';
+                . substr($detail, 0, self::MAX_REASON_DETAIL_LENGTH) . ').';
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SupportLogExcerpt::class);
 }

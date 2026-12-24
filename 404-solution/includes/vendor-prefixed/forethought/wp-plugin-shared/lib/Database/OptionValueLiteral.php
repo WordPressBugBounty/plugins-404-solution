@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use SplObjectStorage;
 
 final class OptionValueLiteral
@@ -33,7 +33,8 @@ final class OptionValueLiteral
         return ['CONVERT(UNHEX(%s) USING ' . $charset . ')', bin2hex($value)];
     }
 
-    private static function connectionCharset(object $db): string
+    /** @internal Return the validated charset for SQL that converts to or from connection bytes. */
+    public static function connectionCharset(object $db): string
     {
         $charset = $db->charset ?? '';
         if (!$charset) {
@@ -62,13 +63,13 @@ final class OptionValueLiteral
         // WordPress may run a conversion query containing the value during validation.
         $previous = $db->suppress_errors(true);
         try {
-            $validated = WpdbConnection::withoutMysqliErrorWarnings(
+            $validated = MysqliReports::withoutErrorWarnings(
                 static fn () => $db->strip_invalid_text_for_column($table, $column, $value)
             );
             if ($validated === $value) {
                 return;
             }
-            $charset = WpdbConnection::withoutMysqliErrorWarnings(static fn () => $db->get_col_charset($table, $column));
+            $charset = MysqliReports::withoutErrorWarnings(static fn () => $db->get_col_charset($table, $column));
         } finally {
             $db->suppress_errors($previous);
         }

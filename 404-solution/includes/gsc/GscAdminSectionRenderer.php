@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders the Google Search Console admin settings/status section.
  *
@@ -11,17 +16,17 @@ if (!defined('ABSPATH')) {
  * class loads them via FileSystemService::readFileContents() and substitutes
  * translated labels / per-request URLs / dynamic data via str_replace().
  */
-class ABJ_404_Solution_GscAdminSectionRenderer {
+class ABJ404_Solution_GscAdminSectionRenderer {
 
-    /** @var ABJ_404_Solution_GscOAuthTokenStore */
+    /** @var ABJ404_Solution_GscOAuthTokenStore */
     private $oauthStore;
 
-    /** @var ABJ_404_Solution_GscSearchAnalyticsClient */
+    /** @var ABJ404_Solution_GscSearchAnalyticsClient */
     private $searchAnalytics;
 
     public function __construct(
-        ABJ_404_Solution_GscOAuthTokenStore $oauthStore,
-        ABJ_404_Solution_GscSearchAnalyticsClient $searchAnalytics
+        ABJ404_Solution_GscOAuthTokenStore $oauthStore,
+        ABJ404_Solution_GscSearchAnalyticsClient $searchAnalytics
     ) {
         $this->oauthStore = $oauthStore;
         $this->searchAnalytics = $searchAnalytics;
@@ -156,6 +161,15 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
             '{disconnect_label}'  => esc_html__('Disconnect', '404-solution'),
         ]);
 
+        $renewalError = $this->oauthStore->getUnansweredRenewalError();
+        if ($renewalError !== '') {
+            $html .= $this->renderMutedNotice(sprintf(
+                /* translators: %s: the underlying error, for example "HTTP 500" or a network error message. */
+                esc_html__('Search Console access could not be renewed. 404 Solution will try again automatically. (%s)', '404-solution'),
+                esc_html($renewalError)
+            ));
+        }
+
         $cached = $this->searchAnalytics->getCachedData();
 
         if (is_array($cached) && !empty($cached)) {
@@ -185,6 +199,8 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
                 '{th_position}'    => esc_html__('Avg. Position', '404-solution'),
                 '{rows}'           => $rows,
             ]);
+        } elseif ($renewalError !== '') {
+            return $html;
         } elseif ($this->searchAnalytics->isRefreshNeeded()) {
             $html .= $this->renderMutedNotice(
                 esc_html__('GSC data is being fetched in the background. Reload this page in a few minutes.', '404-solution')
@@ -227,8 +243,8 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
     }
 
     /**
-     * Render the small muted notice paragraph used when the connected table is
-     * empty (refresh-in-progress / no-data cases).
+     * Render the small muted notice paragraph of the connected state (renewal
+     * failed, refresh in progress, no data).
      *
      * @param string $message Already-escaped translated message.
      * @return string HTML.
@@ -245,8 +261,12 @@ class ABJ_404_Solution_GscAdminSectionRenderer {
      * @return string Template contents.
      */
     private function loadTemplate(string $filename): string {
-        return ABJ_404_Solution_FileSystemService::readFileContents(
+        return ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/' . $filename
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscAdminSectionRenderer::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Copies wpdb execution state into the plugin's standard query result array.
  *
@@ -16,26 +21,32 @@ if (!defined('ABSPATH')) {
  * starts with its DML keyword (wpdb::query(), `^\s*(insert|delete|update|replace)\s`).
  * MariaDB's SET STATEMENT timeout wrapper and a leading SQL comment hide that
  * keyword, so for those statements wpdb returns 0 and keeps the previous
- * insert id even though the server changed rows. For exactly that case the
- * harvester asks the server for the statement's receipt, ROW_COUNT() and
- * LAST_INSERT_ID(), on the same connection (see readMutationReceipt()); the
- * receipt's rules live in ABJ_404_Solution_DatabaseMutationReceipt.
+ * insert id even though the server changed rows. Old MySQL servers also
+ * report the physical row id for a counter upsert that assigned a different
+ * value with LAST_INSERT_ID(expr). In those cases the harvester reads
+ * ROW_COUNT() and LAST_INSERT_ID() on the same connection; the
+ * receipt's rules live in ABJ404_Solution_DatabaseMutationReceipt.
  *
- * A hidden write whose receipt cannot be established (the read failed, or ran
- * on another connection) has an unknown effect, and everything wpdb still
- * holds for it belongs to an earlier statement. The result then reports no row
- * count (query_rows_affected null, rows_affected 0) and no id (insert_id 0,
- * the value every caller already reads as "no id"), never the id a previous
- * INSERT left in wpdb: a caller that checks only last_error would attach its
- * data to another row.
+ * If the receipt read fails or runs on another connection, the result reports
+ * no row count (query_rows_affected null, rows_affected 0) and no id
+ * (insert_id 0). An earlier INSERT's id or the physical row id cannot serve
+ * as the requested receipt.
  */
-class ABJ_404_Solution_DatabaseWpdbResultHarvester {
+class ABJ404_Solution_DatabaseWpdbResultHarvester {
 
     /** The statements whose affected rows wpdb::query() itself records. */
     private const WPDB_WRITE = '/^\s*(?:insert|delete|update|replace)\s/i';
 
     /** The statements whose insert id wpdb itself records. */
     private const WPDB_INSERT = '/^\s*(?:insert|replace)\s/i';
+
+    /**
+     * The caller explicitly asks for the session's receipt before its first bound value. The statement-limit wrapper
+     * is matched by its shape (SET STATEMENT variable=N FOR), as DatabaseMutationReceipt does, because the engine's
+     * wording belongs to the timeout policy classes alone.
+     */
+    private const MARKED_RECEIPT_INSERT = '/\A\s*(?:SET\s+STATEMENT\s+\w+\s*=\s*\d+(?:\.\d+)?\s+FOR\s+)?'
+        . 'INSERT\s+INTO\s+[a-z0-9_]+\s+\/\* abj404:session-receipt \*\//i';
 
     /**
      * @param array<string, mixed> $result
@@ -72,8 +83,7 @@ class ABJ_404_Solution_DatabaseWpdbResultHarvester {
     }
 
     /**
-     * Replace what wpdb recorded with what the statement did, for the
-     * statements wpdb::query() does not harvest.
+     * Read the server receipt for a hidden write or a marked changed duplicate.
      *
      * A write whose keyword sits behind a leading comment or the SET STATEMENT
      * timeout wrapper returns 0 and leaves the previous statement's insert id
@@ -82,22 +92,25 @@ class ABJ_404_Solution_DatabaseWpdbResultHarvester {
      * but INSERT and REPLACE generated no insert id, while wpdb keeps the
      * previous one. A hidden write the driver itself counted (a positive count
      * or true, not wpdb's 0 for a statement it did not recognise) was parsed by
-     * that driver, so its own figures stand.
+     * that driver, so its figures stand unless the INSERT asks for the
+     * session's assigned id and the driver reports a changed duplicate (2).
      *
      * @param array<string, mixed> $result A succeeded mutation's result.
      * @param object $wpdb
      */
     private function correctUnrecordedWrite(array &$result, $wpdb): void {
         $statement = isset($wpdb->last_query) && is_string($wpdb->last_query) ? $wpdb->last_query : '';
-        $isHiddenDml = ABJ_404_Solution_DatabaseMutationReceipt::writeCommand($statement) !== null
+        $affected = $result['query_rows_affected'];
+        $isHiddenDml = ABJ404_Solution_DatabaseMutationReceipt::writeCommand($statement) !== null
             && preg_match(self::WPDB_WRITE, $statement) !== 1;
-        if (!$isHiddenDml) {
+        $isMarkedDuplicate = $affected === 2 && preg_match(self::MARKED_RECEIPT_INSERT, $statement) === 1;
+        if (!$isHiddenDml && !$isMarkedDuplicate) {
             if (preg_match(self::WPDB_INSERT, $statement) !== 1) {
                 $result['insert_id'] = 0;
             }
             return;
         }
-        if ($result['query_rows_affected'] !== 0) {
+        if ($affected !== 0 && !$isMarkedDuplicate) {
             return;
         }
         // Read before any nested query (diagnostics, hook restoration)
@@ -130,13 +143,13 @@ class ABJ_404_Solution_DatabaseWpdbResultHarvester {
      *
      * @param object $wpdb
      * @param string $statement The write wpdb just ran.
-     * @return ABJ_404_Solution_DatabaseMutationReceipt|null Null when unknown.
+     * @return ABJ404_Solution_DatabaseMutationReceipt|null Null when unknown.
      */
-    private function readMutationReceipt($wpdb, string $statement): ?ABJ_404_Solution_DatabaseMutationReceipt {
+    private function readMutationReceipt($wpdb, string $statement): ?ABJ404_Solution_DatabaseMutationReceipt {
         $connection = $wpdb->dbh ?? null;
-        $read = ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb, static function () use ($wpdb, $connection): array {
+        $read = ABJ404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb, static function () use ($wpdb, $connection): array {
             // DAO-bypass-approved: ROW_COUNT() must be read on the mutation's own session before anything else runs; the query pipeline would reconnect, retry or time-wrap it.
-            $row = ABJ_404_Solution_DatabaseDriverCall::getRow($wpdb, ABJ_404_Solution_DatabaseMutationReceipt::QUERY, ARRAY_A);
+            $row = ABJ404_Solution_DatabaseDriverCall::getRow($wpdb, ABJ404_Solution_DatabaseMutationReceipt::QUERY, ARRAY_A);
             return array(
                 'row' => $row,
                 'error' => $wpdb->last_error ?? '',
@@ -146,7 +159,7 @@ class ABJ_404_Solution_DatabaseWpdbResultHarvester {
         if (!$read['sameConnection'] || $read['error'] !== '') {
             return null;
         }
-        return ABJ_404_Solution_DatabaseMutationReceipt::fromRow($statement, $read['row']);
+        return ABJ404_Solution_DatabaseMutationReceipt::fromRow($statement, $read['row']);
     }
 
     /**
@@ -167,4 +180,8 @@ class ABJ_404_Solution_DatabaseWpdbResultHarvester {
         }
         return is_int($driverResult) && $driverResult >= 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseWpdbResultHarvester::class);
 }

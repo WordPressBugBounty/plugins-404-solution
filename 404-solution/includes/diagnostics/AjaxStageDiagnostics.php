@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Tracks which phase an AJAX request is in for timeout diagnostics.
  *
@@ -13,40 +18,40 @@ if (!defined('ABSPATH')) {
  * it under data.details.context for the admin-facing failure notice
  * (see view_updater_pagination_error_notice.js).
  */
-class ABJ_404_Solution_AjaxStageDiagnostics {
+class ABJ404_Solution_AjaxStageDiagnostics {
 
     /**
      * Start the durable request trace after authorization/rate limiting.
      *
      * Runs the per-request trace self-test sentinel first (matrix coverage
      * req. 5), independent of whether trace construction itself succeeds --
-     * it journals through ABJ_404_Solution_AjaxCheckpointLogger, not through
+     * it journals through ABJ404_Solution_AjaxCheckpointLogger, not through
      * the trace class it is proving. Trace construction itself is wrapped in
      * a checkpoint pair (matrix coverage req. 2) so a stall inside
-     * ABJ_404_Solution_AjaxRequestTrace::start() is directly measurable even
+     * ABJ404_Solution_AjaxRequestTrace::start() is directly measurable even
      * though the trace it would have produced does not exist yet.
      *
      * @param array<string, mixed> $context
      * @return void
      */
     public static function beginRequest(array $context): void {
-        $requestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context);
+        $requestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context);
         if ($requestId === '') {
-            ABJ_404_Solution_ClientTransportReport::retainFailure($context);
+            ABJ404_Solution_ClientTransportReport::retainFailure($context);
             unset($GLOBALS['abj404_ajax_request_trace']);
             return;
         }
         self::recordRequestPhase($requestId, 'request_handler');
 
-        ABJ_404_Solution_DiagnosticDirectoryProbe::run($requestId);
+        ABJ404_Solution_DiagnosticDirectoryProbe::run($requestId);
 
         // The browser's account of the PREVIOUS attempt rides this request's
         // params (matrix coverage req. 6). Journaled here, at the same point
         // the server's own trace opens, so the client and server views of a
         // failure land in one file joined by request id even when the admin
         // never sends a support request.
-        ABJ_404_Solution_ClientTransportReport::journal($requestId);
-        ABJ_404_Solution_ClientTransportReport::retainFailure($context);
+        ABJ404_Solution_ClientTransportReport::journal($requestId);
+        ABJ404_Solution_ClientTransportReport::retainFailure($context);
 
         $traceContext = array(
             'request_id' => $requestId,
@@ -61,11 +66,11 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
             'header_request_id' => $context['header_request_id'] ?? '',
             'cf_ray' => $context['cf_ray'] ?? '',
         );
-        $GLOBALS['abj404_ajax_request_trace'] = ABJ_404_Solution_AjaxCheckpointLogger::around(
+        $GLOBALS['abj404_ajax_request_trace'] = ABJ404_Solution_AjaxCheckpointLogger::around(
             $requestId,
             'trace_construct',
             static function () use ($traceContext) {
-                return ABJ_404_Solution_AjaxRequestTrace::start($traceContext);
+                return ABJ404_Solution_AjaxRequestTrace::start($traceContext);
             }
         );
     }
@@ -97,7 +102,7 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
             // The stage's end on the always-on timeline, armed or not. The
             // trace above only exists for armed requests; the stamp is the
             // record an unarmed request keeps of having run this stage.
-            ABJ_404_Solution_RequestPhaseTimeline::stamp('st:' . $stage);
+            ABJ404_Solution_RequestPhaseTimeline::stamp('st:' . $stage);
         }
     }
 
@@ -111,12 +116,12 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
 
     /** Finish and detach the current request trace, wrapped in a trace_finish checkpoint pair. */
     public static function finishRequest(string $status = 'complete'): void {
-        ABJ_404_Solution_RequestFailureFrame::finish($status);
+        ABJ404_Solution_RequestFailureFrame::finish($status);
         $requestId = self::currentRequestIdForCheckpoints();
         self::recordRequestPhase($requestId, 'trace_finish');
         $trace = self::activeTrace();
         if ($trace !== null) {
-            ABJ_404_Solution_AjaxCheckpointLogger::around(
+            ABJ404_Solution_AjaxCheckpointLogger::around(
                 $requestId,
                 'trace_finish',
                 static function () use ($trace, $status) {
@@ -137,7 +142,7 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
         if ($requestId === '') {
             return;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+        ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
             $requestId,
             'request_phase',
             $state,
@@ -150,9 +155,9 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
         );
     }
 
-    private static function activeTrace(): ?ABJ_404_Solution_AjaxRequestTrace {
+    private static function activeTrace(): ?ABJ404_Solution_AjaxRequestTrace {
         $trace = $GLOBALS['abj404_ajax_request_trace'] ?? null;
-        return $trace instanceof ABJ_404_Solution_AjaxRequestTrace ? $trace : null;
+        return $trace instanceof ABJ404_Solution_AjaxRequestTrace ? $trace : null;
     }
 
     /**
@@ -161,8 +166,8 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
      * that do not otherwise have the raw request context in hand.
      */
     private static function currentRequestIdForCheckpoints(): string {
-        return class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->measured()
+        return class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->measured()
             : '';
     }
 
@@ -181,8 +186,8 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
             $context = array();
         }
         $diagnostics = self::getStageDiagnostics($stage);
-        ABJ_404_Solution_RequestFailureFrame::stage((string)$stage);
-        ABJ_404_Solution_SameSiteRequestCensus::checkpoint();
+        ABJ404_Solution_RequestFailureFrame::stage((string)$stage);
+        ABJ404_Solution_SameSiteRequestCensus::checkpoint();
         $context['stage'] = $stage;
         $context['query_label'] = $diagnostics['query_label'];
         $context['what_happening'] = $diagnostics['what_happening'];
@@ -262,4 +267,8 @@ class ABJ_404_Solution_AjaxStageDiagnostics {
             'what_happening' => 'Running AJAX stage ' . (string)$stage,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxStageDiagnostics::class);
 }

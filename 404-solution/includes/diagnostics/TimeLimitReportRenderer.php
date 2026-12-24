@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * Presentation of a time-limit breakdown record (ABJ_404_Solution_TimeLimitRecord)
+ * Presentation of a time-limit breakdown record (ABJ404_Solution_TimeLimitRecord)
  * for each surface where the blame for a timed-out request lands: the
  * WordPress recovery-mode email (HTML block and its plain-text twin), the
  * sentence on the "critical error" page, and the one-line PHP error-log
  * entry. The admin screen renders the same record through
- * ABJ_404_Solution_TimeLimitReportView, reusing rowLabel(), displayRows(),
+ * ABJ404_Solution_TimeLimitReportView, reusing rowLabel(), displayRows(),
  * slowCallbackLine() and the sentences here.
  *
  * Honesty rules for the copy, enforced here:
@@ -20,11 +25,11 @@ if (!defined('ABSPATH')) {
  * - The unattributed remainder is always listed.
  * - The method line says what was measured on this request.
  *
- * @phpstan-import-type Row from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type CallbackRow from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Row from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type CallbackRow from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
  */
-final class ABJ_404_Solution_TimeLimitReportRenderer {
+final class ABJ404_Solution_TimeLimitReportRenderer {
 
     /** Rows shown individually; the rest fold into one "other" row. */
     const MAX_ROWS = 8;
@@ -132,7 +137,7 @@ final class ABJ_404_Solution_TimeLimitReportRenderer {
         // Only per-callback timing sees all of 404 Solution's own callbacks;
         // in every other mode some of them sit inside an action total, so the
         // figure is a measured share, and the copy says what it leaves out.
-        $parts[] = $record['mode'] === ABJ_404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK
+        $parts[] = $record['mode'] === ABJ404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK
             /* translators: 1: seconds used by 404 Solution, 2: total seconds of the request */
             ? sprintf(__('404 Solution itself used %1$s of the request\'s %2$s.', '404-solution'),
                 self::seconds($record['abj404_ms']), self::seconds($record['total_ms']))
@@ -184,14 +189,14 @@ final class ABJ_404_Solution_TimeLimitReportRenderer {
         $window = sprintf(
             /* translators: 1: sample size such as 4, 2: minutes such as 30 */
             __('To name the slow callback, 404 Solution now times each callback on 1 in %1$d requests for the next %2$d minutes; what it finds appears on the 404 Solution admin screen.', '404-solution'),
-            ABJ_404_Solution_TimeLimitFatalStore::ARMED_ONE_IN, intdiv(ABJ_404_Solution_TimeLimitFatalStore::ARMED_WINDOW_S, 60));
+            ABJ404_Solution_TimeLimitFatalStore::ARMED_ONE_IN, intdiv(ABJ404_Solution_TimeLimitFatalStore::ARMED_WINDOW_S, 60));
         switch ($record['mode']) {
-            case ABJ_404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK:
+            case ABJ404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK:
                 return __('Measured on this request: how long each plugin took to load, and each callback on the main WordPress actions (plugins_loaded, init, wp_loaded, template_redirect, admin_init and others). Time in filters and in code between those actions is shown as a window or as unattributed. Times are wall-clock seconds.', '404-solution');
-            case ABJ_404_Solution_TimeLimitBreakdown::MODE_MIXED:
+            case ABJ404_Solution_TimeLimitBreakdown::MODE_MIXED:
                 return __('Measured on this request: how long each plugin took to load, the total of each main WordPress action, and each callback on the actions that ran after the request became slow. Times are wall-clock seconds.', '404-solution')
                     . ' ' . $window;
-            case ABJ_404_Solution_TimeLimitBreakdown::MODE_PER_ACTION:
+            case ABJ404_Solution_TimeLimitBreakdown::MODE_PER_ACTION:
                 return __('Measured on this request: how long each plugin took to load, and the total of each main WordPress action. Callbacks are not timed one by one on normal requests, to keep the site fast. Times are wall-clock seconds.', '404-solution')
                     . ' ' . $window;
             default:
@@ -352,6 +357,10 @@ final class ABJ_404_Solution_TimeLimitReportRenderer {
      * @return string the template, '' when unreadable.
      */
     public static function template(string $name): string {
-        return (string)ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        return (string)ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitReportRenderer::class);
 }

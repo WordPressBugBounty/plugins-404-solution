@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** @internal */
 final class StatementOptions
@@ -19,6 +19,7 @@ final class StatementOptions
     public bool $wordpress;
     public ?string $isolation = null;
     public ?int $seconds;
+    public ?int $optionLockSeconds = null;
     /** @var callable|null */
     public $fallback = null;
 

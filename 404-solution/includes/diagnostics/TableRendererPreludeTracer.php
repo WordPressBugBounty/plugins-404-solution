@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded attribution for table work that runs before row-loop diagnostics.
  *
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * load, and brackets each table-option resolution step. Callback arguments,
  * translated strings, and filesystem paths are never recorded.
  */
-final class ABJ_404_Solution_TableRendererPreludeTracer {
+final class ABJ404_Solution_TableRendererPreludeTracer {
 
     const TRANSLATION_HOOKS = array(
         'pre_determine_locale',
@@ -45,14 +50,14 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
     private $callbackCapRecorded = false;
     /** @var bool */
     private $scopeFailed = false;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{mode: string, fields: array<string, mixed>, started_at?: float|null}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{mode: string, fields: array<string, mixed>, started_at?: float|null}|null> */
     private $hookInstrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     public static function begin(): ?self {
-        $requestId = class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+        $requestId = class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
             : '';
         if ($requestId === '') {
             return null;
@@ -93,11 +98,11 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
     private function __construct(string $requestId, string $locale) {
         $this->requestId = $requestId;
         $this->locale = $locale;
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'table_renderer_prelude'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -186,16 +191,16 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
             return null;
         }
         $fields = array(
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($hook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($hook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
             'locale' => $this->locale,
         );
         $fields['operation_id'] = $this->operationId('table_prelude_hook_callback', $fields);
         if ($this->callbackRecordCount + 2 > self::MAX_CALLBACK_RECORDS) {
             $this->recordCallbackCapOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'table_prelude_hook_callback',
                 'active',
@@ -208,7 +213,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         return array(
             'mode' => 'journal',
             'fields' => $fields,
-            'started_at' => class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null,
+            'started_at' => class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null,
         );
     }
 
@@ -220,7 +225,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
             return;
         }
         if ($token['mode'] === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'table_prelude_hook_callback',
                 'complete',
@@ -232,7 +237,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $this->write('table_prelude_hook_callback_end', array_merge($token['fields'], array(
             'status' => 'complete',
             'elapsed_ms' => $startedAt === null ? null
-                : max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
+                : max(0, (int)round((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
         )));
         $this->callbackRecordCount++;
     }
@@ -250,7 +255,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $fields['locale'] = $this->locale;
         $fields['operation_id'] = $this->operationId($eventPrefix, $fields);
         $this->write($eventPrefix . '_start', $fields);
-        $startedAt = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
+        $startedAt = class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null;
         try {
             $result = $work();
         } catch (Throwable $e) {
@@ -260,7 +265,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         $this->write($eventPrefix . '_end', array_merge($fields, array(
             'status' => 'complete',
             'elapsed_ms' => $startedAt === null ? null
-                : max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
+                : max(0, (int)round((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000)),
         )));
         return $result;
     }
@@ -292,7 +297,7 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
         } catch (Throwable $e) {
             self::reportFailure('checkpoint write failed: ' . $e->getMessage());
         } finally {
@@ -325,4 +330,8 @@ final class ABJ_404_Solution_TableRendererPreludeTracer {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('table-renderer-prelude-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableRendererPreludeTracer::class);
 }

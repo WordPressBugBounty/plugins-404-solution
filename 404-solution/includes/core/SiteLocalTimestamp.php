@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders a UTC epoch as a display string in the WordPress site's configured
  * timezone (Settings > General), on every WordPress version this plugin
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * reports, which is the whole plugin surface a WP 5.0-5.2 admin would open.
  *
  * The rest of the codebase already guards its post-5.0 core calls one by one
- * (ABJ_404_Solution_SiteTimezone::resolve, ScheduledEventInspector,
+ * (ABJ404_Solution_SiteTimezone::resolve, ScheduledEventInspector,
  * RequestEnvironmentFingerprint, WPUtils::addScriptTranslations,
  * FrontendSuggestionLocaleScope). This class exists so the timestamp axis is
  * guarded ONCE rather than eight times: adding a ninth inline function_exists()
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * one somebody forgets.
  *
  * The WP < 5.3 path is not a degradation to UTC: it reuses
- * ABJ_404_Solution_SiteTimezone, so the rendered wall-clock time is the same
+ * ABJ404_Solution_SiteTimezone, so the rendered wall-clock time is the same
  * one wp_date() would produce. Only WordPress's localized month, weekday and
  * am/pm strings are unavailable, because those live behind $wp_locale's
  * date translation helpers that wp_date() itself introduced.
@@ -35,7 +40,7 @@ if (!defined('ABSPATH')) {
  * @see scripts/lint/lint-wordpress.sh for checks on unguarded calls to core
  *      functions newer than the declared floor.
  */
-final class ABJ_404_Solution_SiteLocalTimestamp {
+final class ABJ404_Solution_SiteLocalTimestamp {
 
     /**
      * Format a UTC epoch for display in the site's timezone.
@@ -69,7 +74,7 @@ final class ABJ_404_Solution_SiteLocalTimestamp {
 
     /**
      * The WordPress < 5.3 rendering path, split out (exactly as
-     * ABJ_404_Solution_SiteTimezone::resolveFallback is) so it can be unit
+     * ABJ404_Solution_SiteTimezone::resolveFallback is) so it can be unit
      * tested directly. Once any test in a worker stubs wp_date() through
      * Brain\Monkey, Patchwork keeps it defined for the rest of that PHP
      * process (R6 in .claude/rules/testing.md), so function_exists('wp_date')
@@ -82,14 +87,14 @@ final class ABJ_404_Solution_SiteLocalTimestamp {
     public static function formatFallback(string $format, int $timestamp): string {
         try {
             $moment = new DateTimeImmutable('@' . $timestamp);
-            return $moment->setTimezone(ABJ_404_Solution_SiteTimezone::resolve())->format($format);
+            return $moment->setTimezone(ABJ404_Solution_SiteTimezone::resolve())->format($format);
         } catch (Throwable $e) {
             // Only reachable when the site's timezone options are corrupt
             // enough that resolving a DateTimeZone throws at all. Rendering
             // in UTC keeps the admin table readable; the warning says why the
             // number may not match the site's clock.
-            if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-                $logging = ABJ_404_Solution_ServiceLocator::optional('logging');
+            if (class_exists('ABJ404_Solution_ServiceLocator')) {
+                $logging = ABJ404_Solution_ServiceLocator::optional('logging');
                 if ($logging !== null) {
                     $logging->warn('SiteLocalTimestamp: could not resolve the site timezone (' .
                         $e->getMessage() . '); rendering "' . $format . '" in UTC instead.');
@@ -98,4 +103,8 @@ final class ABJ_404_Solution_SiteLocalTimestamp {
             return gmdate($format, $timestamp);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SiteLocalTimestamp::class);
 }

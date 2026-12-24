@@ -25,8 +25,8 @@ if (!function_exists('abj404_dailyMaintenanceCronJobListener')) {
  */
 function abj404_dailyMaintenanceCronJobListener($passId = null) {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $retentionService = ABJ_404_Solution_ServiceLocator::get('redirects_retention_service');
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $retentionService = ABJ404_Solution_ServiceLocator::get('redirects_retention_service');
         $retentionService->runScheduledMaintenance($passId);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron maintenance failed', $e);
@@ -38,10 +38,10 @@ if (!function_exists('abj404_updateLogsHitsTableListener')) {
 /** @return void */
 function abj404_updateLogsHitsTableListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $logsRepo = ABJ404_Solution_ServiceLocator::get('logs_repository');
         $logsRepo->createRedirectsForViewHitsTable();
-        ABJ_404_Solution_ServiceLocator::get('stats_rollup')->continueRefresh();
+        ABJ404_Solution_ServiceLocator::get('stats_rollup')->continueRefresh();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron logs/hits refresh failed', $e);
     }
@@ -52,9 +52,9 @@ if (!function_exists('abj404_repairCollationsListener')) {
 /** Run schema-wide plugin-table collation correction outside foreground requests, under the repair lock. @return void */
 function abj404_repairCollationsListener(): void {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        (new ABJ_404_Solution_QueuedCollationRepair(
-            ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->collationDriftUpgrade()))->runScheduled();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        (new ABJ404_Solution_QueuedCollationRepair(
+            ABJ404_Solution_ServiceLocator::get('database_upgrades')->components()->collationDriftUpgrade()))->runScheduled();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron collation repair failed', $e);
     }
@@ -65,8 +65,8 @@ if (!function_exists('abj404_adminTableRepairListener')) {
 /** Run the deferred admin-table index and denorm repair. @return void */
 function abj404_adminTableRepairListener(): void {
     try {
-        require_once(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
-        ABJ_404_Solution_ServiceLocator::get('database_upgrades')->components()->selfHealUpgrade()->repairAdminTables();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        ABJ404_Solution_ServiceLocator::get('database_upgrades')->components()->selfHealUpgrade()->repairAdminTables();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron admin table repair failed', $e);
     }
@@ -77,8 +77,8 @@ if (!function_exists('abj404_legacySuggestionPageRecoveryListener')) {
 /** Continue a bounded legacy-page batch using the site's current saved destination. @return void */
 function abj404_legacySuggestionPageRecoveryListener(): void {
     try {
-        require_once(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
-        (new ABJ_404_Solution_LegacySuggestionPageRecovery())->continuePendingBatch();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        (new ABJ404_Solution_LegacySuggestionPageRecovery())->continuePendingBatch(true);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron legacy suggestion page recovery failed', $e);
     }
@@ -93,11 +93,11 @@ if (!function_exists('abj404_refreshStatusCountsListener')) {
  */
 function abj404_refreshStatusCountsListener($scope): void {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
         if (!is_string($scope)) {
             throw new \InvalidArgumentException('Status-count refresh scope must be a string.');
         }
-        $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
+        $viewReadService = ABJ404_Solution_ServiceLocator::get('view_read_service');
         $viewReadService->refreshStatusCounts($scope);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron status-count refresh failed', $e);
@@ -105,12 +105,27 @@ function abj404_refreshStatusCountsListener($scope): void {
 }
 }
 
+if (!function_exists('abj404_sendQueuedReportListener')) {
+/**
+ * Released-caller stand-in. A request that booted on 4.4.2 or older and reads these files during the update hands this
+ * name to add_action('abj404_send_queued_report', ...). The current release sends queued reports through the shared
+ * runtime, which that request does not run, so this does nothing. Delete with 4.4.x update support
+ * (docs/adr/mixed-generation-update-boundary.md).
+ *
+ * @param mixed $uuid
+ * @return null
+ */
+function abj404_sendQueuedReportListener($uuid = null) {
+    return null;
+}
+}
+
 if (!function_exists('abj404_logsv2CanonicalUrlBackfillListener')) {
 /** Continue both canonical-url backlogs under one shared fifteen-second budget. @return void */
 function abj404_logsv2CanonicalUrlBackfillListener(): void {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $dbUpgrades = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $dbUpgrades = ABJ404_Solution_DatabaseUpgradesEtc::getInstance();
         $backfill = $dbUpgrades->components()->canonicalUrlBackfillUpgrade();
         // An in-flight plugin update can retain the previous component API.
         if (method_exists($backfill, 'continueCanonicalUrlBackfills')) {
@@ -127,8 +142,8 @@ if (!function_exists('abj404_logsv2MinLogIdBackfillListener')) {
 /** Continue the bounded min_log_id backfill after the foreground upgrade slice. @return void */
 function abj404_logsv2MinLogIdBackfillListener(): void {
     try {
-        require_once(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
-        ABJ_404_Solution_DatabaseUpgradesEtc::getInstance()->components()
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        ABJ404_Solution_DatabaseUpgradesEtc::getInstance()->components()
             ->addedColumnBackfillUpgrade()->runScheduledMinLogIdBackfill();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron min_log_id backfill failed', $e);
@@ -145,8 +160,8 @@ function abj404_redirectsDenormReconcileResumeListener($passId): void {
         return;
     }
     try {
-        require_once(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
-        ABJ_404_Solution_DatabaseUpgradesEtc::getInstance()->components()
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        ABJ404_Solution_DatabaseUpgradesEtc::getInstance()->components()
             ->dailyMaintenanceUpgrade()->resumeNightlyReconcilePass($passId);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron nightly reconcile continuation failed', $e);
@@ -168,8 +183,8 @@ if (!function_exists('abj404_redirectsDenormBackfillListener')) {
  */
 function abj404_redirectsDenormBackfillListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $denorm = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance()
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $denorm = ABJ404_Solution_DatabaseUpgradesEtc::getInstance()
             ->components()->redirectsDenormBackfillUpgrade();
         // One shared time budget across the three drains (see
         // runDeferredDenormBackfillPass): this cron listener and the
@@ -192,8 +207,8 @@ if (!function_exists('abj404_redirectsSortKeyBackfillListener')) {
  */
 function abj404_redirectsSortKeyBackfillListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $sortKey = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance()
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $sortKey = ABJ404_Solution_DatabaseUpgradesEtc::getInstance()
             ->components()->redirectsSortKeyBackfillUpgrade();
         // Shared time budget across both sort-key drains (see
         // runDeferredSortKeyBackfillPass) so a browser-triggered or cron pass
@@ -212,8 +227,8 @@ if (!function_exists('abj404_updatePermalinkCacheListener')) {
  */
 function abj404_updatePermalinkCacheListener($maxExecutionTime, $executionCount = 1) {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $permalinkCache = ABJ_404_Solution_PermalinkCache::getInstance();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $permalinkCache = ABJ404_Solution_PermalinkCache::getInstance();
         $permalinkCache->updatePermalinkCache($maxExecutionTime, $executionCount);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron permalink cache update failed', $e);
@@ -227,8 +242,8 @@ if (!function_exists('abj404_rebuildNGramCacheListener')) {
  */
 function abj404_rebuildNGramCacheListener($offset = 0) {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $dbUpgrades = ABJ_404_Solution_DatabaseUpgradesEtc::getInstance();
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $dbUpgrades = ABJ404_Solution_DatabaseUpgradesEtc::getInstance();
         $dbUpgrades->components()->nGramUpgrade()->rebuildNGramCacheAsync($offset);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron ngram cache rebuild failed', $e);
@@ -239,8 +254,8 @@ if (!function_exists('abj404_networkActivationListener')) {
 /** @return void */
 function abj404_networkActivationListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        (new ABJ404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron network activation failed', $e);
     }
@@ -250,8 +265,8 @@ if (!function_exists('abj404_networkActivationBackgroundListener')) {
 /** @return void */
 function abj404_networkActivationBackgroundListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        (new ABJ404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ404_Solution_CronScheduler::HOOK_NETWORK_ACTIVATION_BACKGROUND);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron multisite activation batch failed', $e);
     }
@@ -261,8 +276,8 @@ if (!function_exists('abj404_networkUpgradeBackgroundListener')) {
 /** @return void */
 function abj404_networkUpgradeBackgroundListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        (new ABJ_404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ_404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        (new ABJ404_Solution_NetworkMaintenanceContinuation())->runScheduled(ABJ404_Solution_CronScheduler::HOOK_NETWORK_UPGRADE_BACKGROUND);
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron multisite upgrade batch failed', $e);
     }
@@ -272,10 +287,10 @@ if (!function_exists('abj404_sendDigestCronListener')) {
 /** @return void */
 function abj404_sendDigestCronListener() {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $dao = ABJ_404_Solution_DataAccess::getInstance();
-        $logger = ABJ_404_Solution_Logging::getInstance();
-        $emailDigest = new ABJ_404_Solution_EmailDigest($dao, $logger);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $dao = ABJ404_Solution_DataAccess::getInstance();
+        $logger = ABJ404_Solution_Logging::getInstance();
+        $emailDigest = new ABJ404_Solution_EmailDigest($dao, $logger);
         $emailDigest->onCronSendDigest();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron email digest failed', $e);
@@ -287,9 +302,9 @@ if (!function_exists('abj404_gscFetchCronListener')) {
 /** Nightly cron: fetch GSC data and cache it. @return void */
 function abj404_gscFetchCronListener(): void {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $gscLogger = ABJ_404_Solution_Logging::getInstance();
-        $gsc = new ABJ_404_Solution_GoogleSearchConsole($gscLogger);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $gscLogger = ABJ404_Solution_Logging::getInstance();
+        $gsc = new ABJ404_Solution_GoogleSearchConsole($gscLogger);
         $gsc->searchAnalytics()->fetchAndCacheGscData();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron GSC fetch failed', $e);
@@ -301,9 +316,9 @@ if (!function_exists('abj404_gscBackgroundRefreshListener')) {
 /** On-demand background refresh triggered when an admin views the Options tab with stale data. @return void */
 function abj404_gscBackgroundRefreshListener(): void {
     try {
-        require_once(plugin_dir_path( ABJ404_FILE ) . "includes/Loader.php");
-        $gscLogger = ABJ_404_Solution_Logging::getInstance();
-        $gsc = new ABJ_404_Solution_GoogleSearchConsole($gscLogger);
+        ABJ404_Solution_ReleaseBoundary::requireOnce(plugin_dir_path(ABJ404_FILE) . 'includes/Loader.php');
+        $gscLogger = ABJ404_Solution_Logging::getInstance();
+        $gsc = new ABJ404_Solution_GoogleSearchConsole($gscLogger);
         $gsc->searchAnalytics()->fetchAndCacheGscData();
     } catch (\Throwable $e) {
         abj404_logRuntimeWarning('Cron GSC background refresh failed', $e);

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseQueryTimeoutException.php';
 
 /**
@@ -34,9 +39,9 @@ require_once __DIR__ . '/DatabaseQueryTimeoutException.php';
  * The recursion guard is a static property on this class (it must survive across
  * helper invocations within a single request) and is functionally identical to
  * the former DatabaseCore::$collationRecoveryInProgress.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_DatabaseCollationHelper {
+class ABJ404_Solution_DatabaseCollationHelper {
 
     /** @var int Cooldown after a collation-recovery attempt (seconds). */
     const COLLATION_RECOVERY_COOLDOWN_SECONDS = 3600;
@@ -62,10 +67,10 @@ class ABJ_404_Solution_DatabaseCollationHelper {
     /** @var callable(string, mixed, int): void */
     private $runtimeFlagSetter;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Clock|null */
+    /** @var ABJ404_Solution_Clock|null */
     private $clock;
 
     /**
@@ -78,8 +83,8 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      *   Returns the current value of a runtime flag (transient with option fallback).
      * @param callable(string, mixed, int): void $runtimeFlagSetter
      *   Persists a runtime-flag value with a TTL.
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_Clock|null $clock Optional; lazily resolved when null.
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_Clock|null $clock Optional; lazily resolved when null.
      */
     public function __construct(
         callable $queryRunner,
@@ -238,7 +243,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      *
      * A caller that supplies a query-options factory runs under a per-query
      * budget and can try again later, so a lookup that TIMED OUT throws
-     * {@see ABJ_404_Solution_DatabaseQueryTimeoutException} instead of being read
+     * {@see ABJ404_Solution_DatabaseQueryTimeoutException} instead of being read
      * as "no row" (a timeout answers nothing, and a guessed collation would stage a
      * table whose join cannot use the index). A caller without a factory cannot
      * yield and keeps the fallback.
@@ -247,7 +252,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function getTableCollationString(string $tableName, ?callable $queryOptionsFactory = null): string {
         $fallback = 'utf8mb4_unicode_ci';
@@ -263,7 +268,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
         // comparison is coerced to. The plugin's own staging templates now
         // state a per-column COLLATE, so the two are not hypothetically
         // distinguishable, they routinely differ.
-        $tableDefault = ABJ_404_Solution_CreateTableOptionsParser::tableCharsetAndCollation($ddl);
+        $tableDefault = ABJ404_Solution_CreateTableOptionsParser::tableCharsetAndCollation($ddl);
         $declaredCollation = ($tableDefault === null) ? null : $tableDefault['collation'];
         if ($declaredCollation !== null) {
             $sanitized = $this->sanitizeCollationIdentifier($declaredCollation);
@@ -284,7 +289,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
             $queryOptions
         );
         if ($queryOptionsFactory !== null) {
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The table collation lookup');
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The table collation lookup');
         }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         if (!empty($rows) && is_array($rows[0])) {
@@ -305,7 +310,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      * to getTableCollationString() if the column has no row, then ultimately
      * to utf8mb4_unicode_ci. Result is validated through
      * sanitizeCollationIdentifier(). A budgeted caller (one that supplies a
-     * factory) gets {@see ABJ_404_Solution_DatabaseQueryTimeoutException} when a
+     * factory) gets {@see ABJ404_Solution_DatabaseQueryTimeoutException} when a
      * lookup timed out, because a timeout is not "no row"; see
      * {@see getTableCollationString}.
      *
@@ -314,7 +319,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
      * @param (callable(): QueryOptions)|null $queryOptionsFactory Fresh
      *        options supplied immediately before each metadata query.
      * @return string
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When a budgeted lookup timed out.
      */
     public function getColumnCollationString(string $tableName, string $columnName,
         ?callable $queryOptionsFactory = null): string {
@@ -333,7 +338,7 @@ class ABJ_404_Solution_DatabaseCollationHelper {
             $queryOptions
         );
         if ($queryOptionsFactory !== null) {
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The column collation lookup');
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'The column collation lookup');
         }
         $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
         if (empty($rows) || !is_array($rows[0])) {
@@ -423,9 +428,9 @@ class ABJ_404_Solution_DatabaseCollationHelper {
 
         self::$collationSchedulingInProgress = true;
         try {
-            $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
+            $scheduler = ABJ404_Solution_ServiceLocator::cronScheduler();
             $scheduled = $scheduler->scheduleSingleIfMissing(
-                ABJ_404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS,
+                ABJ404_Solution_CronScheduler::HOOK_REPAIR_COLLATIONS,
                 1
             );
             if ($scheduled) {
@@ -454,19 +459,23 @@ class ABJ_404_Solution_DatabaseCollationHelper {
     /**
      * Lazily resolve the clock instance.
      *
-     * @return ABJ_404_Solution_Clock
+     * @return ABJ404_Solution_Clock
      */
     private function clock() {
         if ($this->clock === null) {
-            if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-                $resolved = ABJ_404_Solution_ServiceContainer::safeGet('clock');
-                if ($resolved instanceof ABJ_404_Solution_Clock) {
+            if (class_exists('ABJ404_Solution_ServiceContainer')) {
+                $resolved = ABJ404_Solution_ServiceContainer::safeGet('clock');
+                if ($resolved instanceof ABJ404_Solution_Clock) {
                     $this->clock = $resolved;
                     return $this->clock;
                 }
             }
-            $this->clock = new ABJ_404_Solution_SystemClock();
+            $this->clock = new ABJ404_Solution_SystemClock();
         }
         return $this->clock;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseCollationHelper::class);
 }

@@ -4,32 +4,37 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Executes queries against a foreign redirect plugin's storage through the
- * centralized {@see ABJ_404_Solution_DatabaseQueryInterface} pipeline and
+ * centralized {@see ABJ404_Solution_DatabaseQueryInterface} pipeline and
  * translates driver-level outcomes (missing table, query error, timeout)
  * into successful row sets or a typed source-read failure.
  *
  * This class holds zero per-source schema knowledge (no table names, no
  * column names, no WHERE-clause filters): it only knows how to ask "does
  * this table exist" and "run this SQL without confusing failure with empty rows."
- * {@see ABJ_404_Solution_ForeignRedirectSourceReader} owns the per-source
+ * {@see ABJ404_Solution_ForeignRedirectSourceReader} owns the per-source
  * knowledge and is the primary caller today; a future 6th foreign-plugin
  * source would reuse this gateway unchanged.
  */
-class ABJ_404_Solution_ForeignSourceQueryGateway {
+class ABJ404_Solution_ForeignSourceQueryGateway {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface|null */
+    /** @var ABJ404_Solution_DatabaseQueryInterface|null */
     private $dbQuery;
 
     /**
      * @param mixed $redirectsRepository Used only to resolve a database query
      *                                   service when one is not supplied directly.
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseQueryInterface|null $dbQuery
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseQueryInterface|null $dbQuery
      */
     public function __construct($redirectsRepository, $logger, $dbQuery = null) {
         $this->logger = $logger;
@@ -43,8 +48,8 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
      * @return bool
      */
     public function tableExists(string $tableName): bool {
-        if (!$this->dbQuery instanceof ABJ_404_Solution_DatabaseQueryInterface) {
-            $failure = new ABJ_404_Solution_ImportSourceReadException(
+        if (!$this->dbQuery instanceof ABJ404_Solution_DatabaseQueryInterface) {
+            $failure = new ABJ404_Solution_ImportSourceReadException(
                 'CrossPluginImporter: cannot check source table "' . $tableName . '" because no database query service is available.'
             );
             $this->logger->warn($failure->getMessage());
@@ -63,7 +68,7 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
 
         try {
             $rows = self::requireSourceRows($result);
-        } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+        } catch (ABJ404_Solution_ImportSourceReadException $e) {
             $this->logger->warn(
                 'CrossPluginImporter: source table probe failed for "' . $tableName . '". Error: ' . $e->getMessage()
             );
@@ -83,8 +88,8 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
      * @return array<int, array<string, mixed>>
      */
     public function queryRows(string $sql): array {
-        if (!$this->dbQuery instanceof ABJ_404_Solution_DatabaseQueryInterface) {
-            $failure = new ABJ_404_Solution_ImportSourceReadException('CrossPluginImporter: cannot query source storage because no database query service is available.');
+        if (!$this->dbQuery instanceof ABJ404_Solution_DatabaseQueryInterface) {
+            $failure = new ABJ404_Solution_ImportSourceReadException('CrossPluginImporter: cannot query source storage because no database query service is available.');
             $this->logger->warn($failure->getMessage());
             throw $failure;
         }
@@ -96,7 +101,7 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
 
         try {
             return self::requireSourceRows($result);
-        } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+        } catch (ABJ404_Solution_ImportSourceReadException $e) {
             $this->logger->warn('CrossPluginImporter: source query failed. Error: ' . $e->getMessage());
             throw $e;
         }
@@ -108,18 +113,18 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
      * A successful empty array is completion; missing/failed status is not.
      * @param array<string, mixed> $result
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ImportSourceReadException
+     * @throws ABJ404_Solution_ImportSourceReadException
      */
     public static function requireSourceRows(array $result): array {
         $error = self::queryErrorMessage($result);
         $rows = $result['rows'] ?? null;
         if (($result['query_succeeded'] ?? null) !== true || !is_array($rows) || $error !== '') {
-            throw new ABJ_404_Solution_ImportSourceReadException(\esc_html($error !== '' ? $error : self::unconfirmedReadMessage()));
+            throw new ABJ404_Solution_ImportSourceReadException(\esc_html($error !== '' ? $error : self::unconfirmedReadMessage()));
         }
         $normalized = array();
         foreach ($rows as $row) {
             if (!is_array($row)) {
-                throw new ABJ_404_Solution_ImportSourceReadException(\esc_html(self::unconfirmedReadMessage()));
+                throw new ABJ404_Solution_ImportSourceReadException(\esc_html(self::unconfirmedReadMessage()));
             }
             $normalized[] = array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
         }
@@ -158,20 +163,24 @@ class ABJ_404_Solution_ForeignSourceQueryGateway {
      *
      * @param mixed $redirectsRepository
      * @param mixed $dbQuery
-     * @return ABJ_404_Solution_DatabaseQueryInterface|null
+     * @return ABJ404_Solution_DatabaseQueryInterface|null
      */
     private function resolveDatabaseQuery($redirectsRepository, $dbQuery) {
-        if ($dbQuery instanceof ABJ_404_Solution_DatabaseQueryInterface) {
+        if ($dbQuery instanceof ABJ404_Solution_DatabaseQueryInterface) {
             return $dbQuery;
         }
 
         if (is_object($redirectsRepository) && method_exists($redirectsRepository, 'getDbCore')) {
             $candidate = $redirectsRepository->getDbCore();
-            if ($candidate instanceof ABJ_404_Solution_DatabaseQueryInterface) {
+            if ($candidate instanceof ABJ404_Solution_DatabaseQueryInterface) {
                 return $candidate;
             }
         }
 
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ForeignSourceQueryGateway::class);
 }

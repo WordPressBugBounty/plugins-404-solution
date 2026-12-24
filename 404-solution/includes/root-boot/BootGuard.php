@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
  *
  * Release 4.4.2 required this file from 404-solution.php (line 229) and registered the function it defined,
  * abj404_boot_shutdown_handler(), as a shutdown function (line 307). The current entry point arms the shared package's
- * boot guard instead (ABJ_404_Solution_BootCapture), which writes the crash beacon a boot fatal leaves. A request that
+ * boot guard instead (ABJ404_Solution_BootCapture), which writes the crash beacon a boot fatal leaves. A request that
  * booted on 4.4.2 and reaches line 229 after the plugin files were swapped would end on the missing file, so the file
  * and the function stay, and the function hands the fatal to the current boot capture: it arms the guard at shutdown,
  * and the guard (registered during shutdown, so it runs after this function) writes the same version-1 beacon the
@@ -27,6 +27,6 @@ if (!function_exists('abj404_boot_shutdown_handler')) {
 			return;
 		}
 		require_once dirname(__DIR__) . '/core/BootCapture.php';
-		ABJ_404_Solution_BootCapture::arm();
+		ABJ404_Solution_BootCapture::arm();
 	}
 }

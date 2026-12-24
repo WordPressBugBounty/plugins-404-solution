@@ -3,15 +3,15 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError as Kind;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError as Kind;
 
 /** @internal Keep driver numbers, English fallbacks and developer hints together. */
 final class ErrorClassifier
 {
     private const RULES = [
-        Kind::CONNECTION_LOST => [[2006, 2013, 2055], 'server has gone away|lost connection|error reconnecting|unable to reconnect', true, 'Check connectivity to the database server.'],
+        Kind::CONNECTION_LOST => [[2006, 2013, 2055, 4031], 'server has gone away|lost connection|error reconnecting|unable to reconnect', true, 'Check connectivity to the database server.'],
         Kind::OUT_OF_SYNC => [[2014], 'commands out of sync', true, 'Consume pending results on the connection.'],
         Kind::DEADLOCK => [[1213, 3058], 'deadlock found|deadlock detected', true, 'Retry the full transaction and check the lock acquisition order.'],
         Kind::LOCK_WAIT_TIMEOUT => [[1205], 'lock wait timeout exceeded', true, 'Check for long-running transactions holding locks.'],

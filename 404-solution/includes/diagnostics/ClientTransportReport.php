@@ -1,9 +1,18 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\HostPathRedactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\RequestCredentialRedactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -25,7 +34,7 @@ if (!defined('ABSPATH')) {
  *   2. A clientReportOnly beacon fired after the last attempt of a failed
  *      request, which does no table work and returns immediately.
  *
- * Reports are journaled through ABJ_404_Solution_AjaxCheckpointLogger rather
+ * Reports are journaled through ABJ404_Solution_AjaxCheckpointLogger rather
  * than the trace class, for the same reason the server checkpoints are: a
  * defect in the component under investigation must not be able to erase the
  * evidence about it. The payload is treated as untrusted text throughout: it
@@ -33,9 +42,9 @@ if (!defined('ABSPATH')) {
  *
  * The browser's DRAINED attempt buffer (what a support request POSTs whole)
  * is not a request parameter and has its own rules; that half lives in
- * ABJ_404_Solution_DrainedTelemetryBuffer.
+ * ABJ404_Solution_DrainedTelemetryBuffer.
  */
-final class ABJ_404_Solution_ClientTransportReport {
+final class ABJ404_Solution_ClientTransportReport {
 
     /**
      * Hard bound on a single client report. The client trims its own record to
@@ -98,15 +107,15 @@ final class ABJ_404_Solution_ClientTransportReport {
                 // open at all, and how much non-plugin AJAX the tab had
                 // outstanding. The last two are the browser's half of the
                 // same-site contention the server counts in
-                // ABJ_404_Solution_SameSiteRequestCensus; neither used to be
+                // ABJ404_Solution_SameSiteRequestCensus; neither used to be
                 // recorded anywhere, so a cross-tab cause could not even be
                 // suspected from the evidence that survived. The previous
                 // attempt's story is a separate record below.
-                ABJ_404_Solution_AjaxCheckpointLogger::record(
+                ABJ404_Solution_AjaxCheckpointLogger::record(
                     $requestId,
                     'client_send_state',
                     array_merge(
-                        ABJ_404_Solution_ClientBuildFingerprint::compare($build, $buildModules),
+                        ABJ404_Solution_ClientBuildFingerprint::compare($build, $buildModules),
                         array(
                             'inflight' => ctype_digit($inflight) ? (int)$inflight : null,
                             'inflight_ids' => substr(
@@ -131,19 +140,19 @@ final class ABJ_404_Solution_ClientTransportReport {
             // keys the whole journal is read by, and a client that sent a
             // field with one of those names would otherwise overwrite them and
             // forge the identity of its own evidence.
-            if (ABJ_404_Solution_ConcurrentControlReceipt::isBrowserReceipt($report)) {
-                ABJ_404_Solution_ConcurrentControlReceipt::journal(array(
+            if (ABJ404_Solution_ConcurrentControlReceipt::isBrowserReceipt($report)) {
+                ABJ404_Solution_ConcurrentControlReceipt::journal(array(
                     'carrierRequestId' => $requestId,
-                    'sessionId' => ABJ_404_Solution_Utf8SafeRecord::clip(self::field('sessionId'), 64),
+                    'sessionId' => ABJ404_Solution_Utf8SafeRecord::clip(self::field('sessionId'), 64),
                     'report' => $report,
                 ));
                 return;
             }
-            ABJ_404_Solution_AjaxCheckpointLogger::record(
+            ABJ404_Solution_AjaxCheckpointLogger::record(
                 $requestId, 'client_prior_attempt',
                 array('report' => $report));
         } catch (Throwable $e) {
-            ABJ_404_Solution_AjaxCheckpointLogger::record($requestId, 'client_report_error', array(
+            ABJ404_Solution_AjaxCheckpointLogger::record($requestId, 'client_report_error', array(
                 'message' => substr($e->getMessage(), 0, 200),
             ));
         }
@@ -160,7 +169,7 @@ final class ABJ_404_Solution_ClientTransportReport {
             if ($raw === '' || strlen($raw) > self::MAX_REPORT_BYTES) { return; }
             $report = json_decode($raw, true, 12);
             if (!is_array($report)) { return; }
-            ABJ_404_Solution_AjaxFailureReporter::recordClientFailure(array(
+            ABJ404_Solution_AjaxFailureReporter::recordClientFailure(array(
                 'report' => self::normalizeRecord($report),
                 'reported_attempt_id' => self::field('reportedAttemptId'),
                 'subpage' => $context['subpage'] ?? '', 'retry_count' => $context['retry_count'] ?? 0,
@@ -244,7 +253,7 @@ final class ABJ_404_Solution_ClientTransportReport {
             $record['client_evidence_status'] = 'unavailable';
             $record['report'] = array('decoded' => false, 'json_error' => 'client record unavailable');
         }
-        return ABJ_404_Solution_Utf8SafeRecord::encode($record,
+        return ABJ404_Solution_Utf8SafeRecord::encode($record,
             'sanitized historical client receipt', JSON_UNESCAPED_SLASHES);
     }
 
@@ -255,10 +264,11 @@ final class ABJ_404_Solution_ClientTransportReport {
     private static function withoutCredentials(array $record, int $depth = 0): array {
         if ($depth >= 12) { return array('status' => 'truncated'); }
         $safe = array();
-        $privateFields = '/^(?:' . ABJ_404_Solution_RequestCredentialRedactor::SENSITIVE_FIELD_NAMES
+        $privateFields = '/^(?:' . RequestCredentialRedactor::SENSITIVE_FIELD_NAMES
             . '|.*(?:cookie|token|nonce|password|secret)|authorization|raw_?sql|sql|failure_frame|frame)$/i';
         foreach ($record as $key => $value) {
-            if (preg_match($privateFields, (string)$key) === 1) { continue; }
+            // A name the filter cannot judge (false) is dropped, like a private one.
+            if (preg_match($privateFields, (string)$key) !== 0) { continue; }
             if (strtolower((string)$key) === 'headers' && !is_array($value)) {
                 $safe[$key] = array();
                 $safe['headersStatus'] = 'omitted_invalid_shape';
@@ -297,29 +307,31 @@ final class ABJ_404_Solution_ClientTransportReport {
             $record['bodyExcerptStatus'] = 'omitted_not_parser_failure';
             return $record;
         }
-        $redactor = self::piiRedactor();
-        if ($redactor === null) {
-            $record['bodyExcerptStatus'] = 'omitted_redactor_unavailable';
-            return $record;
+        try {
+            $record['bodyExcerpt'] = self::redactedExcerpt($excerpt);
+        } catch (Throwable $cause) {
+            // The status travels with the record, so the reason reaches the journal and support.
+            $record['bodyExcerptStatus'] = 'omitted_redaction_failed:'
+                . ($cause instanceof PackageError ? $cause->getCode() : get_class($cause));
         }
-        $bounded = array('truncated' => ($excerpt['truncated'] ?? false) === true);
-        foreach (array('head' => $excerpt['head'], 'tail' => $excerpt['tail']) as $side => $text) {
-            $redacted = $redactor->redact($text);
-            $bounded[$side] = ABJ_404_Solution_Utf8SafeRecord::clip($redacted, $side === 'head' ? 200 : 80);
-            $bounded['truncated'] = $bounded['truncated'] || $bounded[$side] !== $redacted;
-        }
-        $record['bodyExcerpt'] = $bounded;
         return $record;
     }
 
-    /** @return ABJ_404_Solution_PiiRedactor|null */
-    private static function piiRedactor() {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
-            return null;
+    /**
+     * Both ends of the excerpt, masked and then clipped. All or nothing: a redaction that cannot finish throws.
+     *
+     * @param array{head: string, tail: string, truncated?: mixed} $excerpt
+     * @return array<string, bool|string>
+     */
+    private static function redactedExcerpt(array $excerpt): array {
+        $bounded = array('truncated' => ($excerpt['truncated'] ?? false) === true);
+        foreach (array('head' => 200, 'tail' => 80) as $side => $limit) {
+            $redacted = (new Redactor())->redact(
+                HostPathRedactor::redact($excerpt[$side]) ?? '[Path redaction failed]');
+            $bounded[$side] = ABJ404_Solution_Utf8SafeRecord::clip($redacted, $limit);
+            $bounded['truncated'] = $bounded['truncated'] || $bounded[$side] !== $redacted;
         }
-        /** @var ABJ_404_Solution_PiiRedactor|null $redactor */
-        $redactor = ABJ_404_Solution_ServiceLocator::optional('pii_redactor');
-        return $redactor instanceof ABJ_404_Solution_PiiRedactor ? $redactor : null;
+        return $bounded;
     }
 
 
@@ -411,4 +423,8 @@ final class ABJ_404_Solution_ClientTransportReport {
         $report['truncated_on_arrival'] = $truncated;
         return self::normalizeRecord($report);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ClientTransportReport::class);
 }

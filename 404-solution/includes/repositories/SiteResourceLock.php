@@ -3,18 +3,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Lock;
+
 require_once __DIR__ . '/../core/DatabaseDriverCall.php';
 
-/** Bounded, connection-owned exclusion for initialization of one site's resources. */
-final class ABJ_404_Solution_SiteResourceLock {
-    /** @var string Prepared SQL expression identifying the database, site and resource. */
+/**
+ * Bounded, connection-owned exclusion for initialization of one site's resources.
+ *
+ * The named lock itself (acquisition, same-name borrowing, checked release, leaked-lock cleanup) belongs to the shared
+ * runtime's locks job; this class adds only what a write to this plugin's rows needs on top of it: the site and database
+ * the lock was taken for, so that switch_to_blog() or a changed selected database can never authorize a write to
+ * another site's tables.
+ */
+final class ABJ404_Solution_SiteResourceLock {
+    /** @var string Logical name of the shared lock for this resource. */
     private $name;
-    /** @var array<string, int> Nested acquisitions on one site's active wpdb connection. */
-    private static $depth = array();
-    /** @var string Identity of the site resource on this wpdb instance. */
-    private $key;
-    /** @var bool Whether this object acquired its share of exclusion. */
-    private $held = false;
+    /** @var string Prepared SQL expression for the name held by 4.4.x. */
+    private $releasedName;
+    /** @var Lock|null The shared lock while hold() is running its body; null before and after. */
+    private $lock = null;
     /** @var int Site captured when this lock was constructed. */
     private $blogId;
     /** @var string Database table prefix captured when this lock was constructed. */
@@ -39,81 +51,86 @@ final class ABJ_404_Solution_SiteResourceLock {
         $this->prefix = is_object($wpdb) && isset($wpdb->prefix) ? (string) $wpdb->prefix : '';
         $this->optionsTable = is_object($wpdb) && isset($wpdb->options) ? (string) $wpdb->options : '';
         $this->postsTable = is_object($wpdb) && isset($wpdb->posts) ? (string) $wpdb->posts : '';
-        if (!is_object($wpdb)) {
-            throw new ABJ_404_Solution_StatementPreparationException('the site resource lock connection');
+        if (!is_object($wpdb) || !is_callable(array($wpdb, 'prepare'))) {
+            throw new ABJ404_Solution_StatementPreparationException('the site resource lock connection');
         }
-        $prefix = $this->prefix;
         // wpdb::select() changes the physical connection database without
         // updating wpdb::$dbname in the local WordPress core. Capture the
         // server-selected database, not that mutable PHP cache.
-        $selectedDatabase = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT DATABASE()');
+        $selectedDatabase = ABJ404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT DATABASE()');
         $lastError = $wpdb->last_error ?? '';
         if (!is_string($lastError) || $lastError !== '' || !is_string($selectedDatabase)
             || $selectedDatabase === '') {
-            throw new ABJ_404_Solution_StatementPreparationException('the selected site database');
+            throw new ABJ404_Solution_StatementPreparationException('the selected site database');
         }
         $this->databaseName = $selectedDatabase;
         $databaseHex = strtoupper(bin2hex($this->databaseName));
         $this->databaseLiteral = 'BINARY 0x' . $databaseHex;
         $this->wpdbObjectId = spl_object_id($wpdb);
         $this->wpdbConnection = $wpdb;
-        // DAO-bypass-approved: locks must use the connection that performs the guarded work, without query recovery retries.
-        $prefixLiteral = $this->prepareLiteral($wpdb, $prefix);
-        $resourceLiteral = $this->prepareLiteral($wpdb, $resource);
-        if ($prefixLiteral === '' || $resourceLiteral === '') {
-            throw new ABJ_404_Solution_StatementPreparationException('the site resource lock name');
+        $this->name = 'site:' . $resource;
+        // UNHEX preserves the database bytes used in the released BINARY literal.
+        // DAO-bypass-approved: prepare the released name on the connection that owns the site lock.
+        $name = $wpdb->prepare(
+            "CONCAT('abj404:site:', LEFT(SHA2(CONCAT(UNHEX(%s), ':', %s, ':', %s), 256), 48))",
+            $databaseHex, $this->prefix, $resource
+        );
+        if (!is_string($name) || $name === '') {
+            throw new ABJ404_Solution_StatementPreparationException('the site resource lock name');
         }
-        $name = "CONCAT('abj404:site:', LEFT(SHA2(CONCAT(" . $this->databaseLiteral
-            . ", ':', " . $prefixLiteral . ", ':', " . $resourceLiteral . "), 256), 48))";
-        $this->name = $name;
-        $this->key = spl_object_id($wpdb) . ':' . $this->name;
+        $this->releasedName = $name;
     }
 
-    /** @return bool False refuses mutation; callers may retry on a later request. */
-    public function acquire(): bool {
+    /**
+     * Run the body while this connection holds the site's lock for this resource.
+     *
+     * The lock is released when the body returns or throws. A nested hold of the same resource on the same connection
+     * borrows the outer one, and a borrower that finds the outer lock lost (the connection changed) acquires anew.
+     *
+     * @template T
+     * @template B
+     * @param callable(self): T $body Receives this scope, whose ownershipPredicate() fences its guarded writes.
+     * @param callable(): B $onBusy Answers when the lock was busy or could not be taken; the body did not run.
+     * @return T|B
+     */
+    public function hold(callable $body, callable $onBusy) {
         global $wpdb;
-        if (!is_object($wpdb) || $this->wpdbConnection === null
-            || spl_object_id($wpdb) !== $this->wpdbObjectId) {
-            return false;
+        if (!is_object($wpdb) || $this->wpdbConnection === null || spl_object_id($wpdb) !== $this->wpdbObjectId
+            || !$this->isForCurrentSite()) {
+            return $onBusy();
         }
-        if (!$this->isForCurrentSite()) {
-            return false;
-        }
-        $wpdb = $this->wpdbConnection;
-        if ($this->held) {
-            if ($this->isOwned()) { return true; }
-            $this->held = false;
-            if (isset(self::$depth[$this->key])) {
-                unset(self::$depth[$this->key]);
+        // A released request cannot acquire its name on a server that lacks SHA2.
+        $options = ABJ404_Solution_DatabaseEngineProfile::forConnection($wpdb)->hasSha2()
+            ? array('previous' => $this->releasedName) : array();
+        $held = ABJ404_Solution_SharedLocks::hold($this->name, function (Lock $lock) use ($body) {
+            $outer = $this->lock;
+            $this->lock = $lock;
+            try {
+                return $body($this);
+            } finally {
+                $this->lock = $outer;
             }
-            return false;
+        }, $options);
+        if ($held['ran']) {
+            return $held['value'];
         }
-        // MySQL 5.6 releases a previous named lock when acquiring another.
-        // Both initialization callers share this resource, and nested callers
-        // borrow the held lock without another database acquisition/release.
-        if (isset(self::$depth[$this->key])) {
-            // The depth map is in-process, while GET_LOCK ownership belongs
-            // to the current MySQL connection. A wpdb reconnect can preserve
-            // the PHP object (and this key) after MySQL released the lock;
-            // borrowing that stale depth would authorize an unguarded write.
-            if (!$this->isOwned()) {
-                unset(self::$depth[$this->key]);
-                return false;
-            }
-            self::$depth[$this->key]++;
-            $this->held = true;
-            return true;
-        }
-        // DAO-bypass-approved: never reconnect/retry a connection-owned acquisition.
-        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT GET_LOCK(' . $this->name . ', 2)');
-        if ($answer === 1 || $answer === '1') {
-            self::$depth[$this->key] = 1;
-            $this->held = true;
-            return true;
-        }
-        abj404_logPhpFallback('early-boot', 'Site initialization lock unavailable: '
-            . ((string)($wpdb->last_error ?? '') ?: 'lock busy or ownership unavailable.'));
+        abj404_logPhpFallback('early-boot', 'Site initialization lock unavailable: ' . $held['failure']);
+        return $onBusy();
+    }
+
+    /**
+     * Released surface (4.4.2 callers acquire and release in two calls). A request that began on the released code and
+     * reaches this class after the update replaced its file gets a refusal, which every caller already handles as "try
+     * again on a later request", instead of an undefined method.
+     *
+     * @return bool Always false.
+     */
+    public function acquire(): bool {
         return false;
+    }
+
+    /** Released surface: a refused acquisition holds nothing, so there is nothing to release. */
+    public function release(): void {
     }
 
     public function ownershipPredicate(): string {
@@ -121,8 +138,9 @@ final class ABJ_404_Solution_SiteResourceLock {
         // connection to select another database. Bind both physical scope and
         // lock ownership so a foreign selected database cannot authorize a
         // mutation even while it still sees the same connection id.
-        return 'BINARY DATABASE() = ' . $this->databaseLiteral
-            . ' AND IS_USED_LOCK(' . $this->name . ') = CONNECTION_ID()';
+        // Outside hold() nothing is owned, so the predicate refuses every write.
+        return $this->lock === null ? '1 = 0'
+            : 'BINARY DATABASE() = ' . $this->databaseLiteral . ' AND ' . $this->lock->predicate();
     }
 
     /**
@@ -148,7 +166,7 @@ final class ABJ_404_Solution_SiteResourceLock {
     }
 
     public function isOwned(): bool {
-        if (!$this->isForCurrentSite()) {
+        if ($this->lock === null || !$this->isForCurrentSite()) {
             return false;
         }
         $wpdb = $this->wpdbConnection;
@@ -156,48 +174,11 @@ final class ABJ_404_Solution_SiteResourceLock {
             return false;
         }
         // DAO-bypass-approved: observe ownership on the connection that will perform the mutation.
-        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
+        $answer = ABJ404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT ' . $this->ownershipPredicate());
         return $answer === 1 || $answer === '1';
     }
+}
 
-    /** @return void Release in finally, including exceptions during initialization. */
-    public function release(): void {
-        $wpdb = $this->wpdbConnection;
-        if (!$this->held) { return; }
-        $this->held = false;
-        if (!isset(self::$depth[$this->key])) { return; }
-        if (--self::$depth[$this->key] > 0) { return; }
-        unset(self::$depth[$this->key]);
-        if (!is_object($wpdb)) {
-            abj404_logPhpFallback('early-boot', 'Site initialization lock release skipped: connection unavailable.');
-            return;
-        }
-        // DAO-bypass-approved: release on the same connection, without query recovery retries.
-        $answer = ABJ_404_Solution_DatabaseDriverCallFallback::readPrimaryVar($wpdb, 'SELECT RELEASE_LOCK(' . $this->name . ')');
-        if ($answer !== 1 && $answer !== '1') {
-            abj404_logPhpFallback('early-boot', 'Site initialization lock release failed: '
-                . ((string)($wpdb->last_error ?? '') ?: 'connection no longer owns the lock.'));
-        }
-    }
-
-    /** @param object $wpdb */
-    private function prepareLiteral($wpdb, string $value): string {
-        $prepare = array($wpdb, 'prepare');
-        if (!is_callable($prepare)) {
-            return '';
-        }
-        $literal = call_user_func($prepare, '%s', $value);
-        if (!is_string($literal)) {
-            return '';
-        }
-        // Native wpdb removes placeholder escapes at query-filter priority 0;
-        // this lock expression is later appended to such queries, so normalize
-        // the same boundary representation before storing it.
-        $remove = array($wpdb, 'remove_placeholder_escape');
-        if (!is_callable($remove)) {
-            return is_callable(array($wpdb, 'placeholder_escape')) ? '' : $literal;
-        }
-        $literal = call_user_func($remove, $literal);
-        return is_string($literal) ? $literal : '';
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SiteResourceLock::class);
 }

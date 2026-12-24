@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Owns upload-level redirect-import orchestration.
  *
@@ -12,32 +17,32 @@ if (!defined('ABSPATH')) {
  * and coordinates ImportProgressStore checkpoints so interrupted imports can
  * resume by re-uploading the same file content.
  */
-class ABJ_404_Solution_ImportService {
+class ABJ404_Solution_ImportService {
 
     const IMPORT_PROGRESS_OPTION = 'abj404_import_progress';
     const IMPORT_PROGRESS_CHECKPOINT_INTERVAL = 50;
     /** Bound continuous graph ownership while retaining per-row persistence. */
     const MUTATION_BATCH_ROWS = 50;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ImportCsvParser */
+    /** @var ABJ404_Solution_ImportCsvParser */
     private $parser;
 
-    /** @var ABJ_404_Solution_ImportProgressStore */
+    /** @var ABJ404_Solution_ImportProgressStore */
     private $progressStore;
 
-    /** @var ABJ_404_Solution_ImportUploadValidator */
+    /** @var ABJ404_Solution_ImportUploadValidator */
     private $uploadValidator;
 
-    /** @var ABJ_404_Solution_ImportRedirectRowProcessor */
+    /** @var ABJ404_Solution_ImportRedirectRowProcessor */
     private $rowProcessor;
 
     /**
@@ -47,29 +52,29 @@ class ABJ_404_Solution_ImportService {
      *
      * @param mixed $redirectsRepoOrDataAccess RedirectsRepository or legacy DataAccess facade
      * @param mixed $contentRepoOrLogging ContentRepository or legacy Logging
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_Logging|null $logging
      */
     function __construct($redirectsRepoOrDataAccess, $contentRepoOrLogging, $logging = null) {
         if ($logging === null) {
-            /** @var ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepoOrDataAccess */
+            /** @var ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepoOrDataAccess */
             $this->redirectsRepository = $redirectsRepoOrDataAccess;
             $this->contentRepository = (is_object($redirectsRepoOrDataAccess) && method_exists($redirectsRepoOrDataAccess, 'getContentRepo'))
                 ? $redirectsRepoOrDataAccess->getContentRepo()
                 : $redirectsRepoOrDataAccess;
-            /** @var ABJ_404_Solution_Logging $contentRepoOrLogging */
+            /** @var ABJ404_Solution_Logging $contentRepoOrLogging */
             $this->logger = $contentRepoOrLogging;
         } else {
-            /** @var ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepoOrDataAccess */
+            /** @var ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepoOrDataAccess */
             $this->redirectsRepository = $redirectsRepoOrDataAccess;
-            /** @var ABJ_404_Solution_ContentRepositoryInterface $contentRepoOrLogging */
+            /** @var ABJ404_Solution_ContentRepositoryInterface $contentRepoOrLogging */
             $this->contentRepository = $contentRepoOrLogging;
             $this->logger = $logging;
         }
 
-        $this->parser = new ABJ_404_Solution_ImportCsvParser();
-        $this->progressStore = new ABJ_404_Solution_ImportProgressStore(self::IMPORT_PROGRESS_OPTION);
-        $this->uploadValidator = new ABJ_404_Solution_ImportUploadValidator();
-        $this->rowProcessor = new ABJ_404_Solution_ImportRedirectRowProcessor(
+        $this->parser = new ABJ404_Solution_ImportCsvParser();
+        $this->progressStore = new ABJ404_Solution_ImportProgressStore(self::IMPORT_PROGRESS_OPTION);
+        $this->uploadValidator = new ABJ404_Solution_ImportUploadValidator();
+        $this->rowProcessor = new ABJ404_Solution_ImportRedirectRowProcessor(
             $this->redirectsRepository,
             $this->contentRepository,
             $this->logger
@@ -85,13 +90,19 @@ class ABJ_404_Solution_ImportService {
      * request and passes them in; this service never reads request input itself.
      *
      * @param array<string, mixed>|null $uploadFile The uploaded file as RequestInput::file() reports it, null when none arrived.
-     * @param array{dryRun?: bool, overwriteExisting?: bool} $options Only explicit dryRun=false saves rows,
-     *     and only overwriteExisting=true allows replacing an existing redirect for the source URL.
+     * @param array{dryRun?: bool, overwriteExisting?: bool}|null $options Only explicit dryRun=false saves rows,
+     *     and only overwriteExisting=true allows replacing an existing redirect for the source URL. Null only from
+     *     a 4.4.2 caller, still in memory during an update.
      * @return string
      */
-    function doImportFile(?array $uploadFile, array $options): string {
+    function doImportFile(?array $uploadFile = null, ?array $options = null): string {
+        if ($options === null) {
+            $released = ABJ404_Solution_ReleasedImportExportRequest::import();
+            $uploadFile = $released['file'];
+            $options = $released['options'];
+        }
         if ($uploadFile === null ||
-                ABJ_404_Solution_ExactInteger::readOr(
+                ABJ404_Solution_ExactInteger::readOr(
                     $uploadFile['error'] ?? null,
                     0,
                     -1
@@ -105,9 +116,11 @@ class ABJ_404_Solution_ImportService {
         }
 
         $tmpName = $this->uploadValidator->tmpName($uploadFile);
-        $file_handle = fopen($tmpName, 'r');
-        if (!$file_handle) {
-            return __('Error opening the file.', '404-solution');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($tmpName, 'r');
+        $file_handle = $opened['result'];
+        if ($file_handle === false) {
+            return __('Error opening the file.', '404-solution') .
+                ($opened['warning'] !== null ? ' ' . $opened['warning'] : '');
         }
 
         $dryRun = ($options['dryRun'] ?? true) !== false;
@@ -147,17 +160,17 @@ class ABJ_404_Solution_ImportService {
      *
      * @param string $contentHash
      * @param bool $dryRun
-     * @return ABJ_404_Solution_ImportRunState
+     * @return ABJ404_Solution_ImportRunState
      */
-    private function initialRunState(string $contentHash, bool $dryRun): ABJ_404_Solution_ImportRunState {
+    private function initialRunState(string $contentHash, bool $dryRun): ABJ404_Solution_ImportRunState {
         if ($dryRun) {
-            return ABJ_404_Solution_ImportRunState::fresh();
+            return ABJ404_Solution_ImportRunState::fresh();
         }
 
         $existingProgress = $this->progressStore->getResumeProgress($contentHash);
         return $existingProgress === null
-            ? ABJ_404_Solution_ImportRunState::fresh()
-            : ABJ_404_Solution_ImportRunState::fromProgress($existingProgress);
+            ? ABJ404_Solution_ImportRunState::fresh()
+            : ABJ404_Solution_ImportRunState::fromProgress($existingProgress);
     }
 
     /**
@@ -165,11 +178,11 @@ class ABJ_404_Solution_ImportService {
      * @param string $delimiter
      * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @param string $contentHash
-     * @param ABJ_404_Solution_ImportRunState $state
+     * @param ABJ404_Solution_ImportRunState $state
      * @return void
      */
     private function processFileRows($fileHandle, string $delimiter, array $options, string $contentHash,
-                                     ABJ_404_Solution_ImportRunState $state): void {
+                                     ABJ404_Solution_ImportRunState $state): void {
         $rows = $this->parser->readRows($fileHandle, $delimiter, $state->resumeFrom());
         $dryRun = ($options['dryRun'] ?? true) !== false;
         $batchError = $this->runImportBatches($rows, function (array $batch) use ($options, $dryRun, $contentHash, $state): bool {
@@ -181,11 +194,11 @@ class ABJ_404_Solution_ImportService {
                 $this->processDataArray(
                     $dataArray, $dataRowsSeen, $options, $contentHash, $state
                 );
+                if ($state->abortMessage() !== null) { return false; }
                 $dataRowsSeen++;
                 if (!$dryRun && ($dataRowsSeen % self::IMPORT_PROGRESS_CHECKPOINT_INTERVAL) === 0) {
                     $this->persistCheckpoint($contentHash, $dataRowsSeen, $state);
                 }
-                if ($state->abortMessage() !== null) { return false; }
             }
             return true;
         }, $dryRun);
@@ -221,7 +234,7 @@ class ABJ_404_Solution_ImportService {
     private function runWithImportBatch(callable $operation, bool $dryRun = false): string {
         if ($dryRun) { $operation(); return ''; }
         $repository = $this->redirectsRepository;
-        if ($repository instanceof ABJ_404_Solution_DataAccess) { $repository = $repository->getRedirectsRepo(); }
+        if ($repository instanceof ABJ404_Solution_DataAccess) { $repository = $repository->getRedirectsRepo(); }
         return $repository->runWithImportBatch($operation);
     }
 
@@ -239,11 +252,11 @@ class ABJ_404_Solution_ImportService {
      * @param int $dataRowsSeen
      * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @param string $contentHash
-     * @param ABJ_404_Solution_ImportRunState $state
+     * @param ABJ404_Solution_ImportRunState $state
      * @return void
      */
     private function processDataArray(array $dataArray, int $dataRowsSeen, array $options, string $contentHash,
-                                      ABJ_404_Solution_ImportRunState $state): void {
+                                      ABJ404_Solution_ImportRunState $state): void {
         try {
             $state->beginRow();
             $dataArray['__line_number'] = (string)($dataRowsSeen + 1);
@@ -264,19 +277,19 @@ class ABJ_404_Solution_ImportService {
     /**
      * @param string $contentHash
      * @param int $dataRowsSeen
-     * @param ABJ_404_Solution_ImportRunState $state
+     * @param ABJ404_Solution_ImportRunState $state
      * @param bool $dryRun
      * @param Throwable $e
      * @return void
      */
-    private function recordPausedImport(string $contentHash, int $dataRowsSeen, ABJ_404_Solution_ImportRunState $state,
+    private function recordPausedImport(string $contentHash, int $dataRowsSeen, ABJ404_Solution_ImportRunState $state,
                                         bool $dryRun, \Throwable $e): void {
         if (!$dryRun) {
             $this->progressStore->persistImportProgress($contentHash, array_merge(
                 $state->progressSnapshot($dataRowsSeen, max(0, $state->processed() - 1)),
                 array(
                     'last_error' => $e->getMessage(),
-                    'paused_at'  => ABJ_404_Solution_ServiceLocator::clock()->now(),
+                    'paused_at'  => ABJ404_Solution_ServiceLocator::clock()->now(),
                 )
             ));
         }
@@ -291,10 +304,10 @@ class ABJ_404_Solution_ImportService {
     /**
      * @param string $contentHash
      * @param int $dataRowsSeen
-     * @param ABJ_404_Solution_ImportRunState $state
+     * @param ABJ404_Solution_ImportRunState $state
      * @return void
      */
-    private function persistCheckpoint(string $contentHash, int $dataRowsSeen, ABJ_404_Solution_ImportRunState $state): void {
+    private function persistCheckpoint(string $contentHash, int $dataRowsSeen, ABJ404_Solution_ImportRunState $state): void {
         $this->progressStore->persistImportProgress(
             $contentHash,
             $state->progressSnapshot($dataRowsSeen, $state->processed())
@@ -302,11 +315,11 @@ class ABJ_404_Solution_ImportService {
     }
 
     /**
-     * @param ABJ_404_Solution_ImportRunState $state
+     * @param ABJ404_Solution_ImportRunState $state
      * @param array{dryRun?: bool, overwriteExisting?: bool} $options
      * @return string
      */
-    private function formatImportResult(ABJ_404_Solution_ImportRunState $state, array $options): string {
+    private function formatImportResult(ABJ404_Solution_ImportRunState $state, array $options): string {
         $dryRun = ($options['dryRun'] ?? true) !== false;
         $issues = $state->issueSummary()->messages($dryRun ? 20 : 100);
         if ($dryRun) {
@@ -390,4 +403,8 @@ class ABJ_404_Solution_ImportService {
     function detectCsvDelimiterFromFile($fileHandle): string {
         return $this->parser->detectCsvDelimiterFromFile($fileHandle);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportService::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Converts the n-gram cache `last_updated` column from a datetime/timestamp
  * type to bigint Unix epoch seconds, before the generic schema diff runs.
@@ -14,19 +19,19 @@ if (!defined('ABSPATH')) {
  * the generic schema verifier never applies that unsafe implicit conversion.
  *
  * Pure schema/data-access concern: it owns no n-gram cache business logic and
- * is constructed on demand by {@see ABJ_404_Solution_DatabaseUpgradeNGram}.
+ * is constructed on demand by {@see ABJ404_Solution_DatabaseUpgradeNGram}.
  */
-class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
+class ABJ404_Solution_NGramLastUpdatedEpochMigration {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $logger) {
         $this->dbCore = $dbCore;
@@ -104,7 +109,7 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
      *
      * One UPDATE over the whole table would hold every row's lock and undo log until it finished and be killed half way
      * by a host's statement limit (KD-510). The walk goes through the primary key's `id` in windows of at most one
-     * {@see ABJ_404_Solution_BoundedWriteSweep} batch (halved after a slow statement), and each window rewrites only the
+     * {@see ABJ404_Solution_BoundedWriteSweep} batch (halved after a slow statement), and each window rewrites only the
      * rows whose epoch is not yet what their datetime converts to. The table is the state: a conversion that spends the
      * sweep's time budget returns false, leaving the legacy column in place, and the next table-creation pass finds the
      * first row still unconverted with one cheap read and continues from there, so every pass makes progress and no
@@ -114,7 +119,7 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
      * @return bool True when every row is converted; false when it stopped on its budget or on a database error.
      */
     private function copyLegacyDatetimesIntoEpochColumn(string $tableName): bool {
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore);
         $what = 'n-gram datetime to epoch conversion';
         $epoch = "COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', `last_updated`), 0)";
         $unconverted = "`last_updated_epoch` <> {$epoch}";
@@ -217,7 +222,7 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
         // Schema-bootstrap migration for a system-generated plugin table name.
         // Runs before generic schema diff to avoid unsafe datetime-to-bigint coercion.
         // DAO-bypass-approved: one-shot schema/data migration over a system-generated plugin table name.
-        $result = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $query);
+        $result = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $query);
         $lastError = isset($wpdb->last_error) && is_string($wpdb->last_error) ? $wpdb->last_error : '';
         if ($result !== false && $lastError === '') {
             return true;
@@ -225,4 +230,8 @@ class ABJ_404_Solution_NGramLastUpdatedEpochMigration {
         $this->logger->warn("Failed to {$action}: " . ($lastError !== '' ? $lastError : 'wpdb query returned false'));
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramLastUpdatedEpochMigration::class);
 }

@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 final class DatabaseError extends PackageError
 {
@@ -65,6 +65,25 @@ final class DatabaseError extends PackageError
     public static function unclassified(string $name, string $code, string $summary, string $hint): self
     {
         return new self($name, self::UNKNOWN, ['code' => $code, 'summary' => $summary, 'hint' => $hint]);
+    }
+
+    /**
+     * @internal The failure of a rollback, carrying the native cause's classification and the failure that required it.
+     */
+    public static function rollbackFailed(string $name, ?self $native, \Throwable $primary): self
+    {
+        $details = [
+            'code' => 'DATABASE_ROLLBACK_FAILED',
+            'driverCode' => $native->driverCode ?? null,
+            'sqlState' => $native->sqlState ?? null,
+            'summary' => $native->summary ?? 'Could not roll back the database transaction.',
+            'infrastructure' => $native->infrastructure ?? false,
+            'cause' => $primary,
+        ];
+        $kind = $native->kind ?? self::UNKNOWN;
+        // PHP can record the helper's arguments, including the native error's own trace.
+        $native = null;
+        return new self(\esc_html($name), $kind, $details);
     }
 
     /** @internal A qualified name from another schema cannot authorize recovery here. */

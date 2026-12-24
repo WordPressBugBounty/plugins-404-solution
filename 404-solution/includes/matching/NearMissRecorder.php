@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Carries the best rejected match from the matching engines to the captured-404
  * insert, within one request.
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  * Only the single best (highest) near miss per URL is kept: that is the closest
  * the plugin came to redirecting, which is the number the admin needs.
  */
-class ABJ_404_Solution_NearMissRecorder {
+class ABJ404_Solution_NearMissRecorder {
 
     /** Scores must be above this to be recorded (exclusive). */
     const MIN_RECORDABLE_SCORE = 0.0;
@@ -43,7 +48,7 @@ class ABJ_404_Solution_NearMissRecorder {
     /** @var string|null The URL the current record belongs to. */
     private $requestedURL = null;
 
-    /** @var ABJ_404_Solution_NearMissMatch|null Best near miss for that URL. */
+    /** @var ABJ404_Solution_NearMissMatch|null Best near miss for that URL. */
     private $best = null;
 
     /**
@@ -71,7 +76,7 @@ class ABJ_404_Solution_NearMissRecorder {
         }
 
         if ($this->best === null || $score > $this->best->getScore()) {
-            $this->best = ABJ_404_Solution_NearMissMatch::create($score, $engineName);
+            $this->best = ABJ404_Solution_NearMissMatch::create($score, $engineName);
         }
     }
 
@@ -81,9 +86,9 @@ class ABJ_404_Solution_NearMissRecorder {
      * record that belongs to a different URL).
      *
      * @param string $requestedURL
-     * @return ABJ_404_Solution_NearMissMatch|null
+     * @return ABJ404_Solution_NearMissMatch|null
      */
-    public function getBestFor(string $requestedURL): ?ABJ_404_Solution_NearMissMatch {
+    public function getBestFor(string $requestedURL): ?ABJ404_Solution_NearMissMatch {
         if ($this->requestedURL !== $requestedURL) {
             return null;
         }
@@ -97,4 +102,8 @@ class ABJ_404_Solution_NearMissRecorder {
     public static function isRecordableScore(float $score): bool {
         return $score > self::MIN_RECORDABLE_SCORE && $score <= self::MAX_RECORDABLE_SCORE;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NearMissRecorder::class);
 }

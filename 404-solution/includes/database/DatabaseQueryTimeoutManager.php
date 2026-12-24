@@ -4,7 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/StatementTimeout.php';
+require_once __DIR__ . '/StatementTimeoutText.php';
 
 /**
  * Engine-aware per-query timeout helpers.
@@ -19,37 +25,29 @@ require_once __DIR__ . '/StatementTimeout.php';
  *     and ignores it inside any other statement (observed on MySQL 5.7.44, 8.0.46
  *     and 26.10.0), so a hint injected there would claim a deadline that does not
  *     exist. Work that must stay bounded on MySQL is bounded by its own size.
- *   - MariaDB 10.1+ any statement: SET STATEMENT max_statement_time=N FOR ...
+ *   - MariaDB 10.1.2+ any statement: SET STATEMENT max_statement_time=N FOR ...
  *
  * Also provides query-shape probes used by the routing layer in
  * queryAndGetResults() to decide between $wpdb->get_results() vs
  * $wpdb->query() based on whether a wrapped query produces rows.
  *
- * Composed into ABJ_404_Solution_DataAccess. No state of its own; uses the
- * global $wpdb to detect engine version. Pure functions otherwise.
  */
-class ABJ_404_Solution_DatabaseQueryTimeoutManager {
+class ABJ404_Solution_DatabaseQueryTimeoutManager {
 
-    private const MYSQL_TIME_HINT = 'MAX_EXECUTION_TIME';
+    private const MYSQL_TIME_HINT = ABJ404_Solution_StatementTimeoutText::MYSQL_HINT;
     private const MARIADB_WRAPPER = '/^\s*SET\s+STATEMENT\s+max_statement_time\s*=\s*\d+(?:\.\d+)?\s+FOR\s+/i';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var object|null The wpdb object serverIdentityText was read from (WordPress before 5.5). */
-    private $identityConnection = null;
-
-    /** @var string SELECT VERSION() of identityConnection. */
-    private $serverIdentityText = '';
-
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $logger) {
         $this->core = $core;
         $this->logger = $logger;
     }
@@ -135,13 +133,13 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * (e.g. callers that used to apply timeouts manually before this was centralized).
      *
      * @param string $query Any SQL query
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
      * @return string The query with timeout applied (or unchanged if no mechanism)
      */
     public function applyQueryTimeout(
         string $query,
-        ?ABJ_404_Solution_StatementTimeout $timeout,
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
+        ?ABJ404_Solution_StatementTimeout $timeout,
+        ?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight = null
     ): string {
         // Skip if a timeout hint is already present (prevents double-wrapping).
         if (self::mentionsStatementLimit($query)) {
@@ -158,8 +156,7 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
 
     /** Recognize timeout syntax or the corresponding engine error markers. */
     public static function mentionsStatementLimit(string $text): bool {
-        return stripos($text, self::MYSQL_TIME_HINT) !== false
-            || stripos($text, ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE) !== false;
+        return ABJ404_Solution_StatementTimeoutText::isNamedIn($text);
     }
 
     /** Identify the engine's deadline form for the diagnostic timeline. */
@@ -172,113 +169,55 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * Detect the DB engine. Returns true for MariaDB, false for MySQL/unknown.
      * @return bool
      */
-    public function isMariaDB(
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
-    ): bool {
+    public function isMariaDB(?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight = null): bool {
+        return $this->engineProfile($preflight)->isMariaDb();
+    }
+
+    private function supportsSetStatement(?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight): bool {
+        return $this->engineProfile($preflight)->hasStatementDeadlineWrapper();
+    }
+
+    private function engineProfile(?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight): ABJ404_Solution_DatabaseEngineProfile {
         global $wpdb;
-        if (!isset($wpdb) || !is_object($wpdb)) {
-            return false;
-        }
-        $source = method_exists($wpdb, 'db_server_info') ? 'wpdb_server_info' : 'select_version';
-        $detect = function () use ($wpdb): bool {
-            return stripos($this->serverIdentity($wpdb), 'mariadb') !== false;
-        };
-        try {
-            if ($preflight === null) {
-                return $detect();
-            }
+        $trace = $preflight === null ? null : static function (
+            string $source,
+            callable $detect
+        ) use ($preflight): ABJ404_Solution_DatabaseEngineProfile {
             return $preflight->trace(
-                ABJ_404_Solution_DatabaseQueryPreflightTracer::ENGINE_DETECTION,
+                ABJ404_Solution_DatabaseQueryPreflightTracer::ENGINE_DETECTION,
                 $detect,
                 array(
                     'fields' => array('engine_source' => $source),
-                    'result_fields' => static fn(bool $isMariaDb): array => array(
-                        'engine' => $isMariaDb ? 'mariadb' : 'mysql_or_unknown',
+                    'result_fields' => static fn(ABJ404_Solution_DatabaseEngineProfile $profile): array => array(
+                        'engine' => $profile->isMariaDb() ? 'mariadb' : 'mysql_or_unknown',
                     ),
                 )
             );
-        } catch (\Throwable $e) {
-            // Falling back to "not MariaDB" is safe (it only forgoes MariaDB's
-            // timeout syntax), and on a test double or an early-boot wpdb
-            // without db_version() it is also expected. But safe is not the
-            // same as uninteresting: if this starts throwing at runtime, the
-            // statement-timeout path quietly turns itself off on every query
-            // for the rest of the request, and a silent catch here is the
-            // reason nobody would ever find out. Record it and degrade.
-            $this->logger->warnCaught(
-                'DB engine detection failed; assuming not-MariaDB and skipping the MariaDB '
-                . 'statement-timeout syntax. Source: ' . $source . '.',
-                $e
-            );
-            return false;
-        }
-    }
-
-    /**
-     * The server's own identity string, the one that names MariaDB.
-     *
-     * wpdb::db_version() cannot answer: it keeps only the leading number, and
-     * MariaDB's handshake banner starts "5.5.5-". WordPress 5.5 added
-     * db_server_info(), which reads the banner from the connection without a
-     * query; routing drop-ins extend wpdb and inherit it. WordPress 5.0 to 5.4
-     * have no such method, so the server is asked with SELECT VERSION(), once
-     * per wpdb object: this runs before every timed statement, and the engine
-     * behind a connection does not change. A failed read is recorded once and
-     * the connection is treated as not MariaDB, which only forgoes the
-     * MariaDB deadline syntax.
-     *
-     * @param object $wpdb
-     * @return string Empty when the identity could not be read.
-     */
-    private function serverIdentity($wpdb): string {
-        if (method_exists($wpdb, 'db_server_info')) {
-            return (string)($wpdb->db_server_info() ?? '');
-        }
-        if ($this->identityConnection !== $wpdb) {
-            // Remembered before asking, so a read that fails or throws costs one
-            // statement and one warning per connection, not one per statement.
-            $this->identityConnection = $wpdb;
-            $this->serverIdentityText = '';
-            // The executor is this class's one route to wpdb (it runs on the
-            // global wpdb, the object passed here). A plain read never waits
-            // for a metadata lock and does not come back through this class.
-            $read = $this->core->queryExecutor()->executeWpdbQuery('SELECT VERSION()', 'ARRAY_N', true);
-            $rows = isset($read['rows']) && is_array($read['rows']) ? $read['rows'] : array();
-            $first = isset($rows[0]) && is_array($rows[0]) ? $rows[0] : array();
-            $version = !empty($read['query_succeeded']) && isset($first[0]) && is_string($first[0]) ? $first[0] : null;
-            if ($version === null) {
-                $error = isset($read['last_error']) && is_string($read['last_error']) ? $read['last_error'] : '';
-                $this->logger->warn('DB engine detection failed; assuming not-MariaDB and skipping the MariaDB '
-                    . 'statement-timeout syntax. Source: select_version. Error: '
-                    . ($error !== '' ? $error : 'no value returned') . '.');
-                return '';
-            }
-            $this->serverIdentityText = $version;
-        }
-        return $this->serverIdentityText;
+        };
+        return ABJ404_Solution_DatabaseEngineProfile::forConnection($wpdb ?? null, $trace, $this->logger);
     }
 
     /**
      * Apply timeout to a pure SELECT query.
      *
      * MySQL 5.7.8+: MAX_EXECUTION_TIME(ms) optimizer hint.
-     * MariaDB 10.1+: SET STATEMENT max_statement_time=N FOR ...
+     * MariaDB 10.1.2+: SET STATEMENT max_statement_time=N FOR ...
      *
      * @param string $query A SELECT query
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
      * @return string The query with timeout hint applied
      */
     public function applySelectTimeout(
         string $query,
-        ?ABJ_404_Solution_StatementTimeout $timeout,
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
+        ?ABJ404_Solution_StatementTimeout $timeout,
+        ?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight = null
     ): string {
-        $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ_404_Solution_StatementTimeout::DEFAULT_SECONDS;
-        if ($this->isMariaDB($preflight)
+        $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ404_Solution_StatementTimeout::DEFAULT_SECONDS;
+        if ($this->supportsSetStatement($preflight)
                 && !$this->isSetStatementWrapperUnsupported($preflight)) {
-            return 'SET STATEMENT ' . ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE . '=' . $timeoutSeconds . ' FOR ' . $query;
+            return 'SET STATEMENT ' . ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE . '=' . $timeoutSeconds . ' FOR ' . $query;
         }
-        // MySQL hint also works for the MariaDB-with-disabled-wrapper case:
+        // The MySQL hint also works for MariaDB without the wrapper:
         // MariaDB silently ignores unrecognized optimizer hints (parses as a
         // comment), so the SELECT runs without a per-statement deadline.
         $timeoutMs = $timeoutSeconds * 1000;
@@ -294,29 +233,26 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * Apply timeout to a statement that is not a top-level SELECT (INSERT, INSERT ... SELECT,
      * UPDATE, DELETE, DDL).
      *
-     * MariaDB 10.1+: SET STATEMENT max_statement_time=N FOR ... works on all statements.
+     * MariaDB 10.1.2+: SET STATEMENT max_statement_time=N FOR ... works on all statements.
      * MySQL: has no SQL-level timeout mechanism for them; the optimizer hint is enforced
      * only on a top-level SELECT, so INSERT ... SELECT runs with no deadline.
      *
      * @param string $query Any non-SELECT query
-     * @param ABJ_404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
+     * @param ABJ404_Solution_StatementTimeout|null $timeout Explicit statement budget, when supplied.
      * @return string The query with timeout applied (unchanged on MySQL)
      */
     public function applyStatementTimeout(
         string $query,
-        ?ABJ_404_Solution_StatementTimeout $timeout,
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
+        ?ABJ404_Solution_StatementTimeout $timeout,
+        ?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight = null
     ): string {
-        if ($this->isMariaDB($preflight)
+        if ($this->supportsSetStatement($preflight)
                 && !$this->isSetStatementWrapperUnsupported($preflight)) {
-            $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ_404_Solution_StatementTimeout::DEFAULT_SECONDS;
-            return 'SET STATEMENT ' . ABJ_404_Solution_StatementTimeout::MARIADB_VARIABLE . '=' . $timeoutSeconds . ' FOR ' . $query;
+            $timeoutSeconds = $timeout !== null ? $timeout->seconds() : ABJ404_Solution_StatementTimeout::DEFAULT_SECONDS;
+            return 'SET STATEMENT ' . ABJ404_Solution_StatementTimeout::MARIADB_VARIABLE . '=' . $timeoutSeconds . ' FOR ' . $query;
         }
-        // MySQL has no timeout mechanism for non-SELECT queries. MariaDB hosts
-        // that have rejected SET STATEMENT (privilege denied or syntax not
-        // understood) earlier in this request fall through here too: the
-        // staged build's per-tick budget enforcement degrades to the cron
-        // tick's own wall-clock deadline rather than per-statement.
+        // Without a statement timeout on this engine, the staged build relies
+        // on the cron tick's own wall-clock deadline.
         return $query;
     }
 
@@ -325,16 +261,16 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * preflight boundary. The result descriptor exposes only hit/miss state.
      */
     private function isSetStatementWrapperUnsupported(
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight
+        ?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight
     ): bool {
         if ($preflight === null) {
-            return ABJ_404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported();
+            return ABJ404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported();
         }
-        $source = ABJ_404_Solution_DatabaseRuntimeState::setStatementWrapperCapabilitySource();
+        $source = ABJ404_Solution_DatabaseRuntimeState::setStatementWrapperCapabilitySource();
         return $preflight->trace(
-            ABJ_404_Solution_DatabaseQueryPreflightTracer::TIMEOUT_CAPABILITY_CACHE,
+            ABJ404_Solution_DatabaseQueryPreflightTracer::TIMEOUT_CAPABILITY_CACHE,
             static fn(): bool =>
-                ABJ_404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported(),
+                ABJ404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported(),
             array(
                 'fields' => array('cache_source' => $source),
                 'result_fields' => static function (bool $unsupported) use ($source): array {
@@ -401,14 +337,14 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
      * @param string $query        Passed by reference. Mutated to the unwrapped form.
      * @param array<string, mixed> $result Passed by reference; updated with retry rows / error.
      * @param 'OBJECT'|'OBJECT_K'|'ARRAY_A'|'ARRAY_N' $resultType wpdb output type for get_results().
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function retryWithoutSetStatementWrapper(
         string &$query,
         array &$result,
         string $resultType,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         if (!$this->queryHasSetStatementWrapper($query)) {
             // Defensive: nothing to strip. Caller misclassified the error.
@@ -417,9 +353,9 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
         $unwrapped = $this->stripSetStatementWrapper($query);
         // Cache the negative result locally and across requests so the host
         // does not repeatedly pay for the same known-failing capability probe.
-        ABJ_404_Solution_DatabaseRuntimeState::setSetStatementWrapperUnsupported(true);
-        if (class_exists('ABJ_404_Solution_AjaxStageDiagnostics')) {
-            ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
+        ABJ404_Solution_DatabaseRuntimeState::setSetStatementWrapperUnsupported(true);
+        if (class_exists('ABJ404_Solution_AjaxStageDiagnostics')) {
+            ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
                 'db_timeout_mode' => 'unwrapped',
             ));
         }
@@ -464,4 +400,8 @@ class ABJ_404_Solution_DatabaseQueryTimeoutManager {
             );
         $result = array_merge($result, $retried);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryTimeoutManager::class);
 }

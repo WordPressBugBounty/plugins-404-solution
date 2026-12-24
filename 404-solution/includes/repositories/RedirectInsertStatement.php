@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * SQL and bound values for one redirect insert.
  *
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  *
  * // allow-no-test-found: exercised by RedirectWriteServiceUpdateAtomicityTest
  */
-final class ABJ_404_Solution_RedirectInsertStatement {
+final class ABJ404_Solution_RedirectInsertStatement {
 
     /** @var string */
     private $sql;
@@ -45,12 +50,13 @@ final class ABJ_404_Solution_RedirectInsertStatement {
     /**
      * Convert a domain redirect and its database context into a bound statement.
      *
-     * @param ABJ_404_Solution_RedirectSpec $spec
+     * @param ABJ404_Solution_RedirectSpec $spec
      * @param array{table: string, sourceUrl: string, timestamp: int, canonicalUrl: string,
-     *   liveColumns: ABJ_404_Solution_RedirectsLiveColumnSet, sourceConflictScope: 'any'|'manual'|'none', ownershipPredicate?: string, existingId?: int} $context
+     *   liveColumns: ABJ404_Solution_RedirectsLiveColumnSet, sourceConflictScope: 'any'|'manual'|'none', ownershipPredicate?: string,
+     *   existingId?: int, queryOrderKey?: string|null, importSourceSpellings?: list<string>} $context
      * @return self
      */
-    public static function fromSpec(ABJ_404_Solution_RedirectSpec $spec, array $context): self {
+    public static function fromSpec(ABJ404_Solution_RedirectSpec $spec, array $context): self {
         $engine = $spec->getEngine();
         $score = $spec->getScore();
         return self::fromRequest($context + array(
@@ -66,8 +72,9 @@ final class ABJ_404_Solution_RedirectInsertStatement {
      * @param array{table: string, sourceUrl: string, status: int|string, type: int|string,
      *        finalDest: string, code: int|string, disabled: int, timestamp: int,
      *        canonicalUrl: string,
-     *        engine: string|null, score: float|null, liveColumns: ABJ_404_Solution_RedirectsLiveColumnSet,
-     *        queryMode?: string|null, sourceConflictScope: 'any'|'manual'|'none', ownershipPredicate?: string, existingId?: int} $request
+     *        engine: string|null, score: float|null, liveColumns: ABJ404_Solution_RedirectsLiveColumnSet,
+     *        queryMode?: string|null, sourceConflictScope: 'any'|'manual'|'none', ownershipPredicate?: string,
+     *        existingId?: int, queryOrderKey?: string|null, importSourceSpellings?: list<string>} $request
      */
     public static function fromRequest(array $request): self {
         $table = $request['table'];
@@ -80,7 +87,8 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             'disabled' => $request['disabled'],
             'timestamp' => $request['timestamp'],
         );
-        $insertFormats = array('%s', '%d', '%d', '%s', '%d', '%d', '%d');
+        $insertFormats = array('url' => '%s', 'status' => '%d', 'type' => '%d', 'final_dest' => '%s',
+            'code' => '%d', 'disabled' => '%d', 'timestamp' => '%d');
         $liveColumns = $request['liveColumns'];
         $optionalCandidates = array(array(
             'columnName' => 'canonical_url',
@@ -88,7 +96,7 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             'format' => '%s',
         ), array(
             'columnName' => 'regex_scope',
-            'value' => ABJ_404_Solution_RegexScopeKey::classify($request['sourceUrl']),
+            'value' => ABJ404_Solution_RegexScopeKey::classify($request['sourceUrl']),
             'format' => '%s',
         ));
         if ($request['engine'] !== null) {
@@ -114,19 +122,20 @@ final class ABJ_404_Solution_RedirectInsertStatement {
                 continue;
             }
             $insertData[$presentCandidate['columnName']] = $presentCandidate['value'];
-            $insertFormats[] = $presentCandidate['format'];
+            $insertFormats[$presentCandidate['columnName']] = $presentCandidate['format'];
+        }
+        if (array_key_exists('queryOrderKey', $request)) {
+            $insertData['query_order_key'] = $request['queryOrderKey'];
+            $insertFormats['query_order_key'] = $request['queryOrderKey'] === null ? 'NULL' : 'UNHEX(%s)';
         }
 
         // Promoting captured evidence preserves its id, hit history and
         // timestamp. The writer holds the same graph lock as ordinary inserts.
         if (($request['existingId'] ?? 0) > 0) {
-            unset($insertData['timestamp']);
-            $formats = array('url' => '%s', 'status' => '%d', 'type' => '%d',
-                'final_dest' => '%s', 'code' => '%d', 'disabled' => '%d',
-                'canonical_url' => '%s', 'regex_scope' => '%s', 'engine' => '%s', 'score' => '%f', 'query_mode' => '%s');
+            unset($insertData['timestamp'], $insertFormats['timestamp']);
             $sets = array();
-            foreach ($insertData as $column => $value) { $sets[] = '`' . $column . '` = ' . $formats[$column]; }
-            $params = array_values($insertData);
+            foreach ($insertFormats as $column => $format) { $sets[] = '`' . $column . '` = ' . $format; }
+            $params = self::boundValues($insertData, $insertFormats);
             $params[] = $request['existingId'];
             return new self('UPDATE `' . $table . '` SET ' . implode(', ', $sets)
                 . ' WHERE id = %d AND disabled = 0 AND ' . ($request['ownershipPredicate'] ?? '1=1'), $params, 'none',
@@ -135,7 +144,7 @@ final class ABJ_404_Solution_RedirectInsertStatement {
 
         $sql = "INSERT INTO `" . $table . "` (`" .
             implode('`, `', array_keys($insertData)) . "`) ";
-        $params = array_values($insertData);
+        $params = self::boundValues($insertData, $insertFormats);
 
         $scope = $request['sourceConflictScope'] ?? 'none';
         $ownership = $request['ownershipPredicate'] ?? '1=1';
@@ -146,24 +155,15 @@ final class ABJ_404_Solution_RedirectInsertStatement {
             // winner without a UNIQUE(url) constraint, so archived rows can
             // retain the source while the writer admits only one live owner.
             $sql .= "SELECT " . implode(', ', $insertFormats) . " FROM DUAL WHERE ";
-            if ($scope !== 'none') {
-                $sql .= "NOT EXISTS (SELECT 1 FROM `" . $table . "` ";
-                if ($scope === 'any') {
-                    // Source-absent evidence asks "does this page already have a row": the spelling asked for and
-                    // its trailing-slash twin, in any letter case, the same page the visitor's request finds
-                    // (RedirectLookupRepository::getLiveRowsForPage is the same question before the lock). The plain IN
-                    // list is the index prefilter; StoredValueMatch keeps the rows that differ at most in case.
-                    $twin = ABJ_404_Solution_RedirectPageSpelling::trailingSlashTwin($request['sourceUrl']);
-                    $sql .= "WHERE `url` IN (%s, %s) AND ("
-                        . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . " OR "
-                        . ABJ_404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . ")";
-                    array_push($params, $request['sourceUrl'], $twin, $request['sourceUrl'], $twin);
-                } else {
-                    $sql .= "WHERE `url` = %s AND `status` = %d AND `disabled` = 0";
-                    array_push($params, $request['sourceUrl'], ABJ404_STATUS_MANUAL);
-                }
-                $sql .= " LIMIT 1)";
-                if ($ownership !== '1=1') { $sql .= ' AND ' . $ownership; }
+            if (isset($request['importSourceSpellings'])) {
+                // A match sends this row back to ordinary page ranking and source-owner admission.
+                $spellings = array_values(array_unique(array_merge($request['importSourceSpellings'], array($request['sourceUrl']))));
+                $placeholders = implode(', ', array_fill(0, count($spellings), '%s'));
+                $sql .= 'NOT EXISTS (SELECT 1 FROM `' . $table . '` WHERE url IN (' . $placeholders
+                    . ') AND disabled = 0 LIMIT 1) AND ' . $ownership;
+                $params = array_merge($params, $spellings);
+            } elseif ($scope !== 'none') {
+                $sql .= self::sourceConflictPredicate($table, $request['sourceUrl'], $scope, $ownership, $params);
             } else {
                 $sql .= $ownership;
             }
@@ -174,13 +174,48 @@ final class ABJ_404_Solution_RedirectInsertStatement {
         return new self($sql, $params, $scope);
     }
 
+    /** @param 'any'|'manual' $scope
+     *  @param list<mixed> $params */
+    private static function sourceConflictPredicate(string $table, string $source, string $scope, string $ownership,
+                                                    array &$params): string {
+        $sql = 'NOT EXISTS (SELECT 1 FROM `' . $table . '` ';
+        if ($scope === 'any') {
+            // Evidence asks whether either slash spelling already has a row, ignoring only letter case.
+            // IN is the index prefilter. StoredValueMatch keeps the same page the visitor's request finds.
+            $twin = ABJ404_Solution_RedirectPageSpelling::trailingSlashTwin($source);
+            $sql .= 'WHERE `url` IN (%s, %s) AND ('
+                . ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . ' OR '
+                . ABJ404_Solution_StoredValueMatch::equalsIgnoringCase('`url`', '%s') . ')';
+            array_push($params, $source, $twin, $source, $twin);
+        } else {
+            $sql .= 'WHERE `url` = %s AND `status` = %d AND `disabled` = 0';
+            array_push($params, $source, ABJ404_STATUS_MANUAL);
+        }
+        return $sql . ' LIMIT 1)' . ($ownership === '1=1' ? '' : ' AND ' . $ownership);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, string> $formats
+     * @return list<mixed>
+     */
+    private static function boundValues(array $data, array $formats): array {
+        $params = array();
+        foreach ($formats as $column => $format) {
+            if ($format !== 'NULL') {
+                $params[] = $data[$column];
+            }
+        }
+        return $params;
+    }
+
     /**
      * Execute this insert with the isolation its source-admission predicate needs.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @return array<string, mixed>
      */
-    public function execute(ABJ_404_Solution_DatabaseCore $dbCore): array {
+    public function execute(ABJ404_Solution_DatabaseCore $dbCore): array {
         if ($this->sourceConflictScope === 'none') {
             $result = $dbCore->queryAndGetResults($this->sql, array('query_params' => $this->params));
             // Mutable wpdb row/id metadata can survive a refused query. Only
@@ -189,9 +224,9 @@ final class ABJ_404_Solution_RedirectInsertStatement {
                 $error = isset($result['last_error']) && is_string($result['last_error'])
                     && $result['last_error'] !== '' ? $result['last_error']
                     : 'Redirect write was not confirmed by the database driver ('
-                        . ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED . ').';
-                $exception = new ABJ_404_Solution_DatabaseMutationFailedException(
-                    ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+                        . ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED . ').';
+                $exception = new ABJ404_Solution_DatabaseMutationFailedException(
+                    ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $error, isset($result['cause']) && $result['cause'] instanceof Throwable ? $result['cause'] : null);
                 throw $exception;
             }
@@ -203,6 +238,38 @@ final class ABJ_404_Solution_RedirectInsertStatement {
                 ? 'atomically recording source-absent redirect evidence'
                 : 'atomically admitting automatic redirect without overriding a manual source',
         ));
+    }
+
+    /** @return int|string New ID, zero for an owned no-op, or the database's statement refusal. */
+    public function executeImport(ABJ404_Solution_DatabaseCore $dbCore, string $predicate) {
+        global $wpdb;
+        $result = $dbCore->queryExecutor()->queryMutationOnce($this->sql, $this->params);
+        $succeeded = ($result['query_succeeded'] ?? false) === true;
+        $affected = $result['query_rows_affected'] ?? null;
+        if ($succeeded && $affected === 1) {
+            $id = ABJ404_Solution_ExactInteger::read($result['insert_id'], 1);
+            if ($id !== null) { return $id; }
+        }
+
+        $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
+        $connection = $result['query_connection'] ?? null;
+        // A routed read on a different connection cannot confirm where the zero-row write ran.
+        if (is_object($connection) && ABJ404_Solution_RedirectGraphLock::predicateIsOwned($predicate)
+            && ($wpdb->dbh ?? $wpdb->pdo ?? null) === $connection) {
+            if ($succeeded && $affected === 0) {
+                return 0;
+            }
+            $connectivity = $dbCore->errorClassifier()->taxonomy()->connectivity();
+            if (!$succeeded && $error !== '' && !$connectivity->isTransientConnectionError($error)
+                && !$connectivity->isCommandsOutOfSyncError($error)) {
+                return $error;
+            }
+        }
+        $unconfirmed = new ABJ404_Solution_DatabaseMutationFailedException(
+            ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+            'The database did not confirm the CSV insert on its owned session. ' . $error
+        );
+        throw $unconfirmed;
     }
 
     /**
@@ -219,7 +286,7 @@ final class ABJ_404_Solution_RedirectInsertStatement {
      */
     public function storedId(array $result): int {
         if ($this->promotedId > 0) {
-            return ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) > 0
+            return ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) > 0
                 ? $this->promotedId : 0;
         }
         $insertId = $result['insert_id'] ?? 0;
@@ -234,4 +301,8 @@ final class ABJ_404_Solution_RedirectInsertStatement {
     public function params(): array {
         return $this->params;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectInsertStatement::class);
 }

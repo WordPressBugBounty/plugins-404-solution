@@ -4,36 +4,42 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: public retention status and coherence coverage in tests/DataAccessDeletionByStatusTest.php and tests/DataAccessDeletionMixedScopeTest.php.
 /**
  * Bounded redirect deletion with the same cache and status-count coherence as
  * the individual redirect write path.
  *
- * @phpstan-type BatchLimits array{batch_size:int,max_batches:int,timeout:ABJ_404_Solution_StatementTimeout|null}
+ * @phpstan-type BatchLimits array{batch_size:int,max_batches:int,timeout:ABJ404_Solution_StatementTimeout|null}
  * @phpstan-type BatchOperation array{
  *   query:string,
  *   log_row:callable(array<string,mixed>):void,
  *   limits:BatchLimits,
  *   ownership_predicate:string,
- *   counts:ABJ_404_Solution_StatusCountsMutationSync,
+ *   delete_predicate:string,
+ *   counts:ABJ404_Solution_StatusCountsMutationSync,
  *   handled:int
  * }
  */
-class ABJ_404_Solution_RedirectBatchDeletion {
+class ABJ404_Solution_RedirectBatchDeletion {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_CleanupQuerySession */
+    /** @var ABJ404_Solution_CleanupQuerySession */
     private $querySession;
 
     /**
-     * @param array{dbCore: ABJ_404_Solution_DatabaseCore,
-     *   redirectsRepo: ABJ_404_Solution_RedirectsRepositoryInterface,
-     *   querySession: ABJ_404_Solution_CleanupQuerySession} $dependencies
+     * @param array{dbCore: ABJ404_Solution_DatabaseCore,
+     *   redirectsRepo: ABJ404_Solution_RedirectsRepositoryInterface,
+     *   querySession: ABJ404_Solution_CleanupQuerySession} $dependencies
      */
     public function __construct(array $dependencies) {
         $this->dbCore = $dependencies['dbCore'];
@@ -47,15 +53,16 @@ class ABJ_404_Solution_RedirectBatchDeletion {
      * @param string $query A cleanup SELECT whose rows include a numeric id.
      * @param callable(array<string,mixed>):void $logRow
      * @param BatchLimits $limits
+     * @param string $deletePredicate SQL eligibility condition to recheck at DELETE time.
      */
-    public function deleteMatches(string $query, callable $logRow, array $limits): int {
+    public function deleteMatches(string $query, callable $logRow, array $limits, string $deletePredicate = ''): int {
         $handled = 0;
-        $counts = new ABJ_404_Solution_StatusCountsMutationSync($this->dbCore);
+        $counts = new ABJ404_Solution_StatusCountsMutationSync($this->dbCore);
         for ($batch = 0; $batch < $limits['max_batches']; $batch++) {
             $continue = true;
             $lockFailure = $this->querySession->withRedirectGraphOwnership(
                 function (string $ownershipPredicate) use (
-                    $query, $limits, $logRow, $counts, &$handled, &$continue
+                    $query, $limits, $logRow, $counts, $deletePredicate, &$handled, &$continue
                 ): void {
                     /** @var BatchOperation $operation */
                     $operation = array(
@@ -63,6 +70,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
                         'log_row' => $logRow,
                         'limits' => $limits,
                         'ownership_predicate' => $ownershipPredicate,
+                        'delete_predicate' => $deletePredicate,
                         'counts' => $counts,
                         'handled' => $handled,
                     );
@@ -101,7 +109,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
         $validRows = array();
         foreach ($rows as $row) {
             if (!is_array($row)) { continue; }
-            $id = ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1);
+            $id = ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1);
             if ($id === null) { continue; }
             $ids[] = $id;
             $validRows[] = $row;
@@ -116,13 +124,15 @@ class ABJ_404_Solution_RedirectBatchDeletion {
         $where = 'id IN (' . $idList . ')';
         $before = $counts->snapshot($where);
         $storedRead = $this->redirectsRepo->readRedirectsByIDs($ids);
+        $deletePredicate = $operation['delete_predicate'];
         $deleted = $this->querySession->query(
-            'DELETE FROM {wp_abj404_redirects} WHERE id IN (' . $idList . ') AND (' . $ownershipPredicate . ')',
+            'DELETE FROM {wp_abj404_redirects} WHERE id IN (' . $idList . ') AND (' . $ownershipPredicate . ')'
+                . ($deletePredicate === '' ? '' : ' AND (' . $deletePredicate . ')'),
             array('log_errors' => true),
             'redirect cleanup DELETE'
         );
         $failure = $this->querySession->failure();
-        $affected = ABJ_404_Solution_ExactInteger::read($deleted['rows_affected'] ?? null, 0);
+        $affected = ABJ404_Solution_ExactInteger::read($deleted['rows_affected'] ?? null, 0);
         if ($failure !== '' || $affected === null) {
             if ($failure === '') {
                 $this->querySession->noteFailure(
@@ -138,7 +148,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
         }
 
         $operation['handled'] += $affected;
-        ABJ_404_Solution_RedirectPageCachePurge::queueRead($storedRead);
+        ABJ404_Solution_RedirectPageCachePurge::queueRead($storedRead);
         // Report row-level success only when the whole selected set was
         // deleted. A failed or partial write must remain retriable.
         if ($affected === count($ids)) {
@@ -154,10 +164,10 @@ class ABJ_404_Solution_RedirectBatchDeletion {
      * @param array<int,array{status:int,disabled:int,count:int}>|null $before
      */
     private function completeBatchMutation($before, string $where,
-            ABJ_404_Solution_StatusCountsMutationSync $counts): void {
-        ABJ_404_Solution_RedirectMutationCompletion::complete(array(
+            ABJ404_Solution_StatusCountsMutationSync $counts): void {
+        ABJ404_Solution_RedirectMutationCompletion::complete(array(
             'status-count-invalidation' => static function (): void {
-                ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
+                ABJ404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
             },
             'regex-cache' => function (): void { $this->redirectsRepo->clearRegexRedirectsCache(); },
             // Conditions leave with their redirects. A failed sweep is recorded as this cleanup's failure (the
@@ -184,8 +194,8 @@ class ABJ_404_Solution_RedirectBatchDeletion {
      * @param array<int,array{status:int,disabled:int,count:int}>|null $before
      */
     private function completeUncertainBatch($storedRead, $before, string $where,
-            ABJ_404_Solution_StatusCountsMutationSync $counts): void {
-        ABJ_404_Solution_RedirectPageCachePurge::queueRead($storedRead);
+            ABJ404_Solution_StatusCountsMutationSync $counts): void {
+        ABJ404_Solution_RedirectPageCachePurge::queueRead($storedRead);
         try {
             $this->completeBatchMutation($before, $where, $counts);
         } catch (Throwable $completionFailure) {
@@ -197,7 +207,7 @@ class ABJ_404_Solution_RedirectBatchDeletion {
             for ($cause = $completionFailure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
                 $causeChain[] = get_class($cause) . ' (code ' . (string)$cause->getCode() . '): ' . $cause->getMessage();
             }
-            ABJ_404_Solution_ServiceLocator::get('logging')->warnCaught(
+            ABJ404_Solution_ServiceLocator::get('logging')->warnCaught(
                 'RedirectBatchDeletion: conservative completion failed after an uncertain DELETE; '
                     . 'the primary SQL failure remains authoritative. Secondary cause chain: '
                     . implode(' <- ', $causeChain),
@@ -205,4 +215,8 @@ class ABJ_404_Solution_RedirectBatchDeletion {
             );
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectBatchDeletion::class);
 }

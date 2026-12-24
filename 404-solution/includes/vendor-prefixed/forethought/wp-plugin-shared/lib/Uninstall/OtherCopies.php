@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
 
 // Several copies can be uninstalled in the same request and share a Strauss prefix.
 if (!class_exists(OtherCopies::class, false)) {

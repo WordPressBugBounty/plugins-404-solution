@@ -4,47 +4,52 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Optional dependency bundle for
- * {@see ABJ_404_Solution_NotFoundResponseService::__construct()}.
+ * {@see ABJ404_Solution_NotFoundResponseService::__construct()}.
  *
  * Replaces a 6-positional-parameter constructor (criterion 220 Interface
  * Size). Every field is nullable; the consumer keeps its per-field
- * `?? ABJ_404_Solution_ServiceLocator::get(...)` resolution. Fields are untyped to preserve the
+ * `?? ABJ404_Solution_ServiceLocator::get(...)` resolution. Fields are untyped to preserve the
  * constructor's existing null-tolerant interface parameters.
  */
-// allow-no-test-found: pure dependency-bundle DTO (nullable public fields, constructor-only assignment, no behavior); fields consumed by ABJ_404_Solution_NotFoundResponseService, constructed and exercised in NotFoundResponseServiceTest.
-class ABJ_404_Solution_NotFoundResponseDependencies {
+// allow-no-test-found: pure dependency-bundle DTO (nullable public fields, constructor-only assignment, no behavior); fields consumed by ABJ404_Solution_NotFoundResponseService, constructed and exercised in NotFoundResponseServiceTest.
+class ABJ404_Solution_NotFoundResponseDependencies {
 
-    /** @var ABJ_404_Solution_Functions|null */
+    /** @var ABJ404_Solution_Functions|null */
     public $functions;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface|null */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface|null */
     public $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogWriteInterface|null */
+    /** @var ABJ404_Solution_LogWriteInterface|null */
     public $logsRepo;
 
-    /** @var ABJ_404_Solution_Logging|null */
+    /** @var ABJ404_Solution_Logging|null */
     public $logging;
 
-    /** @var ABJ_404_Solution_PluginLogicOptionsResolver|null */
+    /** @var ABJ404_Solution_PluginLogicOptionsResolver|null */
     public $optionsRepository;
 
-    /** @var ABJ_404_Solution_PreviousRequestCookieTracker|null */
+    /** @var ABJ404_Solution_PreviousRequestCookieTracker|null */
     public $previousRequestCookieTracker;
 
-    /** @var ABJ_404_Solution_NearMissRecorder|null */
+    /** @var ABJ404_Solution_NearMissRecorder|null */
     public $nearMissRecorder;
 
     /**
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo
-     * @param ABJ_404_Solution_LogWriteInterface|null $logsRepo
-     * @param ABJ_404_Solution_Logging|null $logging
-     * @param ABJ_404_Solution_PluginLogicOptionsResolver|null $optionsRepository
-     * @param ABJ_404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
-     * @param ABJ_404_Solution_NearMissRecorder|null $nearMissRecorder
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_RedirectsRepositoryInterface|null $redirectsRepo
+     * @param ABJ404_Solution_LogWriteInterface|null $logsRepo
+     * @param ABJ404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_PluginLogicOptionsResolver|null $optionsRepository
+     * @param ABJ404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
+     * @param ABJ404_Solution_NearMissRecorder|null $nearMissRecorder
      */
     public function __construct($functions = null, $redirectsRepo = null, $logsRepo = null,
             $logging = null, $optionsRepository = null, $previousRequestCookieTracker = null,
@@ -57,4 +62,8 @@ class ABJ_404_Solution_NotFoundResponseDependencies {
         $this->previousRequestCookieTracker = $previousRequestCookieTracker;
         $this->nearMissRecorder = $nearMissRecorder;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NotFoundResponseDependencies::class);
 }

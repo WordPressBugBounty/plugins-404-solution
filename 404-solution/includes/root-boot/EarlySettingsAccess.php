@@ -22,30 +22,37 @@ if (!defined('ABSPATH')) {
 if (!function_exists('abj404_getUploadsDir')) {
 	/** @return string */
 	function abj404_getUploadsDir() {
-		require_once __DIR__ . '/../core/UploadsDirectory.php';
-		return ABJ_404_Solution_UploadsDirectory::path();
+		if (!class_exists('ABJ404_Solution_UploadsDirectory', false)) {
+			if (class_exists('ABJ404_Solution_ReleaseBoundary', false) && ABJ404_Solution_ReleaseBoundary::replaced()) {
+				throw new RuntimeException('Plugin files were replaced before loading the uploads directory resolver');
+			}
+			require_once __DIR__ . '/../core/UploadsDirectory.php';
+		}
+		return ABJ404_Solution_UploadsDirectory::path();
 	}
 }
 
 if (!function_exists('abj404_option_shape_read_available')) {
 	/**
-	 * Whether ABJ_404_Solution_OptionShapeRead, the only reader of plugin
-	 * options, can be called. Boot and fallback paths run before the autoloader
-	 * is registered or after it failed; the accessor depends on no other plugin
+	 * Whether ABJ404_Solution_StoredSettingsRow (the one read of the settings
+	 * row) and the OptionShapeRead it wraps, the only reader of plugin options,
+	 * can be called. Boot and fallback paths run before the autoloader is
+	 * registered or after it failed; the accessor depends on no other plugin
 	 * file, so it is required directly when it is not loaded yet.
 	 *
-	 * @return bool False only when the accessor's file is missing or unreadable.
+	 * @return bool Whether the accessor is loaded or can be loaded from this release.
 	 */
 	function abj404_option_shape_read_available() {
-		if (class_exists('ABJ_404_Solution_OptionShapeRead', false)) {
+		if (class_exists('ABJ404_Solution_StoredSettingsRow', false)) {
 			return true;
 		}
-		$path = __DIR__ . '/../services/OptionShapeRead.php';
-		if (!is_readable($path)) {
+		$path = __DIR__ . '/../services/StoredSettingsRow.php';
+		if ((class_exists('ABJ404_Solution_ReleaseBoundary', false) && ABJ404_Solution_ReleaseBoundary::replaced())
+			|| !is_readable($path)) {
 			return false;
 		}
 		require_once $path;
-		return class_exists('ABJ_404_Solution_OptionShapeRead', false);
+		return class_exists('ABJ404_Solution_StoredSettingsRow', false);
 	}
 }
 
@@ -58,8 +65,8 @@ if (!function_exists('abj404_get_settings_options')) {
 	 * @return array<string, mixed>
 	 */
 	function abj404_get_settings_options() {
-		if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-			$optionsRepository = ABJ_404_Solution_ServiceLocator::optional('options_repository');
+		if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+			$optionsRepository = ABJ404_Solution_ServiceLocator::optional('options_repository');
 			if (is_object($optionsRepository) && method_exists($optionsRepository, 'getOptions')) {
 				try {
 					$options = $optionsRepository->getOptions(true);
@@ -90,7 +97,7 @@ if (!function_exists('abj404_get_settings_options')) {
 		// The shape-checked read, so a persistent object cache that answers with
 		// a non-array cannot read as no settings.
 		$options = abj404_option_shape_read_available() && function_exists('get_option')
-			? ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_settings') : false;
+			? ABJ404_Solution_StoredSettingsRow::read() : false;
 		if (!is_array($options)) {
 			return array();
 		}
@@ -122,7 +129,7 @@ if (!function_exists('abj404_get_raw_setting_value')) {
 			|| !function_exists('get_option')) {
 			return $default;
 		}
-		$options = ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_settings');
+		$options = ABJ404_Solution_StoredSettingsRow::read();
 		if (!is_array($options) || !array_key_exists($key, $options)) {
 			return $default;
 		}

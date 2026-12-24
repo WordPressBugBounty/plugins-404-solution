@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Registers the admin-table AJAX endpoints with WordPress.
  *
@@ -22,10 +27,10 @@ if (!defined('ABSPATH')) {
  * request handler) so it stays out of the per-endpoint contract / auth /
  * adversarial structural test globs.
  */
-class ABJ_404_Solution_AjaxAdminEndpointRegistrar {
+class ABJ404_Solution_AjaxAdminEndpointRegistrar {
 
     /** Compiled marker for mixed-generation comparison at AJAX dispatch. */
-    const DIAGNOSTIC_BUILD_ID = 'f5064df3ea7e75a16f4ae3c34c55ce8e0a106c17';
+    const DIAGNOSTIC_BUILD_ID = '43faadb69891ec95bcd6a2fdc8d25eb06ae2f8ff';
 
     /**
      * Wire each admin-table AJAX action to its handler. Safe to call once
@@ -34,40 +39,44 @@ class ABJ_404_Solution_AjaxAdminEndpointRegistrar {
      * @return void
      */
     public static function register() {
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('ajaxUpdatePaginationLinks'),
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_update_pagination_links'),
                 function() {
                     // Boot lifecycle waypoint (Bruno timeout cause matrix, gap
                     // G3): the moment WordPress dispatches to our own handler,
                     // before auth or the rate limiter run. First statement in
                     // this closure rather than a second add_action() on the
-                    // same tag, since ABJ_404_Solution_WPUtils::safeAddAction()
+                    // same tag, since ABJ404_Solution_WPUtils::safeAddAction()
                     // throws if the same tag is registered twice with
                     // different callbacks.
-                    ABJ_404_Solution_BootWaypointRecorder::record('ajax_dispatch', array(
+                    ABJ404_Solution_BootWaypointRecorder::record('ajax_dispatch', array(
                         'module' => 'AjaxAdminEndpointRegistrar',
                         'path' => __FILE__,
                         'build_id' => self::DIAGNOSTIC_BUILD_ID,
                     ));
-                    (new ABJ_404_Solution_Ajax_GetPaginationLinks())->handle();
+                    (new ABJ404_Solution_Ajax_GetPaginationLinks())->handle();
                 });
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('ajaxRefreshStatsDashboard'),
-                function() { (new ABJ_404_Solution_Ajax_RefreshStatsDashboard())->handle(); });
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('ajaxRefreshHealthBar'),
-                function() { (new ABJ_404_Solution_Ajax_RefreshHealthBar())->handle(); });
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('ajaxRefreshAdminNonces'),
-                function() { (new ABJ_404_Solution_Ajax_RefreshAdminNonces())->handle(); });
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_run_lazy_backfill'),
-                function() { (new ABJ_404_Solution_Ajax_RunLazyBackfill())->handle(); });
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('ajaxRunCanaryStep'),
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_refresh_stats_dashboard'),
+                function() { (new ABJ404_Solution_Ajax_RefreshStatsDashboard())->handle(); });
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_refresh_health_bar'),
+                function() { (new ABJ404_Solution_Ajax_RefreshHealthBar())->handle(); });
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_refresh_admin_nonces'),
+                function() { (new ABJ404_Solution_Ajax_RefreshAdminNonces())->handle(); });
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_run_lazy_backfill'),
+                function() { (new ABJ404_Solution_Ajax_RunLazyBackfill())->handle(); });
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_run_canary_step'),
                 function() {
                     // See the ajaxUpdatePaginationLinks closure above.
-                    ABJ_404_Solution_BootWaypointRecorder::record('ajax_dispatch', array(
+                    ABJ404_Solution_BootWaypointRecorder::record('ajax_dispatch', array(
                         'module' => 'AjaxAdminEndpointRegistrar',
                         'path' => __FILE__,
                         'build_id' => self::DIAGNOSTIC_BUILD_ID,
                     ));
-                    (new ABJ_404_Solution_Ajax_CanaryLadder())->handle();
+                    (new ABJ404_Solution_Ajax_CanaryLadder())->handle();
                 });
         // wp_ajax_nopriv_ is for normal users; these endpoints are admin-only.
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxAdminEndpointRegistrar::class);
 }

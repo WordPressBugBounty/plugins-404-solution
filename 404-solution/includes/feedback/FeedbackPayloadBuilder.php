@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/FeedbackDatabaseIdentity.php';
@@ -23,7 +28,7 @@ require_once __DIR__ . '/FeedbackWordPressInventory.php';
  * This class owns the final payload shape, type-specific overlays, and
  * schema validation.
  */
-class ABJ_404_Solution_FeedbackPayloadBuilder {
+class ABJ404_Solution_FeedbackPayloadBuilder {
 
     /** Current additive feedback payload contract version. */
     public const PAYLOAD_SCHEMA_VERSION = 4;
@@ -39,9 +44,9 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
     public static function build(string $type, array $extra = array()): array {
         global $wpdb;
 
-        $databaseIdentity = ABJ_404_Solution_FeedbackDatabaseIdentity::detect(isset($wpdb) ? $wpdb : null);
-        $environment = new ABJ_404_Solution_FeedbackRuntimeEnvironment();
-        $inventory = new ABJ_404_Solution_FeedbackWordPressInventory();
+        $databaseIdentity = ABJ404_Solution_FeedbackDatabaseIdentity::detect(isset($wpdb) ? $wpdb : null);
+        $environment = new ABJ404_Solution_FeedbackRuntimeEnvironment();
+        $inventory = new ABJ404_Solution_FeedbackWordPressInventory();
 
         $payload = array(
             'payload_schema_version' => self::PAYLOAD_SCHEMA_VERSION,
@@ -66,9 +71,9 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             'server_software' => $environment->sanitizeServerSoftware(RequestInput::server()->literal('SERVER_SOFTWARE') ?? ''),
         );
 
-        $payload += (new ABJ_404_Solution_FeedbackDiagnosticsCollector())->collect($type);
-        $payload['environment_extras'] = (new ABJ_404_Solution_FeedbackEnvironmentExtras())->collect();
-        $settingsSnapshot = (new ABJ_404_Solution_FeedbackPluginSettingsSnapshot())->collect();
+        $payload += (new ABJ404_Solution_FeedbackDiagnosticsCollector())->collect($type);
+        $payload['environment_extras'] = (new ABJ404_Solution_FeedbackEnvironmentExtras())->collect();
+        $settingsSnapshot = (new ABJ404_Solution_FeedbackPluginSettingsSnapshot())->collect();
         if ($settingsSnapshot !== array()) {
             $payload['plugin_settings'] = $settingsSnapshot;
         }
@@ -85,8 +90,8 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             $payload = self::withErrorEvidence($payload);
         }
 
-        $payload = ABJ_404_Solution_FeedbackPayloadSchemaGuard::normalize($payload);
-        ABJ_404_Solution_FeedbackPayloadSchemaGuard::assert($payload, $type, 'buildPayload');
+        $payload = ABJ404_Solution_FeedbackPayloadSchemaGuard::normalize($payload);
+        ABJ404_Solution_FeedbackPayloadSchemaGuard::assert($payload, $type, 'buildPayload');
 
         return $payload;
     }
@@ -98,18 +103,18 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
      * @return array<string, mixed>
      */
     private static function withErrorEvidence(array $payload): array {
-        $ajaxEvidence = ABJ_404_Solution_AjaxFailureReporter::evidence();
+        $ajaxEvidence = ABJ404_Solution_AjaxFailureReporter::evidence();
         $collected = is_string($payload['debug_log_excerpt'] ?? null) ? $payload['debug_log_excerpt'] : '';
-        $excerpt = class_exists('ABJ_404_Solution_SupportEvidenceExcerpt')
-            && in_array('withRetainedRequestFrames', get_class_methods('ABJ_404_Solution_SupportEvidenceExcerpt'), true)
-            ? ABJ_404_Solution_SupportEvidenceExcerpt::withRetainedRequestFrames(
+        $excerpt = class_exists('ABJ404_Solution_SupportEvidenceExcerpt')
+            && in_array('withRetainedRequestFrames', get_class_methods('ABJ404_Solution_SupportEvidenceExcerpt'), true)
+            ? ABJ404_Solution_SupportEvidenceExcerpt::withRetainedRequestFrames(
                 $ajaxEvidence !== '' ? $ajaxEvidence : $collected
             )
             : 'Diagnostic evidence unavailable: support composer is updating.';
         if ($excerpt !== '') {
             $payload['debug_log_excerpt'] = $excerpt;
         }
-        return ABJ_404_Solution_DebugLogEvidenceBudget::normalizePayload($payload);
+        return ABJ404_Solution_DebugLogEvidenceBudget::normalizePayload($payload);
     }
 
     /**
@@ -156,7 +161,7 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             'redirects_automatic_count'    => null,
             'redirects_regex_count'        => null,
             'redirects_trashed_count'      => null,
-            'redirects_status_counts_state' => ABJ_404_Solution_FeedbackDiagnosticsCollector::STATUS_COUNTS_STATE_REDACTED,
+            'redirects_status_counts_state' => ABJ404_Solution_FeedbackDiagnosticsCollector::STATUS_COUNTS_STATE_REDACTED,
             'redirect_hit_count_histogram' => null,
 
             'captured_404s_active_total'  => null,
@@ -164,7 +169,7 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             'captured_404s_ignored_count' => null,
             'captured_404s_later_count'   => null,
             'captured_404s_trashed_count' => null,
-            'captured_404s_status_counts_state' => ABJ_404_Solution_FeedbackDiagnosticsCollector::STATUS_COUNTS_STATE_REDACTED,
+            'captured_404s_status_counts_state' => ABJ404_Solution_FeedbackDiagnosticsCollector::STATUS_COUNTS_STATE_REDACTED,
 
             'log_entries_count'     => null,
             'log_table_size_bytes'  => null,
@@ -178,9 +183,13 @@ class ABJ_404_Solution_FeedbackPayloadBuilder {
             $payload[(string)$k] = $v;
         }
 
-        $payload = ABJ_404_Solution_FeedbackPayloadSchemaGuard::normalize($payload);
-        ABJ_404_Solution_FeedbackPayloadSchemaGuard::assert($payload, $type, 'buildMinimalPayload');
+        $payload = ABJ404_Solution_FeedbackPayloadSchemaGuard::normalize($payload);
+        ABJ404_Solution_FeedbackPayloadSchemaGuard::assert($payload, $type, 'buildMinimalPayload');
 
         return $payload;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackPayloadBuilder::class);
 }

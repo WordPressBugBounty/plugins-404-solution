@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * redirect-code defaulting, and destination safety in one boundary module
  * instead of scattering request parsing across route callbacks.
  */
-final class ABJ_404_Solution_RestApiRequestParser {
+final class ABJ404_Solution_RestApiRequestParser {
 
     /**
      * @param \WP_REST_Request $request
@@ -221,9 +226,9 @@ final class ABJ_404_Solution_RestApiRequestParser {
         if ($rawCode === null || $rawCode === '') {
             return 301;
         }
-        $code = ABJ_404_Solution_RedirectCodePolicy::read($rawCode);
+        $code = ABJ404_Solution_RedirectCodePolicy::read($rawCode);
         if ($code === null) {
-            return new \WP_Error('invalid_code', ABJ_404_Solution_RedirectCodePolicy::refusal($rawCode), array('status' => 400));
+            return new \WP_Error('invalid_code', ABJ404_Solution_RedirectCodePolicy::refusal($rawCode), array('status' => 400));
         }
         return $code;
     }
@@ -235,7 +240,7 @@ final class ABJ_404_Solution_RestApiRequestParser {
     private function queryModeInput($request) {
         if (!$request->has_param('query_mode')) { return array(); }
         try {
-            return array('query_mode' => ABJ_404_Solution_QueryStringHelper::queryMode(RestInput::param($request, 'query_mode')));
+            return array('query_mode' => ABJ404_Solution_QueryStringHelper::queryMode(RestInput::param($request, 'query_mode')));
         } catch (InvalidArgumentException $e) {
             return new \WP_Error('invalid_query_mode', $e->getMessage(), array('status' => 400));
         }
@@ -251,6 +256,10 @@ final class ABJ_404_Solution_RestApiRequestParser {
 
         // The shared scheme rule reads the address as a browser does, so a scheme hidden behind a tab or a
         // control byte, or a "host:port" address, is refused the same as javascript:.
-        return ABJ_404_Solution_ExternalDestinationPolicy::permitsRedirectTo($to);
+        return ABJ404_Solution_RedirectDestinationScheme::permits($to);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RestApiRequestParser::class);
 }

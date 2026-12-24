@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Converts untrusted browser canary receipts into bounded journal records.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * interprets records, which keeps malformed input handling independent from
  * the endpoint and the ladder's diagnostic decision matrix.
  */
-final class ABJ_404_Solution_AjaxCanaryReceiptParser {
+final class ABJ404_Solution_AjaxCanaryReceiptParser {
 
     /** Hard bound applied before any JSON parsing. */
     const MAX_RAW_BYTES = 16384;
@@ -73,8 +78,8 @@ final class ABJ_404_Solution_AjaxCanaryReceiptParser {
      */
     private static function normalizeReceipt(array $entry, bool $truncated): array {
         $rawStep = isset($entry['step']) && is_scalar($entry['step']) ? (string)$entry['step'] : '';
-        $known = $rawStep === ABJ_404_Solution_CanaryLadderStep::STATIC_ASSET
-            || in_array($rawStep, ABJ_404_Solution_CanaryLadderStep::DISPATCHED, true);
+        $known = $rawStep === ABJ404_Solution_CanaryLadderStep::STATIC_ASSET
+            || in_array($rawStep, ABJ404_Solution_CanaryLadderStep::DISPATCHED, true);
         $requestId = isset($entry['requestId']) && is_scalar($entry['requestId'])
             ? (string)$entry['requestId'] : '';
         if (preg_match('/^[a-zA-Z0-9]{1,64}$/', $requestId) !== 1) {
@@ -92,8 +97,8 @@ final class ABJ_404_Solution_AjaxCanaryReceiptParser {
             ),
             'step_request_id' => $requestId,
             'ok' => !empty($entry['ok']),
-            'ms' => ABJ_404_Solution_ExactInteger::read($entry['ms'] ?? null, 0),
-            'bytes' => ABJ_404_Solution_ExactInteger::read($entry['bytes'] ?? null, 0),
+            'ms' => ABJ404_Solution_ExactInteger::read($entry['ms'] ?? null, 0),
+            'bytes' => ABJ404_Solution_ExactInteger::read($entry['bytes'] ?? null, 0),
             'text_status' => substr(
                 $status,
                 0,
@@ -136,18 +141,18 @@ final class ABJ_404_Solution_AjaxCanaryReceiptParser {
     private static function payloadEvidence(array $entry): array {
         $variant = isset($entry['payloadVariant']) && is_scalar($entry['payloadVariant'])
             ? (string)$entry['payloadVariant'] : '';
-        if (!in_array($variant, ABJ_404_Solution_AjaxCanaryPayloadFactory::VARIANTS, true)) {
+        if (!in_array($variant, ABJ404_Solution_AjaxCanaryPayloadFactory::VARIANTS, true)) {
             $variant = '';
         }
         $targetSource = isset($entry['targetBytesSource']) && is_scalar($entry['targetBytesSource'])
             ? (string)$entry['targetBytesSource'] : '';
-        if (!in_array($targetSource, ABJ_404_Solution_AjaxCanaryPayloadFactory::TARGET_SOURCES, true)) {
+        if (!in_array($targetSource, ABJ404_Solution_AjaxCanaryPayloadFactory::TARGET_SOURCES, true)) {
             $targetSource = '';
         }
         return array(
             'payload_variant' => $variant,
             'payload_rung_percent' => isset($entry['payloadRungPercent'])
-                ? min(100, ABJ_404_Solution_ExactInteger::readOr(
+                ? min(100, ABJ404_Solution_ExactInteger::readOr(
                     $entry['payloadRungPercent'],
                     -1,
                     -1
@@ -168,12 +173,16 @@ final class ABJ_404_Solution_AjaxCanaryReceiptParser {
      * @param mixed $value
      */
     private static function httpStatusOrUnreported($value): int {
-        $status = ABJ_404_Solution_ExactInteger::readOr($value, -1, -1);
+        $status = ABJ404_Solution_ExactInteger::readOr($value, -1, -1);
         return ($status >= 0 && $status <= 599) ? $status : -1;
     }
 
     /** @param mixed $value */
     private static function nonnegativeOrUnavailable($value): int {
-        return ABJ_404_Solution_ExactInteger::readOr($value, -1, -1);
+        return ABJ404_Solution_ExactInteger::readOr($value, -1, -1);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxCanaryReceiptParser::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Request-scoped context object that replaces $_REQUEST[ABJ404_PP] as an
  * intra-request message bus.
@@ -12,9 +17,9 @@ if (!defined('ABSPATH')) {
  * ignore flags: all state that was previously smuggled through the HTTP
  * superglobal.
  */
-class ABJ_404_Solution_RequestContext {
+class ABJ404_Solution_RequestContext {
 
-    /** @var ABJ_404_Solution_RequestContext|null */
+    /** @var ABJ404_Solution_RequestContext|null */
     private static $instance = null;
 
     /** @var string Debug breadcrumb for error handler context. */
@@ -24,7 +29,7 @@ class ABJ_404_Solution_RequestContext {
     public $permalinks_found = '';
 
     /**
-     * @var string The ABJ_404_Solution_SpellingMatchScope key permalinks_found was computed for. A copy is
+     * @var string The ABJ404_Solution_SpellingMatchScope key permalinks_found was computed for. A copy is
      *             only an answer for a reader asking for the same scope, so it is never served without it.
      */
     public $permalinks_found_scope = '';
@@ -53,7 +58,7 @@ class ABJ_404_Solution_RequestContext {
 
     /**
      * Runs $work and puts every field back as it was before, also when $work throws. A walk of the front end
-     * for some other address than the request's own (a forecast, {@see ABJ_404_Solution_RedirectForecast})
+     * for some other address than the request's own (a forecast, {@see ABJ404_Solution_RedirectForecast})
      * fills the context with that address's ignore flags and permalinks, which are not the request's.
      *
      * @template T
@@ -71,8 +76,8 @@ class ABJ_404_Solution_RequestContext {
         }
     }
 
-    /** @return ABJ_404_Solution_RequestContext */
-    public static function getInstance(): ABJ_404_Solution_RequestContext {
+    /** @return ABJ404_Solution_RequestContext */
+    public static function getInstance(): ABJ404_Solution_RequestContext {
         if (self::$instance === null) {
             self::$instance = new self();
         }
@@ -86,7 +91,7 @@ class ABJ_404_Solution_RequestContext {
      *
      * @return self
      */
-    public static function resolveForContainer(): ABJ_404_Solution_RequestContext {
+    public static function resolveForContainer(): ABJ404_Solution_RequestContext {
         if (self::$instance === null) {
             self::$instance = new self();
         }
@@ -97,4 +102,8 @@ class ABJ_404_Solution_RequestContext {
     public static function reset(): void {
         self::$instance = null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestContext::class);
 }

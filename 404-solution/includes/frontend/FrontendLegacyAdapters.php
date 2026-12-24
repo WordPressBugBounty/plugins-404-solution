@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves legacy frontend pipeline collaborators into typed services.
  */
-class ABJ_404_Solution_FrontendLegacyAdapters {
+class ABJ404_Solution_FrontendLegacyAdapters {
 
     /**
      * @param mixed $logsRepository
@@ -27,22 +32,22 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 // legacy tests may still construct a redirects mock without LogsRepo plumbing.
                 return (method_exists($redirectsRepository, 'logRedirectHit'))
                     ? $redirectsRepository
-                    : ABJ_404_Solution_ServiceLocator::get('logs_repository');
+                    : ABJ404_Solution_ServiceLocator::get('logs_repository');
             }
         }
         if (is_object($redirectsRepository) && method_exists($redirectsRepository, 'logRedirectHit')) {
             return $redirectsRepository;
         }
-        return ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        return ABJ404_Solution_ServiceLocator::get('logs_repository');
     }
 
     /**
      * @param mixed $notFoundResponse
-     * @return ABJ_404_Solution_NotFoundResponseService
+     * @return ABJ404_Solution_NotFoundResponseService
      */
     function resolveNotFoundResponse($notFoundResponse) {
-        $resolved = $notFoundResponse !== null ? $notFoundResponse : ABJ_404_Solution_ServiceLocator::get('not_found_response');
-        if ($resolved instanceof ABJ_404_Solution_NotFoundResponseService) {
+        $resolved = $notFoundResponse !== null ? $notFoundResponse : ABJ404_Solution_ServiceLocator::get('not_found_response');
+        if ($resolved instanceof ABJ404_Solution_NotFoundResponseService) {
             return $resolved;
         }
         if (is_object($resolved)) {
@@ -54,7 +59,10 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
             $sendCanonicalRedirect = is_callable(array($resolved, 'sendCanonicalRedirect'))
                 ? array($resolved, 'sendCanonicalRedirect')
                 : static function (string $canonicalUrl): bool {
-                    return ABJ_404_Solution_ServiceLocator::get('not_found_response')->sendCanonicalRedirect($canonicalUrl);
+                    $service = ABJ404_Solution_ServiceLocator::get('not_found_response');
+                    // A released service has no canonical writer, so the visit carries on to the normal 404.
+                    return method_exists($service, 'sendCanonicalRedirect')
+                        && $service->sendCanonicalRedirect($canonicalUrl);
                 };
             if (is_callable($forceRedirect)
                     && is_callable($sendTo404Page)
@@ -69,11 +77,11 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
 
     /**
      * @param mixed $requestIgnoreNormalizer
-     * @param ABJ_404_Solution_RequestIgnoreNormalizerDependencies $deps
-     * @return ABJ_404_Solution_RequestIgnoreNormalizer
+     * @param ABJ404_Solution_RequestIgnoreNormalizerDependencies $deps
+     * @return ABJ404_Solution_RequestIgnoreNormalizer
      */
-    function resolveRequestIgnoreNormalizer($requestIgnoreNormalizer, ABJ_404_Solution_RequestIgnoreNormalizerDependencies $deps) {
-        if ($requestIgnoreNormalizer instanceof ABJ_404_Solution_RequestIgnoreNormalizer) {
+    function resolveRequestIgnoreNormalizer($requestIgnoreNormalizer, ABJ404_Solution_RequestIgnoreNormalizerDependencies $deps) {
+        if ($requestIgnoreNormalizer instanceof ABJ404_Solution_RequestIgnoreNormalizer) {
             return $requestIgnoreNormalizer;
         }
         if (is_object($requestIgnoreNormalizer)) {
@@ -83,16 +91,16 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 return $this->adaptRequestIgnoreNormalizer($initializeIgnoreValues, $tryNormalPostQuery);
             }
         }
-        return new ABJ_404_Solution_RequestIgnoreNormalizer($deps);
+        return new ABJ404_Solution_RequestIgnoreNormalizer($deps);
     }
 
     /**
      * @param mixed $previousRequestCookieTracker
-     * @param ABJ_404_Solution_Logging $logging
-     * @return ABJ_404_Solution_PreviousRequestCookieTracker
+     * @param ABJ404_Solution_Logging $logging
+     * @return ABJ404_Solution_PreviousRequestCookieTracker
      */
     function resolvePreviousRequestCookieTracker($previousRequestCookieTracker, $logging) {
-        if ($previousRequestCookieTracker instanceof ABJ_404_Solution_PreviousRequestCookieTracker) {
+        if ($previousRequestCookieTracker instanceof ABJ404_Solution_PreviousRequestCookieTracker) {
             return $previousRequestCookieTracker;
         }
         if (is_object($previousRequestCookieTracker)) {
@@ -102,7 +110,7 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 return $this->adaptPreviousRequestCookieTracker($readCookieWithPreviousRqeuestShort, $setCookieWithPreviousRequest);
             }
         }
-        return new ABJ_404_Solution_PreviousRequestCookieTracker($logging);
+        return new ABJ404_Solution_PreviousRequestCookieTracker($logging);
     }
 
     /**
@@ -110,10 +118,10 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
      * @param callable $sendTo404Page
      * @param callable $thereIsAUserSpecified404Page
      * @param callable $sendCanonicalRedirect
-     * @return ABJ_404_Solution_NotFoundResponseService
+     * @return ABJ404_Solution_NotFoundResponseService
      */
     private function adaptNotFoundResponse($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect) {
-        return new class($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect) extends ABJ_404_Solution_NotFoundResponseService {
+        return new class($forceRedirect, $sendTo404Page, $thereIsAUserSpecified404Page, $sendCanonicalRedirect) extends ABJ404_Solution_NotFoundResponseService {
             /** @var \Closure(string, int, mixed, string, bool, ?string): bool */
             private \Closure $forceRedirectCallback;
             /** @var \Closure(string, string, bool, mixed): void */
@@ -151,13 +159,13 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
     /**
      * @param callable $initializeIgnoreValues
      * @param callable $tryNormalPostQuery
-     * @return ABJ_404_Solution_RequestIgnoreNormalizer
+     * @return ABJ404_Solution_RequestIgnoreNormalizer
      */
     private function adaptRequestIgnoreNormalizer($initializeIgnoreValues, $tryNormalPostQuery) {
-        return new class($initializeIgnoreValues, $tryNormalPostQuery) extends ABJ_404_Solution_RequestIgnoreNormalizer {
+        return new class($initializeIgnoreValues, $tryNormalPostQuery) extends ABJ404_Solution_RequestIgnoreNormalizer {
             /** @var \Closure(string, string): void */
             private \Closure $initializeIgnoreValuesCallback;
-            /** @var \Closure(array<string, mixed>, ABJ_404_Solution_FrontendPipelineTrace|null): void */
+            /** @var \Closure(array<string, mixed>, ABJ404_Solution_FrontendPipelineTrace|null): void */
             private \Closure $tryNormalPostQueryCallback;
 
             function __construct(callable $initializeIgnoreValues, callable $tryNormalPostQuery) {
@@ -169,7 +177,7 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
                 call_user_func($this->initializeIgnoreValuesCallback, $urlRequest, $urlSlugOnly);
             }
 
-            function tryNormalPostQuery(array $options, ?ABJ_404_Solution_FrontendPipelineTrace $trace = null): void {
+            function tryNormalPostQuery(array $options, ?ABJ404_Solution_FrontendPipelineTrace $trace = null): void {
                 call_user_func($this->tryNormalPostQueryCallback, $options, $trace);
             }
         };
@@ -178,10 +186,10 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
     /**
      * @param callable $readCookieWithPreviousRqeuestShort
      * @param callable $setCookieWithPreviousRequest
-     * @return ABJ_404_Solution_PreviousRequestCookieTracker
+     * @return ABJ404_Solution_PreviousRequestCookieTracker
      */
     private function adaptPreviousRequestCookieTracker($readCookieWithPreviousRqeuestShort, $setCookieWithPreviousRequest) {
-        return new class($readCookieWithPreviousRqeuestShort, $setCookieWithPreviousRequest) extends ABJ_404_Solution_PreviousRequestCookieTracker {
+        return new class($readCookieWithPreviousRqeuestShort, $setCookieWithPreviousRequest) extends ABJ404_Solution_PreviousRequestCookieTracker {
             /** @var \Closure(): string */
             private \Closure $readCookieWithPreviousRqeuestShortCallback;
             /** @var \Closure(): void */
@@ -202,4 +210,8 @@ class ABJ_404_Solution_FrontendLegacyAdapters {
             }
         };
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendLegacyAdapters::class);
 }

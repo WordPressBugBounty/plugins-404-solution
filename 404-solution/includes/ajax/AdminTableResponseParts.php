@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds the body of an admin table AJAX response: the table HTML, the status
  * tab counts, the pagination links, and the data signature the browser compares
@@ -22,12 +27,12 @@ if (!defined('ABSPATH')) {
  * a future CLI dump -- and it is what makes the part builders directly testable
  * without fabricating an authorized admin request.
  *
- * ABJ_404_Solution_Ajax_GetPaginationLinks owns serving the endpoint;
- * ABJ_404_Solution_View and the view-read service own producing the data. This
+ * ABJ404_Solution_Ajax_GetPaginationLinks owns serving the endpoint;
+ * ABJ404_Solution_View and the view-read service own producing the data. This
  * class owns only the shape of the response body and the query budget that
  * shape is read under.
  */
-class ABJ_404_Solution_AdminTableResponseParts {
+class ABJ404_Solution_AdminTableResponseParts {
 
     /**
      * Per-query time budget for a foreground table build. The browser is
@@ -48,7 +53,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
      *
      * A constant rather than a local, because the set is also the answer to
      * "is there a table here at all" -- asked by
-     * ABJ_404_Solution_MeasuredTableResponseSize before it builds one to
+     * ABJ404_Solution_MeasuredTableResponseSize before it builds one to
      * measure. Two copies of this list would let a new tab be renderable and
      * unmeasurable, or measurable as the error sentinel's byte count.
      */
@@ -129,8 +134,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * The requested part, or every part when 'all' was asked for. A degraded
      * read always returns a complete envelope for one consistent bounded page.
      *
-     * @param array{part: string, subpage: string, view: ABJ_404_Solution_View,
-     *   viewReadService: ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part: string, subpage: string, view: ABJ404_Solution_View,
+     *   viewReadService: ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?: int} $request One keyed bag rather than four
      *   positional arguments. It carried two adjacent strings (the part and the
      *   subpage) and two adjacent objects (the view and the view-read service),
@@ -159,8 +164,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
                 }
                 $data = array_merge($data, self::$method($request, $context));
             }
-            $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-            if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
+            $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+            if ($reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
                 // Degradation is request-scoped. Complete the envelope here so
                 // a later, independent part cannot restore full-list controls
                 // around bounded rows. Pagination comes last: a count timeout
@@ -183,16 +188,16 @@ class ABJ_404_Solution_AdminTableResponseParts {
 
     /** Reset only the request-scoped reader; no database or repair work. */
     public static function beginRead(): void {
-        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-        if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository) { $reader->begin(); }
+        $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+        if ($reader instanceof ABJ404_Solution_AdminTableReadRepository) { $reader->begin(); }
     }
 
     /**
      * Build either a foreground response or the renderless background signature.
      * Logs retain their full bounded path; redirects/captured never turn a poll
      * into a foreground render. Admission and emission live outside assembly.
-     * @param array{part:string,subpage:string,view:ABJ_404_Solution_View,
-     *   viewReadService:ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part:string,subpage:string,view:ABJ404_Solution_View,
+     *   viewReadService:ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?:int,tableOptions?:array<string,mixed>,
      *   detectOnly:bool,currentSignature:string} $request
      * @param array<string,mixed> $context
@@ -206,7 +211,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
         if ($request['detectOnly'] && self::canComputeCheapSignature($subpage)
             && is_callable(array($view, 'computeTableDataSignature'))) {
             try {
-                $signature = (string)ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+                $signature = (string)ABJ404_Solution_AjaxStageDiagnostics::runStage(
                     $context, 'detectOnlySignature',
                     static fn() => $view->computeTableDataSignature($subpage, self::budgetFor($request)));
                 $data = array('tableSignature' => $signature);
@@ -229,23 +234,23 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * @return array<string, mixed>
      */
     public static function readMetadata(array $context): array {
-        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-        if (!$reader instanceof ABJ_404_Solution_AdminTableReadRepository) { return array(); }
+        $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+        if (!$reader instanceof ABJ404_Solution_AdminTableReadRepository) { return array(); }
         $repairEnqueued = ($reader->isDegraded() || $reader->hasPendingSorts())
-            && ABJ_404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();
+            && ABJ404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();
         if (!$reader->isDegraded()) { return array(); }
         $metadata = $reader->metadata();
         $metadata['repair_enqueued'] = $repairEnqueued;
         $requestId = is_string($context['request_id'] ?? null) ? $context['request_id'] : '';
-        ABJ_404_Solution_AjaxCheckpointLogger::record($requestId, 'admin_table_degraded', $metadata);
+        ABJ404_Solution_AjaxCheckpointLogger::record($requestId, 'admin_table_degraded', $metadata);
         return $metadata;
     }
 
     /**
      * The query budget this request runs under.
      *
-     * @param array{part: string, subpage: string, view: ABJ_404_Solution_View,
-     *   viewReadService: ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part: string, subpage: string, view: ABJ404_Solution_View,
+     *   viewReadService: ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?: int} $request
      * @return array<string, int>
      */
@@ -260,8 +265,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * The table HTML for one subpage, plus the signature of the data it was
      * rendered from.
      *
-     * @param array{part: string, subpage: string, view: ABJ_404_Solution_View,
-     *   viewReadService: ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part: string, subpage: string, view: ABJ404_Solution_View,
+     *   viewReadService: ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?: int} $request
      * @param array<string, mixed> $context
      * @return array<string, mixed>
@@ -277,7 +282,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
         }
         $renderer = self::TABLE_RENDERERS[$subpage];
         $method = $renderer['method'];
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage(
             $context,
             $renderer['stage'],
             static function () use ($subpage, $view, $viewReadService, $method, $budget, &$context) {
@@ -285,7 +290,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
                         && is_object($viewReadService)
                         && method_exists($viewReadService, 'sortReadinessStatusForOrderby')) {
                     $orderby = is_scalar($context['orderby'] ?? null) ? (string)$context['orderby'] : '';
-                    ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
+                    ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
                         'sort_readiness' => $viewReadService->sortReadinessStatusForOrderby($orderby),
                     ));
                 }
@@ -311,8 +316,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * countsIncomplete rather than zeros: a zero count is a finding and a
      * missing count is not, and the tabs must not claim an empty site.
      *
-     * @param array{part: string, subpage: string, view: ABJ_404_Solution_View,
-     *   viewReadService: ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part: string, subpage: string, view: ABJ404_Solution_View,
+     *   viewReadService: ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?: int} $request
      * @param array<string, mixed> $context
      * @return array<string, mixed>
@@ -322,12 +327,12 @@ class ABJ_404_Solution_AdminTableResponseParts {
         $viewReadService = $request['viewReadService'];
         $queryOptions = self::budgetFor($request);
         if ($subpage === 'abj404_redirects') {
-            $counts = ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+            $counts = ABJ404_Solution_AjaxStageDiagnostics::runStage(
                 $context,
                 'redirect_status_counts',
                 static function () use ($viewReadService, $queryOptions) {
                     $result = $viewReadService->getRedirectStatusCounts(false, $queryOptions);
-                    ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
+                    ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
                         'cache' => !empty($result['_incomplete']) ? 'miss' : 'hit',
                     ));
                     return $result;
@@ -346,12 +351,12 @@ class ABJ_404_Solution_AdminTableResponseParts {
         if ($subpage !== 'abj404_captured') {
             return array();
         }
-        $counts = ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+        $counts = ABJ404_Solution_AjaxStageDiagnostics::runStage(
             $context,
             'captured_status_counts',
             static function () use ($viewReadService, $queryOptions) {
                 $result = $viewReadService->getCapturedStatusCounts(false, $queryOptions);
-                ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
+                ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata(array(
                     'cache' => !empty($result['_incomplete']) ? 'miss' : 'hit',
                 ));
                 return $result;
@@ -383,8 +388,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
      * second count query and a second read of paginationLinks.html on every
      * admin table request, on every tab, for every user.
      *
-     * @param array{part: string, subpage: string, view: ABJ_404_Solution_View,
-     *   viewReadService: ABJ_404_Solution_ViewReadServiceInterface,
+     * @param array{part: string, subpage: string, view: ABJ404_Solution_View,
+     *   viewReadService: ABJ404_Solution_ViewReadServiceInterface,
      *   queryTimeoutSeconds?: int} $request
      * @param array<string, mixed> $context
      * @return array<string, string>
@@ -393,7 +398,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
         $subpage = (string)$request['subpage'];
         $view = $request['view'];
         $queryOptions = self::budgetFor($request);
-        $links = ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+        $links = ABJ404_Solution_AjaxStageDiagnostics::runStage(
             $context,
             'paginationLinks',
             static fn() => $view->getPaginationLinks($subpage, $queryOptions)
@@ -405,7 +410,7 @@ class ABJ_404_Solution_AdminTableResponseParts {
     }
 
     /**
-     * @param ABJ_404_Solution_View $view
+     * @param ABJ404_Solution_View $view
      */
     private static function currentTableSignature($view, string $subpage): string {
         // The facade exposes this component method through __call().
@@ -414,4 +419,8 @@ class ABJ_404_Solution_AdminTableResponseParts {
         }
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminTableResponseParts::class);
 }

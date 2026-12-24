@@ -1,13 +1,18 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Stores a message and its importance. */
-class ABJ_404_Solution_UserRequest {
+class ABJ404_Solution_UserRequest {
     
     /** @var self|null */
     private static $instance = null;
@@ -88,7 +93,7 @@ class ABJ_404_Solution_UserRequest {
     public static function getInstance() {
         if (self::$instance == null) {
             if (!self::initialize()) {
-                $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
+                $abj404logging = ABJ404_Solution_ServiceLocator::get('logging');
                 $abj404logging->errorMessage('Issue initializing ' . __CLASS__, 
                         new Exception('Issue initializing ' . __CLASS__));
             }
@@ -101,10 +106,10 @@ class ABJ_404_Solution_UserRequest {
     public static function initialize(): bool {
         global $wp_rewrite;
         
-        $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-        $sanitizer = ABJ_404_Solution_ServiceLocator::get('sanitizer');
+        $abj404logging = ABJ404_Solution_ServiceLocator::get('logging');
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
+        $sanitizer = ABJ404_Solution_ServiceLocator::get('sanitizer');
 
         $requestUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
         $urlToParse = $sanitizer->normalizeUrlString($requestUri);
@@ -196,16 +201,16 @@ class ABJ_404_Solution_UserRequest {
         
         /** @var array<string, int|string> $urlPartsSafe */
         $urlPartsSafe = $urlParts;
-        self::$instance = new ABJ_404_Solution_UserRequest(new ABJ_404_Solution_UserRequestParts(
+        self::$instance = new ABJ404_Solution_UserRequest(new ABJ404_Solution_UserRequestParts(
                 $urlToParse, $urlPartsSafe, $urlWithoutCommentPage, $commentPagePart, $queryString));
 
         return true;
     }
     
     /**
-     * @param ABJ_404_Solution_UserRequestParts $parts
+     * @param ABJ404_Solution_UserRequestParts $parts
      */
-    private function __construct(ABJ_404_Solution_UserRequestParts $parts) {
+    private function __construct(ABJ404_Solution_UserRequestParts $parts) {
         $this->requestURI = $parts->requestURI;
         $this->urlParts = $parts->urlParts;
         $this->requestURIWithoutCommentsPage = $parts->urlWithoutCommentPage;
@@ -242,13 +247,13 @@ class ABJ_404_Solution_UserRequest {
         $requestedURL = $this->getPath();
         /** @var array<string, string> $urlPartsForSort */
         $urlPartsForSort = $this->getUrlParts() ?? array();
-        $urlParts = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsForSort);
+        $urlParts = ABJ404_Solution_ServiceLocator::get('query_string_helper')->sortQueryString($urlPartsForSort);
         if ($urlParts != null && trim($urlParts) != '') {
         	$requestedURL .= '?' . $urlParts;
         }
         
         // otherwise various queries break.
-        $requestedURL = ABJ_404_Solution_ServiceLocator::get('url_encoder')->urlencodeEmojis($requestedURL);
+        $requestedURL = ABJ404_Solution_ServiceLocator::get('url_encoder')->urlencodeEmojis($requestedURL);
 
         return $requestedURL;
     }
@@ -258,7 +263,7 @@ class ABJ_404_Solution_UserRequest {
      * @return string
      */
     function getOnlyTheSlug() {
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
         $path = $this->getRequestURIWithoutCommentsPage();
         return $abj404logic->urlNormalization()->removeHomeDirectory($path);
     }
@@ -278,4 +283,8 @@ class ABJ_404_Solution_UserRequest {
         return $this->commentPagePart;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UserRequest::class);
 }

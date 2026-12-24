@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/core/FileSystemService.php';
 require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
 
@@ -17,7 +22,7 @@ require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
  * often than not on a site that has switched caching plugins without cleaning
  * up, and that disagreement is itself the finding.
  *
- * Split from ABJ_404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint,
+ * Split from ABJ404_Solution_FeedbackEnvironmentExtras_PlatformFingerprint,
  * which answers a different question about a different subject: what the site
  * is permanently sitting ON (host, panel, PHP execution stack). Cache
  * ownership changes whenever an admin installs a plugin; hosting identity does
@@ -27,11 +32,11 @@ require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
  * No PII: only presence booleans, the declared plugin name from a drop-in
  * header, and matched marker keys are returned. No file body and no path.
  *
- * Owned by ABJ_404_Solution_FeedbackEnvironmentExtras via composition; see that
+ * Owned by ABJ404_Solution_FeedbackEnvironmentExtras via composition; see that
  * class's collect() method for the keyed probe registry that wraps each call
  * below in recordProbe() for failure isolation.
  */
-class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
+class ABJ404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
 
     /**
      * How the presence of one object-cache backend is detected. A closed set,
@@ -75,8 +80,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
      * the owner declared by its `Plugin Name` header. No file body, path, or
      * other header is returned.
      *
-     * The directory searched is WP_CONTENT_DIR (or ABSPATH/wp-content when
-     * that constant is absent), passed through the
+     * The directory searched is the parent of WordPress's theme root (the
+     * content directory), passed through the
      * `abj404_cache_dropin_directory` filter so a site can point the probe
      * somewhere else: installs that load their drop-ins from a relocated
      * content directory, and anything that needs the probe scoped away from
@@ -84,7 +89,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
      * all. Same shape as `abj404_host_pressure_probe_paths` and
      * `abj404_ajax_trace_directory`. A non-string or empty return leaves the
      * computed default in force, so a misbehaving filter degrades to today's
-     * behaviour rather than probing '/'. Throwing is safe too: every probe
+     * behaviour rather than probing '/'; with no default and no usable
+     * override, the drop-in is reported absent. Throwing is safe too: every probe
      * runs inside FeedbackEnvironmentExtras::recordProbe(), which records the
      * failure and substitutes the default.
      *
@@ -100,19 +106,21 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
             return array('present' => false, 'owner' => '');
         }
 
-        $contentDirectory = defined('WP_CONTENT_DIR')
-            ? rtrim((string)WP_CONTENT_DIR, '/\\')
-            : rtrim((string)ABSPATH, '/\\') . '/wp-content';
+        $contentDirectory = function_exists('get_theme_root')
+            ? rtrim(dirname((string)get_theme_root()), '/\\') : '';
         if (function_exists('apply_filters')) {
             $filtered = apply_filters('abj404_cache_dropin_directory', $contentDirectory, $dropinKey);
             if (is_string($filtered) && trim($filtered) !== '') {
                 $contentDirectory = rtrim($filtered, '/\\');
             }
         }
+        if ($contentDirectory === '') {
+            return array('present' => false, 'owner' => '');
+        }
         $dropinPath = $contentDirectory . '/' . $dropinFiles[$dropinKey];
-        $presence = ABJ_404_Solution_HostFilesystemCall::isFile($dropinPath);
+        $presence = ABJ404_Solution_HostFilesystemCall::isFile($dropinPath);
         if ($presence['warning'] !== null) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Cache drop-in presence probe failed: ' . $presence['warning']);
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'Cache drop-in presence probe failed: ' . $presence['warning']);
             return array('present' => false, 'owner' => '');
         }
         if (!$presence['result']) {
@@ -122,11 +130,11 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
             return array('present' => true, 'owner' => 'unknown');
         }
 
-        $headersOutcome = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($dropinPath) {
+        $headersOutcome = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($dropinPath) {
             return get_file_data($dropinPath, array('owner' => 'Plugin Name'), 'plugin');
         });
         if ($headersOutcome['warning'] !== null) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Cache drop-in header probe failed: ' . $headersOutcome['warning']);
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'Cache drop-in header probe failed: ' . $headersOutcome['warning']);
             return array('present' => true, 'owner' => 'unknown');
         }
         $headers = $headersOutcome['result'];
@@ -208,4 +216,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_CacheFingerprint {
         }
         return $out;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEnvironmentExtras_CacheFingerprint::class);
 }

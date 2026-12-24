@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Answers a 404 that WordPress core would have canonicalized away on its own.
  *
  * The decision -- is this request in that class, and what is its canonical URL
- * -- belongs to {@see ABJ_404_Solution_CanonicalPaginationUrlResolver}, which
+ * -- belongs to {@see ABJ404_Solution_CanonicalPaginationUrlResolver}, which
  * also documents the class of URL and why the plugin has to handle it. This
  * class owns what happens once the answer is known: keep the evidence, then
  * emit the redirect.
@@ -42,7 +47,7 @@ if (!defined('ABSPATH')) {
  * be re-dispatched through the destination-mapping path, which re-appends the
  * request's query string and would rebuild the very URL being canonicalized.
  */
-class ABJ_404_Solution_CanonicalPaginationRedirect {
+class ABJ404_Solution_CanonicalPaginationRedirect {
 
     /**
      * Stored in the `engine` column and used as the log match-reason. Kept
@@ -54,43 +59,43 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
     /** Canonical normalization is permanent, so core issues a 301 and so do we. */
     const REDIRECT_STATUS = 301;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_FrontendHitRecorder */
+    /** @var ABJ404_Solution_FrontendHitRecorder */
     private $hitRecorder;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService Writes the redirect; the forecast of a visit records it. */
+    /** @var ABJ404_Solution_NotFoundResponseService Writes the redirect; the forecast of a visit records it. */
     private $response;
 
-    /** @var ABJ_404_Solution_CanonicalPaginationUrlResolver */
+    /** @var ABJ404_Solution_CanonicalPaginationUrlResolver */
     private $urlResolver;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_FrontendHitRecorder $hitRecorder
-     * @param ABJ_404_Solution_NotFoundResponseService|ABJ_404_Solution_CanonicalPaginationUrlResolver|null $response
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_FrontendHitRecorder $hitRecorder
+     * @param ABJ404_Solution_NotFoundResponseService|ABJ404_Solution_CanonicalPaginationUrlResolver|null $response
      *     The response service is the fourth argument, and 4.4.2 had no such slot: its caller passed the URL resolver
      *     fourth, or nothing. A request that runs while the plugin updates can still hold that caller, so a resolver
      *     found in this slot is the resolver, and without a response service the one the service container holds is used.
-     * @param ABJ_404_Solution_CanonicalPaginationUrlResolver|null $urlResolver
+     * @param ABJ404_Solution_CanonicalPaginationUrlResolver|null $urlResolver
      */
     function __construct($redirectsRepository, $logger, $hitRecorder, $response = null, $urlResolver = null) {
-        if ($response instanceof ABJ_404_Solution_CanonicalPaginationUrlResolver) {
+        if ($response instanceof ABJ404_Solution_CanonicalPaginationUrlResolver) {
             $urlResolver = $response;
             $response = null;
         }
         $this->redirectsRepository = $redirectsRepository;
         $this->logger = $logger;
         $this->hitRecorder = $hitRecorder;
-        $this->response = $response !== null ? $response : ABJ_404_Solution_ServiceLocator::get('not_found_response');
+        $this->response = $response !== null ? $response : ABJ404_Solution_ServiceLocator::get('not_found_response');
         $this->urlResolver = ($urlResolver !== null)
             ? $urlResolver
-            : new ABJ_404_Solution_CanonicalPaginationUrlResolver();
+            : new ABJ404_Solution_CanonicalPaginationUrlResolver();
     }
 
     /**
@@ -100,14 +105,14 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
      * @param string $requestedURL requested path with sorted query string, the
      *                             same form the redirects table is keyed by.
      * @param array<string, mixed> $options plugin options for this request.
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return bool true when a redirect was emitted and the caller must stop.
      */
     function redirectIfCanonicalizable(string $requestedURL, array $options,
-            ABJ_404_Solution_FrontendPipelineTrace $trace): bool {
+            ABJ404_Solution_FrontendPipelineTrace $trace): bool {
 
         $resolution = $this->urlResolver->resolve($requestedURL);
-        if ($resolution['status'] !== ABJ_404_Solution_CanonicalPaginationUrlResolver::STATUS_MATCHED) {
+        if ($resolution['status'] !== ABJ404_Solution_CanonicalPaginationUrlResolver::STATUS_MATCHED) {
             if ($resolution['reason'] !== null) {
                 $this->logger->debugMessage($resolution['reason']);
             }
@@ -119,9 +124,15 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
             'reserved pagination query var -> ' . $canonicalUrl);
 
         $this->captureEvidence($requestedURL, $options);
-        ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'canonical', 0);
+        ABJ404_Solution_ForecastRule::record(
+            $trace,
+            array('kind' => 'canonical', 'id' => 0, 'pattern' => '', 'status' => 0)
+        );
         if (!$this->writesCanonicalRedirect($canonicalUrl)) {
             return false;
+        }
+        if ($this->response instanceof ABJ404_Solution_ForecastNotFoundResponse) {
+            return true;
         }
 
         // A hit describes a redirect WordPress accepted, not merely one the
@@ -154,7 +165,7 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
             ? (string)$options['default_redirect'] : (string)self::REDIRECT_STATUS;
 
         $this->redirectsRepository->setupRedirectIfSourceAbsent(
-            ABJ_404_Solution_RedirectSpec::fromArray(array(
+            ABJ404_Solution_RedirectSpec::fromArray(array(
                 'fromURL' => $requestedURL,
                 'status' => (string)ABJ404_STATUS_CAPTURED,
                 'type' => (string)ABJ404_TYPE_404_DISPLAYED,
@@ -203,7 +214,7 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
         if (function_exists('abj404_benchmark_emit_headers')) {
             abj404_benchmark_emit_headers();
         }
-        if (!ABJ_404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl)) {
+        if (!ABJ404_Solution_RedirectLoopGuard::permitsDestination($canonicalUrl)) {
             return false;
         }
         if (wp_safe_redirect($canonicalUrl, self::REDIRECT_STATUS, ABJ404_NAME) === false) {
@@ -228,4 +239,8 @@ class ABJ_404_Solution_CanonicalPaginationRedirect {
         }
         exit;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanonicalPaginationRedirect::class);
 }

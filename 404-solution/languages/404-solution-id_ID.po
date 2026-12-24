@@ -399,8 +399,11 @@ msgstr "Dibuat"
 msgid "Credits"
 msgstr "Kredit"
 
-msgid "Current approximate log disk usage"
-msgstr "Penggunaan disk log saat ini (perkiraan)"
+msgid "Current approximate log table size"
+msgstr "Ukuran tabel log saat ini (perkiraan)"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "Ruang yang dibebaskan oleh pembersihan digunakan kembali oleh database dan tidak dikembalikan ke sistem operasi."
 
 msgid "Custom"
 msgstr "Kustom"
@@ -723,8 +726,8 @@ msgstr "Masalah saat menghapus file debug. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "Menyimpan catatan log terbaru (dan menghapus yang terlama) saat penggunaan disk mencapai batas ini."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "Menyimpan catatan log terbaru (dan menghapus yang terlama) saat tabel log mencapai ukuran ini."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -783,8 +786,8 @@ msgstr "Hapus pengalihan manual setelah"
 msgid "Manually created"
 msgstr "Dibuat secara manual"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "Penggunaan disk log maksimum (MB)"
+msgid "Maximum log table size (MB)"
+msgstr "Ukuran maksimum tabel log (MB)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "Jumlah maksimum saran yang ditampilkan"
@@ -1691,6 +1694,27 @@ msgstr "Gagal menjadwalkan pembangunan ulang cache N-gram. Silakan coba lagi ata
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Nonaktifkan tanpa masukan"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "Sedang menonaktifkan..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "Nonaktifkan dengan pilihan terakhir yang disimpan"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress tidak dapat mengonfirmasi penonaktifan. Muat ulang halaman Plugin untuk memeriksa status plugin."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "Terima kasih atas masukan Anda."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "Masukan Anda tidak dapat dikirim ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3963,8 +3987,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "Kesalahan: jumlah hari kedaluwarsa pengalihan otomatis harus berupa angka lebih besar dari atau sama dengan nol"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "Kesalahan: penggunaan disk maksimum untuk log harus berupa angka lebih besar dari nol"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "Kesalahan: ukuran maksimum tabel log harus berupa angka lebih besar dari nol"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4119,17 +4143,17 @@ msgstr "Unduh data saya"
 msgid "Delete my data"
 msgstr "Hapus data saya"
 
-msgid "Nothing currently stored."
-msgstr "Saat ini tidak ada yang tersimpan."
+msgid "No diagnostic reports remain in the active database."
+msgstr "Tidak ada lagi laporan diagnostik di basis data aktif."
 
 msgid "Delete your diagnostic data?"
 msgstr "Hapus data diagnostik Anda?"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "Tindakan ini menghapus secara permanen setiap laporan diagnostik yang pernah dikirim situs ini. Tindakan ini tidak dapat dibatalkan. Pengalihan dan pengaturan Anda tidak terpengaruh: hanya riwayat diagnostik dan telemetri yang dihapus."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "Tindakan ini menghapus laporan diagnostik situs Anda dari basis data aktif pengembang. Anda tidak dapat membatalkan penghapusan melalui plugin. Server tetap menyimpan URL yang digunakan untuk mendaftarkan situs Anda. Laporan yang dihapus dapat tetap tersimpan dalam cadangan malam hari hingga lima minggu."
 
-msgid "Yes, delete permanently"
-msgstr "Ya, hapus secara permanen"
+msgid "Delete reports"
+msgstr "Hapus laporan"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "Identitas diagnostik belum terdaftar."
@@ -4137,11 +4161,11 @@ msgstr "Identitas diagnostik belum terdaftar."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "Konfirmasi penghapusan data diagnostik sebelum melanjutkan."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "Pelaporan diagnostik tidak pernah diaktifkan untuk situs ini, jadi tidak ada yang tersimpan di server pengembang untuk Anda unduh atau hapus."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "Untuk mengunduh atau menghapus laporan diagnostik di sini, diperlukan token pendaftaran situs."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "Situs ini memiliki pelaporan diagnostik %s. Anda dapat mengunduh semua yang tersimpan di server pengembang untuk situs ini, atau menghapusnya secara permanen."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "Pelaporan diagnostik untuk situs ini %s. Anda dapat mengunduh atau menghapus laporan yang tersimpan untuk situs ini."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "Jika dicentang, teks diperlakukan sebagai regular expression. Perhatikan bahwa regular expression yang salah atau terlalu lambat AKAN merusak situs web Anda. Jadi harap berhati-hati dan uji terlebih dahulu di tempat lain sebelum mencobanya di sini. Jika Anda tidak tahu apa yang Anda lakukan, mohon jangan gunakan opsi ini (opsi ini tidak diperlukan agar plugin berfungsi)."
@@ -4789,8 +4813,55 @@ msgstr "Pembersihan dihentikan karena basis data melaporkan: %s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "Pengalihan terpilih lainnya masih di tempatnya karena terlalu banyak untuk dipindahkan dalam satu permintaan. Jalankan pembersihan lagi untuk melanjutkan."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "Formulir tidak dapat diverifikasi. Muat ulang halaman, lalu kirim kembali formulir."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "Tautan yang Anda ikuti telah kedaluwarsa. Silakan coba lagi."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "Hanya administrator WordPress yang dapat mengubah daftar ini."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "%1$d pengalihan berhasil diimpor; baris yang dilewati: %2$s"
+msgstr[1] "%1$d pengalihan berhasil diimpor; baris yang dilewati: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d pengalihan berhasil diimpor."
+msgstr[1] "%d pengalihan berhasil diimpor."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "404 Solution diperbarui saat permintaan ini sedang berjalan. Silakan muat ulang halaman dan coba lagi."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution mencatat kunjungan 404 dan pengalihan untuk membantu Anda mendiagnosis tautan rusak dan mengatur pengalihan."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "Entri log dapat berisi URL yang diminta, perujuk, stempel waktu, dan data alamat IP pengunjung. Secara default, plugin menyimpan pseudonim alamat IP yang dibuat dengan kunci rahasia yang disimpan terpisah dari log. Anda dapat mengaktifkan pencatatan alamat IP lengkap di pengaturan plugin."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "Anda dapat mengekspor atau menghapus data pribadi melalui Perkakas > Ekspor Data Pribadi / Hapus Data Pribadi di WordPress."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "Identitas diagnostik situs ini harus dibuat ulang setelah server laporan menolak kredensial yang tersimpan."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "Pelaporan sudah pulih. Riwayat privasi swalayan yang lebih lama mungkin memerlukan jalur permintaan privasi manual."
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "Plugin 404 paling cerdas: memakai pencocokan cerdas dan pemeriksaan ejaan untuk menemukan apa yang sebenarnya dicari pengunjung, bukan sekadar mengalihkan ke beranda"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "Akses ke Search Console tidak dapat diperbarui. 404 Solution akan mencoba lagi secara otomatis. (%s)"

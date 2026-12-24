@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Captured 404 URLs admin page renderer. Owns the AJAX-refreshed table-body
  * shell and per-row presentation formatting (status badges, last-used dates,
@@ -17,27 +22,27 @@ if (!defined('ABSPATH')) {
  *   - includes/ajax/ViewUpdater.php (pagination AJAX -> getCapturedURLSPageTable)
  *   - PluginLogic admin page entry points (echoAdminCapturedURLsPage)
  */
-class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_CapturedURLsTable extends ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_CapturedTableHeaderRenderer|null */
+    /** @var ABJ404_Solution_CapturedTableHeaderRenderer|null */
     private $capturedTableHeaderRenderer = null;
 
-    /** @var ABJ_404_Solution_CapturedPageChromeRenderer|null */
+    /** @var ABJ404_Solution_CapturedPageChromeRenderer|null */
     private $pageChromeRenderer = null;
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
     /** @return void */
     public function echoAdminCapturedURLsPage() {
-        ABJ_404_Solution_AdminOutput::emit($this->pageChromeRenderer()->render());
+        ABJ404_Solution_AdminOutput::emit($this->pageChromeRenderer()->render());
     }
 
-    private function pageChromeRenderer(): ABJ_404_Solution_CapturedPageChromeRenderer {
+    private function pageChromeRenderer(): ABJ404_Solution_CapturedPageChromeRenderer {
         if ($this->pageChromeRenderer === null) {
-            $this->pageChromeRenderer = new ABJ_404_Solution_CapturedPageChromeRenderer(
+            $this->pageChromeRenderer = new ABJ404_Solution_CapturedPageChromeRenderer(
                 $this->logic,
                 $this->listTableChrome,
                 $this->f
@@ -54,7 +59,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         /** @var array<int, array<string, mixed>> $typedRows */
         $typedRows = array_values(array_filter($rows, 'is_array'));
         $this->shared->rememberTableDataSignature($sub, $typedRows);
-        $header = ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+        $header = ABJ404_Solution_TableRenderTranslationTracer::traceScope(
             'captured_header',
             'Select all|URL|Status|Hits|Created|Last Used',
             fn(): array => array(
@@ -79,9 +84,9 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         return $this->capturedTableHeaderRenderer()->render($tableOptions);
     }
 
-    private function capturedTableHeaderRenderer(): ABJ_404_Solution_CapturedTableHeaderRenderer {
+    private function capturedTableHeaderRenderer(): ABJ404_Solution_CapturedTableHeaderRenderer {
         if ($this->capturedTableHeaderRenderer === null) {
-            $this->capturedTableHeaderRenderer = new ABJ_404_Solution_CapturedTableHeaderRenderer(
+            $this->capturedTableHeaderRenderer = new ABJ404_Solution_CapturedTableHeaderRenderer(
                 $this->f,
                 $this->shared,
                 $this->viewReadService
@@ -99,7 +104,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
             // Same i455 bug class as the redirects table: a pending/errored/
             // stale-empty staged read must not be shown as "No records" while
             // the live source count says captured rows exist.
-            return ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+            return ABJ404_Solution_TableRenderTranslationTracer::traceScope(
                 'captured_empty_state',
                 'Preparing captured table|No Captured 404 Records To Display',
                 function (): string {
@@ -117,7 +122,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
 
         $sourceEvidenceByUrl = $this->sourceEvidenceByVisibleUrl($rows);
         $bodyRows = '';
-        $progress = ABJ_404_Solution_AjaxRowLoopProgress::begin('captured_rows', count($rows));
+        $progress = ABJ404_Solution_AjaxRowLoopProgress::begin('captured_rows', count($rows));
         foreach ($rows as $row) {
             $progress->tick($row);
             $bodyRows .= $this->capturedBodyRow($sub, $tableOptions, $row, $sourceEvidenceByUrl);
@@ -141,7 +146,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         // The row's own `{msgid}` tokens (e.g. {Visit URL}) are translated on the TEMPLATE; the
         // visitor-controlled URL and every finished fragment are bound last, in one pass.
         return $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/tableRowCapturedURLs.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/tableRowCapturedURLs.html"),
             $vars
         );
     }
@@ -154,7 +159,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         $last_used = is_scalar($row['last_used'] ?? 0) ? (int)($row['last_used'] ?? 0) : 0;
         if ($last_used != 0) {
             return array(
-                'date' => ABJ_404_Solution_SiteLocalTimestamp::format("Y/m/d h:i:s A", abs($last_used)),
+                'date' => ABJ404_Solution_SiteLocalTimestamp::format("Y/m/d h:i:s A", abs($last_used)),
                 'class' => '',
             );
         }
@@ -213,12 +218,12 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         ));
     }
 
-    /** @var ABJ_404_Solution_CapturedRowActionButtonsRenderer|null */
+    /** @var ABJ404_Solution_CapturedRowActionButtonsRenderer|null */
     private $rowActionButtonsRenderer = null;
 
-    private function rowActionButtonsRenderer(): ABJ_404_Solution_CapturedRowActionButtonsRenderer {
+    private function rowActionButtonsRenderer(): ABJ404_Solution_CapturedRowActionButtonsRenderer {
         if ($this->rowActionButtonsRenderer === null) {
-            $this->rowActionButtonsRenderer = new ABJ_404_Solution_CapturedRowActionButtonsRenderer($this->f);
+            $this->rowActionButtonsRenderer = new ABJ404_Solution_CapturedRowActionButtonsRenderer($this->f);
         }
         return $this->rowActionButtonsRenderer;
     }
@@ -258,7 +263,7 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
             '{engineHTML}' => $capturedEngineHTML,
             '{hits}' => esc_html((string)$hits),
             '{created_date}' => esc_html(
-                ABJ_404_Solution_SiteLocalTimestamp::format("Y/m/d h:i:s A", abs($createdTimestamp))),
+                ABJ404_Solution_SiteLocalTimestamp::format("Y/m/d h:i:s A", abs($createdTimestamp))),
             '{last_used_date}' => esc_html($lastUsed['date']),
             '{lastUsedClass}' => $lastUsed['class'],
             '{editBtnHTML}' => $btns['edit'],
@@ -281,13 +286,17 @@ class ABJ_404_Solution_View_CapturedURLsTable extends ABJ_404_Solution_ViewCompo
         return $this->sourceEvidenceRenderer()->evidenceByVisibleUrl($rows);
     }
 
-    /** @var ABJ_404_Solution_CapturedSourceEvidenceRenderer|null */
+    /** @var ABJ404_Solution_CapturedSourceEvidenceRenderer|null */
     private $sourceEvidenceRenderer = null;
 
-    private function sourceEvidenceRenderer(): ABJ_404_Solution_CapturedSourceEvidenceRenderer {
+    private function sourceEvidenceRenderer(): ABJ404_Solution_CapturedSourceEvidenceRenderer {
         if ($this->sourceEvidenceRenderer === null) {
-            $this->sourceEvidenceRenderer = new ABJ_404_Solution_CapturedSourceEvidenceRenderer($this->f);
+            $this->sourceEvidenceRenderer = new ABJ404_Solution_CapturedSourceEvidenceRenderer($this->f);
         }
         return $this->sourceEvidenceRenderer;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_CapturedURLsTable::class);
 }

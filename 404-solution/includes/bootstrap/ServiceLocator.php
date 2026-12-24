@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/PhpErrorLogFallback.php';
 require_once __DIR__ . '/../core/ServiceContainer.php';
 
@@ -13,126 +18,128 @@ require_once __DIR__ . '/../core/ServiceContainer.php';
  * The class is autoloadable even when an in-flight update has already
  * loaded the preceding release's bootstrap.
  */
-final class ABJ_404_Solution_ServiceLocator {
+final class ABJ404_Solution_ServiceLocator {
     /**
      * Resolve a required service from the container.
      *
      * The production bootstrap registers every service via
-     * `abj_404_solution_init_services()`. A required lookup rehydrates the
+     * `abj404_init_services()`. A required lookup rehydrates the
      * production graph after tests or early boot clear the container.
      *
      * @param string $name Service identifier
      * @return mixed The service instance
-     * @throws ABJ_404_Solution_ServiceNotRegisteredException when the service has
+     * @throws ABJ404_Solution_ServiceNotRegisteredException when the service has
      *         no registered factory.
      *
      * @phpstan-return (
-     *     $name is 'functions' ? ABJ_404_Solution_Functions : (
-     *     $name is 'mb_string_adapter' ? ABJ_404_Solution_MbStringAdapter : (
-     *     $name is 'regex_helper' ? ABJ_404_Solution_RegexHelper : (
-     *     $name is 'url_encoder' ? ABJ_404_Solution_UrlEncoder : (
-     *     $name is 'sanitizer' ? ABJ_404_Solution_Sanitizer : (
-     *     $name is 'query_string_helper' ? ABJ_404_Solution_QueryStringHelper : (
-     *     $name is 'logging' ? ABJ_404_Solution_Logging : (
-     *     $name is 'logging_state_store' ? ABJ_404_Solution_LoggingStateStore : (
-     *     $name is 'clock' ? ABJ_404_Solution_Clock : (
+     *     $name is 'functions' ? ABJ404_Solution_Functions : (
+     *     $name is 'mb_string_adapter' ? ABJ404_Solution_MbStringAdapter : (
+     *     $name is 'regex_helper' ? ABJ404_Solution_RegexHelper : (
+     *     $name is 'url_encoder' ? ABJ404_Solution_UrlEncoder : (
+     *     $name is 'sanitizer' ? ABJ404_Solution_Sanitizer : (
+     *     $name is 'query_string_helper' ? ABJ404_Solution_QueryStringHelper : (
+     *     $name is 'logging' ? ABJ404_Solution_Logging : (
+     *     $name is 'logging_state_store' ? ABJ404_Solution_LoggingStateStore : (
+     *     $name is 'clock' ? ABJ404_Solution_Clock : (
      *     $name is 'error_handler' ? class-string : (
-     *     $name is 'db_core' ? ABJ_404_Solution_DatabaseCore : (
-     *     $name is 'content_repository' ? ABJ_404_Solution_ContentRepository : (
-     *     $name is 'redirects_repository' ? ABJ_404_Solution_RedirectsRepository : (
-     *     $name is 'redirect_chain_walker' ? ABJ_404_Solution_RedirectChainWalker : (
-     *     $name is 'redirects_retention_service' ? ABJ_404_Solution_RedirectsRetentionService : (
-     *     $name is 'maintenance_drain' ? ABJ_404_Solution_MaintenanceDrain : (
-     *     $name is 'redirect_dead_destination_checker' ? ABJ_404_Solution_RedirectDeadDestinationChecker : (
-     *     $name is 'logs_repository' ? ABJ_404_Solution_LogsRepository : (
-     *     $name is 'stats_rollup' ? ABJ_404_Solution_StatsRollupService : (
-     *     $name is 'stats_repository' ? ABJ_404_Solution_StatsRepository : (
-     *     $name is 'internal_source_evidence_repository' ? ABJ_404_Solution_InternalSourceEvidenceRepository : (
-     *     $name is 'plugin_update_metadata_repository' ? ABJ_404_Solution_PluginUpdateMetadataRepository : (
-     *     $name is 'view_read_service' ? ABJ_404_Solution_ViewReadService : (
-     *     $name is 'admin_table_reader' ? ABJ_404_Solution_AdminTableReadRepository : (
-     *     $name is 'data_access' ? ABJ_404_Solution_DataAccess : (
-     *     $name is 'database_upgrades' ? ABJ_404_Solution_DatabaseUpgradesEtc : (
-     *     $name is 'permalink_cache' ? ABJ_404_Solution_PermalinkCache : (
-     *     $name is 'ngram_extractor' ? ABJ_404_Solution_NGramExtractor : (
-     *     $name is 'ngram_coverage_policy' ? ABJ_404_Solution_NGramCoveragePolicy : (
-     *     $name is 'ngram_cache_repository' ? ABJ_404_Solution_NGramCacheRepository : (
-     *     $name is 'ngram_cache_emptier' ? ABJ_404_Solution_NGramCacheEmptier : (
-     *     $name is 'ngram_filter' ? ABJ_404_Solution_NGramFilter : (
-     *     $name is 'plugin_logic' ? ABJ_404_Solution_PluginLogic : (
-     *     $name is 'request_ignore_normalizer' ? ABJ_404_Solution_RequestIgnoreNormalizer : (
-     *     $name is 'spell_checker' ? ABJ_404_Solution_SpellChecker : (
-     *     $name is 'redirect_forecast' ? ABJ_404_Solution_RedirectForecast : (
-     *     $name is 'old_permalink_structure_store' ? ABJ_404_Solution_OldPermalinkStructureStore : (
-     *     $name is 'old_permalink_structure_resolver' ? ABJ_404_Solution_OldPermalinkStructureResolver : (
-     *     $name is 'engine_old_permalink_structure' ? ABJ_404_Solution_OldPermalinkStructureEngine : (
-     *     $name is 'engine_slug' ? ABJ_404_Solution_SlugMatchingEngine : (
-     *     $name is 'engine_url_fix' ? ABJ_404_Solution_UrlFixEngine : (
-     *     $name is 'engine_title' ? ABJ_404_Solution_TitleMatchingEngine : (
-     *     $name is 'engine_category_tag' ? ABJ_404_Solution_CategoryTagMatchingEngine : (
-     *     $name is 'engine_content' ? ABJ_404_Solution_ContentMatchingEngine : (
-     *     $name is 'engine_spelling' ? ABJ_404_Solution_SpellingMatchingEngine : (
-     *     $name is 'engine_archive_fallback' ? ABJ_404_Solution_ArchiveFallbackEngine : (
+     *     $name is 'db_core' ? ABJ404_Solution_DatabaseCore : (
+     *     $name is 'content_repository' ? ABJ404_Solution_ContentRepository : (
+     *     $name is 'redirects_repository' ? ABJ404_Solution_RedirectsRepository : (
+     *     $name is 'redirect_chain_walker' ? ABJ404_Solution_RedirectChainWalker : (
+     *     $name is 'redirects_retention_service' ? ABJ404_Solution_RedirectsRetentionService : (
+     *     $name is 'maintenance_drain' ? ABJ404_Solution_MaintenanceDrain : (
+     *     $name is 'redirect_dead_destination_checker' ? ABJ404_Solution_RedirectDeadDestinationChecker : (
+     *     $name is 'logs_repository' ? ABJ404_Solution_LogsRepository : (
+     *     $name is 'stats_rollup' ? ABJ404_Solution_StatsRollupService : (
+     *     $name is 'stats_repository' ? ABJ404_Solution_StatsRepository : (
+     *     $name is 'internal_source_evidence_repository' ? ABJ404_Solution_InternalSourceEvidenceRepository : (
+     *     $name is 'plugin_update_metadata_repository' ? ABJ404_Solution_PluginUpdateMetadataRepository : (
+     *     $name is 'view_read_service' ? ABJ404_Solution_ViewReadService : (
+     *     $name is 'admin_table_reader' ? ABJ404_Solution_AdminTableReadRepository : (
+     *     $name is 'data_access' ? ABJ404_Solution_DataAccess : (
+     *     $name is 'database_upgrades' ? ABJ404_Solution_DatabaseUpgradesEtc : (
+     *     $name is 'permalink_cache' ? ABJ404_Solution_PermalinkCache : (
+     *     $name is 'ngram_extractor' ? ABJ404_Solution_NGramExtractor : (
+     *     $name is 'ngram_coverage_policy' ? ABJ404_Solution_NGramCoveragePolicy : (
+     *     $name is 'ngram_cache_repository' ? ABJ404_Solution_NGramCacheRepository : (
+     *     $name is 'ngram_cache_emptier' ? ABJ404_Solution_NGramCacheEmptier : (
+     *     $name is 'ngram_filter' ? ABJ404_Solution_NGramFilter : (
+     *     $name is 'plugin_logic' ? ABJ404_Solution_PluginLogic : (
+     *     $name is 'request_ignore_normalizer' ? ABJ404_Solution_RequestIgnoreNormalizer : (
+     *     $name is 'spell_checker' ? ABJ404_Solution_SpellChecker : (
+     *     $name is 'redirect_forecast' ? ABJ404_Solution_RedirectForecast : (
+     *     $name is 'old_permalink_structure_store' ? ABJ404_Solution_OldPermalinkStructureStore : (
+     *     $name is 'old_permalink_structure_resolver' ? ABJ404_Solution_OldPermalinkStructureResolver : (
+     *     $name is 'engine_old_permalink_structure' ? ABJ404_Solution_OldPermalinkStructureEngine : (
+     *     $name is 'engine_slug' ? ABJ404_Solution_SlugMatchingEngine : (
+     *     $name is 'engine_url_fix' ? ABJ404_Solution_UrlFixEngine : (
+     *     $name is 'engine_title' ? ABJ404_Solution_TitleMatchingEngine : (
+     *     $name is 'engine_category_tag' ? ABJ404_Solution_CategoryTagMatchingEngine : (
+     *     $name is 'engine_content' ? ABJ404_Solution_ContentMatchingEngine : (
+     *     $name is 'engine_spelling' ? ABJ404_Solution_SpellingMatchingEngine : (
+     *     $name is 'engine_archive_fallback' ? ABJ404_Solution_ArchiveFallbackEngine : (
      *     $name is 'matching_engines' ? array<int, object> : (
-     *     $name is 'near_miss_recorder' ? ABJ_404_Solution_NearMissRecorder : (
-     *     $name is 'wordpress_connector' ? ABJ_404_Solution_WordPress_Connector : (
-     *     $name is 'slug_change_handler' ? ABJ_404_Solution_SlugChangeHandler : (
-     *     $name is 'auto_redirect_snapshot_service' ? ABJ_404_Solution_AutoRedirectSnapshotService : (
-     *     $name is 'sync_utils' ? ABJ_404_Solution_SynchronizationUtils : (
-     *     $name is 'request_context' ? ABJ_404_Solution_RequestContext : (
-     *     $name is 'previous_request_cookie_tracker' ? ABJ_404_Solution_PreviousRequestCookieTracker : (
-     *     $name is 'view' ? ABJ_404_Solution_View : (
-     *     $name is 'view_suggestions' ? ABJ_404_Solution_View_Suggestions : (
-     *     $name is 'shortcode' ? ABJ_404_Solution_ShortCode : (
-     *     $name is 'ajax_security_gate' ? ABJ_404_Solution_AjaxSecurityGate : (
-     *     $name is 'ajax_failure_logger' ? ABJ_404_Solution_AjaxFailureLogger : (
-     *     $name is 'version_upgrade' ? ABJ_404_Solution_PluginLogicVersionUpgrader : (
-     *     $name is 'options_repository' ? ABJ_404_Solution_PluginLogicOptionsResolver : (
-     *     $name is 'admin_access_policy' ? ABJ_404_Solution_PluginAdminAccessPolicy : (
-     *     $name is 'settings_mode_preference' ? ABJ_404_Solution_SettingsModePreference : (
+     *     $name is 'near_miss_recorder' ? ABJ404_Solution_NearMissRecorder : (
+     *     $name is 'wordpress_connector' ? ABJ404_Solution_WordPress_Connector : (
+     *     $name is 'slug_change_handler' ? ABJ404_Solution_SlugChangeHandler : (
+     *     $name is 'auto_redirect_snapshot_service' ? ABJ404_Solution_AutoRedirectSnapshotService : (
+     *     $name is 'sync_utils' ? ABJ404_Solution_SynchronizationUtils : (
+     *     $name is 'request_context' ? ABJ404_Solution_RequestContext : (
+     *     $name is 'previous_request_cookie_tracker' ? ABJ404_Solution_PreviousRequestCookieTracker : (
+     *     $name is 'view' ? ABJ404_Solution_View : (
+     *     $name is 'view_suggestions' ? ABJ404_Solution_View_Suggestions : (
+     *     $name is 'shortcode' ? ABJ404_Solution_ShortCode : (
+     *     $name is 'ajax_security_gate' ? ABJ404_Solution_AjaxSecurityGate : (
+     *     $name is 'ajax_failure_logger' ? ABJ404_Solution_AjaxFailureLogger : (
+     *     $name is 'version_upgrade' ? ABJ404_Solution_PluginLogicVersionUpgrader : (
+     *     $name is 'options_repository' ? ABJ404_Solution_PluginLogicOptionsResolver : (
+     *     $name is 'admin_access_policy' ? ABJ404_Solution_PluginAdminAccessPolicy : (
+     *     $name is 'settings_mode_preference' ? ABJ404_Solution_SettingsModePreference : (
      *     $name is 'redirectioner_row_importer' ? Closure : (
-     *     $name is 'not_found_response' ? ABJ_404_Solution_NotFoundResponseService :
+     *     $name is 'not_found_response' ? ABJ404_Solution_NotFoundResponseService :
      *     mixed
      * )))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
      */
     public static function get($name) {
-        if ($name === 'logging' && class_exists('ABJ_404_Solution_Logging', false)) {
-            $logger = ABJ_404_Solution_Logging::peekInstance();
+        if ($name === 'logging' && class_exists('ABJ404_Solution_Logging', false)) {
+            $logger = ABJ404_Solution_Logging::peekInstance();
             if ($logger !== null) {
-                ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+                ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
                 return $logger;
             }
         }
-        if ($name === 'database_upgrades' && class_exists('ABJ_404_Solution_DatabaseUpgradesEtc', false)) {
-            $upgrades = ABJ_404_Solution_DatabaseUpgradesEtc::peekInstance();
+        if ($name === 'database_upgrades' && class_exists('ABJ404_Solution_DatabaseUpgradesEtc', false)) {
+            $upgrades = ABJ404_Solution_DatabaseUpgradesEtc::peekInstance();
             if ($upgrades !== null) {
-                ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+                ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
                 return $upgrades;
             }
         }
 
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
-        if (!$container->has($name) && function_exists('abj_404_solution_init_services')) {
+        $container = ABJ404_Solution_ServiceContainer::getInstance();
+        $initialize = function_exists('abj404_init_services') ? 'abj404_init_services' :
+            (function_exists('abj_404_solution_init_services') ? 'abj_404_solution_init_services' : null);
+        if (!$container->has($name) && is_callable($initialize)) {
             $container->beginPreservingExistingRegistrations();
             try {
-                abj_404_solution_init_services();
+                $initialize();
             } finally {
                 $container->endPreservingExistingRegistrations();
             }
-            $container = ABJ_404_Solution_ServiceContainer::getInstance();
+            $container = ABJ404_Solution_ServiceContainer::getInstance();
         }
         if (!$container->has($name)) {
-            ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+            ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
             // Keep the service identifier intact for exception handlers and logs.
-            $failure = new ABJ_404_Solution_ServiceNotRegisteredException(
+            $failure = new ABJ404_Solution_ServiceNotRegisteredException(
                 $name,
-                'ABJ_404_Solution_RuntimeServiceRegistration'
+                'ABJ404_Solution_RuntimeServiceRegistration'
             );
             throw $failure;
         }
 
         $service = $container->get($name);
-        ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+        ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
         return $service;
     }
 
@@ -147,38 +154,36 @@ final class ABJ_404_Solution_ServiceLocator {
      * @return mixed The service instance, or null when unavailable
      *
      * @phpstan-return (
-     *     $name is 'logging' ? ABJ_404_Solution_Logging|null : (
-     *     $name is 'options_repository' ? ABJ_404_Solution_PluginLogicOptionsResolver|null : (
-     *     $name is 'ajax_failure_logger' ? ABJ_404_Solution_AjaxFailureLogger|null : (
-     *     $name is 'ajax_security_gate' ? ABJ_404_Solution_AjaxSecurityGate|null : (
-     *     $name is 'view' ? ABJ_404_Solution_View|null : (
-     *     $name is 'database_upgrades' ? ABJ_404_Solution_DatabaseUpgradesEtc|null : (
-     *     $name is 'cron_scheduler' ? ABJ_404_Solution_CronScheduler|null : (
-     *     $name is 'cron_recurrence_migration' ? ABJ_404_Solution_CronRecurrenceMigration|null : (
-     *     $name is 'clock' ? ABJ_404_Solution_Clock|null : (
-     *     $name is 'not_found_response' ? ABJ_404_Solution_NotFoundResponseService|null : (
-     *     $name is 'request_ignore_normalizer' ? ABJ_404_Solution_RequestIgnoreNormalizer|null : (
-     *     $name is 'previous_request_cookie_tracker' ? ABJ_404_Solution_PreviousRequestCookieTracker|null : (
-     *     $name is 'admin_access_policy' ? ABJ_404_Solution_PluginAdminAccessPolicy|null : (
-     *     $name is 'pii_redactor' ? ABJ_404_Solution_PiiRedactor|null : (
-     *     $name is 'view_read_service' ? ABJ_404_Solution_ViewReadService|null : (
-     *     $name is 'rebuild_health' ? ABJ_404_Solution_RebuildHealthState|null :
+     *     $name is 'logging' ? ABJ404_Solution_Logging|null : (
+     *     $name is 'options_repository' ? ABJ404_Solution_PluginLogicOptionsResolver|null : (
+     *     $name is 'ajax_failure_logger' ? ABJ404_Solution_AjaxFailureLogger|null : (
+     *     $name is 'ajax_security_gate' ? ABJ404_Solution_AjaxSecurityGate|null : (
+     *     $name is 'view' ? ABJ404_Solution_View|null : (
+     *     $name is 'database_upgrades' ? ABJ404_Solution_DatabaseUpgradesEtc|null : (
+     *     $name is 'cron_scheduler' ? ABJ404_Solution_CronScheduler|null : (
+     *     $name is 'clock' ? ABJ404_Solution_Clock|null : (
+     *     $name is 'not_found_response' ? ABJ404_Solution_NotFoundResponseService|null : (
+     *     $name is 'request_ignore_normalizer' ? ABJ404_Solution_RequestIgnoreNormalizer|null : (
+     *     $name is 'previous_request_cookie_tracker' ? ABJ404_Solution_PreviousRequestCookieTracker|null : (
+     *     $name is 'admin_access_policy' ? ABJ404_Solution_PluginAdminAccessPolicy|null : (
+     *     $name is 'view_read_service' ? ABJ404_Solution_ViewReadService|null : (
+     *     $name is 'rebuild_health' ? ABJ404_Solution_RebuildHealthState|null :
      *     mixed|null
-     * ))))))))))))))))
+     * ))))))))))))))
      */
     public static function optional($name) {
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
+        $container = ABJ404_Solution_ServiceContainer::getInstance();
         if (!$container->has($name)) {
-            ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+            ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
             return null;
         }
 
         try {
             $service = $container->get($name);
-            ABJ_404_Solution_ServiceContainer::clearLastSuppressedError();
+            ABJ404_Solution_ServiceContainer::clearLastSuppressedError();
             return $service;
         } catch (\Throwable $e) {
-            ABJ_404_Solution_ServiceContainer::recordSuppressedErrorPublic(
+            ABJ404_Solution_ServiceContainer::recordSuppressedErrorPublic(
                 'ServiceLocator::optional(' . $name . ')',
                 $e
             );
@@ -189,37 +194,25 @@ final class ABJ_404_Solution_ServiceLocator {
     /**
      * Typed accessor for the WP-Cron scheduler service.
      *
-     * @return ABJ_404_Solution_CronScheduler
+     * @return ABJ404_Solution_CronScheduler
      */
-    public static function cronScheduler(): ABJ_404_Solution_CronScheduler {
+    public static function cronScheduler(): ABJ404_Solution_CronScheduler {
         $scheduler = self::optional('cron_scheduler');
-        if ($scheduler instanceof ABJ_404_Solution_CronScheduler) {
+        if ($scheduler instanceof ABJ404_Solution_CronScheduler) {
             return $scheduler;
         }
         $clock = self::optional('clock');
         $logger = self::optional('logging');
-        return new ABJ_404_Solution_CronScheduler(
-            $clock instanceof ABJ_404_Solution_Clock ? $clock : new ABJ_404_Solution_SystemClock(),
-            $logger instanceof ABJ_404_Solution_Logging ? $logger : null
+        return new ABJ404_Solution_CronScheduler(
+            $clock instanceof ABJ404_Solution_Clock ? $clock : new ABJ404_Solution_SystemClock(),
+            $logger instanceof ABJ404_Solution_Logging ? $logger : null
         );
     }
 
-    /**
-     * Typed accessor for the daily-recurrence cadence policy.
-     *
-     * @return ABJ_404_Solution_CronRecurrenceMigration
-     */
-    public static function cronRecurrenceMigration(): ABJ_404_Solution_CronRecurrenceMigration {
-        $migration = self::optional('cron_recurrence_migration');
-        if ($migration instanceof ABJ_404_Solution_CronRecurrenceMigration) {
-            return $migration;
-        }
-        $logger = self::optional('logging');
-        return new ABJ_404_Solution_CronRecurrenceMigration(
-            self::cronScheduler(),
-            new ABJ_404_Solution_ScheduledEventInspector(),
-            $logger instanceof ABJ_404_Solution_Logging ? $logger : null
-        );
+    /** Upgrade-only: the 4.4.x email digest asks for this after an update swapped the files. */
+    public static function cronRecurrenceMigration(): ABJ404_Solution_CronRecurrenceMigration {
+        // abj404-update-window-unreachable: only a 4.4.3 caller asks here, and 4.4.2 reached the migration through a function, never this method
+        return new ABJ404_Solution_CronRecurrenceMigration();
     }
 
     /**
@@ -229,13 +222,17 @@ final class ABJ_404_Solution_ServiceLocator {
      * FrozenClock to the same service and drive time-sensitive behavior without
      * direct wall-clock calls.
      *
-     * @return ABJ_404_Solution_Clock
+     * @return ABJ404_Solution_Clock
      */
-    public static function clock(): ABJ_404_Solution_Clock {
+    public static function clock(): ABJ404_Solution_Clock {
         $clock = self::optional('clock');
-        if ($clock instanceof ABJ_404_Solution_Clock) {
+        if ($clock instanceof ABJ404_Solution_Clock) {
             return $clock;
         }
-        return new ABJ_404_Solution_SystemClock();
+        return new ABJ404_Solution_SystemClock();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ServiceLocator::class);
 }

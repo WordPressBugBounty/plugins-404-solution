@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves the visit link and title for a redirect row destination.
  */
-class ABJ_404_Solution_RedirectDestinationLinkResolver {
+class ABJ404_Solution_RedirectDestinationLinkResolver {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    public function __construct(ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_Logging $logger) {
         $this->logger = $logger;
     }
 
@@ -81,9 +86,13 @@ class ABJ_404_Solution_RedirectDestinationLinkResolver {
 
     /** @return array{link: string, title: string} */
     private function permalinkDestination(string $rowFinalDest, int $type, string $titlePrefix): array {
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($rowFinalDest . '|' . $type, 0);
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($rowFinalDest . '|' . $type, 0);
         $link = is_string($permalink['link']) ? $permalink['link'] : '';
         $title = is_string($permalink['title']) ? $permalink['title'] : '';
         return array('link' => $link, 'title' => __('Visit', '404-solution') . ' ' . $titlePrefix . $title);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDestinationLinkResolver::class);
 }

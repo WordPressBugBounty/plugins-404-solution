@@ -1,8 +1,8 @@
 <?php
 /** Erase the data authorized for removal when WordPress deletes 404 Solution. */
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\OtherCopies;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\Uninstall;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\OtherCopies;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall\Uninstall;
 
 // Security: Ensure this file is called by WordPress during uninstall
 // WordPress core enforces the 'delete_plugins' capability in wp-admin/plugins.php
@@ -16,6 +16,17 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 // WordPress authorizes the admin delete. WP-CLI may run without a current user.
 if (!defined('WP_CLI') && !current_user_can('activate_plugins')) {
     exit;
+}
+
+// A damaged install cannot say what may be erased. Let WordPress delete the files (the degraded admin page tells the
+// owner to delete and reinstall) and keep the data for the next copy.
+if (!is_file(__DIR__ . '/includes/vendor-prefixed/autoload.php')
+        || !is_file(__DIR__ . '/includes/vendor-prefixed/forethought/wp-plugin-shared/lib/Uninstall/OtherCopies.php')) {
+    require_once __DIR__ . '/includes/core/PhpErrorLogFallback.php';
+    // The PHP-log boundary ships inside the bundle, so this line is written only when that one file survived.
+    abj404_logPhpFallback('early-boot', '[UNINSTALL_RUNTIME_MISSING] includes/vendor-prefixed is incomplete, so the '
+        . 'plugin data was kept. Reinstall 404 Solution and delete it again to erase the data.');
+    return;
 }
 
 // Installed copies share this data and may already have loaded our namespace.

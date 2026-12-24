@@ -1,0 +1,3 @@
+{
+    "includes/core/PhpErrorLogFallback.php": "Last-resort boot diagnostic that must reach the PHP error log when the bundled shared runtime is missing."
+}

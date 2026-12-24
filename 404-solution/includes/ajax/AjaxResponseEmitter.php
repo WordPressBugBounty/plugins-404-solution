@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once dirname(__DIR__) . '/services/PostResponseWorkerBudget.php';
@@ -14,14 +19,14 @@ require_once dirname(__DIR__) . '/services/PostResponseWorkerBudget.php';
  * measured json_encode + echo boundary, connection-detach
  * (fastcgi_finish_request / litespeed_finish_request,
  * including the Bruno timeout cause matrix gap G9 detach A/B diagnostic),
- * and exit. Split out of ABJ_404_Solution_AjaxAdminEndpointSupport (which
+ * and exit. Split out of ABJ404_Solution_AjaxAdminEndpointSupport (which
  * owns the surrounding request lifecycle: auth gate, error envelope,
  * debug-context, failure-logging delegation, service resolution) because
  * response emission is its own cohesive responsibility with its own heavy
  * external caller list: every per-endpoint handler in
  * includes/ajax/Ajax_*.php calls sendJsonResponseAndExit() directly.
  *
- * The response HEAD is not here. ABJ_404_Solution_JsonResponseHead owns the
+ * The response HEAD is not here. ABJ404_Solution_JsonResponseHead owns the
  * headers and the status code, because they are emitted independently of a
  * body and from elsewhere -- the canary ladder commits them before its stream
  * flush, and the endpoint re-arms them per request. This class asks it to emit
@@ -31,7 +36,7 @@ require_once dirname(__DIR__) . '/services/PostResponseWorkerBudget.php';
  * pair, not just a post-hoc record: gap-hunt iteration 2 (Codex gaps #4 and
  * #5, 2026-07-22) found that json_encode() ran raw.
  */
-final class ABJ_404_Solution_AjaxResponseEmitter {
+final class ABJ404_Solution_AjaxResponseEmitter {
 
     /**
      * @param mixed $payload
@@ -39,24 +44,24 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
      * @return void
      */
     public static function sendJsonResponseAndExit($payload, $httpStatus = 200) {
-        ABJ_404_Solution_RequestFailureFrame::response((int)$httpStatus);
-        $scopes = ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext();
+        ABJ404_Solution_RequestFailureFrame::response((int)$httpStatus);
+        $scopes = ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext();
         $checkpointRequestId = $scopes->checkpoint();
-        $payload = ABJ_404_Solution_AjaxRequestLedger::stampOnPayload($payload, $scopes->ledger());
+        $payload = ABJ404_Solution_AjaxRequestLedger::stampOnPayload($payload, $scopes->ledger());
         // Close the per-query attribution timeline here rather than in the
         // stage runner: this is the one choke point every exit passes through,
         // including the rate-limit 429 and auth-failure 403 branches that
         // return before any stage opens. All database work for the request is
         // finished by now; encoding and echoing do none.
-        ABJ_404_Solution_AjaxQueryTimeline::flushSummary($checkpointRequestId);
+        ABJ404_Solution_AjaxQueryTimeline::flushSummary($checkpointRequestId);
         // The request's own census row now says it reached the response tail.
         // Marked BEFORE encoding, so a worker that strands anywhere from here
         // on leaves a row naming this segment rather than the handler it had
-        // already finished. See ABJ_404_Solution_SameSiteRequestCensus::markPhase().
-        ABJ_404_Solution_SameSiteRequestCensus::markPhase(
-            ABJ_404_Solution_SameSiteRequestCensus::PHASE_RESPONSE_ENCODE);
-        if (!ABJ_404_Solution_JsonResponseHead::isComplete() && !headers_sent()) {
-            ABJ_404_Solution_JsonResponseHead::emit($scopes, $httpStatus);
+        // already finished. See ABJ404_Solution_SameSiteRequestCensus::markPhase().
+        ABJ404_Solution_SameSiteRequestCensus::markPhase(
+            ABJ404_Solution_SameSiteRequestCensus::PHASE_RESPONSE_ENCODE);
+        if (!ABJ404_Solution_JsonResponseHead::isComplete() && !headers_sent()) {
+            ABJ404_Solution_JsonResponseHead::emit($scopes, $httpStatus);
         }
         self::checkpointedEncodeAndEcho($payload, $scopes);
 
@@ -65,7 +70,7 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         // echo boundary and before the first flush checkpoint. On the instrumented
         // table endpoint the dispatch is bracketed and every callback attributed;
         // off it, traceDispatch() is a byte-identical pass-through.
-        $shouldExit = ABJ_404_Solution_ResponseControlFilterTracer::traceDispatch(
+        $shouldExit = ABJ404_Solution_ResponseControlFilterTracer::traceDispatch(
             'abj404_should_exit',
             static function () {
                 return apply_filters('abj404_should_exit', true, array('source' => 'viewUpdater_emitJson'));
@@ -106,7 +111,7 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
      * plugin 4.3.4) turned on exactly this gap: the ladder's `stream` step
      * emitted 3072 bytes and the browser received 6089, and no record on the
      * server named the 3072, so the ladder could only report that the step
-     * failed. See ABJ_404_Solution_ResponseBodyDeliveryEvidence.
+     * failed. See ABJ404_Solution_ResponseBodyDeliveryEvidence.
      *
      * The measured scope equals the checkpoint scope on the table endpoint, so
      * that response still journals exactly one `json_encode` size record.
@@ -115,11 +120,11 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
      */
     private static function checkpointedEncodeAndEcho(
         $payload,
-        ABJ_404_Solution_AjaxRequestIdScopes $scopes
+        ABJ404_Solution_AjaxRequestIdScopes $scopes
     ): void {
         try {
             if (!$scopes->hasCheckpoints()) {
-                $encoded = ABJ_404_Solution_JsonResponseEncoder::encode($payload);
+                $encoded = ABJ404_Solution_JsonResponseEncoder::encode($payload);
             } else {
                 // around() RETURNS its closure's result, so the encoded
                 // response comes back down the return path rather than through
@@ -127,13 +132,13 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
                 // by-ref form left a variable that was null until a closure
                 // happened to run, which is what made an unreachable
                 // "did the closure run?" branch look necessary here.
-                $encoded = ABJ_404_Solution_AjaxCheckpointLogger::around(
+                $encoded = ABJ404_Solution_AjaxCheckpointLogger::around(
                     $scopes->checkpoint(),
                     'json_encode',
                     static function () use ($payload) {
-                        return ABJ_404_Solution_JsonResponseEncoder::encode($payload);
+                        return ABJ404_Solution_JsonResponseEncoder::encode($payload);
                     },
-                    ABJ_404_Solution_PayloadShapeFingerprint::measure($payload)
+                    ABJ404_Solution_PayloadShapeFingerprint::measure($payload)
                 );
             }
         } catch (Throwable $t) {
@@ -141,28 +146,28 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         }
         // The encode boundary on the always-on timeline, armed or not: with
         // debug off this stamp is the only record that encoding finished.
-        ABJ_404_Solution_RequestPhaseTimeline::stamp('encoded');
+        ABJ404_Solution_RequestPhaseTimeline::stamp('encoded');
         // record() is a no-op for '', so an endpoint with no armed trace
         // behaves exactly as it did before this scope existed.
-        ABJ_404_Solution_AjaxCheckpointLogger::record(
+        ABJ404_Solution_AjaxCheckpointLogger::record(
             $scopes->measured(), 'json_encode', $encoded->diagnosticFields());
         self::reportDegradedEncode($encoded);
         $json = $encoded->json();
-        ABJ_404_Solution_RequestPhaseTimeline::noteResponseBytes(strlen($json));
+        ABJ404_Solution_RequestPhaseTimeline::noteResponseBytes(strlen($json));
         if (!$scopes->hasCheckpoints()) {
-            $encoded->emit();
-            ABJ_404_Solution_RequestPhaseTimeline::stamp('echoed');
+            ABJ404_Solution_AjaxUpdateWindow::printBody($encoded);
+            ABJ404_Solution_RequestPhaseTimeline::stamp('echoed');
             return;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::around(
+        ABJ404_Solution_AjaxCheckpointLogger::around(
             $scopes->checkpoint(),
             'echo',
             static function () use ($encoded) {
-                $encoded->emit();
+                ABJ404_Solution_AjaxUpdateWindow::printBody($encoded);
             },
             array('bytes' => strlen($json))
         );
-        ABJ_404_Solution_RequestPhaseTimeline::stamp('echoed');
+        ABJ404_Solution_RequestPhaseTimeline::stamp('echoed');
     }
 
     /**
@@ -186,7 +191,7 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
      * do without publishing the plugin's internals. Neither audience gets the
      * canned "something went wrong" that says nothing to anyone.
      */
-    private static function lastResortEnvelope(Throwable $t): ABJ_404_Solution_EncodedJsonResponse {
+    private static function lastResortEnvelope(Throwable $t): ABJ404_Solution_EncodedJsonResponse {
         $cause = get_class($t) . ': ' . $t->getMessage();
         $ctx = isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])
             ? $GLOBALS['abj404_ajax_context'] : array();
@@ -195,9 +200,9 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
             . ($isPluginAdmin ? ' (' . $cause . ')' : '')
             . '. Reload the page to try again; if it keeps happening, '
             . 'the 404 Solution debug log records the full cause.';
-        return new ABJ_404_Solution_EncodedJsonResponse(
-            ABJ_404_Solution_AjaxErrorEnvelope::encodeSafely($message),
-            ABJ_404_Solution_EncodedJsonResponse::STRATEGY_ERROR_ENVELOPE,
+        return new ABJ404_Solution_EncodedJsonResponse(
+            ABJ404_Solution_AjaxErrorEnvelope::encodeSafely($message),
+            ABJ404_Solution_EncodedJsonResponse::STRATEGY_ERROR_ENVELOPE,
             JSON_ERROR_NONE,
             $cause
         );
@@ -219,11 +224,11 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
      *
      * @return void
      */
-    private static function reportDegradedEncode(ABJ_404_Solution_EncodedJsonResponse $encoded): void {
+    private static function reportDegradedEncode(ABJ404_Solution_EncodedJsonResponse $encoded): void {
         if (!$encoded->isDegraded()) {
             return;
         }
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
+        $logger = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::get('logging') : null;
         if (!is_object($logger)) {
             return;
         }
@@ -274,16 +279,16 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         // ownership by tearing down WordPress, PHP, and other-plugin buffers.
         // SAPIs without either function flush normally when the immediate exit
         // after this method terminates the request.
-        ABJ_404_Solution_SameSiteRequestCensus::markPhase(
-            ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH);
+        ABJ404_Solution_SameSiteRequestCensus::markPhase(
+            ABJ404_Solution_SameSiteRequestCensus::PHASE_DETACH);
         $hasFastcgiFinish = PhpRuntime::isFunctionAvailable('fastcgi_finish_request');
         $hasLitespeedFinish = PhpRuntime::isFunctionAvailable('litespeed_finish_request');
         // Which function to prefer is decided in one place
-        // (ABJ_404_Solution_ResponseDetach), because a second copy of that
+        // (ABJ404_Solution_ResponseDetach), because a second copy of that
         // order drifts and fails silently on exactly the SAPI it protects. The
         // invocation stays here, wrapped in the checkpoint journaling and the
         // diagnostic A/B skip below that the adapter has no business knowing.
-        $finishFunction = ABJ_404_Solution_ResponseDetach::availableFunction();
+        $finishFunction = ABJ404_Solution_ResponseDetach::availableFunction();
 
         // Bruno timeout cause matrix, gap G9 (c434): within a bounded,
         // opt-in-twice diagnostic session (DetachAbExperiment::assignNextAttempt()),
@@ -304,9 +309,9 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         // ab_detach_skipped distinguishes a deliberate skip from the 'none'
         // case (no detach function available at all): both leave 'result'
         // null in the next record, and only this flag tells them apart.
-        $obLevelAtCall = ABJ_404_Solution_OutputBufferDrain::currentLevel();
+        $obLevelAtCall = ABJ404_Solution_OutputBufferDrain::currentLevel();
         if ($checkpointRequestId !== '') {
-            ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'finish_request', array(
+            ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'finish_request', array(
                 'fastcgi_finish_request_exists' => $hasFastcgiFinish,
                 'litespeed_finish_request_exists' => $hasLitespeedFinish,
                 'selected' => $finishFunction,
@@ -325,8 +330,8 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         }
         // In memory only: the "first operation after the SAPI call" rule
         // below still holds for journal records, since a stamp cannot stall.
-        ABJ_404_Solution_RequestPhaseTimeline::stamp('detached');
-        $obLevelAfterCall = ABJ_404_Solution_OutputBufferDrain::currentLevel();
+        ABJ404_Solution_RequestPhaseTimeline::stamp('detached');
+        $obLevelAfterCall = ABJ404_Solution_OutputBufferDrain::currentLevel();
         if ($checkpointRequestId !== '') {
             // This MUST be the first operation after the SAPI call. Moving the
             // record behind worker-budget setup made a stall in that setup
@@ -334,7 +339,7 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
             // returned. The record envelope's `ts` is therefore the durable
             // post-call timestamp the support payload can compare with the
             // pre-call finish_request record.
-            ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'finish_request_result', array(
+            ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'finish_request_result', array(
                 'function' => $abDetachSkipped ? 'skipped_by_ab_diagnostic' : $finishFunction,
                 'result' => $result,
                 // Repeated because journal rotation can evict the pre-call
@@ -350,15 +355,15 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
             // PostResponseWorkerBudget writes its own armed/unavailable event,
             // so its outcome stays observable without delaying the detach
             // result boundary above.
-            ABJ_404_Solution_PostResponseWorkerBudget::arm($checkpointRequestId);
+            ABJ404_Solution_PostResponseWorkerBudget::arm($checkpointRequestId);
         }
         if ($checkpointRequestId !== '') {
-            ABJ_404_Solution_AjaxStageDiagnostics::recordRequestPhase(
+            ABJ404_Solution_AjaxStageDiagnostics::recordRequestPhase(
                 $checkpointRequestId,
                 'response_emission',
                 'complete'
             );
-            ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'exit_sentinel');
+            ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'exit_sentinel');
         }
     }
 
@@ -376,10 +381,14 @@ final class ABJ_404_Solution_AjaxResponseEmitter {
         if ($checkpointRequestId === '') {
             return false;
         }
-        $scope = ABJ_404_Solution_DetachAbScope::fromAjaxContext(
+        $scope = ABJ404_Solution_DetachAbScope::fromAjaxContext(
             $GLOBALS['abj404_ajax_context'] ?? null);
-        $abDetachMode = ABJ_404_Solution_DetachAbExperiment::assignNextAttempt($scope);
-        ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'detach_ab_mode', $abDetachMode);
+        $abDetachMode = ABJ404_Solution_DetachAbExperiment::assignNextAttempt($scope);
+        ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'detach_ab_mode', $abDetachMode);
         return $abDetachMode['mode'] === 'off';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxResponseEmitter::class);
 }

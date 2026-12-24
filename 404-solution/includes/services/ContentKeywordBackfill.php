@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../spelling/ContentKeywordExtractor.php';
 
 /**
@@ -11,7 +16,7 @@ require_once __DIR__ . '/../spelling/ContentKeywordExtractor.php';
  * Reads and writes through the supplied keyword repository and leaves cache
  * rebuild scheduling and locking to its caller.
  */
-final class ABJ_404_Solution_ContentKeywordBackfill {
+final class ABJ404_Solution_ContentKeywordBackfill {
     /**
      * Maximum content-keyword batches a single run will process, independent of
      * the wall-clock budget. Guarantees termination even when the budget clock
@@ -46,7 +51,7 @@ final class ABJ_404_Solution_ContentKeywordBackfill {
      * @return bool|null True when work remains, false when converged, null on a failed read or write.
      */
     public static function populateWithinBudget($repository, float $deadline, callable $populate): ?bool {
-        $clock = ABJ_404_Solution_ServiceLocator::clock();
+        $clock = ABJ404_Solution_ServiceLocator::clock();
         for ($batch = 0; $batch < self::MAX_KEYWORD_BATCHES_PER_RUN; $batch++) {
             if ($clock->nowFloat() >= $deadline) {
                 $remaining = self::keywordWorkRemains($repository);
@@ -118,7 +123,7 @@ final class ABJ_404_Solution_ContentKeywordBackfill {
                 continue;
             }
             $content = isset($row->post_content) && is_string($row->post_content) ? $row->post_content : '';
-            $idToKeywords[$id] = ABJ_404_Solution_ContentKeywordExtractor::extract($content);
+            $idToKeywords[$id] = ABJ404_Solution_ContentKeywordExtractor::extract($content);
         }
 
         if (empty($idToKeywords)) {
@@ -149,7 +154,7 @@ final class ABJ_404_Solution_ContentKeywordBackfill {
     public static function firstPendingKeywordId($repository): ?int {
         $rows = self::getPostsNeedingContentKeywords($repository, 1);
         $row = $rows[0] ?? null;
-        return is_object($row) ? ABJ_404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
+        return is_object($row) ? ABJ404_Solution_ExactInteger::read($row->id ?? null, 1) : null;
     }
 
     /**
@@ -163,4 +168,8 @@ final class ABJ_404_Solution_ContentKeywordBackfill {
         }
         call_user_func(array($repository, 'bulkUpdateContentKeywords'), $idToKeywords);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentKeywordBackfill::class);
 }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -20,21 +25,18 @@ if (!defined('ABSPATH')) {
  * (benchmark wp_load is optional, debug logging is opt-in). The adapter
  * absorbs those defined/!defined checks.
  */
-class ABJ_404_Solution_FrontendPipelineTelemetry {
+class ABJ404_Solution_FrontendPipelineTelemetry {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Functions */
-    private $f;
-
     /**
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions|null $functions Retained for requests running across a 4.4.x update.
      */
-    function __construct($logger, $functions) {
+    function __construct($logger, $functions = null) {
+        unset($functions); // Existing callers still pass the old hashing dependency.
         $this->logger = $logger;
-        $this->f = $functions;
     }
 
     /**
@@ -56,7 +58,7 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
         if (!function_exists('abj404_benchmark_record_redirect_lookup')) {
             return;
         }
-        $elapsedMs = (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - (float)$startTime) * 1000.0;
+        $elapsedMs = (ABJ404_Solution_ServiceLocator::clock()->nowFloat() - (float)$startTime) * 1000.0;
         abj404_benchmark_record_redirect_lookup($elapsedMs);
     }
 
@@ -65,10 +67,8 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
      * a 404 ("why did this not redirect").
      *
      * Debug mode on: the full line, including the visitor's user agent and
-     * (hashed) address. Debug mode off: a lean line WITHOUT visitor identity is
-     * held as a lazy breadcrumb, so it costs nothing (parse_url, json_encode,
-     * MD5 are only run if an error later flushes it) but an ERROR raised while
-     * handling this 404 still carries the trace that explains what led to it.
+     * pseudonymised address when raw IP logging is off. With debug mode off,
+     * a shorter line without visitor identity is built only if an error needs it.
      *
      * @param array<string, mixed> $options
      * @param string $requestedURL
@@ -92,14 +92,14 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
             $remoteAddress = '';
         }
         if (!array_key_exists('log_raw_ips', $options) || $options['log_raw_ips'] != '1') {
-            $remoteAddress = $this->f->md5lastOctet($remoteAddress);
+            $remoteAddress = ABJ404_Solution_VisitorIpPseudonym::forAddress($remoteAddress);
         }
 
         $httpUserAgent = $server->literal('HTTP_USER_AGENT') ?? '';
 
         $requestUriStr = $server->literal('REQUEST_URI') ?? '';
         $debugServerMsg = esc_html('HTTP_USER_AGENT: ' . $httpUserAgent . ', REMOTE_ADDR: ' .
-                $remoteAddress . ', REQUEST_URI: ' . ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUriStr));
+                $remoteAddress . ', REQUEST_URI: ' . ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($requestUriStr));
         $isSingle = $this->callWpFunction('is_single', array(), false);
         $isPage = $this->callWpFunction('is_page', array(), false);
         $isFeed = $this->callWpFunction('is_feed', array(), false);
@@ -175,4 +175,8 @@ class ABJ_404_Solution_FrontendPipelineTelemetry {
         }
         return call_user_func_array($name, $args);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendPipelineTelemetry::class);
 }

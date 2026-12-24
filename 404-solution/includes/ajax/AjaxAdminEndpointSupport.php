@@ -1,11 +1,16 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  * resolution, request reader, failure logging shim, and view instance
  * resolution. Actually emitting the JSON response (header/ledger stamping,
  * the encode+echo boundary, output-buffer drain, connection-detach, exit)
- * is ABJ_404_Solution_AjaxResponseEmitter's own cohesive responsibility --
+ * is ABJ404_Solution_AjaxResponseEmitter's own cohesive responsibility --
  * see that class for why it is split out rather than kept here.
  *
  * Shared cross-cutting helpers (fatal-error
@@ -34,7 +39,7 @@ if (!defined('ABSPATH')) {
  * (a substring in policy code) until that code moved to
  * AdminStatusFallbackResolver.
  */
-class ABJ_404_Solution_AjaxAdminEndpointSupport {
+class ABJ404_Solution_AjaxAdminEndpointSupport {
 
     /**
      * Admin nonce action verbs JS call sites consume. Keep in sync with
@@ -55,10 +60,10 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
      * handles (KD-549) instead of being handed an object the current build no longer has. Delete with 4.4.2 update support.
      *
      * @return never Always sends the error and stops the request.
-     * @throws ABJ_404_Solution_AjaxContractViolationException
+     * @throws ABJ404_Solution_AjaxContractViolationException
      */
     public static function getRequestReader() {
-        ABJ_404_Solution_AjaxRequestContractValidator::refuseReleasedCaller('request-reader');
+        ABJ404_Solution_AjaxUpdateWindow::refuse('request-reader');
     }
 
     /**
@@ -86,16 +91,16 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         string $handlerName,
         array $options = array()
     ): ?RequestSource {
-        $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
-        $gate = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('ajax_security_gate') : null;
+        $checkpointRequestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+        $gate = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('ajax_security_gate') : null;
         if (!is_object($gate) || !method_exists($gate, 'authorizeAdminWithNonce')) {
-            ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_service_unavailable_branch', array('handler' => $handlerName));
+            ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_service_unavailable_branch', array('handler' => $handlerName));
             self::safeLogAjaxFailure('AJAX authorization service unavailable in ' . $handlerName . '.', $context);
             self::respondToAuthorizationFailure('Unauthorized', 403);
             return null;
         }
 
-        $result = ABJ_404_Solution_AjaxCheckpointLogger::around(
+        $result = ABJ404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'auth_check',
             static fn() => $gate->authorizeAdminWithNonce($nonceAction, $options)
@@ -114,7 +119,7 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         $summary = $code === 'invalid_nonce'
             ? 'AJAX invalid nonce in ' . $handlerName . '.'
             : 'AJAX unauthorized in ' . $handlerName . '.';
-        ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_failure_branch', array('code' => $code, 'status' => $status));
+        ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'auth_failure_branch', array('code' => $code, 'status' => $status));
         self::safeLogAjaxFailure($summary, $context);
         self::respondToAuthorizationFailure($message, $status);
         return null;
@@ -124,55 +129,33 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
     private static function respondToAuthorizationFailure(string $message, int $status): void {
         self::markAjaxResponseSent();
         self::getAndClearAjaxBufferedOutput();
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
-            ABJ_404_Solution_AjaxErrorEnvelope::build($message, null, false),
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
+            ABJ404_Solution_AjaxErrorEnvelope::build($message, null, false),
             $status
         );
     }
 
     /**
-     * One request field as a sanitized line of text: the verified POST body first, then the query string,
-     * then $default. The handler's own reads all go through the POST source the gate returned.
+     * The 4.4.3 handlers, still in memory while an update replaces the files, call these three here. The members live
+     * on AjaxRequestFields, because a 4.4.2 copy of this class can be in memory under the new handlers. Delete all
+     * three with 4.4.3 update support.
      */
     public static function field(RequestSource $post, string $name, string $default = ''): string {
-        return $post->line($name) ?? RequestInput::query()->line($name) ?? $default;
+        return ABJ404_Solution_AjaxRequestFields::field($post, $name, $default);
     }
 
-    /**
-     * The context a handler logs a refused request with: only what the transport itself states (the request-ID
-     * header, the URL, the user), because nothing in the body is read before the nonce and capability pass.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public static function preAuthContext(string $action, string $handlerClass): array {
-        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-            ABJ_404_Solution_AjaxRequestLedger::readRequestIdHeader());
-        return array(
-            'action' => $action,
-            'request_id' => $requestId,
-            'request_uri' => RequestInput::server()->text('REQUEST_URI') ?? '',
-            'user_id' => function_exists('get_current_user_id') ? get_current_user_id() : 0,
-            'handler_class' => $handlerClass,
-        );
+        return ABJ404_Solution_AjaxRequestFields::preAuthContext($action, $handlerClass);
     }
 
     /**
-     * Add the request's own fields to a context that was started before authorization, keeping the response
-     * headers and the request-wide context in step with it.
-     *
      * @param array<string, mixed> $context
      * @param array<string, mixed> $fields
      * @return array<string, mixed>
      */
     public static function extendContext(array $context, array $fields): array {
-        $context = array_merge($context, $fields);
-        if (!headers_sent() && isset($fields['subpage']) && is_string($fields['subpage']) && $fields['subpage'] !== '') {
-            header('X-ABJ404-Subpage: ' . preg_replace('/[\r\n]+/', '', $fields['subpage']));
-        }
-        $requestWide = isset($GLOBALS['abj404_ajax_context']) && is_array($GLOBALS['abj404_ajax_context'])
-            ? $GLOBALS['abj404_ajax_context'] : array();
-        $GLOBALS['abj404_ajax_context'] = array_merge($requestWide, $fields);
-        return $context;
+        return ABJ404_Solution_AjaxRequestFields::extendContext($context, $fields);
     }
 
     /**
@@ -222,8 +205,8 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         if (is_object($abj404view)) {
             return $abj404view;
         }
-        if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-            $resolved = ABJ_404_Solution_ServiceLocator::optional('view');
+        if (class_exists('ABJ404_Solution_ServiceLocator')) {
+            $resolved = ABJ404_Solution_ServiceLocator::optional('view');
             if (is_object($resolved)) {
                 $abj404view = $resolved;
                 return $abj404view;
@@ -232,14 +215,14 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         throw new Exception('ABJ404 view service not initialized (abj404view is null).'); // allow-raw-error: programmer assertion preserved verbatim from prior ViewUpdater behavior; signals service-container misconfiguration, not user-facing
     }
 
-    /** @return ABJ_404_Solution_AjaxFailureLogger */
+    /** @return ABJ404_Solution_AjaxFailureLogger */
     private static function ajaxFailureLogger() {
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('ajax_failure_logger') : null;
-        if ($logger instanceof ABJ_404_Solution_AjaxFailureLogger) {
+        $logger = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('ajax_failure_logger') : null;
+        if ($logger instanceof ABJ404_Solution_AjaxFailureLogger) {
             return $logger;
         }
-        $logging = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
-        return new ABJ_404_Solution_AjaxFailureLogger(is_object($logging) ? $logging : null);
+        $logging = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
+        return new ABJ404_Solution_AjaxFailureLogger(is_object($logging) ? $logging : null);
     }
 
     /**
@@ -281,18 +264,18 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         callable $detailsFactory,
         $throwable = null
     ) {
-        return ABJ_404_Solution_PostAuthorizationFailureTracer::trace(
+        return ABJ404_Solution_PostAuthorizationFailureTracer::trace(
             $branch,
             $throwable,
             $detailsFactory,
             static function ($details) use ($summary, $throwable) {
-                $logger = ABJ_404_Solution_PostAuthorizationFailureTracer::aroundOperation(
+                $logger = ABJ404_Solution_PostAuthorizationFailureTracer::aroundOperation(
                     'logger_resolution',
                     static fn() => self::ajaxFailureLogger()
                 );
                 $logger->setOperationTracer(
                     static fn(string $operation, callable $work) =>
-                        ABJ_404_Solution_PostAuthorizationFailureTracer::aroundOperation(
+                        ABJ404_Solution_PostAuthorizationFailureTracer::aroundOperation(
                             $operation,
                             $work
                         )
@@ -327,7 +310,7 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         $context['ob_level_before'] = ob_get_level();
         // Response-head bookkeeping is request state, and this is the one
         // arming point every JSON endpoint passes through.
-        ABJ_404_Solution_JsonResponseHead::resetForRequest();
+        ABJ404_Solution_JsonResponseHead::resetForRequest();
 
         // Prevent WordPress's "critical error" HTML page from masking details for AJAX calls.
         if (!headers_sent()) {
@@ -351,9 +334,9 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         // transport corruption the canary ladder is investigating.
         $context['display_errors_suppressed'] = PhpRuntime::setIni(
             array('directive' => 'display_errors', 'value' => '0')) !== false;
-        if (apply_filters('abj404_should_manage_output_buffer', true, array('source' => 'viewUpdater_startAjaxDebugContext'))) {
-            @ob_start();
-        }
+        // The endpoint that armed the request opens and closes the capture buffer itself.
+        $context['manage_output_buffer'] = (bool)apply_filters('abj404_should_manage_output_buffer', true,
+            array('source' => 'viewUpdater_startAjaxDebugContext'));
 
         $GLOBALS['abj404_ajax_context'] = $context;
         // diagnosticRequestId, not instrumentedRequestId: this arming point is
@@ -364,7 +347,7 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
         // path and produce a COMPARABLE trace -- came back with none of the
         // records it is compared against. Both predicates still require the
         // debug opt-in, so a default GA request stays inert either way.
-        $diagnosticsEnabled = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) !== '';
+        $diagnosticsEnabled = ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) !== '';
         self::configureDiagnosticOperationTracers($diagnosticsEnabled);
         return $context;
     }
@@ -381,9 +364,9 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
      */
     public static function armAuthorizedRetryDiagnostics(array $context): array {
         $context['diagnostic_retry_authorized'] = true;
-        ABJ_404_Solution_RequestFailureFrame::authorize($context);
+        ABJ404_Solution_RequestFailureFrame::authorize($context);
         $GLOBALS['abj404_ajax_context'] = $context;
-        $diagnosticsEnabled = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) !== '';
+        $diagnosticsEnabled = ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId($context) !== '';
         self::configureDiagnosticOperationTracers($diagnosticsEnabled);
         return $context;
     }
@@ -392,32 +375,32 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
     private static function configureDiagnosticOperationTracers(bool $diagnosticsEnabled): void {
         $fileTracer = $diagnosticsEnabled
             ? static fn(string $operation, string $path, array $fields, callable $work) =>
-                ABJ_404_Solution_TemplateFileReadTracer::trace($operation, $path, $fields, $work)
+                ABJ404_Solution_TemplateFileReadTracer::trace($operation, $path, $fields, $work)
             : null;
         $routineTracer = $diagnosticsEnabled
             ? static fn(string $operation, array $fields, callable $work) =>
-                ABJ_404_Solution_RoutineLogTracer::trace($operation, $fields, $work)
+                ABJ404_Solution_RoutineLogTracer::trace($operation, $fields, $work)
             : null;
         $authorizationTracer = $diagnosticsEnabled
             ? static fn(string $authorizationOperation, string $routineOperation, callable $work) =>
-                ABJ_404_Solution_AuthorizationLogTracer::aroundRoutineOperation(
+                ABJ404_Solution_AuthorizationLogTracer::aroundRoutineOperation(
                     $authorizationOperation, $routineOperation, $work)
             : null;
         $sortReadinessTracer = $diagnosticsEnabled
             ? static fn(string $operation, array $fields, callable $work) =>
-                ABJ_404_Solution_SortReadinessTracer::trace($operation, $fields, $work)
+                ABJ404_Solution_SortReadinessTracer::trace($operation, $fields, $work)
             : null;
         $statusCountTracer = $diagnosticsEnabled
             ? static fn(string $operation, array $fields, callable $work) =>
-                ABJ_404_Solution_StatusCountsForegroundTracer::trace($operation, $fields, $work)
+                ABJ404_Solution_StatusCountsForegroundTracer::trace($operation, $fields, $work)
             : null;
-        ABJ_404_Solution_FileSystemService::setOperationTracer($fileTracer);
-        ABJ_404_Solution_RoutineLoggingBridge::setTracer($routineTracer);
-        ABJ_404_Solution_RoutineLoggingBridge::setAuthorizationTracer($authorizationTracer);
-        ABJ_404_Solution_RedirectsDenormSchemaReadiness::setOperationTracer($sortReadinessTracer);
-        ABJ_404_Solution_StatusCountsRepository::setOperationTracer($statusCountTracer);
-        ABJ_404_Solution_StatusCountsRefreshCoordinator::setOperationTracer($statusCountTracer);
-        ABJ_404_Solution_CronScheduler::setStatusCountOperationTracer($statusCountTracer);
+        ABJ404_Solution_FileSystemService::setOperationTracer($fileTracer);
+        ABJ404_Solution_RoutineLoggingBridge::setTracer($routineTracer);
+        ABJ404_Solution_RoutineLoggingBridge::setAuthorizationTracer($authorizationTracer);
+        ABJ404_Solution_RedirectsDenormSchemaReadiness::setOperationTracer($sortReadinessTracer);
+        ABJ404_Solution_StatusCountsRepository::setOperationTracer($statusCountTracer);
+        ABJ404_Solution_StatusCountsRefreshCoordinator::setOperationTracer($statusCountTracer);
+        ABJ404_Solution_CronScheduler::setStatusCountOperationTracer($statusCountTracer);
     }
 
     /** @return void */
@@ -429,13 +412,13 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
 
     /**
      * Everything the request has printed into its output buffer, discarded from the buffer stack. The work is
-     * ABJ_404_Solution_AjaxOutputBufferCapture's; this stays as the entry every endpoint handler calls, and the
+     * ABJ404_Solution_AjaxOutputBufferCapture's; this stays as the entry every endpoint handler calls, and the
      * one a request that booted on the previous release still calls while an update replaces the files.
      *
      * @return string
      */
     public static function getAndClearAjaxBufferedOutput() {
-        return ABJ_404_Solution_AjaxOutputBufferCapture::readAndClear();
+        return ABJ404_Solution_AjaxOutputBufferCapture::readAndClear();
     }
 
     /**
@@ -450,6 +433,10 @@ class ABJ_404_Solution_AjaxAdminEndpointSupport {
      * @return bool
      */
     public static function resolveIsPluginAdminFallback(bool $isPluginAdmin, bool $includeWpUserFallback = false): bool {
-        return ABJ_404_Solution_AdminStatusFallbackResolver::resolve($isPluginAdmin, $includeWpUserFallback);
+        return ABJ404_Solution_AdminStatusFallbackResolver::resolve($isPluginAdmin, $includeWpUserFallback);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxAdminEndpointSupport::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../database/DatabaseQueryTimeoutException.php';
 require_once __DIR__ . '/../database/DatabaseQueryContentionException.php';
 
@@ -11,18 +16,18 @@ require_once __DIR__ . '/../database/DatabaseQueryContentionException.php';
  * Runs rollup SQL within the rebuild's remaining request budget and exclusive lease.
  * @internal
  */
-final class ABJ_404_Solution_LogsHitsRebuildQueryRunner {
+final class ABJ404_Solution_LogsHitsRebuildQueryRunner {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
-    /** @var ABJ_404_Solution_RebuildHealthState|null */
+    /** @var ABJ404_Solution_RebuildHealthState|null */
     private $rebuildHealth;
     /** @var (callable():bool)|null */
     private $leaseRenewer;
 
     /** @param (callable():bool)|null $leaseRenewer */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore,
-        ?ABJ_404_Solution_RebuildHealthState $rebuildHealth, ?callable $leaseRenewer) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore,
+        ?ABJ404_Solution_RebuildHealthState $rebuildHealth, ?callable $leaseRenewer) {
         $this->dbCore = $dbCore;
         $this->rebuildHealth = $rebuildHealth;
         $this->leaseRenewer = $leaseRenewer;
@@ -30,11 +35,11 @@ final class ABJ_404_Solution_LogsHitsRebuildQueryRunner {
 
     /**
      * Shared SQL admission for staging, canonical probes and metadata fallbacks.
-     * @return array{timeout:ABJ_404_Solution_StatementTimeout}
+     * @return array{timeout:ABJ404_Solution_StatementTimeout}
      */
-    public function queryAdmissionOptions(ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    public function queryAdmissionOptions(ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $this->renewLeaseOrThrow();
-        return array('timeout' => ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget));
+        return array('timeout' => ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget));
     }
 
     /**
@@ -42,7 +47,7 @@ final class ABJ_404_Solution_LogsHitsRebuildQueryRunner {
      * @param array<string,mixed> $options
      * @return array{rows:array<mixed>,last_error?:mixed,timed_out?:mixed}
      */
-    public function query(string $sql, ABJ_404_Solution_LogsHitsRebuildBudget $budget, array $options = array()): array {
+    public function query(string $sql, ABJ404_Solution_LogsHitsRebuildBudget $budget, array $options = array()): array {
         $options = array_merge(array('log_too_slow' => false), $options, $this->queryAdmissionOptions($budget));
         $result = $this->dbCore->queryAndGetResults($sql, $options);
         $this->renewLeaseOrThrow();
@@ -54,8 +59,8 @@ final class ABJ_404_Solution_LogsHitsRebuildQueryRunner {
             $this->rebuildHealth->recordHitsChunkFailure();
         }
         // A timeout or a lost lock contest is a yield the coordinator retries, not an error of the generation.
-        ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Logs-hits rebuild SQL');
-        ABJ_404_Solution_DatabaseQueryContentionException::throwIfContended($error, $this->dbCore->errorClassifier()->taxonomy()->connectivity());
+        ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, 'Logs-hits rebuild SQL');
+        ABJ404_Solution_DatabaseQueryContentionException::throwIfContended($error, $this->dbCore->errorClassifier()->taxonomy()->connectivity());
         if ($error !== '') { throw new RuntimeException(esc_html($error)); }
         if ($failed) { throw new RuntimeException('Logs-hits rebuild SQL failed without an error message.'); }
         $rows = $result['rows'] ?? null;
@@ -71,4 +76,8 @@ final class ABJ_404_Solution_LogsHitsRebuildQueryRunner {
             throw new RuntimeException('The logs-hits rebuild lost its exclusive lease; preserving replacement ownership.', 409);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRebuildQueryRunner::class);
 }

@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Builds rich admin-only details for a caught pagination failure. */
-final class ABJ_404_Solution_AjaxFailureDetailsBuilder {
+final class ABJ404_Solution_AjaxFailureDetailsBuilder {
 
     /**
      * @param Throwable $error
@@ -27,15 +32,19 @@ final class ABJ_404_Solution_AjaxFailureDetailsBuilder {
             $details['wpdb'] = array(
                 'last_error' => $GLOBALS['wpdb']->last_error ?? '',
                 'last_query_redacted' =>
-                    ABJ_404_Solution_AjaxAdminEndpointSupport::redactSqlShape($lastQuery),
+                    ABJ404_Solution_AjaxAdminEndpointSupport::redactSqlShape($lastQuery),
                 'last_query_length' => is_string($lastQuery) ? strlen($lastQuery) : 0,
             );
         }
         $viewQueryDiagnostics =
-            ABJ_404_Solution_AjaxAdminEndpointSupport::extractViewQueryDiagnostics($error);
+            ABJ404_Solution_AjaxAdminEndpointSupport::extractViewQueryDiagnostics($error);
         if ($viewQueryDiagnostics !== null) {
             $details['view_query_diagnostics'] = $viewQueryDiagnostics;
         }
         return $details;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxFailureDetailsBuilder::class);
 }

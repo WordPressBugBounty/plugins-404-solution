@@ -4,18 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Schema probes for the redirects tables, shared by the denormalized-column
- * chunk resolver and the logs_hits write-back.
+ * chunk resolver and the logs_hits write-back. The min_log_id backfill asks the
+ * same requested_url index question about the log table.
  *
- * Both callers run under budgets: the write-back supplies a lease-renewing
+ * The first two callers run under budgets: the write-back supplies a lease-renewing
  * beforeQuery callback, the chunk resolver supplies none. Every probe takes
  * that callback. Required table and column probes report failures through an
  * out parameter instead of
  * throwing, and turns "query did not succeed" into an explicit error so a
  * malformed or timed-out result is never read as "column or table absent".
  * The one exception to "instead of throwing": a probe that times out under a
- * budget raises {@see ABJ_404_Solution_DatabaseQueryTimeoutException}, so the
+ * budget raises {@see ABJ404_Solution_DatabaseQueryTimeoutException}, so the
  * resumable caller yields and retries the unit rather than abandoning it.
  * Optional index metadata only decides whether to emit a performance hint;
  * unreadable metadata keeps the rollup join available without that hint.
@@ -23,9 +29,9 @@ if (!defined('ABSPATH')) {
  * Stateless: nothing is memoized here. A caller that wants a stable view
  * across one pass keeps the returned set itself, so a later request
  * rediscovers a schema that changed in between.
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-class ABJ_404_Solution_RedirectsSchemaProbe {
+class ABJ404_Solution_RedirectsSchemaProbe {
 
     /**
      * Lowercased column-name set of the redirects table via one SHOW COLUMNS.
@@ -36,14 +42,14 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      * column-presence check degrades to "absent" (the safe schema-drift
      * fallback: skip the write or omit the column).
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param string $redirectsTable Fully-qualified redirects table name.
      * @param (callable(): QueryOptions)|null $beforeQuery
      * @param-out string $error Empty on success, otherwise the failure cause.
      * @return array<string,bool>
      */
     public static function columnSet(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         string $redirectsTable,
         ?callable $beforeQuery = null,
         ?string &$error = null
@@ -81,17 +87,17 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
     /**
      * Whether the optional requested_url performance hint names a usable index.
      * Unreadable metadata or invalid callback output simply omits the hint; the
-     * rollup join itself remains available. A supplied callback runs immediately
+     * URL lookup itself remains available. A supplied callback runs immediately
      * before the metadata query, and any callback exception keeps its caller's
      * normal lease and budget behavior.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param string $logsHitsTable Fully-qualified logs_hits table name.
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param string $table Fully-qualified logs_hits or logsv2 table name.
      * @param (callable(): QueryOptions)|null $beforeQuery
      */
     public static function requestedUrlIndexIsOptimizerUsable(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        string $logsHitsTable,
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        string $table,
         ?callable $beforeQuery = null
     ): bool {
         $queryOptions = array();
@@ -101,12 +107,12 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
                 return false;
             }
         }
-        $indexes = (new ABJ_404_Solution_TableIndexDefinitions($dbCore))->readLive($logsHitsTable, $queryOptions);
+        $indexes = (new ABJ404_Solution_TableIndexDefinitions($dbCore))->readLive($table, $queryOptions);
         $index = $indexes['requested_url'] ?? null;
         $firstColumn = $index['columns'][0] ?? array();
         return is_array($index)
-            && ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
-            && ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
+            && ABJ404_Solution_TableIndexDefinitions::isDescribable($index)
+            && ABJ404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
             && strtolower($firstColumn['column'] ?? '') === 'requested_url';
     }
 
@@ -118,11 +124,11 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      *
      * @param array<string,mixed> $result A queryAndGetResults() result.
      * @param (callable(): QueryOptions)|null $beforeQuery
-     * @throws ABJ_404_Solution_DatabaseQueryTimeoutException When budgeted and timed out.
+     * @throws ABJ404_Solution_DatabaseQueryTimeoutException When budgeted and timed out.
      */
     private static function yieldOnBudgetedTimeout(array $result, ?callable $beforeQuery, string $operation): void {
         if ($beforeQuery !== null) {
-            ABJ_404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, $operation);
+            ABJ404_Solution_DatabaseQueryTimeoutException::throwIfTimedOut($result, $operation);
         }
     }
 
@@ -149,13 +155,13 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
      * centralized DAO with error logging off, so an absent table on a
      * stripped install is a clean "false" rather than a logged failure.
      *
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param string $tableToken Table placeholder such as {wp_abj404_logs_hits}.
      * @param (callable(): QueryOptions)|null $beforeQuery
      * @param-out string $error Empty when the probe ran, otherwise the failure cause.
      */
     public static function tableExists(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         string $tableToken,
         ?callable $beforeQuery,
         ?string &$error
@@ -196,4 +202,8 @@ class ABJ_404_Solution_RedirectsSchemaProbe {
         return is_scalar($value) && (string)$value === (string)$table;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsSchemaProbe::class);
 }

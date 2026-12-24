@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads and normalizes Linux procfs pressure evidence for HostPressureSampler.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * existing warning-capture service so an unavailable reading retains the
  * operation and warning without exposing raw procfs contents.
  */
-final class ABJ_404_Solution_HostProcfsPressureProbe {
+final class ABJ404_Solution_HostProcfsPressureProbe {
 
     /** @var array<string, array<string, mixed>> */
     private static $sameUidProcessesByRequest = array();
@@ -184,7 +189,7 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
         }
         $effectiveUid = $identity['effective_uid'];
         $selfPid = $identity['self_pid'];
-        $entriesResult = ABJ_404_Solution_HostFilesystemCall::scandir($procRoot);
+        $entriesResult = ABJ404_Solution_HostFilesystemCall::scandir($procRoot);
         $entries = $entriesResult['result'];
         if (!is_array($entries) || ($entriesResult['warning'] !== null && $entriesResult['warning'] !== '')) {
             $result = self::unavailable('proc_root_scan_failed', array(
@@ -250,7 +255,7 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
      *   self_pid: string|null}
      */
     private static function selfProcessIdentity(string $procRoot): array {
-        $directory = ABJ_404_Solution_HostFilesystemCall::isDir($procRoot);
+        $directory = ABJ404_Solution_HostFilesystemCall::isDir($procRoot);
         if (!$directory['result'] || ($directory['warning'] !== null && $directory['warning'] !== '')) {
             return array(
                 'status' => 'unavailable', 'reason' => 'proc_root_not_readable',
@@ -259,7 +264,7 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
                 'effective_uid' => null, 'self_pid' => null,
             );
         }
-        $readable = ABJ_404_Solution_HostFilesystemCall::isReadable($procRoot);
+        $readable = ABJ404_Solution_HostFilesystemCall::isReadable($procRoot);
         if (!$readable['result'] || ($readable['warning'] !== null && $readable['warning'] !== '')) {
             return array(
                 'status' => 'unavailable', 'reason' => 'proc_root_not_readable',
@@ -311,7 +316,7 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
     private static function readProcessStatus(string $pidPath): array {
         // A pid directory can vanish or be hidden between scandir and stat;
         // only a captured warning is retained as an I/O failure.
-        $pidDirectory = ABJ_404_Solution_HostFilesystemCall::isDir($pidPath);
+        $pidDirectory = ABJ404_Solution_HostFilesystemCall::isDir($pidPath);
         $pidDirectoryWarning = $pidDirectory['warning'] !== null && $pidDirectory['warning'] !== '';
         if (!$pidDirectory['result'] && !$pidDirectoryWarning) {
             return array(
@@ -383,11 +388,11 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
 
     /** @return array{raw:?string,context:array<string,mixed>} */
     private static function readProcFile(string $path): array {
-        $readable = ABJ_404_Solution_HostFilesystemCall::isReadable($path);
+        $readable = ABJ404_Solution_HostFilesystemCall::isReadable($path);
         if (!$readable['result'] || ($readable['warning'] !== null && $readable['warning'] !== '')) {
             return array('raw' => null, 'context' => self::ioContext('is_readable', $readable['warning']));
         }
-        $read = ABJ_404_Solution_HostFilesystemCall::fileGetContents($path);
+        $read = ABJ404_Solution_HostFilesystemCall::fileGetContents($path);
         if ($read['warning'] !== null && $read['warning'] !== '') {
             return array('raw' => null, 'context' => self::ioContext('file_get_contents', $read['warning']));
         }
@@ -467,4 +472,8 @@ final class ABJ_404_Solution_HostProcfsPressureProbe {
         }
         return $reading;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HostProcfsPressureProbe::class);
 }

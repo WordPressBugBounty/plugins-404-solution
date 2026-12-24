@@ -3,38 +3,45 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError as Kind;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
-use Throwable;
+use Closure;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
 
 /** @internal */
 final class StatementRunner
 {
     public ?NoticeBoard $notices = null;
+    public StatementReplay $replay;
     private ?DatabaseSection $config;
-    private ?Recovery $recovery = null;
-    private StatementLimits $limits;
-    private ?Reporting $reporting = null;
-    private array $pending = [];
+    private SessionLimits $limits;
+    private ServerVersion $version;
+    private StatementAttempt $attempts;
 
-    /** Bind the configured policies or run without side effects when the section is absent. */
-    public function __construct(?DatabaseSection $config, ?Log $log, ?Capture $capture)
+    /**
+     * Bind the configured policies or run without side effects when the section is absent.
+     *
+     * @param Database|null $plain The unconfigured runner that sends recovery's own statements.
+     */
+    public function __construct(?DatabaseSection $config, ?Log $log, ?Capture $capture, ?Database $plain = null)
     {
         $this->config = $config;
-        if ($config === null || $log === null || $capture === null) {
-            $this->limits = new StatementLimits();
-            return;
+        $this->version = new ServerVersion();
+        $configured = $config !== null && $log !== null && $capture !== null && $plain !== null;
+        $state = $configured ? new TransientState($config->stateTransient, $config->writeState) : null;
+        $this->limits = new SessionLimits($this->version, $state);
+        $this->attempts = new StatementAttempt($this->limits, $configured);
+        $recovery = $reporting = null;
+        if ($configured) {
+            $clock = new SystemClock();
+            $this->notices = new NoticeBoard($state, $clock, $config->notices);
+            $cooldowns = new RecoveryCooldowns($config->stateKey, $clock, $plain);
+            $recovery = new Recovery($config, $cooldowns, $this->notices, $this->limits, $log);
+            $reporting = new Reporting($log, $capture);
         }
-        $state = new TransientState($config->stateKey);
-        $this->notices = new NoticeBoard($state, new SystemClock(), $config->notices);
-        $this->limits = new StatementLimits($state);
-        $this->recovery = new Recovery($config, $state, $this->notices, $this->limits, $log);
-        $this->reporting = new Reporting($log, $capture);
+        $this->replay = new StatementReplay($this->notices, $recovery, $reporting, $this->limits, $this->version);
     }
 
     /**
@@ -44,41 +51,58 @@ final class StatementRunner
      * @param callable(list<array<string, mixed>>): T $project
      * @return T
      */
-    public function read(string $name, string $sql, array $values, ?NativeSession $session, callable $project)
-    {
-        $options = new StatementOptions('read', $values, $this->config->safetyNetSeconds ?? null);
+    public function read(
+        string $name, string $sql, array $values, ?NativeSession $session, callable $project, bool $optionRow = false
+    ) {
+        $safetyNet = $this->config->safetyNetSeconds ?? null;
+        $options = new StatementOptions('read', $values, $safetyNet);
+        $options->optionLockSeconds = $optionRow ? $safetyNet : null;
         $db = WpdbConnection::current($name);
         if ($options->primary) {
             WpdbConnection::preferPrimary($db);
         }
-        $seconds = $this->reporting === null ? null : $options->seconds;
-        [$wrapped, $mariaDb] = $this->limits->readSql($db, $sql, $seconds, $session);
-        $execute = static function (string $statement) use ($db, $name, $options, $session, $project) {
-            $result = $session === null
+        $seconds = $this->replay->configured() ? $options->seconds : null;
+        [$wrapped, $mariaDb] = $this->limits->readSql($db, $sql, $seconds, $session, $options->optionLockSeconds === null);
+        $execute = static function (string $statement, ?NativeSession $on) use ($db, $name, $options, $project) {
+            $result = $on === null
                 ? WpdbConnection::query($db, $name, $statement, $options->expect !== [] || $options->fallback !== null)
-                : $session->query($name, $statement);
+                : $on->query($name, $statement);
             return $project($result['rows']);
         };
-        return $this->run($db, $options, fn () => $execute($wrapped), $sql, $session, $mariaDb ? fn () => $execute($sql) : null);
+        return $this->run($db, $name, $options, static fn (?NativeSession $on) => $execute($wrapped, $on), $sql, $session,
+            $mariaDb ? static fn (?NativeSession $on) => $execute($sql, $on) : null, null, $optionRow ? null : $safetyNet);
     }
 
-    /** Detect the server version on the connection used for primary reads. */
-    public function version(?NativeSession $session): string
+    /** Detect the server version, optionally directing a drop-in to the writer first. */
+    public function version(?NativeSession $session, bool $primary): string
     {
         $db = WpdbConnection::current('database.version');
-        WpdbConnection::preferPrimary($db);
-        return $this->limits->version($db, $session);
+        if ($primary) {
+            WpdbConnection::preferPrimary($db);
+        }
+        return $this->version->read($db, $session);
     }
 
-    /** Run a direct DML or DDL statement and harvest its success result. */
-    public function write(string $name, string $sql, StatementOptions $options, ?NativeSession $session): WriteResult
-    {
+    /**
+     * Run a direct DML or DDL statement and harvest its success result.
+     *
+     * @param string|null $optionTable The options table when $sql is an option-row mutation, which runs inside the
+     *                                 option lock budget and is refused before sending if the writer cannot take it.
+     */
+    public function write(
+        string $name, string $sql, StatementOptions $options, ?NativeSession $session, ?string $optionTable = null
+    ): WriteResult {
+        $options->optionLockSeconds = $optionTable !== null ? $this->config->safetyNetSeconds ?? null : null;
         $db = WpdbConnection::current($name);
-        $execute = static fn (): WriteResult => $session === null
-            ? WpdbConnection::query($db, $name, $sql)['write'] : $session->query($name, $sql)['write'];
-        $seconds = $options->seconds;
-        $operation = $seconds === null ? $execute : fn (): WriteResult => $this->limits->capStatementTime($db, $session, $seconds, $execute);
-        $result = $this->run($db, $options, $operation, $sql, $session);
+        $send = static fn (?NativeSession $on): WriteResult => $on === null
+            ? WpdbConnection::query($db, $name, $sql)['write'] : $on->query($name, $sql)['write'];
+        // A refusal is the attempt's value, not its failure, so recovery, reporting and replay never see it.
+        $execute = $optionTable === null ? $send
+            : static fn (?NativeSession $on) => OptionPacket::refusal($db, $name, $sql, $optionTable, $on) ?? $send($on);
+        $result = $this->run($db, $name, $options, $execute, $sql, $session, null, $options->seconds);
+        if ($result instanceof DatabaseError) {
+            throw $result;
+        }
         if ($session !== null) {
             $session->markWrite();
         } elseif ($this->notices !== null) {
@@ -98,174 +122,63 @@ final class StatementRunner
     {
         $options = new StatementOptions('call', $values);
         $db = WpdbConnection::current($name);
-        $execute = static fn () => WpdbConnection::scope($db, $name, $operation);
-        return $this->run($db, $options, $execute, null, $session);
-    }
-
-    /** Write deferred diagnostics only after the original native session is finished. */
-    public function finishTransaction(bool $committed, bool $wrote = false, array $expect = []): void
-    {
-        $pending = $this->pending;
-        $this->pending = [];
-        foreach ($pending as [$db, $error, $statement, $fallback]) {
-            if (!in_array($error->kind, $expect, true)) {
-                $resolved = $fallback || ($committed && self::waitFailure($error));
-                $this->record($db, $error, $statement, 1, $resolved, $fallback ? 'notice' : null);
+        $execute = static function (?NativeSession $on) use ($db, $name, $operation, $session) {
+            // A transaction's call is already guarded by the transaction.
+            if ($on === null || $session !== null) {
+                return WpdbConnection::scope($db, $name, $operation);
             }
-        }
-        if ($committed && $wrote && $this->notices !== null) {
-            $this->notices->clearWriteBlocks();
-        }
-    }
-
-    /** Deadlocks and lock waits can be replayed after the transaction has rolled back. */
-    public static function waitFailure(Kind $error): bool
-    {
-        return in_array($error->kind, [Kind::DEADLOCK, Kind::LOCK_WAIT_TIMEOUT], true);
-    }
-
-    /** Back off once before each permitted replay. */
-    public static function backoff(): void
-    {
-        usleep(random_int(50000, 100000));
+            $scope = WordPressScope::ddl($on, $name);
+            try {
+                $result = WpdbConnection::scope($db, $name,
+                    static fn () => MysqliReports::disconnectGuard($on->handle(), $name, $operation));
+                if ($scope !== null) {
+                    // Read wpdb's diagnostics before the probe can clear the driver's last error.
+                    $on->probe($db, $name);
+                }
+                return $result;
+            } finally {
+                if ($scope !== null) {
+                    $scope->close();
+                }
+            }
+        };
+        return $this->run($db, $name, $options, $execute, null, $session);
     }
 
     /**
      * @template T
-     * @param callable(): T $operation
-     * @param (callable(): T)|null $unwrapped
+     * @param callable(?NativeSession): T $execute
+     * @param (callable(?NativeSession): T)|null $unwrapped
      * @return T
      */
     private function run(
-        object $db, StatementOptions $options, callable $operation, ?string $sql, ?NativeSession $session, ?callable $unwrapped = null
+        object $db, string $name, StatementOptions $options, callable $execute, ?string $sql, ?NativeSession $session,
+        ?callable $unwrapped = null, ?int $writeSeconds = null, ?int $readLockSeconds = null
     ) {
-        $verb = $sql === null ? '' : Reporting::verb($sql);
-        if (!in_array($verb, Runner::DDL, true) && !StatementLimits::hasMetadataWait($verb)) {
+        $variables = $sql !== null && StatementLimits::readsOnlyVariables($sql);
+        $verb = $sql === null || $variables ? '' : Reporting::verb($sql);
+        if ($options->ddl && !StatementLimits::hasMetadataWait($verb)) {
             // An explicit DDL flag also covers opaque calls and SQL whose verb cannot be recognized.
-            $verb = $options->ddl ? 'ALTER' : '';
+            $verb = 'ALTER';
         }
-        if (StatementLimits::keepsZeroIds($verb)) {
-            // Innermost wrapper, and independent of reporting: the plain runner must keep zero ids too (section 6.12).
-            $operation = fn () => $this->limits->keepZeroIds($db, $session, $operation);
+        $budget = $options->optionLockSeconds;
+        $operation = $this->attempts->build($db, $name, $session, $verb, $writeSeconds, $execute, $budget);
+        $call = new StatementCall($db, $options, $sql, $session, Closure::fromCallable($operation));
+        if ($unwrapped !== null) {
+            $call->unwrapped = Closure::fromCallable($this->attempts->build($db, $name, $session, $verb, null, $unwrapped, $budget));
         }
-        if ($this->reporting !== null && $verb !== '') {
-            $operation = fn () => $this->limits->capMetadataWait($db, $session, $verb, $operation);
-            if ($unwrapped !== null) {
-                $unwrapped = fn () => $this->limits->capMetadataWait($db, $session, $verb, $unwrapped);
-            }
+        $call->deadline = $budget === null ? null : hrtime(true) / 1e9 + $budget;
+        if ($readLockSeconds !== null && $this->replay->configured() && $session === null && !$variables
+            && !StatementLimits::hasExclusiveMetadataWait($verb)) {
+            $readDeadline = hrtime(true) / 1e9 + $readLockSeconds;
+            $call->budgeted = fn (DatabaseError $first) => $this->attempts->replayReadWithLockBudget(
+                $db, $name, $verb, $execute, $readDeadline, $first
+            );
         }
         try {
             return $operation();
         } catch (DatabaseError $error) {
-            $this->assignOwnership($db, $error);
-            if ($session !== null) {
-                $session->observeFailure($error);
-            }
-            if ($this->reporting === null || in_array($error->kind, $options->expect, true)) {
-                throw $error;
-            }
-            $statement = Reporting::statement($sql);
-            if ($error->kind === Kind::TIMEOUT && $options->fallback !== null) {
-                return $this->fallback($db, $error, $statement, 1, $options->fallback, $session);
-            }
-            if ($session !== null) {
-                $this->pending[] = [$db, $error, $statement, false];
-                throw $error;
-            }
-            $rejected = $unwrapped !== null && StatementLimits::wrapperRejected($error);
-            if ($rejected) {
-                return $this->replay($db, $error, $statement, $options, $unwrapped, true);
-            }
-            if ($this->canRetry($db, $error, $options)) {
-                return $this->replay($db, $error, $statement, $options, $operation);
-            }
-            $this->record($db, $error, $statement, 1, false);
-            throw $error;
+            return $this->replay->recover($error, $call);
         }
-    }
-
-    private function canRetry(object $db, DatabaseError $error, StatementOptions $options): bool
-    {
-        try {
-            if (self::waitFailure($error)) {
-                self::backoff();
-                return true;
-            }
-            if ($error->kind === Kind::CONNECTION_LOST || $error->kind === Kind::OUT_OF_SYNC) {
-                return $options->idempotent && ($error->kind === Kind::CONNECTION_LOST
-                    ? WpdbConnection::reconnect($db) : WpdbConnection::drain($db));
-            }
-            return $this->recovery->attempt($db, $error);
-        } catch (Throwable $recoveryFailure) {
-            Diagnostic::write(new \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError(
-                'DATABASE_RETRY_PREPARATION_FAILED', $error->key, 'Could not prepare the database retry.',
-                'Check the database connection and pending results.', $recoveryFailure
-            ));
-            return false;
-        }
-    }
-
-    /**
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    private function replay(
-        object $db, DatabaseError $first, array $statement, StatementOptions $options, callable $operation, bool $wrapper = false
-    ) {
-        try {
-            if ($options->primary) {
-                WpdbConnection::preferPrimary($db);
-            }
-            $value = $operation();
-        } catch (DatabaseError $next) {
-            $this->assignOwnership($db, $next);
-            if (!in_array($next->kind, $options->expect, true)) {
-                if ($next->kind === Kind::TIMEOUT && $options->fallback !== null) {
-                    return $this->fallback($db, $next, $statement, 2, $options->fallback, null);
-                }
-                $this->record($db, $next, $statement, 2, false);
-            }
-            throw $next;
-        }
-        if ($wrapper) {
-            $this->limits->rejectMariaDbWrapper();
-        }
-        $this->record($db, $first, $statement, 2, true, $wrapper ? 'warning' : null);
-        return $value;
-    }
-
-    /** @return mixed */
-    private function fallback(
-        object $db, DatabaseError $error, array $statement, int $attempt, callable $fallback, ?NativeSession $session
-    ) {
-        $recovered = false;
-        try {
-            $value = $fallback();
-            $recovered = true;
-            return $value;
-        } finally {
-            if ($session !== null) {
-                $this->pending[] = [$db, $error, $statement, $recovered];
-            } else {
-                $this->record($db, $error, $statement, $attempt, $recovered, $recovered ? 'notice' : null);
-            }
-        }
-    }
-
-    private function assignOwnership(object $db, DatabaseError $error): void
-    {
-        if ($this->recovery !== null && $error->kind === Kind::MISSING_TABLE) {
-            $error->infrastructure = !$this->recovery->owns($db, $error);
-        }
-    }
-
-    private function record(
-        object $db, DatabaseError $error, array $statement, int $attempt, bool $recovered, ?string $level = null
-    ): void {
-        if (!$recovered) {
-            $this->recovery->notice($db, $error);
-        }
-        $this->reporting->record($error, $statement, $this->limits->version($db), $attempt, $recovered, $level);
     }
 }

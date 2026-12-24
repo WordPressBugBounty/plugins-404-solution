@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Executes REST redirect mutations through repository value objects.
  */
-final class ABJ_404_Solution_RestApiRedirectMutationService {
+final class ABJ404_Solution_RestApiRedirectMutationService {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_RestApiResponsePresenter */
+    /** @var ABJ404_Solution_RestApiResponsePresenter */
     private $presenter;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo
      */
-    public function __construct($redirectsRepo, ABJ_404_Solution_RestApiResponsePresenter $presenter) {
+    public function __construct($redirectsRepo, ABJ404_Solution_RestApiResponsePresenter $presenter) {
         $this->redirectsRepo = $redirectsRepo;
         $this->presenter = $presenter;
     }
@@ -33,7 +38,7 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
 
         try {
             $insertedId = $this->redirectsRepo->setupRedirect(
-                \ABJ_404_Solution_RedirectSpec::fromArray(array(
+                \ABJ404_Solution_RedirectSpec::fromArray(array(
                     'fromURL' => $input['from'],
                     'status' => $status,
                     'type' => (string)$resolved['type'],
@@ -44,7 +49,7 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
                     'query_mode' => $input['query_mode'] ?? null,
                 ))
             );
-        } catch (\ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (\ABJ404_Solution_RedirectCycleException $e) {
             return $this->presenter->createFailed($e->getMessage());
         }
 
@@ -69,7 +74,7 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
         $resolved = $this->resolveDestinationType($input['to']);
 
         try {
-            $error = $this->redirectsRepo->updateRedirect(ABJ_404_Solution_RedirectUpdate::fromArray(array_intersect_key($input, array('query_mode' => true)) + array(
+            $error = $this->redirectsRepo->updateRedirect(ABJ404_Solution_RedirectUpdate::fromArray(array_intersect_key($input, array('query_mode' => true)) + array(
                 'id' => $input['id'],
                 'type' => (int)$resolved['type'],
                 'fromUrl' => (string)$input['from'],
@@ -77,7 +82,7 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
                 'code' => (string)$input['code'],
                 'statusType' => (string)$statusType,
             )));
-        } catch (\ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (\ABJ404_Solution_RedirectCycleException $e) {
             return $this->presenter->updateFailed($e->getMessage());
         }
 
@@ -115,7 +120,7 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
                 if ($from === '') {
                     return 'bad_captured_record';
                 }
-                return ABJ_404_Solution_RedirectUpdate::fromArray(array_intersect_key($input, array('query_mode' => true)) + array(
+                return ABJ404_Solution_RedirectUpdate::fromArray(array_intersect_key($input, array('query_mode' => true)) + array(
                     'id' => $input['id'],
                     'type' => (int)$resolved['type'],
                     'fromUrl' => $from,
@@ -124,11 +129,11 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
                     'statusType' => (string)ABJ404_STATUS_MANUAL,
                 ));
             });
-        } catch (\ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (\ABJ404_Solution_RedirectCycleException $e) {
             return $this->presenter->updateFailed($e->getMessage());
         }
 
-        if ($error === ABJ_404_Solution_RedirectsRepositoryInterface::ROW_NOT_FOUND) {
+        if ($error === ABJ404_Solution_RedirectsRepositoryInterface::ROW_NOT_FOUND) {
             return $this->presenter->capturedNotFound();
         }
         if ($error === 'bad_captured_record') {
@@ -168,4 +173,8 @@ final class ABJ_404_Solution_RestApiRedirectMutationService {
     private function looksLikeExternalUrl(string $url): bool {
         return strncasecmp($url, 'http://', 7) === 0 || strncasecmp($url, 'https://', 8) === 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RestApiRedirectMutationService::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/RedirectChainTraversal.php';
 require_once __DIR__ . '/RedirectCycleException.php';
 
@@ -19,34 +24,34 @@ require_once __DIR__ . '/RedirectCycleException.php';
  * 'ends': skipping the regex rules or the redirect-all setting would report a
  * chain as terminating without having looked at the hop that closes it.
  */
-class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectChainTraversal {
+class ABJ404_Solution_RedirectChainWalker implements ABJ404_Solution_RedirectChainTraversal {
 
     /** A chain longer than this is treated as unsafe rather than followed. */
     const MAX_HOPS = 20;
 
-    /** @var ABJ_404_Solution_RedirectLookupService|null */
+    /** @var ABJ404_Solution_RedirectLookupService|null */
     private $lookup;
 
-    /** @var ABJ_404_Solution_SpellChecker|null */
+    /** @var ABJ404_Solution_SpellChecker|null */
     private $spellChecker;
 
-    /** @var ABJ_404_Solution_Functions|null */
+    /** @var ABJ404_Solution_Functions|null */
     private $functions;
 
     /** @var array<string, mixed> */
     private $lookupContext;
 
     /**
-     * @param ABJ_404_Solution_RedirectLookupService|null $lookup
-     * @param ABJ_404_Solution_SpellChecker|null $spellChecker
-     * @param ABJ_404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_RedirectLookupService|null $lookup
+     * @param ABJ404_Solution_SpellChecker|null $spellChecker
+     * @param ABJ404_Solution_Functions|null $functions
      * @param array<string, mixed> $lookupContext
      */
     public function __construct($lookup = null, $spellChecker = null, $functions = null, array $lookupContext = array()) {
         $this->lookup = $lookup;
         $this->spellChecker = $spellChecker;
         $this->functions = $functions;
-        $excludedID = ABJ_404_Solution_ExactInteger::readOr($lookupContext['excluded_redirect_id'] ?? null, 1, 0);
+        $excludedID = ABJ404_Solution_ExactInteger::readOr($lookupContext['excluded_redirect_id'] ?? null, 1, 0);
         $this->lookupContext = $excludedID > 0 ? array('excluded_redirect_id' => $excludedID) : array();
         if (isset($lookupContext['pending_regex']) && is_array($lookupContext['pending_regex'])) {
             $this->lookupContext['pending_regex'] = $lookupContext['pending_regex'];
@@ -171,14 +176,14 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
     private function nextDestination(string $path): ?array {
         $absolute = $this->absoluteUrl($path);
         $postID = function_exists('url_to_postid') ? url_to_postid($absolute) : 0;
-        $live = ABJ_404_Solution_ExactInteger::readOr($postID, 1, 0) > 0;
+        $live = ABJ404_Solution_ExactInteger::readOr($postID, 1, 0) > 0;
 
         if (!$live) {
             $row = $this->lookupService()->getActiveRedirectForURL($path);
             if (isset($row['last_error']) && is_string($row['last_error']) && $row['last_error'] !== '') {
                 return array('unverifiable' => 'Redirect lookup failed: ' . $row['last_error']);
             }
-            $rowID = ABJ_404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
+            $rowID = ABJ404_Solution_ExactInteger::readOr($row['id'] ?? null, 1, 0);
             if (is_array($row) && $rowID > 0) {
                 $destination = $this->rowDestination($row);
                 if ($destination !== null) {
@@ -219,7 +224,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
      */
     private function rowDestination(array $row): ?array {
         $code = isset($row['code']) && is_scalar($row['code']) ? (int)$row['code'] : 0;
-        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+        if (ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return null;
         }
 
@@ -251,7 +256,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
         }
 
         if ($type !== (int)ABJ404_TYPE_HOME
-            && ABJ_404_Solution_ExactInteger::read($raw, 1) === null) {
+            && ABJ404_Solution_ExactInteger::read($raw, 1) === null) {
             return array('unverifiable' => 'Internal redirect destination is not an exact positive ID.');
         }
 
@@ -288,7 +293,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
      */
     private function resolvedPermalinkDestination($raw, int $type): ?array {
         try {
-            $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray((is_scalar($raw) ? (string)$raw : '') . '|' . $type, 0);
+            $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray((is_scalar($raw) ? (string)$raw : '') . '|' . $type, 0);
         } catch (\Throwable $e) {
             return array('unverifiable' => self::unavailableReason('permalink_resolver', $e));
         }
@@ -298,7 +303,7 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
     /** @return bool|string The setting, or why it could not be read. */
     private function redirectAllRequestsEnabled() {
         try {
-            $optionsService = ABJ_404_Solution_ServiceLocator::get('options_repository');
+            $optionsService = ABJ404_Solution_ServiceLocator::get('options_repository');
         } catch (\Throwable $e) {
             return self::unavailableReason('options_repository', $e);
         }
@@ -311,36 +316,36 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
                 && (string)$optionsArray['redirect_all_requests'] === '1');
     }
 
-    /** @return ABJ_404_Solution_RedirectLookupService */
+    /** @return ABJ404_Solution_RedirectLookupService */
     private function lookupService() {
-        if ($this->lookup instanceof ABJ_404_Solution_RedirectLookupService) {
+        if ($this->lookup instanceof ABJ404_Solution_RedirectLookupService) {
             return $this->lookup;
         }
         $functions = $this->functions();
-        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
+        $dbCore = ABJ404_Solution_ServiceLocator::get('db_core');
         $homePath = parse_url((string)home_url('/'), PHP_URL_PATH);
         $homeDirectory = is_string($homePath) ? rtrim($homePath, '/') : '';
-        $this->lookup = new ABJ_404_Solution_RedirectLookupService(
+        $this->lookup = new ABJ404_Solution_RedirectLookupService(
             $functions,
-            new ABJ_404_Solution_RedirectLookupRepository($dbCore, $functions, array(
-                'excluded_redirect_id' => ABJ_404_Solution_ExactInteger::readOr($this->lookupContext['excluded_redirect_id'] ?? null, 1, 0),
+            new ABJ404_Solution_RedirectLookupRepository($dbCore, $functions, array(
+                'excluded_redirect_id' => ABJ404_Solution_ExactInteger::readOr($this->lookupContext['excluded_redirect_id'] ?? null, 1, 0),
             )),
-            new ABJ_404_Solution_PluginLogicUrlNormalization($functions, $homeDirectory, strlen($homeDirectory))
+            new ABJ404_Solution_PluginLogicUrlNormalization($functions, $homeDirectory, strlen($homeDirectory))
         );
         return $this->lookup;
     }
 
-    /** @return ABJ_404_Solution_SpellChecker|string The regex matcher, or why it could not be resolved. */
+    /** @return ABJ404_Solution_SpellChecker|string The regex matcher, or why it could not be resolved. */
     private function spellChecker() {
-        if ($this->spellChecker instanceof ABJ_404_Solution_SpellChecker) {
+        if ($this->spellChecker instanceof ABJ404_Solution_SpellChecker) {
             return $this->spellChecker;
         }
         try {
-            $resolved = ABJ_404_Solution_ServiceLocator::get('spell_checker');
+            $resolved = ABJ404_Solution_ServiceLocator::get('spell_checker');
         } catch (\Throwable $e) {
             return self::unavailableReason('spell_checker', $e);
         }
-        if (!($resolved instanceof ABJ_404_Solution_SpellChecker)) {
+        if (!($resolved instanceof ABJ404_Solution_SpellChecker)) {
             return 'spell_checker resolved to ' . (is_object($resolved) ? get_class($resolved) : gettype($resolved));
         }
         $this->spellChecker = $resolved;
@@ -360,10 +365,10 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
             $service, get_class($e), (string)$e->getCode(), $e->getMessage());
     }
 
-    /** @return ABJ_404_Solution_Functions */
+    /** @return ABJ404_Solution_Functions */
     private function functions() {
         if ($this->functions === null) {
-            $this->functions = ABJ_404_Solution_ServiceLocator::get('functions');
+            $this->functions = ABJ404_Solution_ServiceLocator::get('functions');
         }
         return $this->functions;
     }
@@ -479,4 +484,8 @@ class ABJ_404_Solution_RedirectChainWalker implements ABJ_404_Solution_RedirectC
         // changing scheme cannot make a stored redirect chain terminate.
         return in_array($port, array(80, 443), true) ? 0 : $port;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectChainWalker::class);
 }

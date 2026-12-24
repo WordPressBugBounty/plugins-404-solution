@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -18,59 +23,62 @@ if (!defined('ABSPATH')) {
  * This class owns the request boundary only: reading and normalizing the input,
  * authorization, rate limiting, choosing between the background poll and the
  * foreground build, and emitting a response or an error envelope. Building the
- * response body belongs to ABJ_404_Solution_AdminTableResponseParts.
+ * response body belongs to ABJ404_Solution_AdminTableResponseParts.
  */
-class ABJ_404_Solution_Ajax_GetPaginationLinks {
+class ABJ404_Solution_Ajax_GetPaginationLinks {
 
     /** @return void */
     public function handle() {
         // Nothing in the request body is read until the nonce and capability pass, so the context that
         // logs a refused request carries only what the transport itself states.
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext(
+        $context = ABJ404_Solution_AjaxRequestFields::preAuthContext(
             'ajaxUpdatePaginationLinks', __CLASS__);
-        $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+        $checkpointRequestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
 
-        /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-        $viewReadService = ABJ_404_Solution_AjaxCheckpointLogger::around(
+        /** @var ABJ404_Solution_ViewReadServiceInterface $viewReadService */
+        $viewReadService = ABJ404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'service_resolve_view_read_service',
-            static fn() => ABJ_404_Solution_ServiceLocator::get('view_read_service')
+            static fn() => ABJ404_Solution_ServiceLocator::get('view_read_service')
         );
-        $abj404logic = ABJ_404_Solution_AjaxCheckpointLogger::around(
+        $abj404logic = ABJ404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'service_resolve_plugin_logic',
-            static fn() => ABJ_404_Solution_ServiceLocator::get('plugin_logic')
+            static fn() => ABJ404_Solution_ServiceLocator::get('plugin_logic')
         );
         global $abj404view;
 
         $isPluginAdmin = false;
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_GetPaginationLinks::handle');
-
-        // Entering the handler proper: authorization, queries and rendering.
-        // A census row stranded here is a request that never finished its own
-        // work, which is a different bug from one that finished in 1.3s and
-        // then held its worker for three minutes (report 193's actual shape).
-        ABJ_404_Solution_SameSiteRequestCensus::markPhase(
-            ABJ_404_Solution_SameSiteRequestCensus::PHASE_HANDLER);
+        $context = ABJ404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_GetPaginationLinks::handle');
 
         try {
-            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            if (!empty($context['manage_output_buffer'])) {
+                @ob_start();
+            }
+            // Entering the handler proper: authorization, queries and rendering.
+            // A census row stranded here is a request that never finished its own
+            // work, which is a different bug from one that finished in 1.3s and
+            // then held its worker for three minutes (report 193's actual shape).
+            ABJ404_Solution_SameSiteRequestCensus::markPhase(
+                ABJ404_Solution_SameSiteRequestCensus::PHASE_HANDLER);
+
+            $post = ABJ404_Solution_AjaxRequestFields::source(ABJ404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 'abj404_updatePaginationLink',
                 $context,
                 'ajaxUpdatePaginationLinks'
-            );
+            ));
             if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
-            ABJ_404_Solution_AjaxRequestContractValidator::enforceCurrentRequest('ajax-update-pagination', $post);
+            ABJ404_Solution_AjaxRequestContractValidator::enforceCurrentRequest('ajax-update-pagination', $post);
 
             $field = static fn(string $name, string $default = ''): string =>
-                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, $name, $default);
+                ABJ404_Solution_AjaxRequestFields::field($post, $name, $default);
             // Normalize the request ID as soon as the request is trusted, so every later checkpoint pair
             // (matrix coverage req. 2) correlates to this request.
-            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-                $field('requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
+            $requestId = ABJ404_Solution_AjaxRequestLedger::normalizeId(
+                $field('requestId', ABJ404_Solution_AjaxRequestLedger::UNKNOWN_ID));
             $rowsPerPage = absint($field('rowsPerPage'));
             $subpage = $field('subpage');
             $page = $field('page');
@@ -82,7 +90,7 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             $cacheMode = self::normalizeCacheMode($field('cacheMode', 'normal'));
             $currentSignature = self::normalizeCurrentSignature($field('currentSignature'));
             $retryCount = min(2, absint($field('retryCount', '0')));
-            $detachAbPayloadKey = ABJ_404_Solution_DetachAbExperiment::payloadKey(array(
+            $detachAbPayloadKey = ABJ404_Solution_DetachAbExperiment::payloadKey(array(
                 'subpage' => $subpage, 'page' => $page,
                 'rows_per_page' => $rowsPerPage, 'filter_text' => $filterText,
                 'filter' => $filter, 'orderby' => $orderby,
@@ -90,8 +98,8 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
                 'current_signature' => $currentSignature,
             ));
             // Ledger identity fields join this workload fingerprint to the browser session.
-            $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($post);
-            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array_merge(array(
+            $ledger = ABJ404_Solution_AjaxRequestLedger::readFields($post);
+            $context = ABJ404_Solution_AjaxRequestFields::extendContext($context, array_merge(array(
                 'page' => $page,
                 'subpage' => $subpage,
                 'rowsPerPage' => $rowsPerPage,
@@ -106,20 +114,20 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
                 'cacheMode' => $cacheMode,
                 'currentSignature_length' => strlen($currentSignature),
             ), $ledger));
-            $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
-            ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny(
+            $checkpointRequestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+            ABJ404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny(
                 $checkpointRequestId, (string)$ledger['header_request_id']);
-            ABJ_404_Solution_RequestPhaseTimeline::stamp('auth');
-            ABJ_404_Solution_SameSiteRequestCensus::markAuthorized();
+            ABJ404_Solution_RequestPhaseTimeline::stamp('auth');
+            ABJ404_Solution_SameSiteRequestCensus::markAuthorized();
 
             // First-attempt diagnostics stay on the zero-write fast path. A browser
             // retry means the user already observed a transient failure, so
             // arm the durable flight recorder now that nonce and admin access
             // have been proved. Never trust raw retryCount before this point.
             if ($retryCount > 0) {
-                $context = ABJ_404_Solution_AjaxAdminEndpointSupport::
+                $context = ABJ404_Solution_AjaxAdminEndpointSupport::
                     armAuthorizedRetryDiagnostics($context);
-                $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::
+                $checkpointRequestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::
                     instrumentedRequestId($context);
                 self::promoteNamedRetryParent($context);
             }
@@ -130,9 +138,9 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             if (!self::checkRateLimitOrRespond($maxRequestsPerMinute, $context)) {
                 return;
             }
-            ABJ_404_Solution_AjaxStageDiagnostics::beginRequest($context);
-            ABJ_404_Solution_AdminTableResponseParts::beginRead();
-            if (ABJ_404_Solution_AjaxClientReportBeaconResponder::respondIfReportOnly($requestId, $post)) {
+            ABJ404_Solution_AjaxStageDiagnostics::beginRequest($context);
+            ABJ404_Solution_AdminTableResponseParts::beginRead();
+            if (ABJ404_Solution_AjaxClientReportBeaconResponder::respondIfReportOnly($requestId, $post)) {
                 return;
             }
 
@@ -141,7 +149,7 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
             // its own checkpoint pair: the elapsed time includes any update_option hook
             // callbacks other plugins have registered (matrix coverage req. 2).
             if ($part === 'all' || $part === 'table') {
-                ABJ_404_Solution_AjaxCheckpointLogger::around(
+                ABJ404_Solution_AjaxCheckpointLogger::around(
                     $checkpointRequestId,
                     'update_per_page_option',
                     static function () use ($abj404logic, $rowsPerPage) {
@@ -150,12 +158,12 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
                 );
             }
 
-            /** @var ABJ_404_Solution_View $view */
-            $view = ABJ_404_Solution_AjaxAdminEndpointSupport::resolveViewInstance($abj404view);
+            /** @var ABJ404_Solution_View $view */
+            $view = ABJ404_Solution_AjaxAdminEndpointSupport::resolveViewInstance($abj404view);
 
             $token = $field('flightToken');
             if ($token !== '' && preg_match('/^[0-9a-f]{64}$/D', $token) !== 1) {
-                throw new ABJ_404_Solution_ViewQueryFailureException('Invalid flightToken.', array(
+                throw new ABJ404_Solution_ViewQueryFailureException('Invalid flightToken.', array(
                     'code' => 'TABLE_FLIGHT_TOKEN', 'hint' => 'Start a new table request.'));
             }
             // Resolve once, then pin the renderer to these same effective
@@ -172,37 +180,42 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
                 'page' => $page, 'subpage' => $subpage, 'part' => $part, 'options' => $tableOptions,
                 'detectOnly' => $detectOnly, 'cacheMode' => $cacheMode, 'currentSignature' => $currentSignature,
             );
-            $flight = new ABJ_404_Solution_AdminTableFlight();
+            $flight = new ABJ404_Solution_AdminTableFlight();
             $data = $flight->admitOrReplayResponse($identity, array('token' => $token,
                 'started_at' => self::requestStartForFlight()),
                 static function () use ($part, $subpage, $view, $viewReadService, $detectOnly,
                     $currentSignature, $tableOptions, &$context): array {
-                    return ABJ_404_Solution_AdminTableResponseParts::buildForMode(array(
+                    return ABJ404_Solution_AdminTableResponseParts::buildForMode(array(
                         'part' => $part, 'subpage' => $subpage, 'view' => $view,
                         'viewReadService' => $viewReadService, 'tableOptions' => $tableOptions,
                         'detectOnly' => $detectOnly, 'currentSignature' => $currentSignature,
-                        'queryTimeoutSeconds' => ABJ_404_Solution_AdminTableResponseParts::queryBudgetOptions($detectOnly)['_abj404_query_timeout'],
+                        'queryTimeoutSeconds' => ABJ404_Solution_AdminTableResponseParts::queryBudgetOptions($detectOnly)['_abj404_query_timeout'],
                     ), $context);
                 });
             $data['requestId'] = $requestId;
             $data['retryCount'] = $retryCount;
 
-            ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('complete');
-            ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-            ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-            ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($data, 200);
+            ABJ404_Solution_AjaxStageDiagnostics::finishRequest('complete');
+            ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+            ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+            ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($data, 200);
             return;
 
-        } catch (ABJ_404_Solution_AjaxContractViolationException $e) {
+        } catch (ABJ404_Solution_AjaxContractViolationException $e) {
             // A request the public contract rejects was never a handler run: the caller gets the
             // violation as before the gate moved ahead of validation, not a handler-failure report.
             throw $e;
         } catch (Throwable $e) {
-            ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('error');
+            ABJ404_Solution_AjaxStageDiagnostics::finishRequest('error');
             self::handlePaginationLinksException(
                 $e, $isPluginAdmin, $context
             );
             return;
+        } finally {
+            // A handler that answers exits; this closes the buffer when it returns or throws instead.
+            if (!empty($context['manage_output_buffer']) && ob_get_level() > $context['ob_level_before']) {
+                ob_end_flush();
+            }
         }
     }
 
@@ -210,7 +223,7 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
     private static function requestStartForFlight(): float {
         $requestStart = RequestInput::server()->float('REQUEST_TIME_FLOAT');
         if ($requestStart === null || $requestStart <= 0) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
         return $requestStart;
     }
@@ -248,9 +261,9 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
         if (!is_scalar($parentId) || (string)$parentId === '') {
             return;
         }
-        ABJ_404_Solution_RequestTimelinePromoter::promoteNamed(array(
+        ABJ404_Solution_RequestTimelinePromoter::promoteNamed(array(
             'request_id' => (string)$parentId,
-            'reason' => ABJ_404_Solution_StrandedRequestLedger::REASON_RETRY_PARENT,
+            'reason' => ABJ404_Solution_StrandedRequestLedger::REASON_RETRY_PARENT,
         ));
     }
 
@@ -258,28 +271,28 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
      * @param array<string, mixed> $context
      */
     private static function checkRateLimitOrRespond(int $maxRequestsPerMinute, array $context): bool {
-        $checkpointRequestId = ABJ_404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
-        $rateLimited = ABJ_404_Solution_AjaxCheckpointLogger::around(
+        $checkpointRequestId = ABJ404_Solution_AjaxDiagnosticRequestPolicy::instrumentedRequestId($context);
+        $rateLimited = ABJ404_Solution_AjaxCheckpointLogger::around(
             $checkpointRequestId,
             'rate_limit_check',
-            static fn() => ABJ_404_Solution_Ajax_Php::consumeRateLimit('update_pagination', $maxRequestsPerMinute, 60)
+            static fn() => ABJ404_Solution_Ajax_Php::consumeRateLimit('update_pagination', $maxRequestsPerMinute, 60)
         );
         if (!$rateLimited) {
             return true;
         }
 
-        ABJ_404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'rate_limit_branch', array(
+        ABJ404_Solution_AjaxCheckpointLogger::record($checkpointRequestId, 'rate_limit_branch', array(
             'max_requests_per_minute' => $maxRequestsPerMinute,
         ));
-        ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailureBranch(
+        ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailureBranch(
             'rate_limit',
             'AJAX rate limit in ajaxUpdatePaginationLinks.',
             static fn() => $context
         );
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        $payload = ABJ_404_Solution_AjaxErrorEnvelope::build('Rate limit exceeded. Please try again later.', null, false);
-        ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        $payload = ABJ404_Solution_AjaxErrorEnvelope::build('Rate limit exceeded. Please try again later.', null, false);
+        ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
         return false;
     }
 
@@ -309,17 +322,17 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
     private static function handlePaginationLinksException(
         Throwable $e, bool $isPluginAdmin, array $context
     ): void {
-        $failure = ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailureBranch(
+        $failure = ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailureBranch(
             'exception_caught',
             'AJAX exception in ajaxUpdatePaginationLinks.',
             static function () use ($e, $isPluginAdmin, $context): array {
-                $resolvedIsPluginAdmin = ABJ_404_Solution_AjaxAdminEndpointSupport::
+                $resolvedIsPluginAdmin = ABJ404_Solution_AjaxAdminEndpointSupport::
                     resolveIsPluginAdminFallback($isPluginAdmin, true);
                 if (isset($GLOBALS['abj404_ajax_context'])
                         && is_array($GLOBALS['abj404_ajax_context'])) {
                     $GLOBALS['abj404_ajax_context']['is_plugin_admin'] = $resolvedIsPluginAdmin;
                 }
-                $details = ABJ_404_Solution_AjaxFailureDetailsBuilder::pagination($e, $context);
+                $details = ABJ404_Solution_AjaxFailureDetailsBuilder::pagination($e, $context);
                 return array(
                     'is_plugin_admin' => $resolvedIsPluginAdmin,
                     'details' => $details,
@@ -334,13 +347,13 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
         $details = isset($failure['details']) && is_array($failure['details'])
             ? $failure['details']
             : array();
-        $capturedOutput = ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        $capturedOutput = ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
         if ($capturedOutput !== '') {
             $details['buffered_output'] = substr($capturedOutput, 0, 8000);
         }
 
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
             'Server error while updating the table.',
             $details,
             $isPluginAdmin
@@ -350,8 +363,12 @@ class ABJ_404_Solution_Ajax_GetPaginationLinks {
         $payload['requestId'] = is_string($responseRequestId) ? $responseRequestId : 'unknown00';
         $payload['retryCount'] = min(
             2,
-            ABJ_404_Solution_ExactInteger::readOr($responseRetryCount, 0, 0)
+            ABJ404_Solution_ExactInteger::readOr($responseRetryCount, 0, 0)
         );
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_GetPaginationLinks::class);
 }

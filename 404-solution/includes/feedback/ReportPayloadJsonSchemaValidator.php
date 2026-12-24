@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 require_once dirname(__DIR__) . '/core/FileSystemService.php';
 require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
@@ -14,7 +19,7 @@ require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
  * The payload is converted through JSON before validation so PHP associative
  * arrays are checked as the object/list shapes the server actually receives.
  */
-class ABJ_404_Solution_ReportPayloadJsonSchemaValidator {
+class ABJ404_Solution_ReportPayloadJsonSchemaValidator {
 
     const REASON_VALIDATION_FAILED = 'contract_validation_failed';
     const SCHEMA_RELATIVE_PATH = 'contracts/schemas/report.schema.json';
@@ -68,7 +73,7 @@ class ABJ_404_Solution_ReportPayloadJsonSchemaValidator {
             // That is unexpected enough (e.g. a schema-authoring bug in
             // report.schema.json) that it should be visible to a maintainer,
             // not just silently treated as "can't check locally".
-            ABJ_404_Solution_FeedbackTransportLog::log('warn',
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
                 'ReportPayloadJsonSchemaValidator: Opis validator threw during validate(): ' . $e->getMessage());
             return self::skipped();
         }
@@ -107,16 +112,16 @@ class ABJ_404_Solution_ReportPayloadJsonSchemaValidator {
 
         if (!$available) {
             $autoload = dirname(__DIR__) . '/vendor/autoload.php';
-            $presence = ABJ_404_Solution_HostFilesystemCall::fileExists($autoload);
+            $presence = ABJ404_Solution_HostFilesystemCall::fileExists($autoload);
             if ($presence['warning'] === null && $presence['result']) {
-                $load = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($autoload) {
+                $load = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($autoload) {
                     return require_once $autoload;
                 });
                 if ($load['warning'] !== null) {
-                    ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Opis autoload failed: ' . $load['warning']);
+                    ABJ404_Solution_FeedbackTransportLog::log('warn', 'Opis autoload failed: ' . $load['warning']);
                 }
             } elseif ($presence['warning'] !== null) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Opis autoload presence probe failed: ' . $presence['warning']);
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'Opis autoload presence probe failed: ' . $presence['warning']);
             }
             $available = class_exists('\Opis\JsonSchema\Validator') && class_exists('\Opis\JsonSchema\Errors\ErrorFormatter');
         }
@@ -144,18 +149,18 @@ class ABJ_404_Solution_ReportPayloadJsonSchemaValidator {
         $loaded = true;
 
         $path = dirname(__DIR__, 2) . '/' . self::SCHEMA_RELATIVE_PATH;
-        $presence = ABJ_404_Solution_HostFilesystemCall::fileExists($path);
+        $presence = ABJ404_Solution_HostFilesystemCall::fileExists($path);
         if ($presence['warning'] !== null || !$presence['result']) {
             if ($presence['warning'] !== null) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Report schema presence probe failed: ' . $presence['warning']);
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'Report schema presence probe failed: ' . $presence['warning']);
             }
             return null;
         }
-        $read = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($path) {
+        $read = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($path) {
             return file_get_contents($path);
         });
         if ($read['warning'] !== null) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'Report schema read failed: ' . $read['warning']);
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'Report schema read failed: ' . $read['warning']);
             return null;
         }
         $raw = $read['result'];
@@ -270,4 +275,8 @@ class ABJ_404_Solution_ReportPayloadJsonSchemaValidator {
     private static function skipped(): array {
         return array('valid' => true, 'reason' => '', 'detail' => '');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ReportPayloadJsonSchemaValidator::class);
 }

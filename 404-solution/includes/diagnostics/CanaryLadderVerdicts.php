@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\JsonField;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\JsonField;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The canary ladder's three closing verdicts, joined from the durable journals.
  *
- * Split out of ABJ_404_Solution_AjaxCanaryStepRunner, which emits sized
+ * Split out of ABJ404_Solution_AjaxCanaryStepRunner, which emits sized
  * responses and times them. This class emits nothing and measures nothing: it
  * reads what both sides already recorded and decides what those records mean
  * together. Those are different jobs, and they belong to different layers --
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
  *
  * The detach A/B verdict: the server chose each real table request's detach
  * mode, the browser reported whether that request completed, and until this
- * call site existed nothing joined them -- ABJ_404_Solution_DetachAbVerdict::
+ * call site existed nothing joined them -- ABJ404_Solution_DetachAbVerdict::
  * fromAttempts() was a decision rule with no production caller, so the verdict
  * a beta session exists to produce depended on a human joining two record
  * kinds by hand.
@@ -46,7 +51,7 @@ if (!defined('ABSPATH')) {
  * body rewritten in transit. It rides its own checkpoint record for the same
  * reason the A/B verdict does, and it is ALSO folded into the matrix, where it
  * lets `streamingBufferCausal` require that the streaming step actually
- * streamed. See ABJ_404_Solution_ResponseBodyDeliveryEvidence.
+ * streamed. See ABJ404_Solution_ResponseBodyDeliveryEvidence.
  *
  * The three verdicts stay separate records computed from disjoint inputs.
  * Merging them would let an ambiguous quadrant in one leak into the others'
@@ -61,7 +66,7 @@ if (!defined('ABSPATH')) {
  * @phpstan-type ParsedObservations array{status: 'available', observations: array<mixed>}|array{status: 'unavailable', unavailable: array{code: string, message: string, payloadBytes: int|null, maxBytes: int}}
  * @phpstan-type VerdictPayload array{interpretationStatus: string, interpretation: array<string, mixed>|null, interpretationUnavailable: array<string, mixed>|null, detachAb: array<string, mixed>, bodyDelivery: array<string, mixed>}
  */
-final class ABJ_404_Solution_CanaryLadderVerdicts {
+final class ABJ404_Solution_CanaryLadderVerdicts {
 
     /** The browser's observations arrived and were interpretable. */
     const INTERPRETATION_AVAILABLE = 'available';
@@ -124,15 +129,15 @@ final class ABJ_404_Solution_CanaryLadderVerdicts {
         // the rule stays pure and the journal read stays in the request that
         // has a session to scope it to. Read before the matrix so a failure to
         // join degrades to unknown facts rather than to no matrix.
-        $bodyDelivery = ABJ_404_Solution_ResponseBodyDeliveryEvidence::forSession($sessionId);
+        $bodyDelivery = ABJ404_Solution_ResponseBodyDeliveryEvidence::forSession($sessionId);
 
         $interpretation = null;
         if ($parsed['status'] === self::INTERPRETATION_AVAILABLE) {
-            $interpretation = ABJ_404_Solution_CanaryLadderInterpretation::interpret(
+            $interpretation = ABJ404_Solution_CanaryLadderInterpretation::interpret(
                 $parsed['observations'], $inputs['real_request_failed'], $bodyDelivery);
         }
 
-        $detachAb = ABJ_404_Solution_DetachAbEvidence::verdictForSession($sessionId);
+        $detachAb = ABJ404_Solution_DetachAbEvidence::verdictForSession($sessionId);
 
         return array_merge(
             self::interpretationFields($parsed, $interpretation),
@@ -162,9 +167,9 @@ final class ABJ_404_Solution_CanaryLadderVerdicts {
         $requestId = $inputs['request_id'];
         $payload = $inputs['payload'];
 
-        ABJ_404_Solution_AjaxCheckpointLogger::record(
+        ABJ404_Solution_AjaxCheckpointLogger::record(
             $requestId,
-            ABJ_404_Solution_ResponseBodyDeliveryEvidence::EVIDENCE_EVENT,
+            ABJ404_Solution_ResponseBodyDeliveryEvidence::EVIDENCE_EVENT,
             $payload['bodyDelivery']);
 
         $sourceMetadata = $payload['interpretationStatus'] === self::INTERPRETATION_AVAILABLE
@@ -176,11 +181,11 @@ final class ABJ_404_Solution_CanaryLadderVerdicts {
                 $stageMetadata[$key] = $value;
             }
         }
-        ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata($stageMetadata);
+        ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata($stageMetadata);
 
-        ABJ_404_Solution_AjaxCheckpointLogger::record(
+        ABJ404_Solution_AjaxCheckpointLogger::record(
             $requestId,
-            ABJ_404_Solution_DetachAbEvidence::VERDICT_EVENT,
+            ABJ404_Solution_DetachAbEvidence::VERDICT_EVENT,
             $payload['detachAb']);
     }
 
@@ -218,4 +223,8 @@ final class ABJ_404_Solution_CanaryLadderVerdicts {
             'interpretationUnavailable' => $parsed['unavailable'],
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanaryLadderVerdicts::class);
 }

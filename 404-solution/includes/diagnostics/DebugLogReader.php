@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 // allow-no-test-found: covered by tests/LoggingTest.php and tests/LogExcerptAdminActionsTest.php through public Logging entry points.
@@ -16,20 +21,20 @@ if (!defined('ABSPATH')) {
  * concrete path from the debug-log store.
  *
  * Reads the file once, then the bounded database buffer. Both sources project
- * through LegacyLogLine. DebugLogSupportExcerpt keeps the support window.
+ * through LegacyLogProjection. DebugLogSupportExcerpt keeps the support window.
  *
  * @phpstan-type DebugLogSnapshot array{status: string, num: int, line: string|null,
  *     total_error_count: int, file_size: int, tail: string, latest_error_offset: int,
  *     error_context_start: int, error_context: string,
  *     error_entries: array<int, array<int, string>>, recent_lines: array<int, string>}
  */
-class ABJ_404_Solution_DebugLogReader {
+class ABJ404_Solution_DebugLogReader {
 
     /** Existing wire budget shared by the recent tail and anchored evidence. */
-    const REPORT_EVIDENCE_MAX_BYTES = ABJ_404_Solution_LegacyLogLine::REPORT_EVIDENCE_MAX_BYTES;
+    const REPORT_EVIDENCE_MAX_BYTES = ABJ404_Solution_LegacyLogLine::REPORT_EVIDENCE_MAX_BYTES;
 
     /** Maximum bytes reserved for an error that sits outside the recent tail. */
-    const ERROR_EXCERPT_MAX_BYTES = ABJ_404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES;
+    const ERROR_EXCERPT_MAX_BYTES = ABJ404_Solution_LegacyLogLine::ERROR_EXCERPT_MAX_BYTES;
 
     /** Context retained immediately before the latest reportable error. */
     const ERROR_CONTEXT_PREFIX_BYTES = 8192;
@@ -38,7 +43,7 @@ class ABJ_404_Solution_DebugLogReader {
     const MAX_PHYSICAL_LINE_BYTES = self::ERROR_EXCERPT_MAX_BYTES + 1;
 
     /** Marker retained when a reportable entry reaches its byte budget. */
-    const TRUNCATION_MARKER = ABJ_404_Solution_LegacyLogLine::TRUNCATION_MARKER;
+    const TRUNCATION_MARKER = ABJ404_Solution_LegacyLogLine::TRUNCATION_MARKER;
 
     /** @var callable */
     private $errorLogger;
@@ -93,7 +98,7 @@ class ABJ_404_Solution_DebugLogReader {
             return $this->snapshots[$debugFilePath] = $snapshot;
         }
 
-        $supportExcerpt = new ABJ_404_Solution_DebugLogSupportExcerpt();
+        $supportExcerpt = new ABJ404_Solution_DebugLogSupportExcerpt();
         $collectingErrorLines = false;
         $latestErrorTruncated = false;
         $bytesRead = 0;
@@ -119,7 +124,7 @@ class ABJ_404_Solution_DebugLogReader {
                     $line,
                     self::REPORT_EVIDENCE_MAX_BYTES
                 );
-                [$errorMarker, $reportable, $continuesEntry] = ABJ_404_Solution_LegacyLogLine::reportChunk(
+                [$errorMarker, $reportable, $continuesEntry] = ABJ404_Solution_LegacyLogLine::reportChunk(
                     $line,
                     $structuredLevel,
                     $isFirstChunkOfPhysicalLine
@@ -130,7 +135,7 @@ class ABJ_404_Solution_DebugLogReader {
                 if ($isError) {
                     $snapshot['num'] = $linesRead;
                     $latestErrorTruncated = false;
-                    $snapshot['line'] = ABJ_404_Solution_LegacyLogLine::boundedLine($line, $latestErrorTruncated);
+                    $snapshot['line'] = ABJ404_Solution_LegacyLogLine::boundedLine($line, $latestErrorTruncated);
                     $snapshot['total_error_count']++;
                     $markerOffset = (int)$errorMarker;
                     $snapshot['latest_error_offset'] = $lineOffset + $markerOffset;
@@ -153,7 +158,7 @@ class ABJ_404_Solution_DebugLogReader {
                         && $snapshot['line'] !== null
                         && $continuesEntry
                     ) {
-                        ABJ_404_Solution_LegacyLogLine::appendToText(
+                        ABJ404_Solution_LegacyLogLine::appendToText(
                             $snapshot['line'],
                             $line,
                             $latestErrorTruncated
@@ -212,7 +217,7 @@ class ABJ_404_Solution_DebugLogReader {
         if ($handle === null) {
             return true;
         }
-        $closed = ABJ_404_Solution_HostFilesystemCall::fclose($handle);
+        $closed = ABJ404_Solution_HostFilesystemCall::fclose($handle);
         if ($closed['result'] && $closed['warning'] === null) {
             return true;
         }
@@ -222,7 +227,7 @@ class ABJ_404_Solution_DebugLogReader {
 
     /** @return list<string> Displayable lines retained while the file was unwritable. */
     public static function bufferedLines(): array {
-        return self::formatBufferedLines(ABJ_404_Solution_LogFallbackStore::read());
+        return self::formatBufferedLines(ABJ404_Solution_LogFallbackStore::read());
     }
 
     /**
@@ -250,37 +255,55 @@ class ABJ_404_Solution_DebugLogReader {
     private function chunks($handle, string $path, array $bufferedLines, array &$fileRead): Generator {
         $physicalLine = 0;
         $atPhysicalStart = true;
-        while ($handle !== null) {
+        $omittingGscContinuation = false;
+        while ($handle !== null && !$fileRead['failed']) {
             $raw = $this->readChunk($handle, $path, self::MAX_PHYSICAL_LINE_BYTES, $fileRead);
             if ($raw === false) {
                 break;
             }
             $physicalLine += (int)$atPhysicalStart;
+            $firstChunk = $atPhysicalStart;
             if ($atPhysicalStart && $raw[0] === '{' && class_exists(LogEntry::class)) {
-                // A JSON record can exceed the report's chunk size. Collect at
-                // most one on-disk file's allowed write size before decoding.
-                if (strlen($raw) === self::MAX_PHYSICAL_LINE_BYTES - 1 && substr($raw, -1) !== "\n") {
-                    $restLimit = ABJ_404_Solution_DebugLogFileStore::MAX_DEBUG_FILE_BYTES
-                        - self::MAX_PHYSICAL_LINE_BYTES + 2;
-                    $rest = $this->readChunk($handle, $path, $restLimit, $fileRead);
-                    $raw .= $rest === false ? '' : $rest;
+                $raw = $this->completeJsonLine($handle, $path, $raw, $fileRead);
+                $display = ABJ404_Solution_LegacyLogProjection::project($raw);
+                if ($display['level'] !== null || !$omittingGscContinuation) {
+                    $atPhysicalStart = substr($raw, -1) === "\n";
+                    $omittingGscContinuation = false;
+                    $fileRead['projection_delta'] += strlen($raw) - strlen($display['text']);
+                    yield from self::displayChunks($display, $physicalLine);
+                    continue;
                 }
-                $atPhysicalStart = substr($raw, -1) === "\n";
-                $display = self::project($raw);
-                $fileRead['projection_delta'] += strlen($raw) - strlen($display['text']);
-                yield from self::displayChunks($display, $physicalLine);
-                if ($fileRead['failed']) {
-                    break;
-                }
-                continue;
             }
-            yield [$raw, $physicalLine, $atPhysicalStart, null];
             $atPhysicalStart = substr($raw, -1) === "\n";
+            $warning = $firstChunk ? ABJ404_Solution_LegacyLogProjection::boundedGscWarning($raw) : null;
+            if ($warning !== null) {
+                $omittingGscContinuation = true;
+                $warning .= "\n";
+                $fileRead['projection_delta'] += strlen($raw) - strlen($warning);
+                yield [$warning, $physicalLine, true, 'warn'];
+            } elseif ($omittingGscContinuation && (!$firstChunk
+                || !(preg_match(ABJ404_Solution_LegacyLogHeader::PATTERN, $raw) === 1
+                    || preg_match('/^\((DEBUG|INFO|WARN|ERROR)\):/', $raw) === 1))
+            ) {
+                // Old warnings wrote pretty-printed bodies as unframed physical lines.
+                $fileRead['projection_delta'] += strlen($raw);
+            } else {
+                $omittingGscContinuation = false;
+                yield [$raw, $physicalLine, $firstChunk, null];
+            }
         }
         foreach ($bufferedLines as $bufferedLine) {
-            $display = self::project($bufferedLine);
+            $display = ABJ404_Solution_LegacyLogProjection::project($bufferedLine);
             if ($display['level'] !== null) {
                 yield from self::displayChunks($display, ++$physicalLine);
+                continue;
+            }
+            $warning = ABJ404_Solution_LegacyLogProjection::boundedGscWarning($bufferedLine);
+            if ($warning !== null) {
+                $physicalLine += (int)$atPhysicalStart;
+                yield [$warning . "\n", $physicalLine, true, 'warn'];
+                $physicalLine += substr_count($bufferedLine, "\n") - 1;
+                $atPhysicalStart = true;
                 continue;
             }
             // Older option entries may still contain literal exception newlines.
@@ -293,13 +316,27 @@ class ABJ_404_Solution_DebugLogReader {
     }
 
     /**
+     * Read a JSON record up to the file store's write limit before decoding.
+     * @param resource $handle
+     * @param array{bytes: int, projection_delta: int, failed: bool} $fileRead
+     */
+    private function completeJsonLine($handle, string $path, string $raw, array &$fileRead): string {
+        if (strlen($raw) !== self::MAX_PHYSICAL_LINE_BYTES - 1 || substr($raw, -1) === "\n") {
+            return $raw;
+        }
+        $restLimit = ABJ404_Solution_DebugLogFileStore::MAX_DEBUG_FILE_BYTES - self::MAX_PHYSICAL_LINE_BYTES + 2;
+        $rest = $this->readChunk($handle, $path, $restLimit, $fileRead);
+        return $rest === false ? $raw : $raw . $rest;
+    }
+
+    /**
      * @param resource $handle
      * @param positive-int $bytes
      * @param array{bytes: int, projection_delta: int, failed: bool} $fileRead
      * @return string|false
      */
     private function readChunk($handle, string $path, int $bytes, array &$fileRead) {
-        $read = ABJ_404_Solution_HostFilesystemCall::fgets($handle, $bytes);
+        $read = ABJ404_Solution_HostFilesystemCall::fgets($handle, $bytes);
         if ($read['warning'] !== null) {
             $this->reportFilesystemFailure('debug log read warning', $path, $read['warning']);
         }
@@ -309,21 +346,6 @@ class ABJ_404_Solution_DebugLogReader {
         }
         $fileRead['bytes'] += strlen($read['result']);
         return $read['result'];
-    }
-
-    /** @return array{text: string, level: string|null} */
-    private static function project(string $raw): array {
-        if ($raw[0] === '{' && class_exists(LogEntry::class)) {
-            $entry = LogEntry::fromLine(rtrim($raw, "\r\n"));
-            if (!$entry->legacy && $entry->level !== null) {
-                $terminator = substr($raw, strlen($entry->raw));
-                return [
-                    'text' => ABJ_404_Solution_LegacyLogLine::legacyLine($entry) . $terminator,
-                    'level' => $entry->level,
-                ];
-            }
-        }
-        return ['text' => $raw, 'level' => null];
     }
 
     /**
@@ -351,7 +373,7 @@ class ABJ_404_Solution_DebugLogReader {
             return array('status' => 'missing', 'handle' => null, 'file_size' => 0);
         }
 
-        $exists = ABJ_404_Solution_HostFilesystemCall::fileExists($debugFilePath);
+        $exists = ABJ404_Solution_HostFilesystemCall::fileExists($debugFilePath);
         if (!$exists['result']) {
             if ($exists['warning'] !== null) {
                 $this->reportFilesystemFailure('debug log existence check failed', $debugFilePath, $exists['warning']);
@@ -364,7 +386,7 @@ class ABJ_404_Solution_DebugLogReader {
         }
 
         $fileSize = 0;
-        $observedSize = ABJ_404_Solution_HostFilesystemCall::filesize($debugFilePath);
+        $observedSize = ABJ404_Solution_HostFilesystemCall::filesize($debugFilePath);
         if ($observedSize['warning'] !== null) {
             $this->reportFilesystemFailure('debug log size check failed', $debugFilePath, $observedSize['warning']);
         }
@@ -372,7 +394,7 @@ class ABJ_404_Solution_DebugLogReader {
             $fileSize = $observedSize['result'];
         }
 
-        $opened = ABJ_404_Solution_HostFilesystemCall::fopen($debugFilePath, 'rb');
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($debugFilePath, 'rb');
         $handle = $opened['result'];
         if ($opened['warning'] !== null) {
             $this->reportFilesystemFailure('debug log open warning', $debugFilePath, $opened['warning']);
@@ -462,4 +484,8 @@ class ABJ_404_Solution_DebugLogReader {
         }
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DebugLogReader::class);
 }

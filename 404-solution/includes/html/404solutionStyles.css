@@ -1,3 +1,15 @@
+/* Classic schemes supply a light blue for link states. This matches the core
+   selector's specificity and precedes the plugin's own link colours. */
+:where(
+    html:not([data-theme], .wp-dark-mode-active, [data-darkmode-scheme="dark"])
+    body.wp-admin:not([data-theme]):is(
+        .admin-color-light, .admin-color-blue, .admin-color-coffee, .admin-color-ectoplasm,
+        .admin-color-midnight, .admin-color-ocean, .admin-color-sunrise
+    ) #wpbody-content
+) a:where(:not(.button, .abj404-btn-primary)):is(:hover, :focus, :active) {
+    color: var(--abj404-link-hover);
+}
+
 /* ============================================
    Container & Page Layout
    ============================================ */
@@ -212,7 +224,7 @@
 
 .abj404-toast {
     background: var(--abj404-success);
-    color: var(--abj404-on-accent);
+    color: var(--abj404-on-success);
     padding: 12px 20px;
     position: fixed;
     top: 50px;
@@ -230,6 +242,7 @@
 
 .abj404-toast.error {
     background: var(--abj404-danger-border);
+    color: var(--abj404-on-danger-border);
 }
 
 @keyframes abj404-slideIn {
@@ -353,8 +366,10 @@
     display: inline-block;
 }
 
-.abj404-btn-primary {
-    background: var(--abj404-accent);
+/* Match WordPress's anchor-state specificity to keep the filled link's text paired. */
+.abj404-btn-primary,
+a.abj404-btn-primary {
+    background: var(--abj404-accent-fill);
     color: var(--abj404-on-accent);
 }
 
@@ -544,7 +559,7 @@
 }
 
 .abj404-mode-btn.active {
-    background: var(--abj404-accent);
+    background: var(--abj404-accent-fill);
     color: var(--abj404-on-accent);
     box-shadow: var(--abj404-shadow-sm);
 }
@@ -732,7 +747,7 @@ a.abj404-switch-to-advanced {
 
 .abj404-mode-hint-text a:hover,
 a.abj404-switch-to-advanced:hover {
-    color: var(--abj404-accent-hover);
+    color: var(--abj404-link-hover);
     text-decoration: underline;
 }
 
@@ -949,8 +964,8 @@ ul .ui-autocomplete-category.data-overflow-category {
 .lefty-tooltip .lefty-tooltiptext {
     visibility: hidden;
     opacity: 0;
-    background-color: var(--abj404-text);
-    color: var(--abj404-on-accent);
+    background-color: var(--abj404-tooltip-bg);
+    color: var(--abj404-tooltip-text);
     text-align: left;
     border-radius: 6px;
     padding: 10px 12px;
@@ -1174,7 +1189,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 }
 
 .abj404-save-overlay.error .abj404-save-message {
-    color: var(--abj404-danger);
+    color: var(--abj404-danger-text);
 }
 
 /* ============================================
@@ -1355,21 +1370,15 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
    Bulk Actions Bar
    ============================================ */
 
-/* Bulk actions sit inline on the tablenav row, always visible (matching the
-   native WordPress Posts/Pages layout where "Bulk actions" + "Apply" are shown
-   even with no selection). When nothing is selected, dim the container so the
-   row visually reads as inactive without the layout shifting when a selection
-   appears. The .active class is added by tableInteractions.js when the user
-   checks at least one row. */
+/* Bulk actions sit inline on the tablenav row, always visible and at full
+   strength, matching the native WordPress Posts/Pages layout where "Bulk actions"
+   + "Apply" are shown even with no selection. Dimming them made their text
+   unreadable. */
 .abj404-bulk-actions {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-}
-
-.abj404-bulk-actions:not(.active) {
-    opacity: 0.55;
 }
 
 .abj404-selection-info {
@@ -1827,7 +1836,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 }
 
 .abj404-row-actions a:hover {
-    color: var(--abj404-accent-hover);
+    color: var(--abj404-link-hover);
     text-decoration: underline;
 }
 
@@ -1838,7 +1847,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 
 .abj404-row-actions a.danger:hover,
 .abj404-row-actions a.abj404-action-trash:hover {
-    color: var(--abj404-danger);
+    color: var(--abj404-danger-text);
 }
 
 /* Action links with icons */
@@ -1989,7 +1998,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 }
 
 .abj404-page-btn.active {
-    background: var(--abj404-accent);
+    background: var(--abj404-accent-fill);
     color: var(--abj404-on-accent);
     border-color: var(--abj404-accent);
 }
@@ -2342,7 +2351,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 
 .abj404-back-link:hover {
     text-decoration: underline;
-    color: var(--abj404-accent-hover);
+    color: var(--abj404-link-hover);
 }
 
 /* Redirect type button grid */
@@ -2387,9 +2396,13 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
     background: var(--abj404-info-bg);
 }
 
+.abj404-redirect-type-btn:not(.abj404-redirect-type-btn--active):hover span {
+    color: inherit;
+}
+
 .abj404-redirect-type-btn--active {
     border-color: var(--abj404-accent);
-    background: var(--abj404-accent);
+    background: var(--abj404-accent-fill);
     color: var(--abj404-on-accent);
 }
 
@@ -2581,7 +2594,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 .abj404-dest-tooltip .abj404-tooltip-text {
     visibility: hidden;
     background-color: var(--abj404-tooltip-bg);
-    color: var(--abj404-on-accent);
+    color: var(--abj404-tooltip-text);
     text-align: center;
     border-radius: 4px;
     padding: 8px 12px;
@@ -2646,7 +2659,7 @@ th:nth-last-child(-n+3) .lefty-tooltiptext {
 .abj404-url-tooltip .abj404-tooltip-text {
     visibility: hidden;
     background-color: var(--abj404-tooltip-bg);
-    color: var(--abj404-on-accent);
+    color: var(--abj404-tooltip-text);
     text-align: left;
     border-radius: 4px;
     padding: 10px 14px;
@@ -3066,7 +3079,7 @@ a.abj404-empty-trash-btn {
 .button.abj404-empty-trash-btn:hover,
 a.abj404-empty-trash-btn:hover {
     background: var(--abj404-danger-text) !important;
-    color: var(--abj404-on-accent) !important;
+    color: var(--abj404-danger-bg) !important;
     border-color: var(--abj404-danger-text) !important;
 }
 
@@ -3507,7 +3520,7 @@ html[data-theme="obsidian"] .abj404-accordion-content select {
 #deleteDebugFile {
     background: var(--abj404-danger-bg) !important;
     border: 1px solid var(--abj404-danger) !important;
-    color: var(--abj404-danger) !important;
+    color: var(--abj404-danger-text) !important;
     font-weight: 500 !important;
     padding: 8px 16px !important;
     border-radius: 4px !important;
@@ -3516,15 +3529,15 @@ html[data-theme="obsidian"] .abj404-accordion-content select {
 
 .abj404-accordion-content input#deleteDebugFile:hover,
 #deleteDebugFile:hover {
-    background: var(--abj404-danger) !important;
-    color: var(--abj404-on-accent) !important;
-    border-color: var(--abj404-danger) !important;
+    background: var(--abj404-danger-text) !important;
+    color: var(--abj404-danger-bg) !important;
+    border-color: var(--abj404-danger-text) !important;
 }
 
 /* Links inside card content - style as action links */
 .abj404-card-content p a,
 .abj404-card-content td a {
-    color: var(--abj404-primary) !important;
+    color: var(--abj404-link) !important;
     text-decoration: none !important;
     font-weight: 500 !important;
     padding: 6px 12px !important;
@@ -3539,7 +3552,7 @@ html[data-theme="obsidian"] .abj404-accordion-content select {
 .abj404-card-content p a:hover,
 .abj404-card-content td a:hover {
     background: var(--abj404-primary) !important;
-    color: var(--abj404-on-accent) !important;
+    color: var(--abj404-on-primary) !important;
 }
 
 /* ============================================
@@ -3558,7 +3571,7 @@ html[data-theme="obsidian"] .abj404-accordion-content select {
 
 .abj404-link-button:hover {
     text-decoration: underline;
-    color: var(--abj404-accent-hover);
+    color: var(--abj404-link-hover);
 }
 
 .abj404-link-button:focus {
@@ -3635,7 +3648,7 @@ input[type="checkbox"]:focus-visible {
     position: absolute;
     top: -40px;
     left: 0;
-    background: var(--abj404-accent);
+    background: var(--abj404-accent-fill);
     color: var(--abj404-on-accent);
     padding: 8px 16px;
     z-index: 100001;
@@ -3811,8 +3824,9 @@ input[type="checkbox"]:focus-visible {
     white-space: nowrap;
 }
 .abj404-copy-btn--done {
-    color: var(--abj404-success);
-    border-color: var(--abj404-success);
+    background: var(--abj404-success-bg);
+    color: var(--abj404-success-text);
+    border-color: var(--abj404-success-border);
 }
 
 /* GSC status: native bordered-label pattern */
@@ -4307,7 +4321,7 @@ form[name="add-manual-redirect-top"] .add_a_redirect_label {
 
 .abj404-danger-warning {
     font-weight: bold;
-    color: var(--abj404-danger);
+    color: var(--abj404-danger-text);
 }
 
 .abj404-muted-summary {
@@ -4332,7 +4346,7 @@ form[name="add-manual-redirect-top"] .add_a_redirect_label {
 }
 
 .abj404-trends-error {
-    color: var(--abj404-danger-border);
+    color: var(--abj404-danger-text);
 }
 
 .abj404-stats-capture { --stats-series: var(--abj404-stats-capture); }

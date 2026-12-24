@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds bounded, exactly sized response bodies for canary ladder probes.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * paired variants have the same encoded size, and incompressible text must
  * remain deterministic, printable, and JSON-safe.
  */
-final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
+final class ABJ404_Solution_AjaxCanaryPayloadFactory {
 
     const AUTH_ONLY_BYTES = 1024;
     const DEFAULT_TARGET_BYTES = 50000;
@@ -34,10 +39,10 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
      * @return array<string, mixed>
      */
     public static function buildBaselineControl(string $requestId, $rawOrdinal): array {
-        $ordinal = min(20, ABJ_404_Solution_ExactInteger::readOr($rawOrdinal, 0, 0));
+        $ordinal = min(20, ABJ404_Solution_ExactInteger::readOr($rawOrdinal, 0, 0));
         $payload = self::buildFiller(
             $requestId,
-            ABJ_404_Solution_CanaryLadderStep::BASELINE_CONTROL,
+            ABJ404_Solution_CanaryLadderStep::BASELINE_CONTROL,
             self::AUTH_ONLY_BYTES
         );
         $payload['baselineOrdinal'] = $ordinal;
@@ -85,7 +90,7 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
         $raw,
         int $default = self::DEFAULT_TARGET_BYTES
     ): int {
-        $value = ABJ_404_Solution_ExactInteger::readOr($raw, 0, $default);
+        $value = ABJ404_Solution_ExactInteger::readOr($raw, 0, $default);
         if ($value <= 0) {
             $value = $default;
         }
@@ -103,7 +108,7 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
 
     /** @param mixed $raw */
     public static function normalizeRungPercent($raw): int {
-        return min(100, ABJ_404_Solution_ExactInteger::readOr($raw, 1, 100));
+        return min(100, ABJ404_Solution_ExactInteger::readOr($raw, 1, 100));
     }
 
     /** @param mixed $raw */
@@ -151,7 +156,7 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
         $variant = self::normalizeVariant($options['variant']);
         $envelope = array(
             'requestId' => $requestId,
-            'canaryStep' => ABJ_404_Solution_CanaryLadderStep::SIZE_PROBE,
+            'canaryStep' => ABJ404_Solution_CanaryLadderStep::SIZE_PROBE,
             'filler' => '',
             'payloadVariant' => $variant,
             'payloadRungPercent' => self::normalizeRungPercent($options['rung_percent']),
@@ -186,7 +191,7 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
 
     /** @param array<string, mixed> $payload */
     private static function encodedBytes(array $payload): int {
-        return strlen(ABJ_404_Solution_JsonResponseEncoder::encode($payload)->json());
+        return strlen(ABJ404_Solution_JsonResponseEncoder::encode($payload)->json());
     }
 
     private static function incompressibleText(string $seed, int $length): string {
@@ -197,4 +202,8 @@ final class ABJ_404_Solution_AjaxCanaryPayloadFactory {
         $result = substr($text, 0, $length);
         return is_string($result) ? $result : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxCanaryPayloadFactory::class);
 }

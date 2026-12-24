@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through public WP-CLI command entry points in tests/WPCLICommandsTest.php
 
 /**
  * Application service for WP-CLI redirect commands.
  */
-class ABJ_404_Solution_WPCLIRedirectCommandService {
+class ABJ404_Solution_WPCLIRedirectCommandService {
 
     /** @return array<int, string> */
     public function validStatusLabels(): array {
@@ -26,7 +31,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Invalid --status value. Choose one of: ' . implode(', ', $this->validStatusLabels()));
         }
 
-        $rows = $this->fetchRedirectRows(ABJ_404_Solution_ServiceLocator::get('db_core'), $this->statusStringToTypes($status), 2000);
+        $rows = $this->fetchRedirectRows(ABJ404_Solution_ServiceLocator::get('db_core'), $this->statusStringToTypes($status), 2000);
         if (empty($rows)) {
             return $this->line('No redirects found.');
         }
@@ -34,7 +39,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
         foreach ($rows as &$row) {
             $rawStatus = $row['status'] ?? 0;
             $row['status'] = $this->statusIntToLabel(
-                ABJ_404_Solution_ExactInteger::readOr($rawStatus, 0, 0)
+                ABJ404_Solution_ExactInteger::readOr($rawStatus, 0, 0)
             );
         }
         unset($row);
@@ -66,11 +71,11 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
         // Delete with 4.4.2 update support.
         if ($codeText === 0) {
             return $this->error('Redirect code is not supported. Use one of: '
-                . implode(', ', array_merge(ABJ_404_Solution_RedirectCodePolicy::locationCodes(), ABJ_404_Solution_RedirectCodePolicy::terminalCodes())) . '.');
+                . implode(', ', array_merge(ABJ404_Solution_RedirectCodePolicy::locationCodes(), ABJ404_Solution_RedirectCodePolicy::terminalCodes())) . '.');
         }
 
         try {
-            $queryMode = ABJ_404_Solution_QueryStringHelper::queryMode($options['query_mode'] ?? null);
+            $queryMode = ABJ404_Solution_QueryStringHelper::queryMode($options['query_mode'] ?? null);
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage());
         }
@@ -79,12 +84,12 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             $warnings[] = "--from '{$from}' does not start with '/'. Incoming requests are matched against the path (e.g. /old-page), so this redirect may never fire.";
         }
 
-        $code = ABJ_404_Solution_RedirectCodePolicy::read($codeText);
+        $code = ABJ404_Solution_RedirectCodePolicy::read($codeText);
         if ($code === null) {
-            return $this->error(ABJ_404_Solution_RedirectCodePolicy::refusal($codeText), $warnings);
+            return $this->error(ABJ404_Solution_RedirectCodePolicy::refusal($codeText), $warnings);
         }
 
-        $isTerminalCode = ABJ_404_Solution_RedirectCodePolicy::isTerminal($code);
+        $isTerminalCode = ABJ404_Solution_RedirectCodePolicy::isTerminal($code);
         if ($to === '' && !$isTerminalCode) {
             return $this->error('--to is required (omit only when --code is 410 or 451).', $warnings);
         }
@@ -103,8 +108,8 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
 
         $status = $regex ? (string)ABJ404_STATUS_REGEX : (string)ABJ404_STATUS_MANUAL;
         try {
-            $insertedId = ABJ_404_Solution_ServiceLocator::get('redirects_repository')->setupRedirect(
-                ABJ_404_Solution_RedirectSpec::fromArray(array(
+            $insertedId = ABJ404_Solution_ServiceLocator::get('redirects_repository')->setupRedirect(
+                ABJ404_Solution_RedirectSpec::fromArray(array(
                     'fromURL' => $from,
                     'status' => $status,
                     'type' => $type,
@@ -115,12 +120,12 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
                     'query_mode' => $queryMode,
                 ))
             );
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return $this->error($e->getMessage(), $warnings);
         }
         if (!$insertedId) {
-            $cycleError = method_exists(ABJ_404_Solution_ServiceLocator::get('redirects_repository'), 'getLastWriteError')
-                ? (string)ABJ_404_Solution_ServiceLocator::get('redirects_repository')->getLastWriteError() : '';
+            $cycleError = method_exists(ABJ404_Solution_ServiceLocator::get('redirects_repository'), 'getLastWriteError')
+                ? (string)ABJ404_Solution_ServiceLocator::get('redirects_repository')->getLastWriteError() : '';
             if ($cycleError !== '') {
                 return $this->error($cycleError, $warnings);
             }
@@ -140,7 +145,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Please provide a redirect ID or source URL.');
         }
 
-        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        $redirectsRepository = ABJ404_Solution_ServiceLocator::get('redirects_repository');
         $messages = array();
         if (ctype_digit($idOrUrl)) {
             $id = (int)$idOrUrl;
@@ -187,22 +192,24 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
      * Permanently delete every live captured, ignored and later row, in LIMIT-bounded batches.
      *
      * The operator asked for every one of those rows, so the command keeps deleting batches
-     * (ABJ_404_Solution_BoundedWriteSweep: 1,000 rows, halved after a slow statement) until a batch comes back short.
+     * (ABJ404_Solution_BoundedWriteSweep: 1,000 rows, halved after a slow statement) until a batch comes back short.
      * A table too large for the sweep's time budget is not an error: the rows not reached keep their state, the
      * message says some remain, and running the command again continues, because the statement matches only live rows
      * (`disabled = 0`). One DELETE over every captured row would hold its row locks until it finished and be killed
      * half way by a host's statement limit (KD-510).
      *
+     * @param int|null $releasedCount Upgrade-only: 4.4.2's WPCLICommands, still in memory during an update, passes the
+     *     count it confirmed. Every live row is deleted whatever it was. Delete with 4.4.2 update support.
      * @return array<string, mixed>
      */
-    public function purgeCaptured(): array {
-        $dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
+    public function purgeCaptured(?int $releasedCount = null): array {
+        $dbCore = ABJ404_Solution_ServiceLocator::get('db_core');
         // The rows this command deletes, named once for the count snapshot, the DELETE and the count sync.
         $purgedRows = "status IN ({$this->capturedStatusSql()}) AND disabled = 0";
-        $counts = new ABJ_404_Solution_StatusCountsMutationSync($dbCore);
+        $counts = new ABJ404_Solution_StatusCountsMutationSync($dbCore);
         $before = $counts->snapshot($purgedRows);
 
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($dbCore);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($dbCore);
         $purged = $sweep->drain(
             "DELETE FROM {wp_abj404_redirects} WHERE {$purgedRows} LIMIT %d",
             array(),
@@ -213,9 +220,9 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
         // The admin tab badges are cache-only reads, so the rows this purge removed must leave them now, whether the
         // purge finished, spent its budget or stopped on an error: the delta is measured between two reads of the
         // same rows, not assumed from the outcome.
-        ABJ_404_Solution_RedirectMutationCompletion::complete(array(
+        ABJ404_Solution_RedirectMutationCompletion::complete(array(
             'status-count-invalidation' => static function (): void {
-                ABJ_404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
+                ABJ404_Solution_ServiceLocator::get('view_read_service')->invalidateStatusCountsCache();
             },
             'count-sync' => static function () use ($counts, $before, $purgedRows): void {
                 $counts->syncSince($before, $purgedRows);
@@ -237,7 +244,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
 
     /**
      * Report what a visit to the address would get, as the front end would answer it
-     * ({@see ABJ_404_Solution_RedirectForecast}).
+     * ({@see ABJ404_Solution_RedirectForecast}).
      *
      * @param string $url
      * @return array<string, mixed>
@@ -247,7 +254,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
             return $this->error('Please provide a URL to test. Usage: wp abj404 test <url>');
         }
 
-        $forecaster = ABJ_404_Solution_ServiceLocator::get('redirect_forecast');
+        $forecaster = ABJ404_Solution_ServiceLocator::get('redirect_forecast');
         // A process that booted on the release before this one cannot forecast without sending (Delete with 4.4.2 update support).
         if (!$forecaster->canAnswerInThisRequest()) {
             return $this->error('The plugin was updated while this command was starting, so the address could not be tested. Run the command again.');
@@ -282,13 +289,13 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
 
     /** @return int */
     private function countCapturedRows(): int {
-        return ABJ_404_Solution_ServiceLocator::get('db_core')->queryScalarInt(
+        return ABJ404_Solution_ServiceLocator::get('db_core')->queryScalarInt(
             "SELECT COUNT(*) AS c FROM `{$this->redirectsTable()}` WHERE status IN ({$this->capturedStatusSql()}) AND disabled = 0"
         );
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      * @param array<int, int> $types
      * @param int $limit
      * @return array<int, array<string, mixed>>
@@ -374,7 +381,7 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
     }
 
     private function redirectsTable(): string {
-        return ABJ_404_Solution_ServiceLocator::get('db_core')->doTableNameReplacements('{wp_abj404_redirects}');
+        return ABJ404_Solution_ServiceLocator::get('db_core')->doTableNameReplacements('{wp_abj404_redirects}');
     }
 
     private function capturedStatusSql(): string {
@@ -403,4 +410,8 @@ class ABJ_404_Solution_WPCLIRedirectCommandService {
     private function success(string $message, array $warnings = array(), array $lines = array()): array {
         return array('type' => 'success', 'message' => $message, 'warnings' => $warnings, 'lines' => $lines);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPCLIRedirectCommandService::class);
 }

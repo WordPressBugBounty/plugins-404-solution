@@ -4,48 +4,53 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Shared dependency carrier for DatabaseUpgradesEtc delegates.
  */
-abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
+abstract class ABJ404_Solution_DatabaseUpgradeComponent {
 
-    /** @var ABJ_404_Solution_DatabaseUpgradeCoordinator */
+    /** @var ABJ404_Solution_DatabaseUpgradeCoordinator */
     private $owner;
 
-    /** @var ABJ_404_Solution_DataAccess */
+    /** @var ABJ404_Solution_DataAccess */
     protected $dao;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     protected $dbCore;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     protected $contentRepo;
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     protected $viewRead;
 
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ404_Solution_LogsRepositoryInterface */
     protected $logsRepo;
 
-    /** @var ABJ_404_Solution_PluginUpdateMetadataRepository */
+    /** @var ABJ404_Solution_PluginUpdateMetadataRepository */
     protected $pluginUpdateRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     protected $logger;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     protected $f;
 
-    /** @var ABJ_404_Solution_PermalinkCache */
+    /** @var ABJ404_Solution_PermalinkCache */
     protected $permalinkCache;
 
-    /** @var ABJ_404_Solution_SynchronizationUtils */
+    /** @var ABJ404_Solution_SynchronizationUtils */
     protected $syncUtils;
 
-    /** @var ABJ_404_Solution_PluginLogicInterface */
+    /** @var ABJ404_Solution_PluginLogicInterface */
     protected $logic;
 
-    /** @var ABJ_404_Solution_NGramFilter */
+    /** @var ABJ404_Solution_NGramFilter */
     protected $ngramFilter;
 
     /** @var mixed */
@@ -60,13 +65,13 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
     /** @var mixed */
     protected $ngramRebuilder;
 
-    /** @var ABJ_404_Solution_CronScheduler|null Optional injected cron scheduler; null falls back to ABJ_404_Solution_ServiceLocator::cronScheduler(). */
+    /** @var ABJ404_Solution_CronScheduler|null Optional injected cron scheduler; null falls back to ABJ404_Solution_ServiceLocator::cronScheduler(). */
     protected $cronScheduler;
 
     /**
      * @param array<string, mixed> $deps
      */
-    public function __construct(ABJ_404_Solution_DatabaseUpgradeCoordinator $owner, array $deps) {
+    public function __construct(ABJ404_Solution_DatabaseUpgradeCoordinator $owner, array $deps) {
         $this->owner = $owner;
         $this->replaceDatabaseUpgradeDependencies($deps);
     }
@@ -81,7 +86,7 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
         }
     }
 
-    protected function upgrades(): ABJ_404_Solution_DatabaseUpgradeCoordinator {
+    protected function upgrades(): ABJ404_Solution_DatabaseUpgradeCoordinator {
         return $this->owner;
     }
 
@@ -115,7 +120,7 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
      *
      * Lives here rather than in each helper so the several fallback ladders ask
      * the classifier one way. The classification itself belongs to
-     * {@see ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::isRedundantSchemaChangeError()},
+     * {@see ABJ404_Solution_DatabaseSchemaErrorTaxonomy::isRedundantSchemaChangeError()},
      * which is also what stops the shared DAO reporter mailing these to the
      * developer.
      *
@@ -131,9 +136,8 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
     }
 
     /**
-     * Read a resumable id cursor from a WordPress option, clamped to a
-     * non-negative int. Shared by the chunked backfill drains so the cursor I/O
-     * has one definition.
+     * Read a backfill checkpoint (id cursor or retry batch size) from a
+     * WordPress option, clamped to a non-negative int.
      *
      * @param string $option
      * @return int
@@ -142,13 +146,13 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
         if ($option === '' || !function_exists('get_option')) {
             return 0;
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar($option, 0);
+        $raw = ABJ404_Solution_OptionShapeRead::scalar($option, 0);
         return max(0, is_scalar($raw) ? (int)$raw : 0);
     }
 
     /**
-     * Persist a resumable id cursor to a WordPress option (autoload=false,
-     * non-negative). Shared by the chunked backfill drains.
+     * Persist a backfill checkpoint to a WordPress option (autoload=false,
+     * non-negative).
      *
      * @param string $option
      * @param int $cursor
@@ -158,57 +162,87 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
         if ($option === '' || !function_exists('update_option')) {
             return;
         }
-        update_option($option, (string)max(0, $cursor), false);
+        $value = (string)max(0, $cursor);
+        switch ($option) {
+            case 'abj404_dest_sort_key_backfill_cursor':
+                update_option('abj404_dest_sort_key_backfill_cursor', $value, false);
+                return;
+            case 'abj404_logsv2_canonical_url_backfill_batch_size':
+                update_option('abj404_logsv2_canonical_url_backfill_batch_size', $value, false);
+                return;
+            case 'abj404_logsv2_canonical_url_backfill_cursor':
+                update_option('abj404_logsv2_canonical_url_backfill_cursor', $value, false);
+                return;
+            case 'abj404_redirects_canonical_url_backfill_batch_size':
+                update_option('abj404_redirects_canonical_url_backfill_batch_size', $value, false);
+                return;
+            case 'abj404_redirects_canonical_url_backfill_cursor':
+                update_option('abj404_redirects_canonical_url_backfill_cursor', $value, false);
+                return;
+            case 'abj404_redirects_denorm_backfill_batch_size':
+                update_option('abj404_redirects_denorm_backfill_batch_size', $value, false);
+                return;
+            case 'abj404_redirects_denorm_backfill_cursor':
+                update_option('abj404_redirects_denorm_backfill_cursor', $value, false);
+                return;
+            case 'abj404_redirects_denorm_reconcile_batch_size':
+                update_option('abj404_redirects_denorm_reconcile_batch_size', $value, false);
+                return;
+            case 'abj404_url_sort_key_backfill_cursor':
+                update_option('abj404_url_sort_key_backfill_cursor', $value, false);
+                return;
+        }
+        throw new InvalidArgumentException('Unsupported upgrade checkpoint option: ' . esc_html($option));
     }
 
     /** @return string|null */
     protected function getUpgradeRuntimeId() {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::getRuntimeId();
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::getRuntimeId();
     }
 
     protected function getCanonicalUrlBackfillChunkSize(): int {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::CANONICAL_URL_BACKFILL_CHUNK_SIZE;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::CANONICAL_URL_BACKFILL_CHUNK_SIZE;
     }
 
     protected function getCanonicalUrlBackfillTimeBudgetSec(): float {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::CANONICAL_URL_BACKFILL_TIME_BUDGET_SEC;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::CANONICAL_URL_BACKFILL_TIME_BUDGET_SEC;
     }
 
     protected function getLogsv2CanonicalUrlBackfillTimeBudgetSec(): float {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_TIME_BUDGET_SEC;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_TIME_BUDGET_SEC;
     }
 
     protected function getLogsv2CanonicalUrlBackfillCompleteOption(): string {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_COMPLETE_OPTION;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::LOGSV2_CANONICAL_URL_BACKFILL_COMPLETE_OPTION;
     }
 
     protected function getRedirectsCanonicalUrlBackfillCompleteOption(): string {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_CANONICAL_URL_BACKFILL_COMPLETE_OPTION;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_CANONICAL_URL_BACKFILL_COMPLETE_OPTION;
     }
 
     protected function getRedirectsDenormBackfillChunkSize(): int {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CHUNK_SIZE;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_CHUNK_SIZE;
     }
 
     protected function getRedirectsDenormBackfillTimeBudgetSec(): float {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_TIME_BUDGET_SEC;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_BACKFILL_TIME_BUDGET_SEC;
     }
 
     protected function getRedirectsDenormReconcileChunkSize(): int {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_CHUNK_SIZE;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_CHUNK_SIZE;
     }
 
     protected function getRedirectsDenormReconcileTimeBudgetSec(): float {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_TIME_BUDGET_SEC;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_TIME_BUDGET_SEC;
     }
 
     protected function getRedirectsDenormReconcileCursorOption(): string {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_CURSOR_OPTION;
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::REDIRECTS_DENORM_RECONCILE_CURSOR_OPTION;
     }
 
     /** @return array<int, string> */
     protected function getPluginTableSuffixes(): array {
-        return ABJ_404_Solution_DatabaseUpgradeRuntimeState::getPluginTableSuffixes();
+        return ABJ404_Solution_DatabaseUpgradeRuntimeState::getPluginTableSuffixes();
     }
 
     /**
@@ -344,4 +378,8 @@ abstract class ABJ_404_Solution_DatabaseUpgradeComponent {
             && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeComponent::class);
 }

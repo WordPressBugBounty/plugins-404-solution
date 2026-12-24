@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Canonical plugin uploads path and its filesystem write boundary. */
-final class ABJ_404_Solution_UploadsDirectory {
+final class ABJ404_Solution_UploadsDirectory {
 
     private const SLUG = '404-solution';
 
@@ -41,8 +46,8 @@ final class ABJ_404_Solution_UploadsDirectory {
                 return self::prepare($canonical) ? $canonical : '';
             }
         }
-        return class_exists('ABJ_404_Solution_FileSystemService')
-            && ABJ_404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory) ? $directory : '';
+        return class_exists('ABJ404_Solution_FileSystemService')
+            && ABJ404_Solution_FileSystemService::createDirectoryWithErrorMessages($directory) ? $directory : '';
     }
 
     /** Create the canonical directory and any missing guards before writing. */
@@ -84,34 +89,60 @@ final class ABJ_404_Solution_UploadsDirectory {
             return 'Symlinked directory';
         }
         foreach (self::GUARDS as $name => $contents) {
-            $path = $directory . DIRECTORY_SEPARATOR . $name;
-            if (is_link($path)) {
-                return 'Symlinked guard: ' . $name;
-            }
-            if (!is_file($path)) {
-                $handle = fopen($path, 'xb');
-                if (is_resource($handle)) {
-                    $written = false;
-                    try {
-                        $written = $contents === '' ? 0 : fwrite($handle, $contents);
-                    } finally {
-                        $complete = fclose($handle) && $written === strlen($contents);
-                        if (!$complete) {
-                            unlink($path);
-                        }
-                    }
-                    if (!$complete) {
-                        return 'Guard write failed: ' . $name;
-                    }
-                    continue;
-                }
-                // Another request may have created the same guard first.
-                clearstatcache(true, $path);
-            }
-            if (is_link($path) || !is_file($path) || ($contents !== '' && !filesize($path))) {
-                return 'Guard unavailable: ' . $name;
+            $failure = self::ensureGuard($directory . DIRECTORY_SEPARATOR . $name, $name, $contents);
+            if ($failure !== null) {
+                return $failure;
             }
         }
         return null;
     }
+
+    /** @return string|null Why this guard file is not there complete, or null when it is. */
+    private static function ensureGuard(string $path, string $name, string $contents): ?string {
+        $openError = '';
+        if (is_link($path)) {
+            return 'Symlinked guard: ' . $name;
+        }
+        if (!is_file($path)) {
+            $mode = 'xb';
+            // fopen() creates where it can: SplFileObject's own stat fails under a replaced `file` wrapper
+            // (a profiler's, for one) when the file is missing.
+            if (function_exists('fopen') && is_resource($created = @fopen($path, $mode))) {
+                fclose($created);
+                $mode = 'r+b';
+            }
+            try {
+                $handle = new SplFileObject($path, $mode);
+            } catch (Exception $error) {
+                $handle = null;
+                $openError = $error->getMessage();
+                if ($mode === 'r+b') {
+                    unlink($path); // An empty guard left here would fail every later request.
+                }
+            }
+            if ($handle !== null) {
+                $written = false;
+                try {
+                    $written = $contents === '' ? 0 : $handle->fwrite($contents);
+                } finally {
+                    $complete = $handle->fflush() && $written === strlen($contents);
+                    $handle = null;
+                    if (!$complete) {
+                        unlink($path);
+                    }
+                }
+                return $complete ? null : 'Guard write failed: ' . $name;
+            }
+            // Another request may have created the same guard first.
+            clearstatcache(true, $path);
+        }
+        if (is_link($path) || !is_file($path) || ($contents !== '' && !filesize($path))) {
+            return 'Guard unavailable: ' . $name . ($openError === '' ? '' : ' (' . $openError . ')');
+        }
+        return null;
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UploadsDirectory::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseNoticeRecoveryPolicy.php';
 
 /**
@@ -20,7 +25,7 @@ require_once __DIR__ . '/DatabaseNoticeRecoveryPolicy.php';
  *     while the query had not succeeded),
  *   - the failure path: a multisite cross-prefix miss is acknowledged and
  *     dropped, anything else goes to
- *     {@see ABJ_404_Solution_MissingTableRepairFailureReporter}, which logs it,
+ *     {@see ABJ404_Solution_MissingTableRepairFailureReporter}, which logs it,
  *     engages the cooldown and surfaces a single deduplicated
  *     plugin-admin-page notice (never email, never wp-admin-wide),
  *   - the swap-window race shortcut for transient view_build / view_done /
@@ -32,29 +37,29 @@ require_once __DIR__ . '/DatabaseNoticeRecoveryPolicy.php';
  * @since 4.2.1
  */
 
-class ABJ_404_Solution_DatabaseRepairPolicy {
+class ABJ404_Solution_DatabaseRepairPolicy {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_DatabaseErrorClassifier */
+    /** @var ABJ404_Solution_DatabaseErrorClassifier */
     private $classifier;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_DatabaseErrorClassifier $classifier
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_DatabaseErrorClassifier $classifier
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
-        ABJ_404_Solution_DatabaseErrorClassifier $classifier,
+        ABJ404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseErrorClassifier $classifier,
         $functions,
         $logger
     ) {
@@ -69,13 +74,13 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      *
      * @param string $query
      * @param array<string, mixed> $result
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function attemptMissingTableRepairAndRetry(
         $query,
         &$result,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ) {
         if ($this->core->tableRepairer()->isTableRepairInProgress()) {
             return;
@@ -101,7 +106,7 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
         // error emails for transient issues that auto-repair resolves).
         $originalSqlError = is_string($result['last_error']) ? $result['last_error'] : '';
         $missingTable = $this->classifier->tableInspector()->extractMissingTableNameFromError($originalSqlError);
-        $trigger = new ABJ_404_Solution_MissingTableRepairTrigger($originalSqlError, $missingTable);
+        $trigger = new ABJ404_Solution_MissingTableRepairTrigger($originalSqlError, $missingTable);
         $this->logger->infoMessage("Missing plugin table detected during query. "
             . "Attempting auto-repair. SQL error: " . $originalSqlError);
 
@@ -110,10 +115,11 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
             $this->runRepairCreateRetryAndReport($query, $result, $trigger, $tracer);
         } catch (Throwable $e) {
             if ($missingTable !== '' && $this->tableMaterializedAfterRepair($missingTable)) {
-                $this->logger->infoMessage(
+                $this->logger->infoMessage(ABJ404_Solution_LoggingMessageWriter::describeCaught(
                     "Missing-table auto-repair materialized " . $missingTable .
-                    " despite a post-create exception; running the query again. Exception: " . $e->getMessage()
-                );
+                    " despite a post-create exception; running the query again.",
+                    $e
+                ));
                 try {
                     // The table exists, but nothing has run the caller's query against it yet.
                     $this->retryOriginalQuery($query, $result, $tracer);
@@ -133,7 +139,7 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
 
     /** The repair did not leave the query answerable: record why and hold further repair attempts back for a while. */
     private function abandonRepair(Throwable $failure): void {
-        $this->logger->warn("Missing-table auto-repair failed: " . $failure->getMessage());
+        $this->logger->warnCaught('Missing-table auto-repair failed.', $failure);
         $this->failureReporter()->engageCooldown();
     }
 
@@ -217,7 +223,7 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      * @return bool
      */
     public function isMissingTableRepairOnCooldown(array &$result): bool {
-        $cooldownUntil = $this->core->noticeState()->getRuntimeFlag(ABJ_404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
+        $cooldownUntil = $this->core->noticeState()->getRuntimeFlag(ABJ404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
         if (!is_scalar($cooldownUntil) || (int)$cooldownUntil <= $this->core->clock()->now()) {
             return false;
         }
@@ -235,19 +241,19 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      *
      * @param string $query
      * @param array<string, mixed> $result
-     * @param ABJ_404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
     public function runRepairCreateRetryAndReport(
         $query,
         array &$result,
-        ABJ_404_Solution_MissingTableRepairTrigger $trigger,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ABJ404_Solution_MissingTableRepairTrigger $trigger,
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): void {
         $originalSqlError = $trigger->originalSqlError();
         $missingTable = $trigger->missingTable();
-        $upgrades = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
+        $upgrades = ABJ404_Solution_ServiceLocator::get('database_upgrades');
         // repairMissingTables(), NOT createDatabaseTables(). This runs inline in
         // whatever request issued the failing query -- frontend 404 dispatch,
         // admin AJAX, REST -- so the work it does has to be bounded by
@@ -342,10 +348,10 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      *
      * @param string $query
      * @param array<string, mixed> $result
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return void
      */
-    private function retryOriginalQuery($query, array &$result, ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer): void {
+    private function retryOriginalQuery($query, array &$result, ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer): void {
         global $wpdb;
         // Suppress WP's own error output for the retry. If it also fails, we
         // report it ourselves.  Without this, WP logs a second
@@ -355,7 +361,7 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
         try {
             $retry = function () use ($wpdb, $query): array {
                 $retried = array(
-                    'rows' => ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb,
+                    'rows' => ABJ404_Solution_DatabaseDriverCall::getResults($wpdb,
                         $query,
                         $this->core->queryExecutor()->getCurrentResultType()
                     ),
@@ -377,29 +383,29 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      * and the stale notice; a run that still has one engages the cooldown and surfaces the notice.
      *
      * @param array<string, mixed> $result
-     * @param ABJ_404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
+     * @param ABJ404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
      * @param string $materializedTable The table whose notice a success withdraws; it is the table the retry's own
      *     error names when that differs from the trigger's.
      * @return void
      */
     private function settleRetryOutcome(
         array &$result,
-        ABJ_404_Solution_MissingTableRepairTrigger $trigger,
+        ABJ404_Solution_MissingTableRepairTrigger $trigger,
         string $materializedTable
     ): void {
         if ($result['last_error'] === '') {
             $this->logger->infoMessage("Missing-table auto-repair succeeded.");
             // Clear any active cooldown now that repair is working.
             if (function_exists('delete_transient')) {
-                delete_transient(ABJ_404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
+                delete_transient(ABJ404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
             } elseif (function_exists('delete_option')) {
-                delete_option(ABJ_404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
+                delete_option(ABJ404_Solution_MissingTableRepairFailureReporter::COOLDOWN_KEY);
             }
             // If a stale missing_table notice exists from an earlier failed
             // repair attempt, clear it immediately now that repair succeeded.
             if (($result['query_succeeded'] ?? false) === true
                 || ($materializedTable !== '' && $this->tableMaterializedAfterRepair($materializedTable))) {
-                $noticeRecovery = new ABJ_404_Solution_DatabaseNoticeRecoveryPolicy(
+                $noticeRecovery = new ABJ404_Solution_DatabaseNoticeRecoveryPolicy(
                     $this->core->noticeState(), $this->core->queryTimeoutManager(),
                     fn(): bool => $this->classifier->isQuotaCooldownActive()
                 );
@@ -428,8 +434,8 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
         // DAO-bypass-approved: post-repair metadata verification for a system-generated plugin table name.
         // @utf8-audit: opt-out - tableMaterializedAfterRepair receives system-generated plugin table names from the missing-table classifier.
         // The check is bookkeeping: wpdb goes on reporting the failed statement until the retry replaces it.
-        return ABJ_404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb, static function () use ($wpdb, $tableName): bool {
-            $rows = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, "SHOW COLUMNS FROM `" . esc_sql($tableName) . "`", ARRAY_A);
+        return ABJ404_Solution_DatabaseDriverCallFallback::preservingResult($wpdb, static function () use ($wpdb, $tableName): bool {
+            $rows = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, "SHOW COLUMNS FROM `" . esc_sql($tableName) . "`", ARRAY_A);
             return is_array($rows) && empty($wpdb->last_error);
         });
     }
@@ -440,10 +446,10 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
      * degrade) from a real failure (WARN log + 1h cooldown + admin notice).
      *
      * @param array<string, mixed> $result
-     * @param ABJ_404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
+     * @param ABJ404_Solution_MissingTableRepairTrigger $trigger What started the repair: the error and the table.
      * @return void
      */
-    public function reportRepairRetryFailure(array &$result, ABJ_404_Solution_MissingTableRepairTrigger $trigger): void {
+    public function reportRepairRetryFailure(array &$result, ABJ404_Solution_MissingTableRepairTrigger $trigger): void {
         global $wpdb;
         $originalSqlError = $trigger->originalSqlError();
         // Check for prefix mismatch: plugin tables may exist under a
@@ -467,8 +473,12 @@ class ABJ_404_Solution_DatabaseRepairPolicy {
         $this->failureReporter()->report($result, $trigger, $prefixDiag);
     }
 
-    private function failureReporter(): ABJ_404_Solution_MissingTableRepairFailureReporter {
-        return new ABJ_404_Solution_MissingTableRepairFailureReporter($this->core, $this->logger);
+    private function failureReporter(): ABJ404_Solution_MissingTableRepairFailureReporter {
+        return new ABJ404_Solution_MissingTableRepairFailureReporter($this->core, $this->logger);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseRepairPolicy::class);
 }

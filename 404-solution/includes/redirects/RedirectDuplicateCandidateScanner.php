@@ -4,26 +4,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read-only discovery of redirect URLs that exist more than once, one bounded primary-key range at a time.
  *
  * The scan cursor is a primary-key boundary fixed by snapshotMaxId(); readRange() advances it across ranges
  * that hold no candidate and stops at the first range that does, so the caller spends a continuation and a
  * durable checkpoint only on work. Nothing here writes: choosing the survivor and deleting the extras belongs
- * to ABJ_404_Solution_RedirectDuplicatesRepository, which owns the slice protocol around this scan.
+ * to ABJ404_Solution_RedirectDuplicatesRepository, which owns the slice protocol around this scan.
  *
  * @phpstan-type DuplicateScan array{after_id:int,max_id:int}&array<string,mixed>
  * @phpstan-type DuplicateCandidate array{id:int,url:string}
  */
-final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
+final class ABJ404_Solution_RedirectDuplicateCandidateScanner {
 
     /** Empty read ranges share one checkpoint without enlarging a destructive slice. */
     private const MAX_SCAN_RANGES_PER_SLICE = 20;
 
-    /** @var ABJ_404_Solution_CleanupQuerySession */
+    /** @var ABJ404_Solution_CleanupQuerySession */
     private $querySession;
 
-    public function __construct(ABJ_404_Solution_CleanupQuerySession $querySession) {
+    public function __construct(ABJ404_Solution_CleanupQuerySession $querySession) {
         $this->querySession = $querySession;
     }
 
@@ -50,7 +55,7 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
             return 0;
         }
         $row = $rows[0] ?? null;
-        $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 0) : null;
+        $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 0) : null;
         if ($id === null) {
             $this->querySession->noteFailure('duplicate scan snapshot omitted a valid id');
             return null;
@@ -70,7 +75,7 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
      *     the reason is on the query session.
      */
     public function readRange(array $scan, int $batchSize): ?array {
-        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + 5.0;
+        $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + 5.0;
         $scanSize = min(1000, $batchSize * 50);
         $urlIndexHint = $this->urlProbeIndexHint();
         for ($range = 0; $range < self::MAX_SCAN_RANGES_PER_SLICE; $range++) {
@@ -86,7 +91,7 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
             if ($candidates === null) { return null; }
             $result = ['scan' => $scan, 'last_id' => $lastId, 'candidates' => $candidates];
             if (count($candidates) > 0 || $lastId >= $scan['max_id']
-                    || ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                    || ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                 return $result;
             }
             $scan['after_id'] = $lastId;
@@ -100,8 +105,8 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
         $url = $definitions['url'] ?? array();
         $firstColumn = $url['columns'][0] ?? array();
         $prefix = $firstColumn['prefix'] ?? null;
-        if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($url)
-                || !ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($url)
+        if (!ABJ404_Solution_TableIndexDefinitions::isDescribable($url)
+                || !ABJ404_Solution_TableIndexDefinitions::isOptimizerUsable($url)
                 || strtolower($firstColumn['column'] ?? '') !== 'url'
                 || ($prefix !== null && $prefix < 190)) {
             return '';
@@ -127,7 +132,7 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
         $ids = array();
         $previous = $afterId;
         foreach ($rows as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
             if ($id === null || $id <= $previous || $id > $maxId) {
                 $this->querySession->noteFailure('duplicate scan primary-key range returned an invalid id');
                 return null;
@@ -183,7 +188,7 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
                 $this->querySession->noteFailure('duplicate scan candidate range returned a malformed row');
                 return null;
             }
-            $candidateId = ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1);
+            $candidateId = ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1);
             $url = $row['url'] ?? null;
             if ($candidateId === null || $candidateId <= $candidateAfter || $candidateId > $range['last_id']
                     || !is_string($url)) {
@@ -195,4 +200,8 @@ final class ABJ_404_Solution_RedirectDuplicateCandidateScanner {
         }
         return $candidates;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDuplicateCandidateScanner::class);
 }

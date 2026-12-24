@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Server-side regex auto-promotion helpers.
  *
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * constantly (file extensions, query strings, fragments) and a sniff that
  * promoted them would catch many real MANUAL redirects by mistake.
  */
-class ABJ_404_Solution_RegexAutoPromote {
+class ABJ404_Solution_RegexAutoPromote {
 
     /**
      * Decide whether a raw from_url contains regex metachars unambiguous
@@ -141,7 +146,7 @@ class ABJ_404_Solution_RegexAutoPromote {
             'original_url' => (string)$originalURL,
             'new_url' => (string)$newURL,
             'url_rewritten' => (bool)$urlRewritten,
-            'created_at' => ABJ_404_Solution_ServiceLocator::clock()->now(),
+            'created_at' => ABJ404_Solution_ServiceLocator::clock()->now(),
         );
         $ttl = defined('HOUR_IN_SECONDS') ? HOUR_IN_SECONDS : 3600;
         // allow-cache-empty: $payload built locally from method args, never a failure-derived empty/null.
@@ -164,8 +169,8 @@ class ABJ_404_Solution_RegexAutoPromote {
         if (!is_array($data) || !isset($data['redirect_id'])) {
             return null;
         }
-        $redirectId = ABJ_404_Solution_ExactInteger::readOr($data['redirect_id'] ?? null, 0, 0);
-        $createdAt = ABJ_404_Solution_ExactInteger::readOr($data['created_at'] ?? null, 0, 0);
+        $redirectId = ABJ404_Solution_ExactInteger::readOr($data['redirect_id'] ?? null, 0, 0);
+        $createdAt = ABJ404_Solution_ExactInteger::readOr($data['created_at'] ?? null, 0, 0);
         return array(
             'redirect_id' => $redirectId,
             'original_url' => isset($data['original_url']) && is_string($data['original_url']) ? $data['original_url'] : '',
@@ -187,4 +192,8 @@ class ABJ_404_Solution_RegexAutoPromote {
         }
         delete_transient(self::NOTICE_TRANSIENT_KEY);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexAutoPromote::class);
 }

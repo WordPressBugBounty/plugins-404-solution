@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/diagnostics/QueryBudgetInstrumentation.php';
 
 /**
@@ -14,12 +19,12 @@ require_once dirname(__DIR__) . '/diagnostics/QueryBudgetInstrumentation.php';
  * calls it for simulated latency, query-budget instrumentation, safe SQL
  * source labels, and malformed wpdb result visibility.
  */
-class ABJ_404_Solution_DatabaseQueryDiagnostics {
+class ABJ404_Solution_DatabaseQueryDiagnostics {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @param ABJ_404_Solution_Logging $logger */
+    /** @param ABJ404_Solution_Logging $logger */
     public function __construct($logger) {
         $this->logger = $logger;
     }
@@ -35,8 +40,8 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
             abj404_benchmark_record_db_query($elapsedMs);
         }
         if (function_exists('abj404_query_budget_record')
-            && class_exists('ABJ_404_Solution_QueryBudgetInstrumentation', false)
-            && ABJ_404_Solution_QueryBudgetInstrumentation::isEnabled()) {
+            && class_exists('ABJ404_Solution_QueryBudgetInstrumentation', false)
+            && ABJ404_Solution_QueryBudgetInstrumentation::isEnabled()) {
             abj404_query_budget_record($this->extractSqlFilename($query), $elapsedMs, $timeoutSeconds);
         }
     }
@@ -49,8 +54,8 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
     public function beginQueryPreflight(
         string $query,
         $wpdb
-    ): ABJ_404_Solution_DatabaseQueryPreflightTracer {
-        return ABJ_404_Solution_DatabaseQueryPreflightTracer::begin(
+    ): ABJ404_Solution_DatabaseQueryPreflightTracer {
+        return ABJ404_Solution_DatabaseQueryPreflightTracer::begin(
             $this->extractSqlFilename($query),
             $wpdb
         );
@@ -64,7 +69,7 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      * returns cannot be described by a record written on completion, and
      * naming the SQL shape that was in flight is what separates "the stage
      * hung in the database" from "the stage hung in PHP after the database
-     * came back". See ABJ_404_Solution_AjaxQueryTimeline.
+     * came back". See ABJ404_Solution_AjaxQueryTimeline.
      *
      * The call-site label is resolved only when the timeline is armed, since
      * extractSqlFilename() falls back to a debug_backtrace() walk.
@@ -78,11 +83,11 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
         int $timeoutSeconds,
         string $preflightId = ''
     ): ?array {
-        if (!class_exists('ABJ_404_Solution_AjaxQueryTimeline')
-                || !ABJ_404_Solution_AjaxQueryTimeline::isArmed()) {
+        if (!class_exists('ABJ404_Solution_AjaxQueryTimeline')
+                || !ABJ404_Solution_AjaxQueryTimeline::isArmed()) {
             return null;
         }
-        return ABJ_404_Solution_AjaxQueryTimeline::beginQuery(
+        return ABJ404_Solution_AjaxQueryTimeline::beginQuery(
             $query,
             $this->extractSqlFilename($query),
             $timeoutSeconds,
@@ -96,16 +101,16 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      * @return array{sql_id: string, timeout_seconds: int|null, state: string, deadline_mode: string}|null
      */
     public function beginFailureQuery(string $query, int $timeoutSeconds): ?array {
-        if (!class_exists('ABJ_404_Solution_RequestFailureFrame', false)
-                || !ABJ_404_Solution_RequestFailureFrame::acceptsQuery()
-                || $timeoutSeconds < 1 || ABJ_404_Solution_SameSiteRequestCensus::isPersisting()) { return null; }
-        $redactor = new ABJ_404_Solution_AjaxFailureLogger();
-        $identity = ABJ_404_Solution_RequestFailureFrame::beginQuery(array(
+        if (!class_exists('ABJ404_Solution_RequestFailureFrame', false)
+                || !ABJ404_Solution_RequestFailureFrame::acceptsQuery()
+                || $timeoutSeconds < 1 || ABJ404_Solution_SameSiteRequestCensus::isPersisting()) { return null; }
+        $redactor = new ABJ404_Solution_AjaxFailureLogger();
+        $identity = ABJ404_Solution_RequestFailureFrame::beginQuery(array(
             'sql_id' => $redactor->sqlIdForShape($redactor->redactSqlShape($query)),
             'timeout_seconds' => min(86400, $timeoutSeconds), 'state' => 'in_progress',
-            'deadline_mode' => ABJ_404_Solution_DatabaseQueryTimeoutManager::deadlineMode($query)));
-        if ($identity !== null && ABJ_404_Solution_RequestFailureFrame::shouldCheckpointQuery()) {
-            ABJ_404_Solution_SameSiteRequestCensus::checkpoint();
+            'deadline_mode' => ABJ404_Solution_DatabaseQueryTimeoutManager::deadlineMode($query)));
+        if ($identity !== null && ABJ404_Solution_RequestFailureFrame::shouldCheckpointQuery()) {
+            ABJ404_Solution_SameSiteRequestCensus::checkpoint();
         }
         return $identity;
     }
@@ -115,19 +120,19 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      * @param array<string, mixed> $result
      */
     public function finishFailureQuery(?array $identity, array $result, bool $threw = false): void {
-        if ($identity === null || ABJ_404_Solution_SameSiteRequestCensus::isPersisting()) { return; }
+        if ($identity === null || ABJ404_Solution_SameSiteRequestCensus::isPersisting()) { return; }
         // Classify the driver return before recovery can replace its error.
         // Later retries may have a different cause; the frame keeps the first.
         $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
         if ($error !== '') {
-            $taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy(ABJ_404_Solution_ServiceLocator::get('functions'));
+            $taxonomy = new ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy(ABJ404_Solution_ServiceLocator::get('functions'));
             $rejectedStatement = $taxonomy->schema()->isMalformedStatementError($error)
                 || $taxonomy->hostState()->classifySetStatementFailure($error);
             $result['timed_out'] = !$rejectedStatement && $taxonomy->connectivity()->isQueryTimeoutError($error);
         }
-        if (class_exists('ABJ_404_Solution_RequestFailureFrame', false)
-                && ABJ_404_Solution_RequestFailureFrame::endQuery($identity, $result, $threw)) {
-            ABJ_404_Solution_SameSiteRequestCensus::checkpoint();
+        if (class_exists('ABJ404_Solution_RequestFailureFrame', false)
+                && ABJ404_Solution_RequestFailureFrame::endQuery($identity, $result, $threw)) {
+            ABJ404_Solution_SameSiteRequestCensus::checkpoint();
         }
     }
 
@@ -144,15 +149,15 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      * @return void
      */
     public function recordQueryTimelineEnd(float $elapsedMs): void {
-        if (class_exists('ABJ_404_Solution_AjaxQueryTimeline', false)) {
-            ABJ_404_Solution_AjaxQueryTimeline::endQuery($elapsedMs);
+        if (class_exists('ABJ404_Solution_AjaxQueryTimeline', false)) {
+            ABJ404_Solution_AjaxQueryTimeline::endQuery($elapsedMs);
         }
         // The count on the always-on timeline, armed or not. Guarded without
         // autoload: this runs for every query on every request, so a missing
         // timeline on a partially-updated install must degrade to no count,
         // never to a fatal on the query path.
-        if (class_exists('ABJ_404_Solution_RequestPhaseTimeline', false)) {
-            ABJ_404_Solution_RequestPhaseTimeline::noteQuery($elapsedMs);
+        if (class_exists('ABJ404_Solution_RequestPhaseTimeline', false)) {
+            ABJ404_Solution_RequestPhaseTimeline::noteQuery($elapsedMs);
         }
     }
 
@@ -163,14 +168,14 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
      */
     public function recordAjaxTimeoutMode(string $query): void {
         $mode = 'none';
-        if (class_exists('ABJ_404_Solution_DatabaseRuntimeState')
-                && ABJ_404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported()) {
+        if (class_exists('ABJ404_Solution_DatabaseRuntimeState')
+                && ABJ404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported()) {
             $mode = 'unwrapped';
-        } else if (ABJ_404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($query)) {
+        } else if (ABJ404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($query)) {
             $mode = 'wrapped';
         }
-        if (class_exists('ABJ_404_Solution_AjaxStageDiagnostics')) {
-            ABJ_404_Solution_AjaxStageDiagnostics::addStageMetadata(array('db_timeout_mode' => $mode));
+        if (class_exists('ABJ404_Solution_AjaxStageDiagnostics')) {
+            ABJ404_Solution_AjaxStageDiagnostics::addStageMetadata(array('db_timeout_mode' => $mode));
         }
     }
 
@@ -210,10 +215,10 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
             return $query;
         }
         $source = $this->extractSqlFilename($query);
-        if (!class_exists('ABJ_404_Solution_AjaxFailureLogger')) {
+        if (!class_exists('ABJ404_Solution_AjaxFailureLogger')) {
             return $source;
         }
-        $redactor = new ABJ_404_Solution_AjaxFailureLogger();
+        $redactor = new ABJ404_Solution_AjaxFailureLogger();
         $shape = $redactor->redactSqlShape($query);
         if ($shape === '') {
             return $source;
@@ -346,10 +351,10 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
 
     /** @param string $className @return bool */
     private function isInternalDatabaseClass(string $className): bool {
-        return $className === 'ABJ_404_Solution_DatabaseCore'
-            || $className === 'ABJ_404_Solution_DatabaseQueryExecutor'
-            || $className === 'ABJ_404_Solution_DatabaseQueryDiagnostics'
-            || $className === 'ABJ_404_Solution_DataAccess';
+        return $className === 'ABJ404_Solution_DatabaseCore'
+            || $className === 'ABJ404_Solution_DatabaseQueryExecutor'
+            || $className === 'ABJ404_Solution_DatabaseQueryDiagnostics'
+            || $className === 'ABJ404_Solution_DataAccess';
     }
 
     /** @param string $fileLabel @return bool */
@@ -370,6 +375,9 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
         if (strpos($shortClass, 'ABJ_404_Solution_') === 0) {
             return substr($shortClass, strlen('ABJ_404_Solution_'));
         }
+        if (strpos($shortClass, 'ABJ404_Solution_') === 0) {
+            return substr($shortClass, strlen('ABJ404_Solution_'));
+        }
         return $shortClass;
     }
 
@@ -385,4 +393,8 @@ class ABJ_404_Solution_DatabaseQueryDiagnostics {
         $delayMs = min(5000, $delayMs);
         usleep($delayMs * 1000);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryDiagnostics::class);
 }

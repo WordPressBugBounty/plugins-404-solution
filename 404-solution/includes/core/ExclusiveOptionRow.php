@@ -3,7 +3,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseMetadataLockWaitGuard.php';
+require_once __DIR__ . '/OptionsTableLocator.php';
 
 /**
  * Exclusive occupancy of a single WordPress options row: at most one request
@@ -23,12 +29,9 @@ require_once __DIR__ . '/DatabaseMetadataLockWaitGuard.php';
  *     exclusive 'update_db_version' lock.
  *
  *   - Trusting add_option() to return false when the row already exists.
- *     WordPress guards it with that same cache-served get_option(), and since
- *     6.4 the write underneath is `INSERT ... ON DUPLICATE KEY UPDATE`, which
- *     overwrites rather than failing. Two concurrent callers can therefore
- *     both be told they added it. (On older WordPress the write was a plain
- *     INSERT that a duplicate key did reject, so this is a claim that used to
- *     hold and quietly stopped holding.)
+ *     WordPress guards it with that same cache-served get_option(). The
+ *     underlying `INSERT ... ON DUPLICATE KEY UPDATE` can replace the first
+ *     caller's row after a cached miss and tell both callers they added it.
  *
  * What does arbitrate is the options table's own UNIQUE(option_name) index:
  * an INSERT can satisfy it exactly once no matter how many arrive together.
@@ -37,16 +40,21 @@ require_once __DIR__ . '/DatabaseMetadataLockWaitGuard.php';
  * one store all the requests share.
  *
  * This class deliberately knows nothing about WHY a row is being held: no
- * timeouts, no owner ids, no stale-record policy. Those differ per caller
- * (ABJ_404_Solution_SynchronizationUtils breaks a lock on age and releases by
- * owner id; the rebuild locks expire on a TTL) and belong with the caller.
+ * timeouts, no owner ids, no stale-record policy. It is not a lock: every lock
+ * and lease of the plugin is the shared locks job's (ABJ404_Solution_SharedLocks),
+ * and what remains here is the claim-once and compare-and-swap row for state
+ * that is not mutual exclusion (rebuild checkpoints, table-flight tokens, the
+ * dashboard snapshot, the legacy suggestion-page cursor, generation ids).
  */
-class ABJ_404_Solution_ExclusiveOptionRow {
+class ABJ404_Solution_ExclusiveOptionRow {
 
 	/** Rows live in the options table of the blog serving the request. */
 	const SCOPE_CURRENT_BLOG = 'current_blog';
 
-	/** Rows live in the options table of the network's MAIN SITE, so every blog
+	/** Delete with 4.4.2 update support: only the 4.4.2 synchronizer's network locks used this scope, and a request that
+	 * booted on 4.4.2 can still reach it while an update swaps the files.
+	 *
+	 * Rows live in the options table of the network's MAIN SITE, so every blog
 	 * in a multisite network contends for the same row.
 	 *
 	 * This is where a network-wide claim has to go, rather than into sitemeta
@@ -56,8 +64,8 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * is both visible to every blog in the network and uniquely keyed. */
 	const SCOPE_NETWORK_MAIN_SITE = 'network_main_site';
 
-	/** @var string one of the SCOPE_* constants */
-	private $scope;
+	/** @var ABJ404_Solution_OptionsTableLocator */
+	private $locator;
 
 	/**
 	 * @param string $scope one of the SCOPE_* constants. Defaults to the blog
@@ -68,7 +76,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 			$failure = new InvalidArgumentException('Unknown exclusive option-row scope: ' . (string)$scope);
 			throw $failure;
 		}
-		$this->scope = $scope;
+		$this->locator = new ABJ404_Solution_OptionsTableLocator($scope === self::SCOPE_NETWORK_MAIN_SITE);
 	}
 
 	/** Mint a process- and request-specific value for a claim.
@@ -82,7 +90,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @phpstan-impure
 	 */
 	public static function uniqueClaimValue($prefix) {
-		return $prefix . ':' . ABJ_404_Solution_ProcessIdentity::processToken() . ':' . uniqid('', true);
+		return $prefix . ':' . ABJ404_Solution_ProcessIdentity::processToken() . ':' . uniqid('', true);
 	}
 
 	/** Take $optionName, but only if no row exists for it yet.
@@ -97,8 +105,9 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 		$storageError = '';
 		$optionName = $claim['optionName'];
 		$value = $claim['value'];
-		$wpdb = $this->wpdbOrNull();
-		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
+		$target = $this->locator->locate();
+		$wpdb = $target['wpdb'];
+		$table = $target['table'];
 		if ($wpdb === null || $table === '') {
 			return false;
 		}
@@ -117,7 +126,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
             'description' => 'claiming the options row "' . $optionName . '"',
             'operation' => function () use ($wpdb, $table, $boundRow) {
                 // DAO-bypass-approved: guarded options-row lock claim must remain available while the DAO bootstraps.
-                return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "INSERT IGNORE INTO `" . $table . "` "
+                return ABJ404_Solution_DatabaseDriverCall::query($wpdb, "INSERT IGNORE INTO `" . $table . "` "
                     . "(option_name, option_value, autoload) VALUES (" . $boundRow . ", 'no')");
             },
         ), $storageError);
@@ -138,7 +147,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 			return false;
 		}
 
-		return ABJ_404_Solution_ExactInteger::readOr($rowsInserted, 0, 0) === 1;
+		return ABJ404_Solution_ExactInteger::readOr($rowsInserted, 0, 0) === 1;
 	}
 
 	/** The value currently recorded for $optionName, read from the table and
@@ -152,8 +161,9 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 */
 	public function valueOf($optionName, ?string &$storageError = null) {
 		$storageError = '';
-		$wpdb = $this->wpdbOrNull();
-		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
+		$target = $this->locator->locate();
+		$wpdb = $target['wpdb'];
+		$table = $target['table'];
 		if ($wpdb === null || $table === '') {
 			return '';
 		}
@@ -168,7 +178,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
             'description' => 'reading the options row "' . $optionName . '"',
             'operation' => function () use ($wpdb, $table, $boundName) {
                 // DAO-bypass-approved: guarded lock-owner read bypasses WordPress's process-local option cache.
-                return ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SELECT option_value FROM `" . $table . "` "
+                return ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SELECT option_value FROM `" . $table . "` "
                     . "WHERE option_name = " . $boundName . " LIMIT 1");
             },
         ), $storageError);
@@ -202,8 +212,9 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 */
 	public function releaseIfValueIs(array $claim) {
 		$optionName = $claim['optionName'];
-		$wpdb = $this->wpdbOrNull();
-		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
+		$target = $this->locator->locate();
+		$wpdb = $target['wpdb'];
+		$table = $target['table'];
 		if ($wpdb === null || $table === '') {
 			return false;
 		}
@@ -226,7 +237,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
             'description' => 'releasing the options row "' . $optionName . '"',
             'operation' => function () use ($wpdb, $sql) {
                 // DAO-bypass-approved: guarded conditional release runs during finally/shutdown paths outside DAO lifetime.
-                return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $sql);
+                return ABJ404_Solution_DatabaseDriverCall::query($wpdb, $sql);
             },
         ), $storageError);
 
@@ -239,7 +250,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 			return false;
 		}
 
-		return ABJ_404_Solution_ExactInteger::readOr($rowsDeleted, 0, 0) > 0;
+		return ABJ404_Solution_ExactInteger::readOr($rowsDeleted, 0, 0) > 0;
 	}
 
 	/**
@@ -247,14 +258,16 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 *
 	 * @param array{optionName: string, currentValue: string, replacementValue: string} $replacement
 	 * @param string|null $storageError The captured statement error, if requested.
+	 * @param (callable(\wpdb, string, string): bool)|null $canSend Receives wpdb, the table name and the prepared UPDATE.
 	 * @param-out string $storageError
 	 * @return bool true only when the row still held currentValue and was renewed.
 	 * @phpstan-impure
 	 */
-	public function replaceValueIfMatches(array $replacement, ?string &$storageError = null) {
+	public function replaceValueIfMatches(array $replacement, ?string &$storageError = null, ?callable $canSend = null) {
 		$storageError = '';
-		$wpdb = $this->wpdbOrNull();
-		$table = $wpdb === null ? '' : $this->optionsTable($wpdb);
+		$target = $this->locator->locate();
+		$wpdb = $target['wpdb'];
+		$table = $target['table'];
 		if ($wpdb === null || $table === '') {
 			return false;
 		}
@@ -265,21 +278,25 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 		if ($boundReplacement === '' || $boundName === '' || $boundCurrent === '') {
 			return false;
 		}
+		$sql = "UPDATE `" . $table . "` SET option_value = " . $boundReplacement
+			. " WHERE option_name = " . $boundName . " AND option_value = " . $boundCurrent;
 
 		// DAO-bypass-approved: renewing the coordination lease must remain available while the DAO itself is rebuilding tables.
         $rowsUpdated = $this->runWithBoundedMetadataLockWait($wpdb, array(
             'description' => 'renewing the options row "' . $replacement['optionName'] . '"',
-            'operation' => function () use ($wpdb, $table, $boundReplacement, $boundName, $boundCurrent) {
+            'operation' => function () use ($wpdb, $table, $sql, $canSend) {
+                if ($canSend !== null && !$canSend($wpdb, $table, $sql)) {
+                    return 0;
+                }
                 // DAO-bypass-approved: guarded lease renewal must stay on the same raw coordination row.
-                return ABJ_404_Solution_DatabaseDriverCall::query($wpdb, "UPDATE `" . $table . "` SET option_value = " . $boundReplacement
-                    . " WHERE option_name = " . $boundName . " AND option_value = " . $boundCurrent);
+                return ABJ404_Solution_DatabaseDriverCall::query($wpdb, $sql);
             },
         ), $storageError);
 		if ($rowsUpdated === false) {
 			$this->logStorageFailure('renew the options row "' . $replacement['optionName'] . '"', $storageError);
 			return false;
 		}
-		return ABJ_404_Solution_ExactInteger::readOr($rowsUpdated, 0, 0) === 1;
+		return ABJ404_Solution_ExactInteger::readOr($rowsUpdated, 0, 0) === 1;
 	}
 
 	/** Report a statement the database refused.
@@ -294,11 +311,11 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @return void
 	 */
 	private function logStorageFailure($attempted, string $storageError) {
-		if (!class_exists('ABJ_404_Solution_ServiceLocator', false)) {
+		if (!class_exists('ABJ404_Solution_ServiceLocator', false)) {
 			return;
 		}
 
-		$logger = ABJ_404_Solution_ServiceLocator::get('logging');
+		$logger = ABJ404_Solution_ServiceLocator::get('logging');
 		if (!is_object($logger) || !method_exists($logger, 'warn')) {
 			return;
 		}
@@ -313,9 +330,9 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	 * @return mixed
 	 */
 	private function runWithBoundedMetadataLockWait($wpdb, array $request, string &$storageError) {
-		$guard = new ABJ_404_Solution_DatabaseMetadataLockWaitGuard(static function () {
-			$candidate = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
-			return $candidate instanceof ABJ_404_Solution_Logging ? $candidate : null;
+		$guard = new ABJ404_Solution_DatabaseMetadataLockWaitGuard(static function () {
+			$candidate = class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::get('logging') : null;
+			return $candidate instanceof ABJ404_Solution_Logging ? $candidate : null;
 		});
 		$result = $guard->runWithBoundedWait($wpdb, $request);
 		// Warning logging can itself query options on this handle.
@@ -326,7 +343,7 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 	/** Bind an option value as an escaped SQL literal.
 	 *
 	 * Only VALUES are ever passed through wpdb::prepare(); the table name is
-	 * concatenated by the caller, after optionsTable() has reduced it to
+	 * concatenated by the caller, after the options-table locator has reduced it to
 	 * identifier characters. prepare() has no way to escape an identifier
 	 * before WordPress 6.2's %i, and this plugin supports 5.0, so feeding it a
 	 * query with the table already interpolated would be asking it to vouch for
@@ -343,155 +360,8 @@ class ABJ_404_Solution_ExclusiveOptionRow {
 
 		return is_string($prepared) ? $prepared : '';
 	}
+}
 
-	/** The options table this instance's scope resolves to, reduced to
-	 * characters legal in an identifier, or '' when it cannot be resolved.
-	 *
-	 * The parameter is typed in the docblock only. A native hint would enforce
-	 * `instanceof wpdb` at runtime and reject any drop-in handle that does not
-	 * extend core's class, which is a narrowing this code has no reason to
-	 * impose: everything it needs is the three methods wpdbOrNull() confirmed.
-	 *
-	 * @param \wpdb $wpdb the handle wpdbOrNull() already validated
-	 * @return string
-	 */
-	private function optionsTable($wpdb) {
-		if ($this->scope === self::SCOPE_NETWORK_MAIN_SITE) {
-			$prefix = $this->stringPropertyOf($wpdb, 'base_prefix');
-			if ($prefix === null) {
-				// Fail closed rather than quietly resolving a NETWORK-wide
-				// claim to the current blog's table, which would narrow its
-				// scope without anything reporting that it had.
-				return '';
-			}
-			if (function_exists('get_main_site_id') && $this->canCall($wpdb, 'get_blog_prefix')) {
-				$mainSitePrefix = $wpdb->get_blog_prefix((int)get_main_site_id());
-				if (is_string($mainSitePrefix) && $mainSitePrefix !== '') {
-					$prefix = $mainSitePrefix;
-				}
-			}
-			return $this->asIdentifier($prefix . 'options');
-		}
-
-		$table = $this->stringPropertyOf($wpdb, 'options');
-		if ($table !== null && $table !== '') {
-			return $this->asIdentifier($table);
-		}
-
-		$prefix = $this->stringPropertyOf($wpdb, 'prefix');
-		if ($prefix === null) {
-			return '';
-		}
-
-		// An empty $table_prefix is unusual but legal, so this branch can
-		// legitimately produce the bare table name 'options'.
-		return $this->asIdentifier($prefix . 'options');
-	}
-
-	/** The WordPress database handle, or null when there is not a usable one.
-	 *
-	 * Callers read a null handle as "not claimed" and "no value", which stops
-	 * work rather than running it without exclusion.
-	 *
-	 * @return \wpdb|null
-	 */
-	private function wpdbOrNull() {
-		global $wpdb;
-		// PHPStan has no type for a WordPress global, so it sees `mixed` here
-		// and every later narrowing widens to a bare `object`. This states the
-		// one production reality -- core's wpdb, or a drop-in such as HyperDB
-		// that extends it -- rather than overriding anything PHPStan inferred,
-		// and mirrors how DatabaseQueryExecutor::prepareQueryParameters()
-		// reaches the same global. The runtime checks below still do the real
-		// work, because a test double is not an instanceof wpdb.
-		/** @var \wpdb $wpdb */
-
-		if (!is_object($wpdb)) {
-			return null;
-		}
-
-		foreach (array('prepare', 'query', 'get_var') as $method) {
-			if (!$this->canCall($wpdb, $method)) {
-				return null;
-			}
-		}
-
-		return $wpdb;
-	}
-
-	/** Whether $method can be invoked on $object, counting methods reached
-	 * through __call() and not only declared ones.
-	 *
-	 * method_exists() alone answers "no" for anything routed through __call(),
-	 * which is how WordPress drop-in database handles and this suite's $wpdb
-	 * doubles expose most of their surface. Reading that "no" as "there is no
-	 * usable database handle" would silently disable every claim on such a
-	 * site.
-	 *
-	 * @param object $object
-	 * @param string $method
-	 * @return bool
-	 */
-	private function canCall($object, $method) {
-		return method_exists($object, $method) || method_exists($object, '__call');
-	}
-
-	/** A string property of the database handle, or null when it is absent or
-	 * is not a string.
-	 *
-	 * isset() and ?? are deliberately not used: both consult __isset(), which
-	 * objects exposing their fields through __get() do not necessarily
-	 * implement.
-	 *
-	 * @param object $object
-	 * @param string $name
-	 * @return string|null
-	 */
-	private function stringPropertyOf($object, $name) {
-		if (!property_exists($object, $name) && !method_exists($object, '__get')) {
-			return null;
-		}
-
-		$value = $object->$name;
-
-		return is_string($value) ? $value : null;
-	}
-
-	/** Accept a resolved table name only when every character is legal in an
-	 * identifier. Rewriting is unsafe: deleting one invalid character can turn
-	 * a malformed name into the name of a different, real table.
-	 *
-	 * @param string $table
-	 * @return string the unchanged identifier, or '' when invalid
-	 */
-	private function asIdentifier($table) {
-		if ($table === '' || preg_match('/\A[A-Za-z0-9_]+\z/D', $table) !== 1) {
-			$this->logInvalidTableIdentifier($table);
-			return '';
-		}
-
-		return $table;
-	}
-
-	/** Report a database table name that cannot safely be put into SQL.
-	 *
-	 * @param string $table
-	 * @return void
-	 */
-	private function logInvalidTableIdentifier($table) {
-		$visibleTable = substr(str_replace(array("\r", "\n"), array('\\r', '\\n'), $table), 0, 200);
-		$message = 'Refusing to use an invalid options-table identifier: "' . $visibleTable . '".';
-
-		if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-			$logger = ABJ_404_Solution_ServiceLocator::get('logging');
-			if (is_object($logger) && method_exists($logger, 'warn')) {
-				$logger->warn($message);
-				return;
-			}
-		}
-
-		if (function_exists('abj404_logPhpFallback')) {
-			abj404_logPhpFallback('service-resolution-fallback', $message);
-		}
-	}
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ExclusiveOptionRow::class);
 }

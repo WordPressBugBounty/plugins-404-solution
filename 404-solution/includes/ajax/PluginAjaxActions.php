@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Thrown when code asks for the hook name of an admin-ajax action that is not
- * in ABJ_404_Solution_PluginAjaxActions. It is a programming error caught at
- * boot, the same class of mistake ABJ_404_Solution_WPUtils::safeAddAction()
+ * in ABJ404_Solution_PluginAjaxActions. It is a programming error caught at
+ * boot, the same class of mistake ABJ404_Solution_WPUtils::safeAddAction()
  * refuses for a duplicate tag: an endpoint registered without being listed
  * would have its killed requests reported as another plugin's WARN.
  */
-class ABJ_404_Solution_UnlistedAjaxActionException extends LogicException {
+class ABJ404_Solution_UnlistedAjaxActionException extends LogicException {
 
     /** Stable machine-readable code for log and report grouping. */
     const CODE = 'unlisted_ajax_action';
@@ -21,7 +26,7 @@ class ABJ_404_Solution_UnlistedAjaxActionException extends LogicException {
 
     public function __construct(string $action, string $hint, ?Throwable $previous = null) {
         parent::__construct('admin-ajax action "' . $action . '" is not in '
-            . 'ABJ_404_Solution_PluginAjaxActions (' . self::CODE . ')', 0, $previous);
+            . 'ABJ404_Solution_PluginAjaxActions (' . self::CODE . ')', 0, $previous);
         $this->hint = $hint;
     }
 
@@ -34,13 +39,13 @@ class ABJ_404_Solution_UnlistedAjaxActionException extends LogicException {
 /**
  * The one list of admin-ajax actions this plugin owns.
  *
- * Two consumers read it and must never disagree:
- *  - registration: every `wp_ajax_*` / `wp_ajax_nopriv_*` hook name the plugin
- *    adds comes from hook() / noprivHook(), which refuse an unlisted action;
- *  - failure severity: ABJ_404_Solution_AjaxFailureReporter treats a killed or
- *    timed-out request on a listed action as the plugin's own ERROR (named,
- *    with developer-report evidence), and any other action as a host killing
- *    someone else's worker (a WARN, bucketed as `other`).
+ * The request gate, registration and failure attribution share this list:
+ *  - request gate: only an owned admin-ajax action boots the application;
+ *  - registration: hook() and noprivHook() refuse an unlisted action before
+ *    guarded registration declares its literal WordPress hook;
+ *  - failure attribution: ABJ404_Solution_AjaxFailureReporter can name listed
+ *    actions and logs any other action as `other`. The reporter also uses the
+ *    kind of request and its response evidence to decide severity.
  *
  * The reporter cannot ask WordPress which hooks are registered instead: it runs
  * from the census reaper on cron, front-end AJAX and other requests in which
@@ -51,68 +56,28 @@ class ABJ_404_Solution_UnlistedAjaxActionException extends LogicException {
  * corrupt-install boot path can require this one file and still register its
  * support endpoints through it.
  *
- * PluginAjaxActionVocabularyRegistrationTest fails if any shipped file names a
- * `wp_ajax_` hook outside this class, if a registration names an unlisted
- * action, or if a listed action is registered nowhere.
+ * PluginAjaxActionVocabularyRegistrationTest checks the literal declarations,
+ * the registration calls and the actual registered hooks against this list.
  */
-final class ABJ_404_Solution_PluginAjaxActions {
+final class ABJ404_Solution_PluginAjaxActions {
 
     /**
      * Every admin-ajax action the plugin registers, grouped by the code that
      * registers it. These strings are also the vocabulary the failure reporter
-     * may write into log text, so each must stay `[A-Za-z0-9_]`.
+     * may write into log text, so each must stay `[A-Za-z0-9_-]`.
      */
-    const ACTIONS = array(
-        // ABJ_404_Solution_AjaxAdminEndpointRegistrar
-        'ajaxUpdatePaginationLinks',
-        'ajaxRefreshStatsDashboard',
-        'ajaxRefreshHealthBar',
-        'ajaxRefreshAdminNonces',
-        'abj404_run_lazy_backfill',
-        'ajaxRunCanaryStep',
-        // ABJ_404_Solution_WordPressHookRegistrar
-        'echoViewLogsFor',
-        'trashLink',
-        'echoRedirectToPages',
-        'updateOptions',
-        'abj404_load_gsc_section',
-        'abj404getTrendData',
-        'abj404_crossPluginPreview',
-        'abj404_gsc_oauth_callback',
-        'abj404_gsc_revoke',
-        'abj404_poll_suggestions',
-        'abj404_public_maintenance',
-        // ABJ_404_Solution_Ajax_EngineProfiles
-        'abj404_engine_profiles_list',
-        'abj404_engine_profiles_save',
-        'abj404_engine_profiles_delete',
-        // Settings, privacy and support endpoint classes (Ajax_*::init())
-        'abj404_toggle_settings_mode',
-        'abj404_restore_defaults',
-        'abj404_privacy_export',
-        'abj404_privacy_delete',
-        'abj404_support_request',
-        'abj404_support_request_preview',
-        // The shared deactivation survey (runtime-config.php, "survey" section)
-        self::SURVEY_ACTION,
-        // ABJ_404_Solution_SetupWizard
-        'abj404_dismiss_setup_wizard',
-    );
-
-    /** The deactivation dialog's action: runtime-config.php names it, the shared survey job registers its hook. */
-    const SURVEY_ACTION = 'abj404_save_uninstall_prefs';
+    const ACTIONS = ABJ404_Solution_WordPressRequestHooks::AJAX_ACTIONS;
+    const SURVEY_ACTION = ABJ404_Solution_WordPressRequestHooks::SURVEY_ACTION;
 
     /**
      * Owned actions whose `wp_ajax_` hook a shared job registers, so no plugin code
      * names it. They are listed in ACTIONS for failure severity like any other.
      */
-    const SHARED_JOB_ACTIONS = array(self::SURVEY_ACTION);
+    const SHARED_JOB_ACTIONS = array(self::SURVEY_ACTION,
+        ABJ404_Solution_WordPressRequestHooks::SHARED_CRON_RECOVERY_ACTION);
 
-    /** Owned actions also registered for logged-out visitors (`wp_ajax_nopriv_*`). */
-    const NOPRIV_ACTIONS = array(
-        'abj404_poll_suggestions',
-        'abj404_public_maintenance',
-    );
+    /** Actions the plugin registers for logged-out visitors through noprivHook(). */
+    const NOPRIV_ACTIONS = ABJ404_Solution_WordPressRequestHooks::AJAX_NOPRIV_ACTIONS;
 
     /**
      * Whether an untrusted action string names one of the plugin's own
@@ -127,28 +92,38 @@ final class ABJ_404_Solution_PluginAjaxActions {
     /**
      * The `wp_ajax_` hook name for an owned action.
      *
-     * @param value-of<self::ACTIONS> $action
-     * @throws ABJ_404_Solution_UnlistedAjaxActionException when the action is not listed.
+     * @throws ABJ404_Solution_UnlistedAjaxActionException when the action is not listed.
      */
     public static function hook(string $action): string {
         if (!self::isOwned($action)) {
-            throw new ABJ_404_Solution_UnlistedAjaxActionException(esc_html($action),
-                'add it to ABJ_404_Solution_PluginAjaxActions::ACTIONS so its failures are reported as the plugin\'s own');
+            // A degraded support request with a current action needs only the lean registrar.
+            $current = ABJ404_Solution_GuardedHooks::RELEASED_AJAX_ACTIONS[$action] ?? '';
+            if (!self::isOwned($current)) {
+                throw new ABJ404_Solution_UnlistedAjaxActionException(esc_html($action),
+                    'add it to ABJ404_Solution_PluginAjaxActions::ACTIONS so its failures are reported as the plugin\'s own');
+            }
+            $action = $current;
         }
-        return 'wp_ajax_' . $action;
+        return ABJ404_Solution_WordPressRequestHooks::ajaxHookName($action, true);
     }
 
     /**
      * The `wp_ajax_nopriv_` hook name for an owned action open to visitors.
      *
-     * @param value-of<self::NOPRIV_ACTIONS> $action
-     * @throws ABJ_404_Solution_UnlistedAjaxActionException when the action is not listed as nopriv.
+     * @throws ABJ404_Solution_UnlistedAjaxActionException when the action is not listed as nopriv.
      */
     public static function noprivHook(string $action): string {
-        if (!self::isOwned($action) || !in_array($action, self::NOPRIV_ACTIONS, true)) {
-            throw new ABJ_404_Solution_UnlistedAjaxActionException(esc_html($action),
-                'add it to ABJ_404_Solution_PluginAjaxActions::NOPRIV_ACTIONS (and ACTIONS) before registering it for visitors');
+        if (!in_array($action, self::NOPRIV_ACTIONS, true)) {
+            throw new ABJ404_Solution_UnlistedAjaxActionException(esc_html($action),
+                'add it to ABJ404_Solution_PluginAjaxActions::NOPRIV_ACTIONS (and ACTIONS) before registering it for visitors');
         }
-        return 'wp_ajax_nopriv_' . $action;
+        return ABJ404_Solution_WordPressRequestHooks::ajaxHookName($action, false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_UnlistedAjaxActionException::class,
+        ABJ404_Solution_PluginAjaxActions::class
+    );
 }

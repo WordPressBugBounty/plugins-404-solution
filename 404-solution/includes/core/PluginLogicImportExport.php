@@ -5,15 +5,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Import/export functionality delegated to focused services:
- *   - ABJ_404_Solution_ExportService for export-side calls
- *   - ABJ_404_Solution_ImportService for import-side calls
+ *   - ABJ404_Solution_ExportService for export-side calls
+ *   - ABJ404_Solution_ImportService for import-side calls
  *
  * Standalone class composed from PluginLogic. Holds factories so the
  * underlying services are constructed lazily on first use.
  */
-class ABJ_404_Solution_PluginLogicImportExport {
+class ABJ404_Solution_PluginLogicImportExport {
 
     /** @var callable */
     private $exportServiceFactory;
@@ -21,22 +26,22 @@ class ABJ_404_Solution_PluginLogicImportExport {
     /** @var callable */
     private $importServiceFactory;
 
-    /** @var ABJ_404_Solution_ExportService|null */
+    /** @var ABJ404_Solution_ExportService|null */
     private $exportService = null;
 
-    /** @var ABJ_404_Solution_ImportService|null */
+    /** @var ABJ404_Solution_ImportService|null */
     private $importService = null;
 
     /**
-     * @param callable $exportServiceFactory Returns an ABJ_404_Solution_ExportService instance.
-     * @param callable $importServiceFactory Returns an ABJ_404_Solution_ImportService instance.
+     * @param callable $exportServiceFactory Returns an ABJ404_Solution_ExportService instance.
+     * @param callable $importServiceFactory Returns an ABJ404_Solution_ImportService instance.
      */
     function __construct(callable $exportServiceFactory, callable $importServiceFactory) {
         $this->exportServiceFactory = $exportServiceFactory;
         $this->importServiceFactory = $importServiceFactory;
     }
 
-    /** @return ABJ_404_Solution_ExportService */
+    /** @return ABJ404_Solution_ExportService */
     private function getExportService() {
         if ($this->exportService === null) {
             $this->exportService = ($this->exportServiceFactory)();
@@ -44,7 +49,7 @@ class ABJ_404_Solution_PluginLogicImportExport {
         return $this->exportService;
     }
 
-    /** @return ABJ_404_Solution_ImportService */
+    /** @return ABJ404_Solution_ImportService */
     private function getImportService() {
         if ($this->importService === null) {
             $this->importService = ($this->importServiceFactory)();
@@ -58,10 +63,11 @@ class ABJ_404_Solution_PluginLogicImportExport {
     }
 
     /**
-     * @param string $format The requested export format key, 'native' for the plugin's own CSV.
+     * @param string|null $format The requested export format key, 'native' for the plugin's own CSV. Null only
+     *     from 4.4.2's import/export action, still in memory during an update.
      * @return void
      */
-    function doExport(string $format): void {
+    function doExport(?string $format = null): void {
         $this->getExportService()->doExport($format);
     }
 
@@ -76,10 +82,11 @@ class ABJ_404_Solution_PluginLogicImportExport {
 
     /**
      * @param array<string, mixed>|null $uploadFile The uploaded file as RequestInput::file() reports it.
-     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
+     * @param array{dryRun?: bool, overwriteExisting?: bool}|null $options Null only from 4.4.2's import action,
+     *     still in memory during an update.
      * @return string
      */
-    function doImportFile(?array $uploadFile, array $options): string {
+    function doImportFile(?array $uploadFile = null, ?array $options = null): string {
         return $this->getImportService()->doImportFile($uploadFile, $options);
     }
 
@@ -133,4 +140,8 @@ class ABJ_404_Solution_PluginLogicImportExport {
         return $this->getImportService()->detectImportFormatFromHeaders($columns);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicImportExport::class);
 }

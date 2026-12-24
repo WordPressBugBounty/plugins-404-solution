@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The centralized query pipeline every DAO uses: the error-handling
  * queryAndGetResults wrapper, the scalar-int helper, table-name placeholder
  * replacement, and the transaction harness with deadlock retry.
- * @phpstan-type QueryOptions array{timeout?: ABJ_404_Solution_StatementTimeout, ...}
+ * @phpstan-type QueryOptions array{timeout?: ABJ404_Solution_StatementTimeout, ...}
  */
-interface ABJ_404_Solution_DatabaseQueryInterface {
+interface ABJ404_Solution_DatabaseQueryInterface {
 
     /**
      * Execute a SQL query with full error handling, retry, and recovery.
@@ -23,7 +28,7 @@ interface ABJ_404_Solution_DatabaseQueryInterface {
      *     @type array  $query_params  Parameters for wpdb::prepare().
      *     @type bool   $skip_repair   Skip missing-table auto-repair.
      *     @type string $result_type   ARRAY_A or OBJECT.
-     *     @type ABJ_404_Solution_StatementTimeout $timeout Explicit statement execution policy.
+     *     @type ABJ404_Solution_StatementTimeout $timeout Explicit statement execution policy.
      * }
      * @phpstan-param QueryOptions $options
      * @return array<string, mixed> {
@@ -76,4 +81,8 @@ interface ABJ_404_Solution_DatabaseQueryInterface {
      * @throws \Exception on non-retryable failure.
      */
     public function executeAsTransaction(array $statementArray): void;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryInterface::class);
 }

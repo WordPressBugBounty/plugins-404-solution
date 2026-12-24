@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies suggestion scoring/count and suggestion-template settings.
  */
-class ABJ_404_Solution_SettingsSuggestionPolicy {
+class ABJ404_Solution_SettingsSuggestionPolicy {
 
     /**
      * @param array<string, mixed> $options
@@ -66,7 +71,7 @@ class ABJ_404_Solution_SettingsSuggestionPolicy {
      */
     public static function normalizeTemplateOptions(array &$options): bool {
         $changed = false;
-        $defaults = ABJ_404_Solution_PluginLogicDefaults::defaults();
+        $defaults = ABJ404_Solution_PluginLogicDefaults::defaults();
 
         if (self::repairTemplateOption(
             $options,
@@ -161,4 +166,8 @@ class ABJ_404_Solution_SettingsSuggestionPolicy {
 
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsSuggestionPolicy::class);
 }

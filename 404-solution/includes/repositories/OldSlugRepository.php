@@ -4,24 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered by tests/ContentRepositoryDecompositionTest.php through ContentRepository facade entry points.
 
 /**
  * Reads WordPress old-slug metadata for post redirect matching.
  */
-class ABJ_404_Solution_OldSlugRepository {
+class ABJ404_Solution_OldSlugRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions $functions
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $functions) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $functions) {
         $this->dbCore = $dbCore;
         $this->f = $functions;
     }
@@ -49,4 +54,8 @@ class ABJ_404_Solution_OldSlugRepository {
         $row = is_array($rows[0] ?? null) ? $rows[0] : array();
         return isset($row['meta_value']) && is_string($row['meta_value']) ? $row['meta_value'] : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OldSlugRepository::class);
 }

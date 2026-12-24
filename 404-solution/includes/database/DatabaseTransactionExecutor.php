@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/DatabaseMetadataLockWaitGuard.php';
 require_once __DIR__ . '/DatabaseMutationFailedException.php';
 require_once __DIR__ . '/DatabaseStatementGroupTransaction.php';
@@ -16,38 +21,38 @@ require_once __DIR__ . '/DatabaseTransactionConnection.php';
  * session mid-transaction.
  *
  * Grouped write statements (executeAsTransaction) are delegated to
- * ABJ_404_Solution_DatabaseStatementGroupTransaction; this class keeps the
+ * ABJ404_Solution_DatabaseStatementGroupTransaction; this class keeps the
  * connection scope, the SERIALIZABLE callback lifecycle and the post-commit
  * completions.
  *
- * @phpstan-import-type NativeResult from ABJ_404_Solution_DatabaseTransactionConnection
+ * @phpstan-import-type NativeResult from ABJ404_Solution_DatabaseTransactionConnection
  * @phpstan-type MutationRequest array{
  *     sql:string,
  *     params:array<int,mixed>,
  *     description:string
  * }
  */
-class ABJ_404_Solution_DatabaseTransactionExecutor {
+class ABJ404_Solution_DatabaseTransactionExecutor {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseMetadataLockWaitGuard */
+    /** @var ABJ404_Solution_DatabaseMetadataLockWaitGuard */
     private $metadataLockWaitGuard;
 
-    /** @var ABJ_404_Solution_DatabaseStatementGroupTransaction */
+    /** @var ABJ404_Solution_DatabaseStatementGroupTransaction */
     private $statementGroupTransaction;
 
-    /** @var ABJ_404_Solution_DatabaseTransactionConnection|null */
+    /** @var ABJ404_Solution_DatabaseTransactionConnection|null */
     private $connection;
 
     /** @var wpdb|null The wpdb envelope the current connection runs on. */
     private $wpdbHandle;
 
-    /** @var ABJ_404_Solution_DatabaseTransactionConnection|null */
+    /** @var ABJ404_Solution_DatabaseTransactionConnection|null */
     private $serializableConnection;
 
     /** @var array<int,callable():void> Completion callbacks waiting for commit. */
@@ -68,13 +73,13 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
     private $serializableState = self::SERIALIZABLE_STATE_IDLE;
 
     /**
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $logger) {
         $this->core = $core;
         $this->logger = $logger;
-        $this->metadataLockWaitGuard = new ABJ_404_Solution_DatabaseMetadataLockWaitGuard($logger);
-        $this->statementGroupTransaction = new ABJ_404_Solution_DatabaseStatementGroupTransaction($core, $logger);
+        $this->metadataLockWaitGuard = new ABJ404_Solution_DatabaseMetadataLockWaitGuard($logger);
+        $this->statementGroupTransaction = new ABJ404_Solution_DatabaseStatementGroupTransaction($core, $logger);
         $this->connection = null;
         $this->wpdbHandle = null;
         $this->serializableConnection = null;
@@ -117,13 +122,13 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
      * effects. Cleanup precedes propagation and logging/classification.
      *
      * @template T
-     * @param callable(ABJ_404_Solution_DatabaseTransactionConnection):T $operation
+     * @param callable(ABJ404_Solution_DatabaseTransactionConnection):T $operation
      * @return T
      */
     public function runSerializableTransaction(callable $operation) {
         if ($this->serializableConnection !== null) {
-            $nested = $this->typedFailure(
-                ABJ_404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
+            $nested = ABJ404_Solution_MutationFailure::escaped(
+                ABJ404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
                 'A SERIALIZABLE transaction is already owned by this executor.',
                 null
             );
@@ -137,8 +142,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         return $this->withConnectionScope(function ($connection) use ($operation) {
             if ($connection->hasActiveTransaction()) {
                 $this->serializableState = self::SERIALIZABLE_STATE_AMBIENT_REFUSED;
-                $ambient = $this->typedFailure(
-                    ABJ_404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
+                $ambient = ABJ404_Solution_MutationFailure::escaped(
+                    ABJ404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION,
                     'A caller-owned transaction is already active; SERIALIZABLE work was not attempted.',
                     null
                 );
@@ -153,8 +158,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             ));
             if ($guarded['status'] !== 'completed') {
                 $this->serializableState = self::SERIALIZABLE_STATE_SETUP_FAILED;
-                $unguarded = $this->typedFailure(
-                    ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                $unguarded = ABJ404_Solution_MutationFailure::escaped(
+                    ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                     $guarded['error'] !== '' ? $guarded['error'] : 'Could not establish a bounded metadata-lock timeout.',
                     $guarded['cause'] instanceof Throwable ? $guarded['cause'] : null
                 );
@@ -166,11 +171,11 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
 
     /**
      * @template T
-     * @param ABJ_404_Solution_DatabaseTransactionConnection $connection
-     * @param callable(ABJ_404_Solution_DatabaseTransactionConnection):T $operation
+     * @param ABJ404_Solution_DatabaseTransactionConnection $connection
+     * @param callable(ABJ404_Solution_DatabaseTransactionConnection):T $operation
      * @return T
      */
-    private function runOwnedSerializableScope(ABJ_404_Solution_DatabaseTransactionConnection $connection, callable $operation) {
+    private function runOwnedSerializableScope(ABJ404_Solution_DatabaseTransactionConnection $connection, callable $operation) {
         $postCommitOperations = array();
         $this->postCommitOperations = array();
         try {
@@ -185,8 +190,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             $this->serializableState = self::SERIALIZABLE_STATE_COMMITTING;
             $commit = $connection->execute('COMMIT');
             if (!$commit['query_succeeded'] || $commit['last_error'] !== '') {
-                $commitRefused = $this->typedFailure(
-                    ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+                $commitRefused = ABJ404_Solution_MutationFailure::escaped(
+                    ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $commit['last_error'] !== '' ? $commit['last_error'] : 'Database refused COMMIT.',
                     $commit['cause'] instanceof Throwable ? $commit['cause'] : null
                 );
@@ -222,16 +227,16 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                 $connection->restoreLastError($message);
             } catch (Throwable $restoreFailure) {
                 $this->serializableState = self::SERIALIZABLE_STATE_CLEANUP_FAILED;
-                $unrestored = $this->typedFailure(
-                    ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+                $unrestored = ABJ404_Solution_MutationFailure::escaped(
+                    ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                     $message . '; last_error restoration failed: ' . $this->databaseError($restoreFailure),
                     $failure
                 );
                 throw $unrestored;
             }
             if ($cleanupFailure !== null) {
-                $uncleaned = $this->typedFailure(
-                    ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+                $uncleaned = ABJ404_Solution_MutationFailure::escaped(
+                    ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                     $message,
                     $failure
                 );
@@ -249,7 +254,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
      *
      * @param array<int,callable():void> $operations
      * @return void
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException
+     * @throws ABJ404_Solution_DatabaseMutationFailedException
      */
     private function runPostCommitOperations(array $operations): void {
         $failures = array();
@@ -265,7 +270,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                     'index' => $index,
                     'class' => get_class($failure),
                     'code' => $failure->getCode(),
-                    'message' => $failure->getMessage(),
+                    'message' => $this->databaseError($failure),
                     'cause' => $failure,
                 );
             }
@@ -277,9 +282,9 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             return '#' . $failure['index'] . ' ' . $failure['class'] . ' (code '
                 . $failure['code'] . '): ' . $failure['message'];
         }, $failures));
-        $completionFailed = new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::POST_COMMIT_FAILED,
-            \esc_html($summary),
+        $completionFailed = ABJ404_Solution_MutationFailure::escaped(
+            ABJ404_Solution_DatabaseMutationFailedException::POST_COMMIT_FAILED,
+            $summary,
             $firstFailure,
             array(
                 'transaction_state' => self::SERIALIZABLE_STATE_COMMITTED,
@@ -328,7 +333,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                     return $this->executeMutationOnConnection($connection, $prepared);
                 });
                 if (!is_array($value)) {
-                    $invalid = $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'Serializable mutation returned an invalid result.', null);
+                    $invalid = ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED, 'Serializable mutation returned an invalid result.', null);
                     throw $invalid;
                 }
                 return array(
@@ -343,9 +348,9 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
                     && $this->serializableState === self::SERIALIZABLE_STATE_ROLLED_BACK_STATEMENT
                     && $this->isRetryableSerializableFailure($failure);
                 if (!$retryable || $attempt >= $attempts) {
-                    $refused = $failure instanceof ABJ_404_Solution_DatabaseMutationFailedException
+                    $refused = $failure instanceof ABJ404_Solution_DatabaseMutationFailedException
                         ? $failure
-                        : $this->typedFailure(ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $this->databaseError($failure), $failure);
+                        : ABJ404_Solution_MutationFailure::escaped(ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $this->databaseError($failure), $failure);
                     if ($this->serializableConnection === null) {
                         $this->reportRefusedMutation($refused, $request['description']);
                     }
@@ -366,30 +371,21 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         return $this->core->errorClassifier()->isDeadlockOrLockTimeoutError($this->databaseError($failure));
     }
 
-    /**
-     * The database's own text for a failure: the raw database_error a
-     * mutation failure carries beside its escaped message, or the message of
-     * any other Throwable.
-     */
+    /** The database's own text for a failure, unescaped; any other Throwable contributes its message. */
     private function databaseError(Throwable $failure): string {
-        if ($failure instanceof ABJ_404_Solution_DatabaseMutationFailedException) {
-            $context = $failure->getContext();
-            if (isset($context['database_error']) && is_string($context['database_error'])) {
-                return $context['database_error'];
-            }
-        }
-        return $failure->getMessage();
+        return $failure instanceof ABJ404_Solution_DatabaseMutationFailedException
+            ? ABJ404_Solution_MutationFailure::databaseError($failure) : $failure->getMessage();
     }
 
     /**
-     * @param ABJ_404_Solution_DatabaseTransactionConnection $connection
+     * @param ABJ404_Solution_DatabaseTransactionConnection $connection
      * @return NativeResult
      */
-    private function executeMutationOnConnection(ABJ_404_Solution_DatabaseTransactionConnection $connection, string $statement): array {
+    private function executeMutationOnConnection(ABJ404_Solution_DatabaseTransactionConnection $connection, string $statement): array {
         $result = $connection->execute($statement);
         if (!$result['query_succeeded'] || $result['last_error'] !== '') {
-            $refused = $this->typedFailure(
-                ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+            $refused = ABJ404_Solution_MutationFailure::escaped(
+                ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                 $result['last_error'] !== '' ? $result['last_error'] : 'Database mutation failed.',
                 $result['cause'] instanceof Throwable ? $result['cause'] : null
             );
@@ -408,7 +404,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         }
         $prepared = call_user_func_array(array($wpdb, 'prepare'), array_merge(array($sql), array_values($params)));
         if (!is_string($prepared) || $prepared === '') {
-            throw new ABJ_404_Solution_StatementPreparationException('the serializable mutation');
+            throw new ABJ404_Solution_StatementPreparationException('the serializable mutation');
         }
         return $prepared;
     }
@@ -418,12 +414,12 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
      * compatible drop-ins and adapters need not inherit the nominal wpdb class.
      *
      * @return wpdb WordPress-compatible envelope for the shared metadata guard.
-     * @throws ABJ_404_Solution_DatabaseMutationFailedException
+     * @throws ABJ404_Solution_DatabaseMutationFailedException
      */
     private function requireWpdbHandle(): object {
         if ($this->wpdbHandle === null || !is_object($this->wpdbHandle)) {
-            $unavailable = $this->typedFailure(
-                ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
+            $unavailable = ABJ404_Solution_MutationFailure::escaped(
+                ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED,
                 'The pinned WordPress database envelope is unavailable.',
                 null
             );
@@ -432,14 +428,14 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         return $this->wpdbHandle;
     }
 
-    private function reportRefusedMutation(ABJ_404_Solution_DatabaseMutationFailedException $refused, string $description): void {
-        if ($refused->getFailureCode() === ABJ_404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION) {
+    private function reportRefusedMutation(ABJ404_Solution_DatabaseMutationFailedException $refused, string $description): void {
+        if ($refused->getFailureCode() === ABJ404_Solution_DatabaseMutationFailedException::AMBIENT_TRANSACTION) {
             return;
         }
         // Setup/probe and cleanup failures do not prove ownership. Never run
         // an infrastructure repair that could implicitly commit a caller's
         // transaction while the session's transaction scope is unknown.
-        if ($refused->getFailureCode() !== ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
+        if ($refused->getFailureCode() !== ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED
             || $this->serializableState !== self::SERIALIZABLE_STATE_ROLLED_BACK_STATEMENT) {
             $this->logger->warn('Database setup or cleanup refusal for ' . $description . ': ' . $this->databaseError($refused));
             return;
@@ -452,7 +448,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
 
     /**
      * @template T
-     * @param callable(ABJ_404_Solution_DatabaseTransactionConnection):T $operation
+     * @param callable(ABJ404_Solution_DatabaseTransactionConnection):T $operation
      * @return T
      */
     private function withConnectionScope(callable $operation) {
@@ -461,7 +457,7 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
         }
         global $wpdb;
         $this->wpdbHandle = $wpdb;
-        $this->connection = new ABJ_404_Solution_DatabaseTransactionConnection($wpdb);
+        $this->connection = new ABJ404_Solution_DatabaseTransactionConnection($wpdb);
         try {
             return call_user_func($operation, $this->connection);
         } finally {
@@ -471,17 +467,8 @@ class ABJ_404_Solution_DatabaseTransactionExecutor {
             }
         }
     }
+}
 
-    /**
-     * The message is escaped for output; the database's own text stays
-     * readable for classification and logs in the context's database_error.
-     */
-    private function typedFailure(string $code, string $databaseError, ?Throwable $cause): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            $code,
-            \esc_html($databaseError),
-            $cause,
-            array('database_error' => $databaseError)
-        );
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTransactionExecutor::class);
 }

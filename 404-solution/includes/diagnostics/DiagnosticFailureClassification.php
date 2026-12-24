@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which requests in a journal failed, split by how sure the journal is.
  *
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * reorders the tiers or miscounts the accounting. The union of the two is
  * derived once here for the same reason.
  */
-final class ABJ_404_Solution_DiagnosticFailureClassification {
+final class ABJ404_Solution_DiagnosticFailureClassification {
 
     /** @var array<string, bool> */
     private $condemned;
@@ -40,7 +45,7 @@ final class ABJ_404_Solution_DiagnosticFailureClassification {
     }
 
     /**
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      */
     public static function fromGroups(array $groups): self {
         $condemned = array();
@@ -72,4 +77,8 @@ final class ABJ_404_Solution_DiagnosticFailureClassification {
     public function failingIds(): array {
         return $this->failing;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticFailureClassification::class);
 }

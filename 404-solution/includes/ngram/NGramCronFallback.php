@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admits and continues one overdue n-gram cron event from an authorized admin
  * page shutdown.
@@ -15,7 +20,7 @@ if (!defined('ABSPATH')) {
  * @phpstan-type AdmissionState array{version:int,kind:string,created_at:int,updated_at:int,admitted_at:int,last_attempt_at:int,event_timestamp:int,event_args:array<int,mixed>}
  * @phpstan-type FallbackIntent array{kind:'event',event:array{timestamp:int,args:array<int,mixed>}}|array{kind:'retire'}
  */
-class ABJ_404_Solution_NGramCronFallback {
+class ABJ404_Solution_NGramCronFallback {
 
     /** Durable network-aware admission record. */
     const STATE_OPTION = 'abj404_ngram_cron_fallback_state';
@@ -26,17 +31,17 @@ class ABJ_404_Solution_NGramCronFallback {
     /** Admission discriminator for the existing n-gram rebuild chain. */
     const STATE_KIND = 'ngram_rebuild';
 
-    /** @var ABJ_404_Solution_NGramNetworkOptionStore */
-    private ABJ_404_Solution_NGramNetworkOptionStore $optionStore;
+    /** @var ABJ404_Solution_NGramNetworkOptionStore */
+    private ABJ404_Solution_NGramNetworkOptionStore $optionStore;
 
-    /** @var ABJ_404_Solution_NGramCacheRebuildScheduler */
-    private ABJ_404_Solution_NGramCacheRebuildScheduler $scheduler;
+    /** @var ABJ404_Solution_NGramCacheRebuildScheduler */
+    private ABJ404_Solution_NGramCacheRebuildScheduler $scheduler;
 
-    /** @var ABJ_404_Solution_Clock */
-    private ABJ_404_Solution_Clock $clock;
+    /** @var ABJ404_Solution_Clock */
+    private ABJ404_Solution_Clock $clock;
 
-    /** @var ABJ_404_Solution_Logging|null */
-    private ?ABJ_404_Solution_Logging $logger;
+    /** @var ABJ404_Solution_Logging|null */
+    private ?ABJ404_Solution_Logging $logger;
 
     /** @var \Closure Existing bounded batch runner callback. */
     private \Closure $runBatch;
@@ -54,19 +59,19 @@ class ABJ_404_Solution_NGramCronFallback {
     private $malformedState = false;
 
     /**
-     * @param ABJ_404_Solution_NGramNetworkOptionStore $optionStore
-     * @param ABJ_404_Solution_NGramCacheRebuildScheduler $scheduler
-     * @param ABJ_404_Solution_Clock $clock
+     * @param ABJ404_Solution_NGramNetworkOptionStore $optionStore
+     * @param ABJ404_Solution_NGramCacheRebuildScheduler $scheduler
+     * @param ABJ404_Solution_Clock $clock
      * @param array{
-     *     logger: ABJ_404_Solution_Logging|null,
+     *     logger: ABJ404_Solution_Logging|null,
      *     runBatch: callable():void,
      *     runAfterResponseCallback: callable():void
      * } $options
      */
     public function __construct(
-        ABJ_404_Solution_NGramNetworkOptionStore $optionStore,
-        ABJ_404_Solution_NGramCacheRebuildScheduler $scheduler,
-        ABJ_404_Solution_Clock $clock,
+        ABJ404_Solution_NGramNetworkOptionStore $optionStore,
+        ABJ404_Solution_NGramCacheRebuildScheduler $scheduler,
+        ABJ404_Solution_Clock $clock,
         array $options
     ) {
         $this->optionStore = $optionStore;
@@ -133,7 +138,7 @@ class ABJ_404_Solution_NGramCronFallback {
      */
     public function runAfterResponse(): void {
         try {
-            ABJ_404_Solution_ResponseDetach::detach();
+            ABJ404_Solution_ResponseDetach::detach();
             call_user_func($this->runAfterResponseCallback);
         } catch (Throwable $e) {
             $this->warn(
@@ -205,7 +210,7 @@ class ABJ_404_Solution_NGramCronFallback {
 
         $consumed = $this->scheduler->consumeExactEvent(array(
             'timestamp' => $event['timestamp'],
-            'hook' => ABJ_404_Solution_NGramCacheRebuildScheduler::REBUILD_CRON_HOOK,
+            'hook' => ABJ404_Solution_NGramCacheRebuildScheduler::REBUILD_CRON_HOOK,
             'args' => $event['args'],
         ));
         if (!$consumed) {
@@ -369,7 +374,7 @@ class ABJ_404_Solution_NGramCronFallback {
         }
         $this->armed = true;
         $this->armedIntent = $intent;
-        add_action('shutdown', function (): void {
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', function (): void {
             $this->runAfterResponse();
         });
         return true;
@@ -401,12 +406,12 @@ class ABJ_404_Solution_NGramCronFallback {
     /** @return bool */
     private function retriesExhausted(): bool {
         $raw = $this->optionStore->getOption(
-            ABJ_404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES,
+            ABJ404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES,
             0
         );
-        $failures = ABJ_404_Solution_ExactInteger::read($raw, 0);
+        $failures = ABJ404_Solution_ExactInteger::read($raw, 0);
         return $failures !== null
-            && $failures >= ABJ_404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES;
+            && $failures >= ABJ404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES;
     }
 
     /** @return void */
@@ -427,4 +432,8 @@ class ABJ_404_Solution_NGramCronFallback {
             $this->logger->warn($message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCronFallback::class);
 }

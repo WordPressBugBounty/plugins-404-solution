@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** Port Link Rot Repair's directory guards to a configured local directory. */
 final class LogGuard
@@ -20,6 +20,7 @@ final class LogGuard
     public static function ensure(string $directory): void
     {
         $ready = LogFilesystem::capture(
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- creates the log directory under the uploads folder once, before any log line can be written, and WP_Filesystem may need FTP credentials a log write cannot ask for
             static fn (): bool => is_dir($directory) || mkdir($directory, 0755, true) || is_dir($directory),
             $warning
         );

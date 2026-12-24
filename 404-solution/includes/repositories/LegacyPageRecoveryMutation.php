@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** Conditional storage mutations used by legacy generated-page recovery. */
-final class ABJ_404_Solution_LegacyPageRecoveryMutation {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+/** Conditional storage mutations used by legacy generated-page recovery. */
+final class ABJ404_Solution_LegacyPageRecoveryMutation {
+
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_SiteResourceLock */
+    /** @var ABJ404_Solution_SiteResourceLock */
     private $lock;
 
     /** @var string */
@@ -38,7 +43,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
     public const CHANGED = 'changed';
     public const FAILED = 'failed';
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, ABJ_404_Solution_SiteResourceLock $lock,
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, ABJ404_Solution_SiteResourceLock $lock,
         string $settingsRaw) {
         $this->dbCore = $dbCore;
         $this->lock = $lock;
@@ -97,8 +102,8 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
         $query = 'UPDATE ' . $this->postmetaTable . ' AS m JOIN ' . $this->postsTable . ' AS p ON p.ID = m.post_id'
             . ' LEFT JOIN ' . $this->postmetaTable . ' AS tag ON tag.post_id = p.ID AND tag.meta_key = %s'
             . ' SET m.meta_value = %s WHERE m.meta_id = %d AND '
-            . ABJ_404_Solution_StoredValueMatch::equals('m.meta_value', '%s')
-            . ' AND ' . ABJ_404_Solution_StoredValueMatch::equals('m.meta_key', '%s')
+            . ABJ404_Solution_StoredValueMatch::equals('m.meta_value', '%s')
+            . ' AND ' . ABJ404_Solution_StoredValueMatch::equals('m.meta_key', '%s')
             . ' AND ' . $predicate
             . ' AND tag.meta_id IS NULL AND ' . $settingsPredicate
             . ' AND ' . $this->lock->ownershipPredicate();
@@ -148,8 +153,8 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
                 'params' => $params,
                 'description' => 'atomically recovering legacy page metadata',
             ));
-        } catch (ABJ_404_Solution_DatabaseMutationFailedException $failure) {
-            return $this->failed('inserting metadata for page ' . (int)$before->ID . ': ' . $failure->getMessage());
+        } catch (ABJ404_Solution_DatabaseMutationFailedException $failure) {
+            return $this->failed('inserting metadata for page ' . (int)$before->ID . ': ' . ABJ404_Solution_MutationFailure::databaseError($failure));
         }
         if ($this->intValue($result['rows_affected'] ?? 0) !== 1) {
             return $this->zeroRowsOutcome('metadata insert for page ' . (int)$before->ID);
@@ -200,16 +205,16 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
             if (!isset($before->$column) || !is_scalar($before->$column)) {
                 throw $this->refusal('incomplete post snapshot for page ' . (int)$before->ID . ', column ' . \esc_html($column));
             }
-            $where[] = ABJ_404_Solution_StoredValueMatch::equals($prefix . '`' . $column . '`', '%s');
+            $where[] = ABJ404_Solution_StoredValueMatch::equals($prefix . '`' . $column . '`', '%s');
             $params[] = (string)$before->$column;
         }
         return implode(' AND ', $where);
     }
 
-    /** @return ABJ_404_Solution_DatabaseMutationFailedException */
-    private function refusal(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message
+    /** @return ABJ404_Solution_DatabaseMutationFailedException */
+    private function refusal(string $message): ABJ404_Solution_DatabaseMutationFailedException {
+        return new ABJ404_Solution_DatabaseMutationFailedException(
+            ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message
         );
     }
 
@@ -239,7 +244,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
         $params[] = $this->settingsRaw;
         return 'EXISTS (SELECT 1 FROM ' . $this->optionsTable
             . ' AS settings WHERE settings.option_name = %s AND '
-            . ABJ_404_Solution_StoredValueMatch::equals('settings.option_value', '%s') . ')';
+            . ABJ404_Solution_StoredValueMatch::equals('settings.option_value', '%s') . ')';
     }
 
     /** @return bool|null */
@@ -293,7 +298,7 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
         if (!is_array($result) || !array_key_exists('rows_affected', $result)) {
             return null;
         }
-        return ABJ_404_Solution_ExactInteger::read($result['rows_affected'], 0);
+        return ABJ404_Solution_ExactInteger::read($result['rows_affected'], 0);
     }
 
     /** @param array<string,mixed> $result */
@@ -321,13 +326,17 @@ final class ABJ_404_Solution_LegacyPageRecoveryMutation {
     private function captureTable(string $token, string $purpose): string {
         $table = $this->dbCore->doTableNameReplacements($token);
         if ($table === '' || strpos($table, '{') !== false || strpos($table, '}') !== false) {
-            throw new ABJ_404_Solution_StatementPreparationException(\esc_html($purpose));
+            throw new ABJ404_Solution_StatementPreparationException(\esc_html($purpose));
         }
         return $table;
     }
 
     /** @param mixed $value */
     private function intValue($value): int {
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($value, 0, 0);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyPageRecoveryMutation::class);
 }

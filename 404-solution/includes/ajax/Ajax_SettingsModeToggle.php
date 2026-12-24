@@ -5,11 +5,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX handler for toggling between Simple and Advanced settings modes.
  */
 
-class ABJ_404_Solution_Ajax_SettingsModeToggle {
+class ABJ404_Solution_Ajax_SettingsModeToggle {
 
     /** @var self|null */
     private static $instance = null;
@@ -29,7 +34,7 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
     /** @return self */
     public static function getInstance(): self {
         if (self::$instance == null) {
-            self::$instance = new ABJ_404_Solution_Ajax_SettingsModeToggle();
+            self::$instance = new ABJ404_Solution_Ajax_SettingsModeToggle();
         }
         return self::$instance;
     }
@@ -39,8 +44,8 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
      * @return void
      */
     static function init(): void {
-        $me = ABJ_404_Solution_Ajax_SettingsModeToggle::getInstance();
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_toggle_settings_mode'),
+        $me = ABJ404_Solution_Ajax_SettingsModeToggle::getInstance();
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_toggle_settings_mode'),
             array($me, 'handleModeToggle'));
     }
 
@@ -49,12 +54,12 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
      * @return void
      */
     function handleModeToggle(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_mode_toggle');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-settings-mode-toggle', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_mode_toggle');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-settings-mode-toggle', $post)) {
             return;
         }
 
-        $mode = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'mode');
+        $mode = ABJ404_Solution_AjaxRequestFields::field($post, 'mode');
 
         // Validate mode
         if ($mode !== 'simple' && $mode !== 'advanced') {
@@ -63,7 +68,7 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
         }
 
         // Set the mode
-        $result = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->setMode($mode);
+        $result = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->setMode($mode);
 
         if ($result !== false) {
             wp_send_json_success(array(
@@ -73,7 +78,7 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
         } else {
             global $wpdb;
             $dbError = isset($wpdb->last_error) && is_string($wpdb->last_error) ? trim($wpdb->last_error) : '';
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $logger->warn('Ajax_SettingsModeToggle::handleModeToggle: setSettingsMode("' . $mode .
                     '") returned false (option write failed or value unchanged). Returning HTTP 500 to AJAX caller.');
@@ -88,4 +93,8 @@ class ABJ_404_Solution_Ajax_SettingsModeToggle {
             wp_send_json_error(array('message' => $message), 500);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_SettingsModeToggle::class);
 }

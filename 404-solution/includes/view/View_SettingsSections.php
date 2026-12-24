@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents advanced and general settings section templates.
  */
-class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_SettingsSections extends ABJ404_Solution_ViewComponent {
 
     /**
      * Turn a `name => value` map into the `{name} => value` map the template binders take.
@@ -31,7 +36,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
      * @param array<string,string> $vars
      */
     private function fillSettingsTemplate(string $templateName, array $vars): string {
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $templateName);
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $templateName);
         return strtr((string)$html, $this->braceKeys($vars));
     }
 
@@ -41,7 +46,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
      * @param array<string,string> $vars
      */
     private function renderSettingsTemplate(string $templateName, array $vars): string {
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $templateName);
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $templateName);
         return $this->f->renderTemplate((string)$html, $this->braceKeys($vars));
     }
 
@@ -66,7 +71,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
 
         $spaces = esc_html("&nbsp;&nbsp;&nbsp;");
         $content = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsDefault404Destination.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsDefault404Destination.html"),
             array(
                 '{default_404_destination_label}' => esc_html__('Default 404 destination', '404-solution'),
                 '{behavior_tiles_html}' => $this->optionsPresenter->getBehaviorTilesHTML($options),
@@ -80,7 +85,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         $selectedAutoTrashRedirect = $this->optionsPresenter->getCheckedAttr($options, 'auto_trash_redirect');
 
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsAutoRedirects.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsAutoRedirects.html"),
             array(
                 '{selectedAutoRedirects}' => $selectedAutoRedirects,
                 '{selectedAutoSlugs}' => $selectedAutoSlugs,
@@ -106,7 +111,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         // Every stored option below is admin-authored text that may itself contain `{...}`; the token
         // passes run over the template and these values are bound last, in one pass.
         return $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedContent.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedContent.html"),
             array(
                 '{recognized_post_types}' =>
                     $this->textareaText($this->optionsPresenter->optStr($options, 'recognized_post_types')),
@@ -118,7 +123,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
                 '{suggest_regex_exclusions}' =>
                     $this->textareaText($this->optionsPresenter->optStr($options, 'suggest_regex_exclusions')),
                 '{add-exclude-page-data-url}' =>
-                    "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=false&includeSpecial=false&nonce=" . wp_create_nonce('abj404_ajax'),
+                    "admin-ajax.php?action=abj404_redirect_to_pages&includeDefault404Page=false&includeSpecial=false&nonce=" . wp_create_nonce('abj404_ajax'),
                 '{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => __('(Type a page name)', '404-solution'),
                 '{TOOLTIP_POPUP_EXPLANATION_PAGE}' => __('(A page has been selected.)', '404-solution'),
                 '{TOOLTIP_POPUP_EXPLANATION_CUSTOM_STRING}' => __('(A custom string has been entered.)', '404-solution'),
@@ -147,7 +152,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
                 $kbFileSizePretty, $mbFileSizePretty);
 
         return $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedLogging.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedLogging.html"),
             array(
                 'checked="log_raw_ips"' => $selectedLogRawIPs,
                 'checked="debug_mode"' => $selectedDebugLogging,
@@ -181,10 +186,10 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
 
         // KD-591: only a real administrator may change the list of delegated plugin admins. A delegate sees it
         // read-only, with one quiet line saying why; the server ignores a delegate's changes either way.
-        $mayChangeAdminUsers = ABJ_404_Solution_PluginAdminListAccess::currentUserMayChange();
+        $mayChangeAdminUsers = ABJ404_Solution_PluginAdminListAccess::currentUserMayChange();
 
         return $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedSystem.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsAdvancedSystem.html"),
             array(
                 '{DATABASE_VERSION}' => esc_html($this->optionsPresenter->optStr($options, 'DB_VERSION')),
                 'checked="redirect_all_requests"' => $selectedRedirectAllRequests,
@@ -237,7 +242,6 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
             'selectedDefaultRedirect308' => ($options['default_redirect'] == '308') ? ' selected' : '',
             'selectedCapture404' => $this->optionsPresenter->getCheckedAttr($options, 'capture_404'),
             'selectedSendErrorLogs' => $this->optionsPresenter->getCheckedAttr($options, 'send_error_logs'),
-            'selectedRemoveMatches' => $this->optionsPresenter->getCheckedAttr($options, 'remove_matches'),
             'selectedAutoTrashJunk' => $this->optionsPresenter->getCheckedAttr($options, 'auto_trash_junk_urls'),
             'selectedUnderSettings' => ($options['menuLocation'] == 'settingsLevel') ? '' : ' selected',
             'selecteSsettingsLevel' => ($options['menuLocation'] == 'settingsLevel') ? ' selected' : '',
@@ -303,7 +307,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
         $logRows = $this->viewReadService->getLogsCount(0);
 
         return array(
-            'logCurrentSizeDiskUsage' => $logBytes >= 0 ? (string)round($logBytes / (1024 * 1000), 2) : 'N/A',
+            'logCurrentTableSize' => $logBytes >= 0 ? (string)round($logBytes / (1024 * 1000), 2) : 'N/A',
             'logCurrentRowCount' => $logRows >= 0 ? (string)$logRows : 'N/A',
             'earliestLogDate' => $earliestLogDate,
             'default_wordpress_admin_email' => is_string($adminEmail) ? $adminEmail : '',
@@ -312,24 +316,15 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
 
     /** @param array<string, mixed> $options */
     function getAdminOptionsPageDiagnosticData(array $options): string {
-        if (!class_exists('ABJ_404_Solution_FeedbackSiteTokenStore')) {
-            require_once dirname(__DIR__) . '/feedback/FeedbackSiteTokenStore.php';
-        }
-        if (!class_exists('ABJ_404_Solution_Ajax_PrivacyExport')) {
-            require_once dirname(__DIR__) . '/ajax/Ajax_PrivacyExport.php';
-        }
-        if (!class_exists('ABJ_404_Solution_Ajax_PrivacyDelete')) {
-            require_once dirname(__DIR__) . '/ajax/Ajax_PrivacyDelete.php';
-        }
 
-        $rawToken = ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_FeedbackSiteTokenStore::TOKEN_OPTION, '');
+        $rawToken = ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_FeedbackSiteTokenStore::TOKEN_OPTION, '');
         $hasToken = is_string($rawToken) && $rawToken !== '';
-        $exportNonce = wp_create_nonce(ABJ_404_Solution_Ajax_PrivacyExport::NONCE_ACTION);
-        $deleteNonce = wp_create_nonce(ABJ_404_Solution_Ajax_PrivacyDelete::NONCE_ACTION);
+        $exportNonce = wp_create_nonce(ABJ404_Solution_Ajax_PrivacyExport::NONCE_ACTION);
+        $deleteNonce = wp_create_nonce(ABJ404_Solution_Ajax_PrivacyDelete::NONCE_ACTION);
 
         if (!$hasToken) {
             $body = $this->fillSettingsTemplate('viewSettingsDiagnosticDataNoToken.html', array(
-                'emptyDescription' => esc_html__('Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer\'s server for you to download or delete.', '404-solution'),
+                'emptyDescription' => esc_html__('Downloading or deleting diagnostic reports here requires a site registration token.', '404-solution'),
             ));
         } else {
             $sendErrorLogs = $options['send_error_logs'] ?? '0';
@@ -337,7 +332,7 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
             $state = $enabled ? esc_html__('enabled', '404-solution') : esc_html__('disabled', '404-solution');
             $description = sprintf(
                 /* translators: %s: the diagnostic reporting status, enabled or disabled. */
-                esc_html__('This site has diagnostic reporting %s. You can download everything stored on the developer\'s server for this site, or permanently delete it.', '404-solution'),
+                esc_html__('This site has diagnostic reporting %s. You can download or delete the reports stored for this site.', '404-solution'),
                 $state
             );
             $body = $this->fillSettingsTemplate('viewSettingsDiagnosticDataActions.html', array(
@@ -346,20 +341,24 @@ class ABJ_404_Solution_View_SettingsSections extends ABJ_404_Solution_ViewCompon
                 'deleteNonce'      => esc_attr($deleteNonce),
                 'downloadLabel'    => esc_html__('Download my data', '404-solution'),
                 'deleteLabel'      => esc_html__('Delete my data', '404-solution'),
-                'emptyAfterDelete' => esc_html__('Nothing currently stored.', '404-solution'),
+                'emptyAfterDelete' => esc_html__('No diagnostic reports remain in the active database.', '404-solution'),
                 'modalTitle'       => esc_html__('Delete your diagnostic data?', '404-solution'),
-                'modalBody'        => esc_html__('This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed.', '404-solution'),
+                'modalBody'        => esc_html__('This deletes your site\'s diagnostic reports from the developer\'s active database. You cannot undo the deletion in the plugin. The server keeps your site\'s registration URL. Deleted reports can remain in nightly backups for up to five weeks.', '404-solution'),
                 'cancelLabel'      => esc_html__('Cancel', '404-solution'),
-                'confirmLabel'     => esc_html__('Yes, delete permanently', '404-solution'),
+                'confirmLabel'     => esc_html__('Delete reports', '404-solution'),
             ));
         }
 
         return $this->fillSettingsTemplate('viewSettingsDiagnosticDataSection.html', array(
-            'downloadDate' => esc_attr(gmdate('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now())),
+            'downloadDate' => esc_attr(gmdate('Y-m-d', ABJ404_Solution_ServiceLocator::clock()->now())),
             'exportNonce'  => esc_attr($exportNonce),
             'deleteNonce'  => esc_attr($deleteNonce),
             'hasToken'     => $hasToken ? '1' : '0',
             'body'         => $body,
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_SettingsSections::class);
 }

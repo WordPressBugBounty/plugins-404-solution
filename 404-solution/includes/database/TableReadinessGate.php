@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseTableNameResolver.php';
 
 /**
@@ -34,24 +39,24 @@ require_once __DIR__ . '/DatabaseTableNameResolver.php';
  * This is a schema-metadata collaborator: it issues one metadata probe and
  * holds no business or presentation logic.
  */
-class ABJ_404_Solution_TableReadinessGate {
+class ABJ404_Solution_TableReadinessGate {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_DatabaseTableNameResolver */
+    /** @var ABJ404_Solution_DatabaseTableNameResolver */
     private $tableNameResolver;
 
     /** @var array<string, bool> Resolved table name => observed present. */
     private $observedPresent = array();
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore Supplies table-name replacement.
-     * @param ABJ_404_Solution_DatabaseTableNameResolver $tableNameResolver Runs the probe.
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore Supplies table-name replacement.
+     * @param ABJ404_Solution_DatabaseTableNameResolver $tableNameResolver Runs the probe.
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseQueryInterface $dbCore,
-        ABJ_404_Solution_DatabaseTableNameResolver $tableNameResolver
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        ABJ404_Solution_DatabaseTableNameResolver $tableNameResolver
     ) {
         $this->dbCore = $dbCore;
         $this->tableNameResolver = $tableNameResolver;
@@ -74,11 +79,15 @@ class ABJ_404_Solution_TableReadinessGate {
         }
 
         $status = $this->tableNameResolver->tableExistenceStatus($table);
-        if ($status === ABJ_404_Solution_DatabaseTableNameResolver::TABLE_PRESENT) {
+        if ($status === ABJ404_Solution_DatabaseTableNameResolver::TABLE_PRESENT) {
             $this->observedPresent[$table] = true;
             return false;
         }
 
-        return $status === ABJ_404_Solution_DatabaseTableNameResolver::TABLE_ABSENT;
+        return $status === ABJ404_Solution_DatabaseTableNameResolver::TABLE_ABSENT;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TableReadinessGate::class);
 }

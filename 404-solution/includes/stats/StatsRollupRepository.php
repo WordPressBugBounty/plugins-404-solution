@@ -3,16 +3,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * SQL storage for digest dimensions and replay-safe timestamp/window buckets.
- * @phpstan-import-type State from ABJ_404_Solution_StatsRollupService
+ * @phpstan-import-type State from ABJ404_Solution_StatsRollupService
  */
-class ABJ_404_Solution_StatsRollupRepository {
+class ABJ404_Solution_StatsRollupRepository {
     private const DIMENSIONS = array('requested_url', 'user_ip', 'referrer');
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $db;
 
-    public function __construct(ABJ_404_Solution_DatabaseCore $db) { $this->db = $db; }
+    public function __construct(ABJ404_Solution_DatabaseCore $db) { $this->db = $db; }
+
+    /** Append and prune use the key format of their shared checkpoint. */
+    private function digestKeySql(string $column, bool $legacyDigest): string {
+        return $legacyDigest ? "UNHEX(RPAD(SHA1({$column}), 64, '0'))" : "UNHEX(SHA2({$column}, 256))";
+    }
 
     /** Check schema before any materialization; bootstrap owns table creation. */
     public function available(): bool {
@@ -28,7 +38,7 @@ class ABJ_404_Solution_StatsRollupRepository {
      * @param int|null $oldestUpperId Bound only the retention floor to the snapshot.
      * @return array<string,int>
      */
-    public function sourceBounds(ABJ_404_Solution_LogsHitsRebuildBudget $budget, ?int $oldestUpperId = null): array {
+    public function sourceBounds(ABJ404_Solution_LogsHitsRebuildBudget $budget, ?int $oldestUpperId = null): array {
         $bounds = array('min_id' => 0, 'max_id' => 0, 'oldest' => 0, 'oldest_count' => 0);
         $oldestFound = false;
         foreach (array('min_id' => 'id ASC', 'max_id' => 'id DESC', 'oldest' => 'timestamp ASC') as $key => $order) {
@@ -56,7 +66,7 @@ class ABJ_404_Solution_StatsRollupRepository {
      * One bounded SQL unit. Repeating any unit preserves counts.
      * @param State $state
      */
-    public function appendUnit(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): void {
+    public function appendUnit(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): void {
         $generation = $state['data_generation'];
         $cursor = (int)$state['cursor'];
         $end = (int)$state['window_end'];
@@ -65,11 +75,11 @@ class ABJ_404_Solution_StatsRollupRepository {
         // The ID predicate alone can still choose a whole-log scan. Match the
         // window-sizing probe's primary-key access so work follows the batch.
         // created_at is a Unix epoch (bigint), like every hot-path time column.
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         if ($step < 3) {
             $column = self::DIMENSIONS[$step];
-            // Identity is SHA-256 of exact stored bytes; collation-equivalent variants deliberately remain separate.
-            $key = "UNHEX(SHA2({$column}, 256))";
+            // Identity is a digest of exact stored bytes; collation-equivalent variants deliberately remain separate.
+            $key = $this->digestKeySql($column, $state['legacy_digest'] ?? false);
             // Generation and dimension are fixed here; digest order matches
             // the remaining clustered key and avoids random leaf-page writes.
             $sql = "INSERT INTO {wp_abj404_stats_dimensions} (generation, dimension_id, value_key, latest_404, latest_redirect, created_at)
@@ -105,14 +115,14 @@ class ABJ_404_Solution_StatsRollupRepository {
      * Prune one dimension/class or timestamp bucket batch.
      * @param State $state
      */
-    public function pruneUnit(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): bool {
+    public function pruneUnit(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): bool {
         $step = (int)$state['step'];
         $params = array($state['data_generation']);
         if ($step < 6) {
             $column = $step % 2 === 0 ? 'latest_404' : 'latest_redirect';
             $sourceColumn = self::DIMENSIONS[(int)floor($step / 2)];
             $classPredicate = $step % 2 === 0 ? "dest_url = '404'" : "dest_url <> '404'";
-            $hash = "UNHEX(SHA2({$sourceColumn}, 256))";
+            $hash = $this->digestKeySql($sourceColumn, $state['legacy_digest'] ?? false);
             $sql = "UPDATE {wp_abj404_stats_dimensions} AS d SET {$column} = NULL
                 WHERE d.generation = %s AND d.dimension_id = %d
                 AND (d.{$column} < %d OR (d.{$column} = %d AND NOT EXISTS (
@@ -145,7 +155,7 @@ class ABJ_404_Solution_StatsRollupRepository {
      * @param State $state
      * @return array{next:int,window_start:int,window_end:int,changed:bool,boundary_changed:bool,above_changed:bool}|null
      */
-    public function auditWindow(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): ?array {
+    public function auditWindow(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): ?array {
         $rows = $this->query('SELECT window_start, window_end FROM {wp_abj404_stats_buckets}
             WHERE generation = %s AND timestamp = -1 AND window_start >= %d ORDER BY window_start LIMIT 1',
             $budget, array($state['data_generation'], $state['audit_after']))['rows'];
@@ -176,7 +186,7 @@ class ABJ_404_Solution_StatsRollupRepository {
      * @param State $state
      * @param array{window_start:int,window_end:int} $window
      */
-    public function repairBoundaryWindow(array $state, array $window, ABJ_404_Solution_LogsHitsRebuildBudget $budget): void {
+    public function repairBoundaryWindow(array $state, array $window, ABJ404_Solution_LogsHitsRebuildBudget $budget): void {
         $start = $this->integerField($window, 'window_start');
         $end = $this->integerField($window, 'window_end');
         $this->query('DELETE FROM {wp_abj404_stats_buckets}
@@ -188,7 +198,7 @@ class ABJ_404_Solution_StatsRollupRepository {
                 COUNT(CASE WHEN dest_url <> \'404\' THEN 1 END), COUNT(*), %d
             FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) WHERE id > %d AND id <= %d AND timestamp >= 0 GROUP BY timestamp
             ON DUPLICATE KEY UPDATE hit_404 = VALUES(hit_404), hit_redirect = VALUES(hit_redirect), source_count = VALUES(source_count)',
-            $budget, array($state['data_generation'], $start, $end, ABJ_404_Solution_ServiceLocator::clock()->now(), $start, $end));
+            $budget, array($state['data_generation'], $start, $end, ABJ404_Solution_ServiceLocator::clock()->now(), $start, $end));
     }
 
     /**
@@ -196,7 +206,7 @@ class ABJ_404_Solution_StatsRollupRepository {
      * @param State $state
      * @return array<string,int>
      */
-    public function countUnit(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
+    public function countUnit(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $step = (int)$state['step'];
         $periods = array_keys($state['thresholds']);
         $period = $periods[(int)floor($step / 7)];
@@ -221,7 +231,7 @@ class ABJ_404_Solution_StatsRollupRepository {
 
     /** @param array<string,mixed> $row */
     private function integerField(array $row, string $key, int $minimum = 0): int {
-        $value = ABJ_404_Solution_ExactInteger::read($row[$key] ?? null, $minimum);
+        $value = ABJ404_Solution_ExactInteger::read($row[$key] ?? null, $minimum);
         if ($value === null) {
             $failure = new UnexpectedValueException('Statistics SQL returned an invalid integer: ' . $key, 502);
             throw $failure;
@@ -230,7 +240,7 @@ class ABJ_404_Solution_StatsRollupRepository {
     }
 
     /** Remove obsolete shadow/previous generations in bounded batches. */
-    public function cleanupUnit(string $generation, int $step, ABJ_404_Solution_LogsHitsRebuildBudget $budget): bool {
+    public function cleanupUnit(string $generation, int $step, ABJ404_Solution_LogsHitsRebuildBudget $budget): bool {
         $table = $step === 0 ? 'stats_dimensions' : 'stats_buckets';
         $result = $this->query('DELETE FROM {wp_abj404_' . $table . '} WHERE generation <> %s LIMIT 5000', $budget, array($generation));
         return (int)($result['rows_affected'] ?? 0) < 5000;
@@ -241,9 +251,9 @@ class ABJ_404_Solution_StatsRollupRepository {
      * @param array<int,mixed> $params
      * @return array{rows:list<array<string,mixed>>,rows_affected:int}
      */
-    private function query(string $sql, ABJ_404_Solution_LogsHitsRebuildBudget $budget, array $params = array()): array {
+    private function query(string $sql, ABJ404_Solution_LogsHitsRebuildBudget $budget, array $params = array()): array {
         $result = $this->db->queryAndGetResults($sql, array('query_params' => $params,
-            'timeout' => ABJ_404_Solution_RebuildBudgetStatementTimeout::of($budget), 'log_too_slow' => false));
+            'timeout' => ABJ404_Solution_RebuildBudgetStatementTimeout::of($budget), 'log_too_slow' => false));
         if (!empty($result['timed_out']) || !empty($result['last_error'])) {
             $failure = new RuntimeException('Statistics rollup SQL failed: ' . (is_string($result['last_error'] ?? null) ? $result['last_error'] : 'timeout'), 503);
             throw $failure;
@@ -264,6 +274,10 @@ class ABJ_404_Solution_StatsRollupRepository {
             }
             $rows[] = $record;
         }
-        return array('rows' => $rows, 'rows_affected' => ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? 0, 0, 0));
+        return array('rows' => $rows, 'rows_affected' => ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? 0, 0, 0));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatsRollupRepository::class);
 }

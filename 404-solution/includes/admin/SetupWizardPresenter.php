@@ -6,12 +6,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/core/SetupWizard.php';
 
 /**
  * Renders setup wizard admin presentation assets.
  */
-class ABJ_404_Solution_SetupWizardPresenter {
+class ABJ404_Solution_SetupWizardPresenter {
 
     /** Script and stylesheet handle of the wizard. */
     private const ASSET_HANDLE = 'abj404-setup-wizard';
@@ -25,9 +30,9 @@ class ABJ_404_Solution_SetupWizardPresenter {
      * @return void
      */
     public static function enqueueAssets(): void {
-        ABJ_404_Solution_WPUtils::my_wp_enq_style(self::ASSET_HANDLE,
+        ABJ404_Solution_WPUtils::my_wp_enq_style(self::ASSET_HANDLE,
             ABJ404_URL . 'includes/html/setupWizardStyles.css', array('abj404solution-styles'));
-        ABJ_404_Solution_WPUtils::my_wp_enq_scrpt(self::ASSET_HANDLE,
+        ABJ404_Solution_WPUtils::my_wp_enq_scrpt(self::ASSET_HANDLE,
             ABJ404_URL . 'includes/js/setupWizard.js', array(), false, true);
         wp_localize_script(self::ASSET_HANDLE, 'abj404SetupWizard', self::scriptStrings());
     }
@@ -82,11 +87,11 @@ class ABJ_404_Solution_SetupWizardPresenter {
      */
     public static function outputModalHTML(): void {
         $templatePath = self::modalTemplatePath();
-        $answers = ABJ_404_Solution_SetupWizardAnswerPolicy::defaultAnswers();
-        $alertsAvailable = ABJ_404_Solution_SetupWizardAnswerPolicy::captures404s($answers);
-        $adminEmail = ABJ_404_Solution_SetupWizardOptionStore::adminEmail();
+        $answers = ABJ404_Solution_SetupWizardAnswerPolicy::defaultAnswers();
+        $alertsAvailable = ABJ404_Solution_SetupWizardAnswerPolicy::captures404s($answers);
+        $adminEmail = ABJ404_Solution_SetupWizardOptionStore::adminEmail();
 
-        ABJ_404_Solution_AdminOutput::emit(self::fillTpl($templatePath, 'setup wizard modal template', array(
+        ABJ404_Solution_AdminOutput::emit(self::fillTpl($templatePath, 'setup wizard modal template', array(
             'nonce_field' => self::renderNonceField(),
             'welcome_heading' => esc_html__('Welcome to 404 Solution', '404-solution'),
             'intro' => esc_html__('Choose how missing pages are handled. You can change these settings later in Options.', '404-solution'),
@@ -110,7 +115,7 @@ class ABJ_404_Solution_SetupWizardPresenter {
             'q3_yes_label' => esc_html(sprintf(
                 /* translators: %d is the number of captured 404 URLs that triggers an email. */
                 __('Yes, email me when %d or more 404s have been captured (recommended)', '404-solution'),
-                ABJ_404_Solution_SetupWizardAnswerPolicy::ALERT_THRESHOLD
+                ABJ404_Solution_SetupWizardAnswerPolicy::ALERT_THRESHOLD
             )),
             'q3_yes_desc' => esc_html($adminEmail === ''
                 ? __("Checked weekly. The email is sent to the site administrator.", '404-solution')
@@ -156,11 +161,11 @@ class ABJ_404_Solution_SetupWizardPresenter {
      */
     private static function readSetupWizardAsset(string $path, string $assetLabel): string {
         try {
-            return ABJ_404_Solution_FileSystemService::readFileContents($path, false);
+            return ABJ404_Solution_FileSystemService::readFileContents($path, false);
         } catch (Throwable $e) {
             // Built before the throw because WPCS cannot escape a Throwable argument; its text is escaped
             // (~/dev/wp-plugin-shared/docs/exception-escaping.md, rule 3).
-            $failure = new ABJ_404_Solution_SetupWizardAssetException(
+            $failure = new ABJ404_Solution_SetupWizardAssetException(
                 \esc_html('Could not load ' . $assetLabel . ' from ' . $path . ': ' . $e->getMessage()),
                 0,
                 $e
@@ -197,13 +202,15 @@ class ABJ_404_Solution_SetupWizardPresenter {
     }
 
     /**
-     * Capture WordPress nonce field output so it can be inserted into the template.
+     * WordPress nonce field HTML, returned so it can be inserted into the template.
      *
      * @return string Nonce input HTML.
      */
     private static function renderNonceField(): string {
-        ob_start();
-        wp_nonce_field('abj404_setup_wizard', 'abj404_setup_wizard_nonce');
-        return (string)ob_get_clean();
+        return wp_nonce_field('abj404_setup_wizard', 'abj404_setup_wizard_nonce', true, false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SetupWizardPresenter::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The one definition of the shape a failed admin-AJAX response takes on the wire.
  *
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  *
  * @since 4.3.5
  */
-final class ABJ_404_Solution_AjaxErrorEnvelope {
+final class ABJ404_Solution_AjaxErrorEnvelope {
 
     /**
      * Ceiling on the embedded reason, in bytes.
@@ -107,4 +112,8 @@ final class ABJ_404_Solution_AjaxErrorEnvelope {
         $json = json_encode(self::build($reduced, null, false));
         return is_string($json) ? $json : self::UNENCODABLE_FALLBACK;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxErrorEnvelope::class);
 }

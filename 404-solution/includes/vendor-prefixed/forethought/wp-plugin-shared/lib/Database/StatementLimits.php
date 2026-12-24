@@ -1,21 +1,17 @@
 <?php
-/** Apply read execution, diagnostic write, and metadata lock time-outs. */
+/** What each SQL statement and verb requires of the session: wait classes, limit variables and the rewrites that carry a limit. */
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
-
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use mysqli;
-use Throwable;
-use WeakReference;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
 /** @internal */
 final class StatementLimits
 {
     /** @internal The exact transient suffix for the remembered engine capability. */
     public const UNSUPPORTED = 'mariadb_timeout_unsupported';
+    /** @internal DDL also uses the exclusive metadata wait policy. */
+    public const DDL = ['ALTER', 'CREATE', 'DROP', 'RENAME', 'TRUNCATE', 'REPAIR', 'OPTIMIZE', 'ANALYZE'];
 
     /** Admission control: a pending exclusive or write request takes priority over later ordinary reads. */
     private const EXCLUSIVE_WAIT = 5;
@@ -39,23 +35,36 @@ final class StatementLimits
         'CHECK' => self::SHARED_WAIT,
         'CHECKSUM' => self::SHARED_WAIT,
     ];
+    /** One system variable in a select list, optionally named. */
+    private const VARIABLE = '@@(?:(?:GLOBAL|SESSION|LOCAL)\.)?\w+(?:\s+(?:AS\s+)?\w+)?';
     /** The only verbs that can renumber a stored 0 id. DROP, RENAME, TRUNCATE, REPAIR, OPTIMIZE and ANALYZE never do. */
     private const ZERO_ID_VERBS = ['ALTER', 'CREATE'];
-    private const METADATA_LIMIT = [
+    /** @internal The session variable that bounds a metadata lock wait. */
+    public const METADATA_LIMIT = [
         'variable' => 'lock_wait_timeout',
         'alias' => 'wait_seconds',
         'operation' => 'database.ddl',
         'restoreCode' => 'DATABASE_DDL_RESTORE_FAILED',
         'restoreMessage' => 'Could not restore the previous metadata lock timeout.',
     ];
-    private const STATEMENT_LIMIT = [
+    /** @internal The session variable that bounds an InnoDB row lock wait. */
+    public const INNODB_WAIT_LIMIT = [
+        'variable' => 'innodb_lock_wait_timeout',
+        'alias' => 'wait_seconds',
+        'operation' => 'optionRow.swap',
+        'restoreCode' => 'DATABASE_OPTION_LOCK_RESTORE_FAILED',
+        'restoreMessage' => 'Could not restore the previous InnoDB lock timeout.',
+    ];
+    /** @internal The session variable that bounds a statement run time. */
+    public const STATEMENT_LIMIT = [
         'variable' => 'max_statement_time',
         'alias' => 'limit_seconds',
         'operation' => 'database.statement_time',
         'restoreCode' => 'DATABASE_STATEMENT_TIME_RESTORE_FAILED',
         'restoreMessage' => 'Could not restore the previous statement time limit.',
     ];
-    private const SQL_MODE_LIMIT = [
+    /** @internal The session variable that holds the SQL mode. */
+    public const SQL_MODE_LIMIT = [
         'variable' => 'sql_mode',
         'alias' => 'sql_mode',
         'operation' => 'database.sql_mode',
@@ -63,45 +72,20 @@ final class StatementLimits
         'restoreMessage' => 'Could not restore the previous SQL mode.',
     ];
 
-    private ?TransientState $state;
-    private ?WeakReference $versionDb = null;
-    private string $serverVersion = '';
-
-    /** Share the configured transient namespace. */
-    public function __construct(?TransientState $state = null)
+    /**
+     * Whether a statement only reads system variables, so the runner sends it with no limit of its own (section 6.11).
+     *
+     * The limits are session variables: a read made under one reports the runner's value instead of the session's. Such
+     * a statement reads no table of data, so it cannot run long or wait on a table.
+     */
+    public static function readsOnlyVariables(string $sql): bool
     {
-        $this->state = $state;
-    }
-
-    /** @return array{0: string, 1: bool} SQL and whether the MariaDB wrapper was used. */
-    public function readSql(object $db, string $sql, ?int $seconds, ?NativeSession $transaction): array
-    {
-        if ($seconds === null) {
-            return [$sql, false];
-        }
-        $release = self::mariaDbRelease($this->version($db, $transaction));
-        if ($release !== null) {
-            $supported = version_compare($release, '10.1.2', '>=')
-                && ($transaction !== null || $this->state === null || $this->state->read(self::UNSUPPORTED) === false);
-            return $supported ? ['SET STATEMENT ' . self::STATEMENT_LIMIT['variable'] . '=' . $seconds . ' FOR ' . $sql, true] : [$sql, false];
-        }
-        return [(string) preg_replace_callback(
-            '~^(\s*SELECT\b)(\s*/\*\+\s*(.*?)\s*\*/)?~is',
-            static function (array $match) use ($seconds): string {
-                $existing = (string) preg_replace('/\bMAX_EXECUTION_TIME\s*\(\s*\d+\s*\)/i', '', $match[3] ?? '');
-                $hint = trim('MAX_EXECUTION_TIME(' . ($seconds * 1000) . ') ' . $existing);
-                return $match[1] . ' /*+ ' . $hint . ' */';
-            },
-            $sql
-        ), false];
-    }
-
-    /** Cache a wrapper rejection for an hour. */
-    public function rejectMariaDbWrapper(): void
-    {
-        if ($this->state !== null) {
-            $this->state->write(self::UNSUPPORTED, true, 3600);
-        }
+        return preg_match('~^' . Reporting::LEADING . '(?:'
+            . 'SHOW\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?VARIABLES\b'
+            . '|SELECT\s+' . self::VARIABLE . '(?:\s*,\s*' . self::VARIABLE . ')*\s*;?\s*$'
+            . '|SELECT\s+[\w\s,*`]+?\sFROM\s+(?:information_schema|performance_schema)\.session_variables'
+            . '(?:\s+WHERE\s[^;]*)?\s*;?\s*$'
+            . ')~i', $sql) === 1;
     }
 
     /** Identify unsupported syntax or a server that refuses this session variable. */
@@ -112,10 +96,22 @@ final class StatementLimits
             || stripos($error->summary, 'Unknown system variable') === 0;
     }
 
+    /** The seconds a verb may wait for a metadata lock, or null for a verb with no policy. */
+    public static function metadataWaitSeconds(string $verb): ?int
+    {
+        return self::METADATA_LOCK_WAIT[$verb] ?? null;
+    }
+
     /** Whether the original verb has a metadata wait policy. */
     public static function hasMetadataWait(string $verb): bool
     {
         return isset(self::METADATA_LOCK_WAIT[$verb]);
+    }
+
+    /** Whether a verb uses the exclusive admission limit instead of the read safety net. */
+    public static function hasExclusiveMetadataWait(string $verb): bool
+    {
+        return (self::METADATA_LOCK_WAIT[$verb] ?? null) === self::EXCLUSIVE_WAIT;
     }
 
     /** Whether a statement with this verb runs with NO_AUTO_VALUE_ON_ZERO added to the session SQL mode (section 6.12). */
@@ -124,163 +120,23 @@ final class StatementLimits
         return in_array($verb, self::ZERO_ID_VERBS, true);
     }
 
-    /**
-     * Lower the session metadata wait using the lock class assigned to the verb.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    public function capMetadataWait(object $db, ?NativeSession $session, string $verb, callable $operation)
+    /** A read that carries MariaDB's own statement time limit. */
+    public static function mariaDbLimited(string $sql, int $seconds): string
     {
-        $seconds = self::METADATA_LOCK_WAIT[$verb] ?? null;
-        if ($seconds === null) {
-            throw new PackageError('DATABASE_OPTION_INVALID', 'database.ddl',
-                'No metadata lock wait policy for ' . \esc_html($verb) . '.', 'Classify the statement verb in StatementLimits.');
-        }
-        return $this->withSessionLimit($db, $session, self::METADATA_LIMIT, $operation,
-            static function ($old) use ($seconds): ?array {
-                if (is_string($old)) {
-                    $old = filter_var($old, FILTER_VALIDATE_INT);
-                }
-                return is_int($old) && $old > $seconds ? ['set' => (string) $seconds, 'restore' => (string) $old] : null;
-            }
+        return 'SET STATEMENT ' . self::STATEMENT_LIMIT['variable'] . '=' . $seconds . ' FOR ' . $sql;
+    }
+
+    /** A read that carries MySQL's execution time hint, keeping any hints it already has. */
+    public static function mysqlHinted(string $sql, int $seconds): string
+    {
+        return (string) preg_replace_callback(
+            '~^(\s*SELECT\b)(\s*/\*\+\s*(.*?)\s*\*/)?~is',
+            static function (array $match) use ($seconds): string {
+                $existing = (string) preg_replace('/\bMAX_EXECUTION_TIME\s*\(\s*\d+\s*\)/i', '', $match[3] ?? '');
+                $hint = trim('MAX_EXECUTION_TIME(' . ($seconds * 1000) . ') ' . $existing);
+                return $match[1] . ' /*+ ' . $hint . ' */';
+            },
+            $sql
         );
-    }
-
-    /**
-     * Apply a MariaDB diagnostic execution cap without rewriting the write SQL.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    public function capStatementTime(object $db, ?NativeSession $session, int $seconds, callable $operation)
-    {
-        $release = self::mariaDbRelease($this->version($db, $session));
-        if ($release === null || version_compare($release, '10.1.1', '<')) {
-            return $operation();
-        }
-        return $this->withSessionLimit($db, $session, self::STATEMENT_LIMIT, $operation,
-            static function ($old) use ($seconds): ?array {
-                if (!is_numeric($old)) {
-                    return null;
-                }
-                $value = (float) $old;
-                return is_finite($value) && ($value === 0.0 || $value > $seconds)
-                    ? ['set' => (string) $seconds, 'restore' => sprintf('%.6F', $value)] : null;
-            }
-        );
-    }
-
-    /**
-     * Run a schema statement with NO_AUTO_VALUE_ON_ZERO added to the session SQL mode.
-     *
-     * A stored 0 in a column that becomes AUTO_INCREMENT is renumbered under the default mode (section 6.12). The mode
-     * applies to this one statement and is restored, so plugin inserts keep the default behavior.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    public function keepZeroIds(object $db, ?NativeSession $session, callable $operation)
-    {
-        return $this->withSessionLimit($db, $session, self::SQL_MODE_LIMIT, $operation,
-            static function ($old): ?array {
-                // A value that is not a plain list of mode names cannot be restored as a safe literal.
-                if (!is_string($old) || preg_match('/\A[A-Z0-9_,]*\z/', $old) !== 1) {
-                    throw new PackageError('DATABASE_SQL_MODE_UNREADABLE', 'database.sql_mode',
-                        'The session SQL mode cannot be restored safely.', 'Check the SQL mode set for this connection.');
-                }
-                if (in_array('NO_AUTO_VALUE_ON_ZERO', explode(',', $old), true)) {
-                    return null;
-                }
-                return [
-                    'set' => "'" . ($old === '' ? 'NO_AUTO_VALUE_ON_ZERO' : $old . ',NO_AUTO_VALUE_ON_ZERO') . "'",
-                    'restore' => "'" . $old . "'",
-                ];
-            }
-        );
-    }
-
-    /**
-     * @template T
-     * @param array{variable: string, alias: string, operation: string, restoreCode: string, restoreMessage: string} $limit
-     * @param callable(): T $operation
-     * @param callable(mixed): ?array{set: string, restore: string} $plan Formatted SQL literals for the session variable, or null to run the operation unchanged.
-     * @return T
-     */
-    private function withSessionLimit(object $db, ?NativeSession $session, array $limit, callable $operation, callable $plan)
-    {
-        $query = static fn (string $step, string $sql): array => $session === null
-            ? WpdbConnection::query($db, $limit['operation'] . $step, $sql) : $session->query($limit['operation'] . $step, $sql);
-        $variable = $limit['variable'];
-        $alias = $limit['alias'];
-        try {
-            $rows = $query('.read_limit', 'SELECT @@SESSION.' . $variable . ' AS ' . $alias)['rows'];
-        } catch (DatabaseError $error) {
-            if ($error->driverCode === 1193 || stripos($error->summary, 'Unknown system variable') === 0) {
-                return $operation();
-            }
-            throw $error;
-        }
-        $literals = $plan($rows[0][$alias] ?? null);
-        if ($literals === null) {
-            return $operation();
-        }
-        // MySQL 26.10.0 rejects a lock wait expression such as LEAST(...) with error 1232. Use the integer literal.
-        $set = 'SET SESSION ' . $variable . ' = ';
-        $query('.set_limit', $set . $literals['set']);
-        $handle = $db->dbh ?? $db->pdo ?? null;
-        try {
-            return $operation();
-        } finally {
-            // A reconnect discarded the capped session along with its limit.
-            if (($db->dbh ?? $db->pdo ?? null) === $handle) {
-                try {
-                    $query('.restore_limit', $set . $literals['restore']);
-                } catch (Throwable $error) {
-                    // The statement may already have committed. Restoration must never cause it to be replayed.
-                    Diagnostic::write(new PackageError($limit['restoreCode'], $limit['operation'], $limit['restoreMessage'],
-                        'Check the current database session.', $error));
-                }
-            }
-        }
-    }
-
-    /** @internal Use native server info first, with one version read per wpdb object as fallback. */
-    public function version(object $db, ?NativeSession $transaction = null): string
-    {
-        $handle = $db->dbh ?? null;
-        if ($handle instanceof mysqli) {
-            try {
-                return mysqli_get_server_info($handle);
-            } catch (\Error $error) {
-                return $this->versionDb !== null && $this->versionDb->get() === $db ? $this->serverVersion : '';
-            }
-        }
-        if ($this->versionDb !== null && $this->versionDb->get() === $db) {
-            return $this->serverVersion;
-        }
-        $this->versionDb = WeakReference::create($db);
-        $this->serverVersion = '';
-        try {
-            $sql = 'SELECT VERSION() AS server_version';
-            $result = $transaction === null ? WpdbConnection::query($db, 'database.version', $sql)
-                : $transaction->query('database.version', $sql);
-            $this->serverVersion = (string) ($result['rows'][0]['server_version'] ?? '');
-        } catch (DatabaseError $error) {
-            Diagnostic::write($error);
-        }
-        return $this->serverVersion;
-    }
-
-    private static function mariaDbRelease(string $version): ?string
-    {
-        if (stripos($version, 'MariaDB') === false) {
-            return null;
-        }
-        preg_match('/^(?:5\.5\.5-)?(\d+\.\d+\.\d+)/', $version, $release);
-        return $release[1] ?? '0';
     }
 }

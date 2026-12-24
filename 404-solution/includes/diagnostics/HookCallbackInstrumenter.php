@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through real AJAX hook dispatch in tests/OptionPersistenceTracerTest.php, tests/AjaxHookCallbackAttributionTest.php, and tests/TableRendererPreludeTracerTest.php; overlapping scopes are pinned directly in tests/HookCallbackInstrumenterOverlapTest.php
 /**
  * Reversible WP_Hook callback instrumentation that preserves signatures.
@@ -22,14 +27,14 @@ if (!defined('ABSPATH')) {
  * The registration shapes are defined by the class that stores them, so a
  * change to what a registration carries cannot leave the two files disagreeing.
  *
- * @phpstan-import-type WrapperRegistration from ABJ_404_Solution_HookInstrumentationRegistry
- * @phpstan-import-type MarkerRegistration from ABJ_404_Solution_HookInstrumentationRegistry
- * @phpstan-import-type Registration from ABJ_404_Solution_HookInstrumentationRegistry
+ * @phpstan-import-type WrapperRegistration from ABJ404_Solution_HookInstrumentationRegistry
+ * @phpstan-import-type MarkerRegistration from ABJ404_Solution_HookInstrumentationRegistry
+ * @phpstan-import-type Registration from ABJ404_Solution_HookInstrumentationRegistry
  * @phpstan-type LifecycleToken array{operation_id: string, phase: string, component: string, hook: string, priority: int|null, callback_ordinal: int}
  * @phpstan-type InstrumentationCounts array{callbacks_wrapped: int, callbacks_marked: int, callbacks_unavailable: int, registry_status: string, registry_reason: string}
  * @template TToken
  */
-final class ABJ_404_Solution_HookCallbackInstrumenter {
+final class ABJ404_Solution_HookCallbackInstrumenter {
 
     /** @var callable(string, string, int, CallbackIdentity, int): TToken */
     private $start;
@@ -40,13 +45,13 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
     /** @var array<int, TToken> */
     private $pendingTokens = array();
 
-    /** @var ABJ_404_Solution_HookInstrumentationRegistry */
+    /** @var ABJ404_Solution_HookInstrumentationRegistry */
     private $registry;
 
-    /** @var ABJ_404_Solution_HookRegistryInspectionLedger */
+    /** @var ABJ404_Solution_HookRegistryInspectionLedger */
     private $inspections;
 
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     /**
@@ -69,13 +74,13 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
     public function __construct(
         callable $start,
         callable $end,
-        ABJ_404_Solution_HookInstrumentationLifecycleTracer $lifecycleTracer
+        ABJ404_Solution_HookInstrumentationLifecycleTracer $lifecycleTracer
     ) {
         $this->start = $start;
         $this->end = $end;
         $this->lifecycleTracer = $lifecycleTracer;
-        $this->registry = new ABJ_404_Solution_HookInstrumentationRegistry();
-        $this->inspections = new ABJ_404_Solution_HookRegistryInspectionLedger();
+        $this->registry = new ABJ404_Solution_HookInstrumentationRegistry();
+        $this->inspections = new ABJ404_Solution_HookRegistryInspectionLedger();
     }
 
     /**
@@ -85,7 +90,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
      * Idempotent for a given registry shape: an `all` observer calls this once
      * per hook FIRING, and a scope's hooks fire tens of thousands of times, so a
      * hook whose registry has not changed since its last inspection is answered
-     * from ABJ_404_Solution_HookRegistryInspectionLedger without a walk. The
+     * from ABJ404_Solution_HookRegistryInspectionLedger without a walk. The
      * counts are of what this call newly instrumented, which is why the
      * unchanged answer is zeros rather than the earlier call's totals.
      *
@@ -148,6 +153,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
             return;
         }
 
+        /** @var ArrayAccess<array-key, mixed>&Traversable<array-key, mixed> $hookObject */
         $this->discardStaleRegistrations($hookName, $hookObject, $lifecycleToken);
         foreach ($hookObject as $priority => $entries) {
             $lifecycleToken = $this->lifecycleTracer->advance(
@@ -161,7 +167,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
             }
             $instrumented = $this->instrumentPriority(
                 $hookName,
-                (int)$priority,
+                $priority,
                 $entries,
                 $counts,
                 $lifecycleToken
@@ -188,7 +194,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
         foreach ($this->registry->forHook($hookName) as $key => $registration) {
             $lifecycleToken = $this->lifecycleTracer->advance(
                 $lifecycleToken,
-                $registration['priority'],
+                (int)$registration['priority'],
                 $registration['ordinal']
             );
             $entries = isset($hookObject[$registration['priority']])
@@ -198,7 +204,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
                 $this->registry->forget($key);
                 continue;
             }
-            if (ABJ_404_Solution_HookInstrumentationRegistry::isInstalled(
+            if (ABJ404_Solution_HookInstrumentationRegistry::isInstalled(
                 $registration,
                 $entries[$registration['id']] ?? null,
                 $entries
@@ -224,7 +230,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
             $lifecycleToken = $this->lifecycleTracer->begin('restore', $registration['hook']);
             $lifecycleToken = $this->lifecycleTracer->advance(
                 $lifecycleToken,
-                $registration['priority'],
+                (int)$registration['priority'],
                 $registration['ordinal']
             );
             $filters = $GLOBALS['wp_filter'] ?? null;
@@ -275,6 +281,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
     }
 
     /**
+     * @param array-key $priority
      * @param array<array-key, mixed> $entries
      * @param InstrumentationCounts $counts
      * @param LifecycleToken $lifecycleToken
@@ -282,7 +289,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
      */
     private function instrumentPriority(
         string $hookName,
-        int $priority,
+        $priority,
         array $entries,
         array &$counts,
         array &$lifecycleToken
@@ -293,39 +300,35 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
             $callbackOrdinal++;
             $lifecycleToken = $this->lifecycleTracer->advance(
                 $lifecycleToken,
-                $priority,
+                (int)$priority,
                 $callbackOrdinal
             );
-            if ($this->registry->ownsCallback(is_array($entry) ? ($entry['function'] ?? null) : null)) {
+            $callback = is_array($entry) ? ($entry['function'] ?? null) : null;
+            if ($this->registry->ownsCallback($callback)) {
                 $result[$id] = $entry;
                 continue;
             }
             $registration = $this->registry->get(
-                ABJ_404_Solution_HookInstrumentationRegistration::key($hookName, $priority, (string)$id)
+                ABJ404_Solution_HookInstrumentationRegistration::key($hookName, $priority, (string)$id)
             );
             if ($registration !== null
-                && ABJ_404_Solution_HookInstrumentationRegistry::isInstalled($registration, $entry, $entries)) {
+                && ABJ404_Solution_HookInstrumentationRegistry::isInstalled($registration, $entry, $entries)) {
                 $result[$id] = $entry;
                 continue;
             }
-            if (!is_array($entry)) {
-                $result[$id] = $entry;
-                $counts['callbacks_unavailable']++;
-                continue;
-            }
-            $callback = $entry['function'] ?? null;
-            if (!is_callable($callback)) {
+            if (!is_array($entry) || !is_callable($callback)) {
                 $result[$id] = $entry;
                 $counts['callbacks_unavailable']++;
                 continue;
             }
-            if (self::isInternalDiagnosticObserver($callback)) {
+            $observer = ABJ404_Solution_GuardedCallback::unwrap($callback);
+            if (is_array($observer) && ($observer[0] ?? null) instanceof ABJ404_Solution_DiagnosticInternalHookObserver) {
                 $result[$id] = $entry;
                 continue;
             }
             // A WP_Hook entry is keyed 'function' and 'accepted_args'.
             $fields = array_filter($entry, 'is_string', ARRAY_FILTER_USE_KEY);
-            $identity = ABJ_404_Solution_HookCallbackIdentity::describe($callback);
+            $identity = ABJ404_Solution_HookCallbackIdentity::describe($callback);
             if ($identity['has_reference']) {
                 $this->addMarkedEntry(
                     $result,
@@ -355,14 +358,8 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
         return $result;
     }
 
-    /** @param callable $callback */
-    private static function isInternalDiagnosticObserver($callback): bool {
-        return is_array($callback)
-            && is_object($callback[0] ?? null)
-            && $callback[0] instanceof ABJ_404_Solution_DiagnosticInternalHookObserver;
-    }
-
     /**
+     * @param array-key $priority
      * @param array<string, mixed> $entry
      * @param callable $callback
      * @param CallbackIdentity $identity
@@ -370,7 +367,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
      */
     private function wrappedEntry(
         string $hook,
-        int $priority,
+        $priority,
         string $id,
         array $entry,
         callable $callback,
@@ -383,13 +380,13 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
                 return call_user_func_array($callback, $args);
             }
             $actualHook = self::actualHook($hook, $args);
-            $token = call_user_func($this->start, $hook, $actualHook, $priority, $identity, $ordinal);
+            $token = call_user_func($this->start, $hook, $actualHook, (int)$priority, $identity, $ordinal);
             $result = call_user_func_array($callback, $args);
             call_user_func($this->end, $token);
             return $result;
         };
         $entry['function'] = $wrapper;
-        $key = ABJ_404_Solution_HookInstrumentationRegistration::key($hook, $priority, $id);
+        $key = ABJ404_Solution_HookInstrumentationRegistration::key($hook, $priority, $id);
         $this->registry->add($key, array(
             'mode' => 'wrapper',
             'hook' => $hook,
@@ -405,6 +402,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
     /**
      * @param array<array-key, mixed> $result
      * @param array<array-key, mixed> $existing
+     * @param array-key $priority
      * @param array<string, mixed> $entry
      * @param callable $callback
      * @param CallbackIdentity $identity
@@ -413,7 +411,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
         array &$result,
         array $existing,
         string $hook,
-        int $priority,
+        $priority,
         string $id,
         array $entry,
         callable $callback,
@@ -431,13 +429,13 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
                 return $value;
             }
             $actualHook = self::actualHook($hook, array_merge(array($value), $args));
-            $token = call_user_func($this->start, $hook, $actualHook, $priority, $identity, $ordinal);
+            $token = call_user_func($this->start, $hook, $actualHook, (int)$priority, $identity, $ordinal);
             if ($token !== null) {
                 $this->pendingTokens[] = $token;
             }
             return $value;
         };
-        $beforeId = ABJ_404_Solution_HookInstrumentationRegistration::markerId(
+        $beforeId = ABJ404_Solution_HookInstrumentationRegistration::markerId(
             'before',
             $hook,
             $priority,
@@ -447,7 +445,7 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
         );
         $result[$beforeId] = array('function' => $before, 'accepted_args' => 1);
         $result[$id] = $entry;
-        $key = ABJ_404_Solution_HookInstrumentationRegistration::key($hook, $priority, $id);
+        $key = ABJ404_Solution_HookInstrumentationRegistration::key($hook, $priority, $id);
         $this->registry->add($key, array(
             'mode' => 'marker',
             'hook' => $hook,
@@ -493,4 +491,8 @@ final class ABJ_404_Solution_HookCallbackInstrumenter {
             : $registeredHook;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookCallbackInstrumenter::class);
 }

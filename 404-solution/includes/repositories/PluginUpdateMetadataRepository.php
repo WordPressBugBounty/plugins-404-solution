@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Plugin self-maintenance metadata: wordpress.org version lookup, version-gap
  * heuristic for error email throttling, and the legacy Redirectioner import.
@@ -12,24 +17,26 @@ if (!defined('ABSPATH')) {
  * file size limit (FileSizeLimitsTest::MAX_LINES). Methods on the DAO remain
  * as thin delegates so existing call sites and test doubles continue to work.
  */
-class ABJ_404_Solution_PluginUpdateMetadataRepository {
+class ABJ404_Solution_PluginUpdateMetadataRepository {
+    private const LATEST_VERSION_TRANSIENT = 'abj404_latest_plugin_version_info';
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $functions = null,
         $logging = null
     ) {
@@ -39,32 +46,19 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
         if ($functions !== null && !is_object($functions)) {
             throw new InvalidArgumentException('Plugin update functions dependency must be an object.');
         }
-        $this->functions = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->functions = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
     }
 
     /** @return array{version: string, last_updated: string|null} */
     public function getLatestPluginVersion(): array {
         // Cache version info to avoid repeated slow wordpress.org API calls.
-        $cacheKey = 'abj404_latest_plugin_version_info';
         if (function_exists('get_transient')) {
-            $cached = get_transient($cacheKey);
+            $cached = get_transient(self::LATEST_VERSION_TRANSIENT);
             if (is_array($cached) && isset($cached['version'])) {
                 /** @var array{version: string, last_updated: string|null} $cached */
                 return $cached;
             }
-        }
-
-        if (!function_exists('plugins_api')) {
-            $pluginInstallPath = ABSPATH . 'wp-admin/includes/plugin-install.php';
-            if (is_readable($pluginInstallPath)) {
-                require_once($pluginInstallPath);
-            }
-        }
-        if (!function_exists('plugins_api')) {
-            $this->logger->infoMessage("I couldn't find the plugins_api function to check for the latest version.");
-            $fallback = array('version' => ABJ404_VERSION, 'last_updated' => null);
-            return $fallback;
         }
 
         $pluginSlug = dirname(ABJ404_NAME);
@@ -77,7 +71,14 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
             )
         );
 
-        $call_api = plugins_api('plugin_information', $args);
+        if (!function_exists('plugins_api')) {
+            include_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+        }
+        $call_api = function_exists('plugins_api') ? plugins_api('plugin_information', $args) : null;
+        if ($call_api === null) {
+            $this->logger->infoMessage("I couldn't find the plugins_api function to check for the latest version.");
+            return array('version' => ABJ404_VERSION, 'last_updated' => null);
+        }
 
         if (is_wp_error($call_api)) {
             $api_error = $call_api->get_error_message();
@@ -95,7 +96,7 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
         if (function_exists('set_transient')) {
             $ttl = defined('DAY_IN_SECONDS') ? DAY_IN_SECONDS : 86400;
             // allow-cache-empty: $result always carries a version string (fallback to ABJ404_VERSION when plugins_api omits it); is_wp_error early-returns above
-            set_transient($cacheKey, $result, $ttl);
+            set_transient(self::LATEST_VERSION_TRANSIENT, $result, $ttl);
         }
         return $result;
     }
@@ -147,7 +148,7 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
 
         $oldTable = $wpdb->prefix . 'wbz404_redirects';
         $tableStatus = $this->dbCore->tableNameResolver()->tableExistenceStatus($oldTable);
-        if ($tableStatus === ABJ_404_Solution_DatabaseTableNameResolver::TABLE_ABSENT) {
+        if ($tableStatus === ABJ404_Solution_DatabaseTableNameResolver::TABLE_ABSENT) {
             $message = sprintf(
                 /* translators: %s: name of the legacy Redirectioner source table. */
                 __('[ABJ404-IMPORT-SOURCE-NOT-FOUND] Legacy Redirectioner source table "%s" was not found; no records were imported. Confirm that the legacy redirects are present in this WordPress installation before retrying the import.', '404-solution'),
@@ -158,7 +159,7 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
         }
         $rowsAffected = 0;
         $lastID = 0;
-        $issueSummary = new ABJ_404_Solution_ImportIssueSummary();
+        $issueSummary = new ABJ404_Solution_ImportIssueSummary();
         $lastError = '';
         $batchSize = 250;
 
@@ -171,8 +172,8 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
                 "FROM `" . $oldTable . "` WHERE id > %d ORDER BY id ASC LIMIT " . $batchSize;
             $page = $this->dbCore->queryAndGetResults($query, array('query_params' => array($lastID)));
             try {
-                $rows = ABJ_404_Solution_ForeignSourceQueryGateway::requireSourceRows($page);
-            } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+                $rows = ABJ404_Solution_ForeignSourceQueryGateway::requireSourceRows($page);
+            } catch (ABJ404_Solution_ImportSourceReadException $e) {
                 $lastError = $e->getMessage();
                 break;
             }
@@ -197,7 +198,7 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
             // Bootstrap owns the import policy. Supply this reader's own
             // dependencies so a custom/injected database is never replaced
             // with the globally registered connection during row admission.
-            $importRows = ABJ_404_Solution_ServiceLocator::get('redirectioner_row_importer');
+            $importRows = ABJ404_Solution_ServiceLocator::get('redirectioner_row_importer');
             if (!is_callable($importRows)) {
                 $resolvedType = is_object($importRows) ? get_class($importRows) : gettype($importRows);
                 $lastError = 'Legacy Redirectioner import refused: redirectioner_row_importer resolved to ' .
@@ -208,11 +209,11 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
             $importResult = $importRows($typedRows, array(
                 'core' => $this->dbCore, 'functions' => $this->functions, 'logging' => $this->logger,
             ));
-            $rowsAffected += ABJ_404_Solution_ExactInteger::readOr(
+            $rowsAffected += ABJ404_Solution_ExactInteger::readOr(
                 $importResult['imported'] ?? null, 0, 0
             );
             $pageSummary = $this->legacyPageIssueSummary($importResult);
-            $issueSummary = new ABJ_404_Solution_ImportIssueSummary(
+            $issueSummary = new ABJ404_Solution_ImportIssueSummary(
                 array_merge($issueSummary->details(), $pageSummary->details()),
                 $issueSummary->omittedCount() + $pageSummary->omittedCount()
             );
@@ -238,23 +239,27 @@ class ABJ_404_Solution_PluginUpdateMetadataRepository {
      * callbacks that return only issues, before combining bounded summaries.
      * @param array<string, mixed> $result
      */
-    private function legacyPageIssueSummary(array $result): ABJ_404_Solution_ImportIssueSummary {
+    private function legacyPageIssueSummary(array $result): ABJ404_Solution_ImportIssueSummary {
         $raw = $result['issue_details'] ?? null;
         if (!is_array($raw)) {
             $raw = $result['issues'] ?? array();
         }
         $details = is_array($raw) ? array_values(array_filter($raw, 'is_string')) : array();
-        $omitted = ABJ_404_Solution_ExactInteger::readOr($result['issues_omitted'] ?? null, 0, 0);
-        return new ABJ_404_Solution_ImportIssueSummary($details, $omitted);
+        $omitted = ABJ404_Solution_ExactInteger::readOr($result['issues_omitted'] ?? null, 0, 0);
+        return new ABJ404_Solution_ImportIssueSummary($details, $omitted);
     }
 
     /** @param array<mixed, mixed> $row */
     private function legacyRowID(array $row): int {
         foreach ($row as $key => $value) {
             if (strtolower((string)$key) === 'id') {
-                return ABJ_404_Solution_ExactInteger::readOr($value, 1, 0);
+                return ABJ404_Solution_ExactInteger::readOr($value, 1, 0);
             }
         }
         return 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginUpdateMetadataRepository::class);
 }

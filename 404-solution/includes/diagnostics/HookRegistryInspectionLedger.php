@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which hook registries this instrumentation scope has already inspected, and
  * whether inspecting one again would see anything new.
@@ -45,7 +50,7 @@ if (!defined('ABSPATH')) {
  * object is freed, so an identically-shaped replacement that inherits the freed
  * id also reads as unchanged.
  */
-final class ABJ_404_Solution_HookRegistryInspectionLedger {
+final class ABJ404_Solution_HookRegistryInspectionLedger {
 
     /** The shape of a hook name that is not registered at all. */
     const ABSENT = 'absent';
@@ -114,4 +119,8 @@ final class ABJ_404_Solution_HookRegistryInspectionLedger {
         }
         return $shape;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookRegistryInspectionLedger::class);
 }

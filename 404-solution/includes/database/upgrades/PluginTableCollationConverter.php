@@ -4,39 +4,44 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Converts one plugin table to a target charset and collation.
  *
- * The drift repair ({@see ABJ_404_Solution_DatabaseUpgradeCollationDrift}) decides WHICH tables are off the
+ * The drift repair ({@see ABJ404_Solution_DatabaseUpgradeCollationDrift}) decides WHICH tables are off the
  * target and what the target is; this class owns the one table's conversion: the statement, the spelling
  * cache that has to be emptied first, and the retry after dropping the secondary indexes when one cannot hold
  * the wider characters. It names no charset itself: the target comes from
- * {@see ABJ_404_Solution_PluginTableCollationPolicy} on every engine (KD-597).
+ * {@see ABJ404_Solution_PluginTableCollationPolicy} on every engine (KD-597).
  */
-final class ABJ_404_Solution_PluginTableCollationConverter {
+final class ABJ404_Solution_PluginTableCollationConverter {
 
-    /** @var ABJ_404_Solution_DatabaseUpgradeCoordinator */
+    /** @var ABJ404_Solution_DatabaseUpgradeCoordinator */
     private $coordinator;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
     /**
-     * @param ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator Reached for the index component only when a retry needs it.
-     * @param ABJ_404_Solution_DatabaseCore $dbCore Deliberately untyped, as in
-     *   {@see ABJ_404_Solution_DatabaseTableDdlExecutor::__construct()}: test doubles implement the query
+     * @param ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator Reached for the index component only when a retry needs it.
+     * @param ABJ404_Solution_DatabaseCore $dbCore Deliberately untyped, as in
+     *   {@see ABJ404_Solution_DatabaseTableDdlExecutor::__construct()}: test doubles implement the query
      *   interfaces without extending the concrete class.
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepo
      */
-    public function __construct(ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator, $dbCore,
-            ABJ_404_Solution_Logging $logger, $contentRepo) {
+    public function __construct(ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator, $dbCore,
+            ABJ404_Solution_Logging $logger, $contentRepo) {
         $this->coordinator = $coordinator;
         $this->dbCore = $dbCore;
         $this->logger = $logger;
@@ -59,7 +64,7 @@ final class ABJ_404_Solution_PluginTableCollationConverter {
         $query = $this->conversionSql($options);
 
         $results = $this->dbCore->queryAndGetResults($query,
-            array('ignore_errors' => ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::INDEX_TOO_LARGE_TO_WIDEN_MARKERS));
+            array('ignore_errors' => ABJ404_Solution_DatabaseSchemaErrorTaxonomy::INDEX_TOO_LARGE_TO_WIDEN_MARKERS));
         $lastErr = isset($results['last_error']) && is_scalar($results['last_error']) ? (string)$results['last_error'] : '';
         $querySucceeded = ($results['query_succeeded'] ?? null) === true
             && (!array_key_exists('timed_out', $results) || $results['timed_out'] === false);
@@ -70,7 +75,7 @@ final class ABJ_404_Solution_PluginTableCollationConverter {
             $this->logger->warn("Charset/collation change for $tableName failed without a native error.");
             return false;
         }
-        if (!ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastErr)) {
+        if (!ABJ404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastErr)) {
             $this->logger->warn("Charset/collation change for $tableName failed: " . $lastErr);
             return false;
         }
@@ -103,7 +108,7 @@ final class ABJ_404_Solution_PluginTableCollationConverter {
      * KD-492) two of them become one key and the conversion fails with a
      * duplicate entry on every repair pass. The rows are suggestions recomputed
      * on the next 404 for that URL, so emptying the cache costs nothing, as when
-     * its unique index is added ({@see ABJ_404_Solution_DatabaseUpgradeIndexes}).
+     * its unique index is added ({@see ABJ404_Solution_DatabaseUpgradeIndexes}).
      */
     private function emptySpellingCacheBeforeConversion(string $tableName): void {
         if (strtolower($tableName) === strtolower($this->dbCore->doTableNameReplacements('{wp_abj404_spelling_cache}'))) {
@@ -120,8 +125,12 @@ final class ABJ_404_Solution_PluginTableCollationConverter {
      */
     private function conversionSql(array $options): string {
         if (!empty($options['declarations'])) {
-            return ABJ_404_Solution_DatabaseTableCharacterSetChange::statement($this->dbCore, $options);
+            return ABJ404_Solution_DatabaseTableCharacterSetChange::statement($this->dbCore, $options);
         }
         return 'ALTER TABLE ' . $options['table'] . ' CONVERT TO CHARSET ' . $options['charset'] . ' COLLATE ' . $options['collation'];
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginTableCollationConverter::class);
 }

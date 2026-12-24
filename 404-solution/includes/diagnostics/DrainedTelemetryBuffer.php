@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The browser's drained transport-attempt buffer: what it says, and how it
  * fits inside a byte budget without being destroyed.
  *
- * Split from ABJ_404_Solution_ClientTransportReport, which keeps the other
+ * Split from ABJ404_Solution_ClientTransportReport, which keeps the other
  * half of the client's evidence: a single report riding one request. This
  * class is the pure functions over the raw drained buffer the support-request
  * handler receives -- the buffer is a JSON array of per-attempt records, not
  * a request parameter, and every rule about what it is lives here so the
- * payload composer (ABJ_404_Solution_SupportEvidenceExcerpt) owns none of
+ * payload composer (ABJ404_Solution_SupportEvidenceExcerpt) owns none of
  * them.
  *
  * The support payload is the one place both halves of the request ledger
@@ -22,7 +27,7 @@ if (!defined('ABSPATH')) {
  * request -- which is why the attempt ids are read here BEFORE the buffer is
  * bounded down to fit the payload.
  */
-final class ABJ_404_Solution_DrainedTelemetryBuffer {
+final class ABJ404_Solution_DrainedTelemetryBuffer {
 
     /**
      * Hard bound on the raw drained buffer BEFORE it is parsed. Only an input
@@ -125,7 +130,7 @@ final class ABJ_404_Solution_DrainedTelemetryBuffer {
      * A buffer whose records carry bounded body excerpts (support report 521)
      * has those excerpts redacted here, before the JSON can be embedded in
      * the support payload; see
-     * ABJ_404_Solution_ClientTransportReport::redactReportBodyExcerpt().
+     * ABJ404_Solution_ClientTransportReport::redactReportBodyExcerpt().
      *
      * @param string $raw The raw POSTed buffer.
      * @param int $budgetBytes Ceiling for the returned JSON.
@@ -148,8 +153,8 @@ final class ABJ_404_Solution_DrainedTelemetryBuffer {
                 : json_last_error_msg();
             return $unparseable;
         }
-        if (!class_exists('ABJ_404_Solution_ClientTransportReport')
-                || !in_array('normalizeRecord', get_class_methods('ABJ_404_Solution_ClientTransportReport'), true)) {
+        if (!class_exists('ABJ404_Solution_ClientTransportReport')
+                || !in_array('normalizeRecord', get_class_methods('ABJ404_Solution_ClientTransportReport'), true)) {
             // The old composer echoes raw input on parse failure. This input
             // did parse; describe omitted records without forwarding any of them.
             $marker = '{"client_evidence_status":"unavailable","reason":"normalizer_updating"}';
@@ -163,7 +168,7 @@ final class ABJ_404_Solution_DrainedTelemetryBuffer {
         $changed = false;
         foreach ($decoded as $record) {
             $normalized = is_array($record)
-                ? ABJ_404_Solution_ClientTransportReport::normalizeRecord($record) : $record;
+                ? ABJ404_Solution_ClientTransportReport::normalizeRecord($record) : $record;
             $changed = $changed || $normalized !== $record;
             $records[] = $normalized;
         }
@@ -243,4 +248,8 @@ final class ABJ_404_Solution_DrainedTelemetryBuffer {
         }
         return $kept;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DrainedTelemetryBuffer::class);
 }

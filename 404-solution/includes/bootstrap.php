@@ -28,25 +28,12 @@ require_once __DIR__ . '/bootstrap/service-locator.php';
  *
  * @return void
  */
-function abj_404_solution_init_services() {
-    $container = ABJ_404_Solution_ServiceContainer::getInstance();
+function abj404_init_services() {
+    $container = ABJ404_Solution_ServiceContainer::getInstance();
 
-    ABJ_404_Solution_CoreServiceRegistration::register($container);
-    ABJ_404_Solution_DataServiceRegistration::register($container);
-    ABJ_404_Solution_DomainServiceRegistration::register($container);
-    ABJ_404_Solution_MatchingEngineServiceRegistration::register($container);
-    ABJ_404_Solution_RuntimeServiceRegistration::register($container);
-}
-
-/**
- * Backward compatibility function for accessing services.
- *
- * This allows existing code to continue working while we migrate
- * to the container pattern. Eventually this can be removed.
- *
- * @param string $className The class name to get an instance of
- * @return mixed The service instance
- */
-function abj_get_instance($className) {
-    return ABJ_404_Solution_LegacyInstanceResolver::resolve($className);
+    ABJ404_Solution_CoreServiceRegistration::register($container);
+    ABJ404_Solution_DataServiceRegistration::register($container);
+    ABJ404_Solution_DomainServiceRegistration::register($container);
+    ABJ404_Solution_MatchingEngineServiceRegistration::register($container);
+    ABJ404_Solution_RuntimeServiceRegistration::register($container);
 }

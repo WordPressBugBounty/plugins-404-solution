@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ajaxRefreshStatsDashboard",
+  "title": "abj404_refresh_stats_dashboard",
   "description": "Dashboard stats refresh AJAX request from view_updater_stats.js to ViewUpdater.php",
   "type": "object",
   "required": ["nonce"],

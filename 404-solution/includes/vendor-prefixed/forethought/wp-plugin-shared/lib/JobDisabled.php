@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** Lets callers distinguish a disabled job from a successful operation. */
 final class JobDisabled extends PackageError

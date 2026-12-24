@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One paced sweep of bounded write statements over a large table.
  *
@@ -22,9 +27,9 @@ if (!defined('ABSPATH')) {
  * Reference callers: RedirectConditionsRepository::deleteOrphanedConditions() and
  * LogsLookupRepository::correctDuplicateLookupValues().
  *
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_BoundedWriteSweep {
+final class ABJ404_Solution_BoundedWriteSweep {
 
     /** Rows the first statement of a sweep may change. */
     const BATCH_SIZE = 1000;
@@ -38,7 +43,7 @@ final class ABJ_404_Solution_BoundedWriteSweep {
     /** Statements one sweep may send, so a database that never converges cannot keep it running. */
     const MAX_STATEMENTS = 1000;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
     /**
@@ -57,7 +62,7 @@ final class ABJ_404_Solution_BoundedWriteSweep {
     private $statements = 0;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore Sends the statements.
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore Sends the statements.
      * @param array<string, mixed> $queryOptions Options for every statement, such as log_errors and skip_repair.
      * @phpstan-param QueryOptions $queryOptions
      */
@@ -117,11 +122,11 @@ final class ABJ_404_Solution_BoundedWriteSweep {
      */
     public function write(string $sql, array $params, string $what): array {
         $result = $this->send($sql, $params);
-        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+        $error = ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
             $result,
             'The ' . $what . ' did not confirm success.'
         );
-        $affected = ABJ_404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
+        $affected = ABJ404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0);
         if ($error === '' && $affected === null) {
             $error = 'The ' . $what . ' did not report how many rows it changed.';
         }
@@ -141,7 +146,7 @@ final class ABJ_404_Solution_BoundedWriteSweep {
      */
     public function readIds(string $sql, array $params, string $what): array {
         $result = $this->send($sql, $params);
-        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+        $error = ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
             $result,
             'The ' . $what . ' read did not confirm success.'
         );
@@ -185,4 +190,8 @@ final class ABJ_404_Solution_BoundedWriteSweep {
         }
         return array('error' => '', 'complete' => false, 'affected' => $total);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_BoundedWriteSweep::class);
 }

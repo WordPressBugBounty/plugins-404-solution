@@ -1,5 +1,32 @@
 # Changelog #
 
+## Version 4.4.4 (December 16, 2026) ##
+
+**Bug Fixes**
+
+* Fixed errors in requests that overlap plugin updates and restored normal page output after the updater runs.
+* Fixed file-opening errors during upgrades, debug log viewing and CSV imports and exports on hosts that disable PHP's `fopen`.
+* Fixed older debug logs and archives getting stuck in their previous folder on hosts that disallow hard links. Maintenance can now move them to the plugin's uploads folder.
+* Saved manual redirects using default or exact query matching now also match when differently named parameters arrive in a different order. The match still respects the order of repeated values for the same parameter.
+* Redirect downloads now report incomplete CSV writes, early output that blocks the download, and database failures when generating server rules. Netlify, Cloudflare and Vercel exports report how many regex redirects they skipped.
+* Fixed filtered admin lists that left later pages inaccessible and saved date sort directions that reset.
+* Fixed category, tag and archive matching that ignored some saved settings. Old permalink matching now respects an empty list of recognized post types.
+* Fixed due jobs failing to run with WordPress's alternate cron enabled, and maintenance recovery missing an unfinished pass.
+* Search Console keeps the last successful report if a new fetch is incomplete. An unusable renewal response shows the cause and preserves the saved connection.
+* Prevented duplicate digest emails when multiple requests start the same scheduled send.
+* Fixed cases where overlapping requests could drop an export notice, interrupt redirect suggestions, or incorrectly report that deactivation preferences failed to save.
+* Fixed delegated plugin access for logins with capital letters and Redirectioner imports on databases with case-sensitive table names.
+
+**Improvements**
+
+* Reduced the work 404 Solution does on WordPress requests unrelated to the plugin.
+* Improved compatibility with older MySQL and MariaDB versions when indexing published content and rebuilding the permalink cache.
+* Improved text contrast in dark WordPress admin color schemes.
+* Automatic diagnostic reports retain the last recorded step after an interruption. Diagnostic logs and reports redact more sensitive details.
+* Clarified that deleting diagnostic data removes reports from the active database. The site registration URL stays on the server, and deleted reports can remain in nightly backups for up to five weeks.
+
+* Visitor logs now store a keyed pseudonym by default. Daily maintenance converts older entries that kept a readable part of the address. Entries stored with "Log raw IPs" keep the full address.
+
 ## Version 4.4.3 (December 3, 2026) ##
 
 **Bug Fixes**

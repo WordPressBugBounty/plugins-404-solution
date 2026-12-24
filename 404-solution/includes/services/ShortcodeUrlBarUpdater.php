@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Restores the browser URL while rendering suggestions on a custom 404 page.
  */
-class ABJ_404_Solution_ShortcodeUrlBarUpdater {
+class ABJ404_Solution_ShortcodeUrlBarUpdater {
 
     /**
      * @param string $requestedURLForRestore The URL the visitor asked for before the plugin redirected them here;
@@ -17,15 +22,15 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      * @return void
      */
     public function updateIfNecessary(string $requestedURLForRestore = ''): void {
-        $logging = ABJ_404_Solution_ServiceLocator::get('logging');
+        $logging = ABJ404_Solution_ServiceLocator::get('logging');
         $debugMessage = '';
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 
         $shouldUpdateURL = $this->shouldUpdateURL($options, $requestedURLForRestore, $debugMessage);
 
         if ($shouldUpdateURL) {
             $userFriendlyURL = $this->userFriendlyURL($requestedURLForRestore);
-            ABJ_404_Solution_TemplateOutput::emit($this->renderUrlReplaceScript($userFriendlyURL));
+            ABJ404_Solution_TemplateOutput::emit($this->renderUrlReplaceScript($userFriendlyURL));
 
             $currentReqUri = RequestInput::server()->literal('REQUEST_URI') ?? '';
             $debugMessage .= "Updating the URL from " . $currentReqUri .
@@ -75,7 +80,7 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
         }
 
         $dest404page = $this->dest404page($options);
-        $notFoundResponse = ABJ_404_Solution_ServiceLocator::get('not_found_response');
+        $notFoundResponse = ABJ404_Solution_ServiceLocator::get('not_found_response');
         if (!is_object($notFoundResponse) || !method_exists($notFoundResponse, 'thereIsAUserSpecified404Page') ||
                 !$notFoundResponse->thereIsAUserSpecified404Page($dest404page)) {
             $debugMessage .= "do not update (no custom 404 page specified), ";
@@ -92,13 +97,13 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      * @return bool
      */
     private function currentRequestMatches404Page(string $dest404page, array $options, string &$debugMessage): bool {
-        $permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
+        $permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($dest404page, 0, null, $options);
         $requestUriRaw = RequestInput::server()->literal('REQUEST_URI') ?? '';
         $requestUriPath = parse_url($requestUriRaw, PHP_URL_PATH);
         $permLinkStr = isset($permalink['link']) && is_string($permalink['link']) ? $permalink['link'] : '';
         $requestUriPathStr = is_string($requestUriPath) ? $requestUriPath : '';
         $status = isset($permalink['status']) && is_string($permalink['status']) ? $permalink['status'] : '';
-        $functions = ABJ_404_Solution_ServiceLocator::get('functions');
+        $functions = ABJ404_Solution_ServiceLocator::get('functions');
         if (!is_object($functions) || !method_exists($functions, 'endsWithCaseSensitive')) {
             $debugMessage .= "do not update (URL helper unavailable), ";
             return false;
@@ -137,8 +142,8 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
      * @return string
      */
     private function renderUrlReplaceScript(string $userFriendlyURL): string {
-        $urlJson = wp_json_encode($userFriendlyURL, ABJ_404_Solution_TemplateOutput::JSON_HEX_FLAGS);
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(
+        $urlJson = wp_json_encode($userFriendlyURL, ABJ404_Solution_TemplateOutput::JSON_HEX_FLAGS);
+        $template = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/shortcodeUrlReplaceScript.html',
             false
         );
@@ -164,4 +169,8 @@ class ABJ_404_Solution_ShortcodeUrlBarUpdater {
             ', auto_tags: ' . $scAutoTags .
             ', dest404page: ' . $scDest404) . ", ";
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShortcodeUrlBarUpdater::class);
 }

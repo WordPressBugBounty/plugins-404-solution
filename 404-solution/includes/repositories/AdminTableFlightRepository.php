@@ -3,6 +3,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Atomic, blog-local storage for short-lived admin response handoffs.
  * Reads bypass the object cache, including on sites without a persistent cache.
@@ -14,15 +19,15 @@ if (!defined('ABSPATH')) {
  * @phpstan-type FlightRecord array<string,mixed>
  * // allow-no-test-found: tests/AdminTableFlightTest.php exercises this store through the authorized AJAX endpoint against a real database.
  */
-final class ABJ_404_Solution_AdminTableFlightRepository {
+final class ABJ404_Solution_AdminTableFlightRepository {
     public const PREFIX = 'abj404_table_flight_';
     private const GENERATION_OPTION = self::PREFIX . 'generation';
 
-    /** @var ABJ_404_Solution_ExclusiveOptionRow */
+    /** @var ABJ404_Solution_ExclusiveOptionRow */
     private $rows;
 
     public function __construct() {
-        $this->rows = new ABJ_404_Solution_ExclusiveOptionRow();
+        $this->rows = new ABJ404_Solution_ExclusiveOptionRow();
     }
 
     /** Read past the object cache so a refresh observes completed mutations. */
@@ -34,10 +39,10 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
 
     /** Publish one new generation without deleting or waiting on active owners. */
     public function advanceGeneration(): void {
-        $now = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $now = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $value = wp_json_encode(array('version' => 1, 'kind' => 'admin_table_generation',
             'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null,
-            'token' => ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue('mutation')));
+            'token' => ABJ404_Solution_ExclusiveOptionRow::uniqueClaimValue('mutation')));
         if (!is_string($value)) { throw $this->unavailable('encode its mutation generation'); }
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $prior = $this->rows->valueOf(self::GENERATION_OPTION, $error);
@@ -92,14 +97,39 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
      * Replace only the record observed by this owner, never a successor's.
      * @param FlightRow $prior
      * @param FlightRecord $record
-     * @return string The replacement bytes, or empty after ownership was lost.
+     * @return string The replacement bytes, or empty when no replacement was published.
      */
     public function replace(string $key, array $prior, array $record): string {
         $value = $this->encode($record);
+        $name = $this->name($key);
+        $oversized = false;
+        $canSend = ($record['state'] ?? null) === 'complete'
+            ? static function ($wpdb, string $table, string $sql) use (&$oversized): bool {
+                // Include the options table so routing drop-ins select its writer's dataset.
+                $limit = ABJ404_Solution_ExactInteger::read(
+                    ABJ404_Solution_DatabaseDriverCallFallback::readPrimaryVar(
+                        $wpdb, 'SELECT @@SESSION.max_allowed_packet FROM `' . $table . '` LIMIT 1'), 1);
+                if ($limit === null || ($wpdb->last_error ?? '') !== '') {
+                    return true;
+                }
+                // WordPress strips its placeholder escape before sending the SQL. COM_QUERY adds one command byte.
+                $statement = is_object($wpdb) && method_exists($wpdb, 'remove_placeholder_escape')
+                    ? $wpdb->remove_placeholder_escape($sql) : $sql;
+                $oversized = strlen($statement) + 1 > $limit;
+                return !$oversized;
+            }
+            : null;
         if (!$this->rows->replaceValueIfMatches(array(
-            'optionName' => $this->name($key), 'currentValue' => $prior['value'],
+            'optionName' => $name, 'currentValue' => $prior['value'],
             'replacementValue' => $value,
-        ), $error)) { $this->checkStorage('replace its record', $error); return ''; }
+        ), $error, $canSend)) {
+            $this->checkStorage('replace its record', $error);
+            if ($oversized) {
+                // The built response can be returned. Release only this pending owner so a later reader can rebuild.
+                $this->rows->releaseIfValueIs(array('optionName' => $name, 'value' => $prior['value']));
+            }
+            return '';
+        }
         return $value;
     }
 
@@ -108,15 +138,15 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
      * flight renewed by another request. A failed batch leaves cleanup pending.
      * @return array{deleted:int,errors:int,removed:int,complete:bool,progressed:bool,failure:string,batch_size:int,elapsed_time:float,timed_out:bool}
      */
-    public function cleanupExpired(ABJ_404_Solution_DatabaseCore $dbCore, int $now, int $batchSize = 1000): array {
+    public function cleanupExpired(ABJ404_Solution_DatabaseCore $dbCore, int $now, int $batchSize = 1000): array {
         global $wpdb;
         $table = $wpdb->options;
         if (preg_match('/^[A-Za-z0-9_]+$/D', $table) !== 1) {
             throw $this->unavailable('resolve its cleanup table');
         }
-        $session = new ABJ_404_Solution_CleanupQuerySession($dbCore);
+        $session = new ABJ404_Solution_CleanupQuerySession($dbCore);
         $releasedSession = !(new ReflectionClass($session))->hasMethod('slowestSeconds');
-        $timeout = ABJ_404_Solution_StatementTimeout::safetyNet();
+        $timeout = ABJ404_Solution_StatementTimeout::safetyNet();
         $session->begin(array('batch_size' => $batchSize, 'timeout' => $releasedSession ? $timeout->seconds() : $timeout));
         $result = $session->query(
             'DELETE FROM `' . $table . '` WHERE option_name LIKE %s AND option_name REGEXP %s'
@@ -154,7 +184,7 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
 
     private function name(string $key): string {
         if (preg_match('/^[0-9a-f]{64}$/D', $key) !== 1) {
-            throw new ABJ_404_Solution_ViewQueryFailureException('Invalid table flight identity.', array(
+            throw new ABJ404_Solution_ViewQueryFailureException('Invalid table flight identity.', array(
                 'code' => 'TABLE_FLIGHT_IDENTITY', 'hint' => 'Retry with the complete authorized table request.'));
         }
         return self::PREFIX . $key;
@@ -167,7 +197,7 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
         }
         $value = wp_json_encode($record);
         if (!is_string($value) || $value === '') {
-            $exception = new ABJ_404_Solution_ViewQueryFailureException('Could not encode the table flight.', array(
+            $exception = new ABJ404_Solution_ViewQueryFailureException('Could not encode the table flight.', array(
                 'code' => 'TABLE_FLIGHT_ENCODING', 'hint' => 'Check the JSON encoding error: ' . json_last_error_msg()));
             throw $exception;
         }
@@ -182,9 +212,13 @@ final class ABJ_404_Solution_AdminTableFlightRepository {
         }
     }
 
-    private function unavailable(string $operation, string $error = ''): ABJ_404_Solution_ViewQueryFailureException {
-        return new ABJ_404_Solution_ViewQueryFailureException('Table flight storage could not ' . $operation . '.', array(
+    private function unavailable(string $operation, string $error = ''): ABJ404_Solution_ViewQueryFailureException {
+        return new ABJ404_Solution_ViewQueryFailureException('Table flight storage could not ' . $operation . '.', array(
             'code' => 'TABLE_FLIGHT_STORAGE', 'hint' => 'Check the WordPress options table.',
             'database_error' => $error));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminTableFlightRepository::class);
 }

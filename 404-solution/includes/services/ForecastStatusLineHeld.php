@@ -4,15 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
- * Thrown by the one listener a forecast puts on WordPress's `status_header` filter while core settles the status
- * of the address it is asked about.
+ * Upgrade-only signal for a WordPressMainQuery already loaded by 4.4.3.
  *
- * Core's `handle_404()` marks the main query a 404 (or leaves it not one) and only then sends the status line
- * and the no-cache headers. A forecast wants the verdict and must not send either to the request that asked,
- * which is a REST call or a WP-CLI command. Throwing here leaves the verdict on the query with nothing sent;
- * {@see ABJ_404_Solution_WordPressMainQuery} catches it and puts every hook back as it was. It carries no data.
+ * The old status listener can first load this class after a plugin update. Keep its original type so the
+ * old query builder can catch it and restore its scoped hooks. Delete with 4.4.3 update support.
  */
-// allow-no-test-found: data-less exception class (no behavior); thrown and caught by ABJ_404_Solution_WordPressMainQuery, exercised in WordPressMainQueryTest.
-class ABJ_404_Solution_ForecastStatusLineHeld extends RuntimeException {
+// allow-no-test-found: data-less exception type for the already loaded 4.4.3 WordPressMainQuery status listener.
+class ABJ404_Solution_ForecastStatusLineHeld extends RuntimeException {
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ForecastStatusLineHeld::class);
 }

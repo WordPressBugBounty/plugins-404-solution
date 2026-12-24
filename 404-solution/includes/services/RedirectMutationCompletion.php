@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Completes independent work after a redirect mutation has committed.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * domain boundary only guarantees that named post-commit steps are validated,
  * attempted in order, and reported without hiding an actual failure.
  */
-final class ABJ_404_Solution_RedirectMutationCompletion {
+final class ABJ404_Solution_RedirectMutationCompletion {
     /**
      * @param array<string, callable(): void> $steps
      * @return void
@@ -36,7 +41,7 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
             // Built before the throw: it chains the first failure as its previous exception, which the sniff cannot
             // read as escaped, and its message carries that failure's own text, which stays unescaped so callers that
             // read it see what the step reported (docs/exception-escaping.md, rule 3).
-            $aggregate = new ABJ_404_Solution_ViewQueryFailureException(
+            $aggregate = new ABJ404_Solution_ViewQueryFailureException(
                 self::aggregateMessage($failures[0]),
                 array(
                     'code' => 'REDIRECT_MUTATION_COMPLETION_FAILED',
@@ -112,7 +117,7 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
             'code' => $error->getCode(),
             'message' => $error->getMessage(),
         );
-        if ($error instanceof ABJ_404_Solution_ViewQueryFailureException) {
+        if ($error instanceof ABJ404_Solution_ViewQueryFailureException) {
             $diagnostics['diagnostics'] = $error->getDiagnostics();
         }
         $previous = $error->getPrevious();
@@ -135,4 +140,8 @@ final class ABJ_404_Solution_RedirectMutationCompletion {
             }
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectMutationCompletion::class);
 }

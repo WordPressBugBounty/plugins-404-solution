@@ -4,23 +4,28 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders the static Redirect Logs admin page shell.
  */
-class ABJ_404_Solution_AdminLogsPageShell {
+class ABJ404_Solution_AdminLogsPageShell {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
-    /** @var ABJ_404_Solution_View_ListTableChrome */
+    /** @var ABJ404_Solution_View_ListTableChrome */
     private $listTableChrome;
 
-    public function __construct(ABJ_404_Solution_Functions $functions,
-            ABJ_404_Solution_PluginLogic $pluginLogic, ABJ_404_Solution_View_Shared $shared,
-            ABJ_404_Solution_View_ListTableChrome $listTableChrome) {
+    public function __construct(ABJ404_Solution_Functions $functions,
+            ABJ404_Solution_PluginLogic $pluginLogic, ABJ404_Solution_View_Shared $shared,
+            ABJ404_Solution_View_ListTableChrome $listTableChrome) {
         $this->f = $functions;
         $this->logic = $pluginLogic;
         $this->shared = $shared;
@@ -41,7 +46,7 @@ class ABJ_404_Solution_AdminLogsPageShell {
 
         $perpageOptionsHtml = $this->listTableChrome->buildPerpageOptions($perpage);
         $searchForm = $this->renderSearchForm();
-        $warmup = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/tableWarmupPlaceholder.html');
+        $warmup = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/tableWarmupPlaceholder.html');
 
         return $this->f->str_replace(
             $this->wrapperTokens(),
@@ -92,7 +97,7 @@ class ABJ_404_Solution_AdminLogsPageShell {
     }
 
     private function renderSearchForm(): string {
-        $searchBox = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/viewLogsForSearchBox.html');
+        $searchBox = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/viewLogsForSearchBox.html');
         $redirectPageTitle = $this->shared->viewGetPostOrGetSanitize('redirect_to_data_field_title');
         $pageIDAndType = $this->shared->viewGetPostOrGetSanitize('redirect_to_data_field_id');
         $searchBox = $this->f->renderTemplate($searchBox, array(
@@ -103,7 +108,7 @@ class ABJ_404_Solution_AdminLogsPageShell {
             '{TOOLTIP_POPUP_EXPLANATION_URL}' => __('(Please choose from the dropdown list instead of typing your own URL.)', '404-solution'),
             '{pageIDAndType}' => esc_attr($pageIDAndType),
             '{redirectPageTitle}' => esc_attr($redirectPageTitle),
-            '{data-url}' => 'admin-ajax.php?action=echoViewLogsFor&nonce=' . wp_create_nonce('abj404_ajax'),
+            '{data-url}' => 'admin-ajax.php?action=abj404_view_logs_for&nonce=' . wp_create_nonce('abj404_ajax'),
         ));
 
         return $this->f->str_replace(
@@ -114,7 +119,11 @@ class ABJ_404_Solution_AdminLogsPageShell {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminLogsPageShell::class);
 }

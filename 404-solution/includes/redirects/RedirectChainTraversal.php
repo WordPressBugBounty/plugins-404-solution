@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Describes the redirect-chain traversal capability used by write admission.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * can distinguish a terminating chain, a detected cycle, and a chain that
  * could not be verified because a required collaborator was unavailable.
  */
-interface ABJ_404_Solution_RedirectChainTraversal {
+interface ABJ404_Solution_RedirectChainTraversal {
 
     /**
      * Walk the redirect chain beginning at a same-site URL.
@@ -50,4 +55,8 @@ interface ABJ_404_Solution_RedirectChainTraversal {
      * @return self A traversal with the supplied context.
      */
     public function withLookupContext(array $context): self;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectChainTraversal::class);
 }

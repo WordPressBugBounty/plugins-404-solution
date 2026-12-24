@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once dirname(__DIR__) . '/ngram/NGramNetworkOptionStore.php';
 require_once dirname(__DIR__) . '/ngram/NGramRebuildProgressState.php';
 require_once dirname(__DIR__) . '/ngram/NGramUsageTelemetry.php';
@@ -19,7 +24,7 @@ require_once dirname(__DIR__) . '/core/HostFilesystemCall.php';
  * or call any rebuild/maintenance path. The outer environment probe owns the
  * failure boundary and publishes this result under one `site_summary` key.
  */
-final class ABJ_404_Solution_FeedbackSiteSummary {
+final class ABJ404_Solution_FeedbackSiteSummary {
 
     private const MAX_RECORDS_PER_CATEGORY = 20;
     private const MAX_SLUG_LENGTH = 96;
@@ -160,7 +165,7 @@ final class ABJ_404_Solution_FeedbackSiteSummary {
     /** @return array<string, mixed> */
     private function collectNGram(): array {
         try {
-            $store = new ABJ_404_Solution_NGramNetworkOptionStore();
+            $store = new ABJ404_Solution_NGramNetworkOptionStore();
             $progress = $this->readProgress($store);
             $usage = $this->readUsage();
             return array(
@@ -187,17 +192,17 @@ final class ABJ_404_Solution_FeedbackSiteSummary {
     }
 
     /**
-     * @param ABJ_404_Solution_NGramNetworkOptionStore $store
+     * @param ABJ404_Solution_NGramNetworkOptionStore $store
      * @return array<string, mixed>
      */
     private function readProgress($store): array {
         $keys = array(
-            'rebuild_offset' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_REBUILD_OFFSET,
-            'current_site_offset' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_CURRENT_SITE_OFFSET,
-            'cache_initialized' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_CACHE_INITIALIZED,
-            'total_sites' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_TOTAL_SITES,
-            'sites_completed' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_SITES_COMPLETED,
-            'consecutive_failures' => ABJ_404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES,
+            'rebuild_offset' => ABJ404_Solution_NGramRebuildProgressState::OPTION_REBUILD_OFFSET,
+            'current_site_offset' => ABJ404_Solution_NGramRebuildProgressState::OPTION_CURRENT_SITE_OFFSET,
+            'cache_initialized' => ABJ404_Solution_NGramRebuildProgressState::OPTION_CACHE_INITIALIZED,
+            'total_sites' => ABJ404_Solution_NGramRebuildProgressState::OPTION_TOTAL_SITES,
+            'sites_completed' => ABJ404_Solution_NGramRebuildProgressState::OPTION_SITES_COMPLETED,
+            'consecutive_failures' => ABJ404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES,
         );
         $raw = array();
         foreach ($keys as $name => $key) {
@@ -224,7 +229,7 @@ final class ABJ_404_Solution_FeedbackSiteSummary {
         // NGramUsageTelemetry writes this option through get_option() even on
         // network-active installs. Keep the read on that same site-local API;
         // only rebuild progress is routed through the network-aware store.
-        $raw = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_NGramUsageTelemetry::OPTION_KEY, null);
+        $raw = ABJ404_Solution_OptionShapeRead::arrayValue(ABJ404_Solution_NGramUsageTelemetry::OPTION_KEY, null);
         if ($raw === null) {
             return array('status' => 'unknown', 'reason' => 'not_set');
         }
@@ -302,18 +307,18 @@ final class ABJ_404_Solution_FeedbackSiteSummary {
         if ($pluginFile === '') {
             return array('available' => false, 'reason' => 'api_unavailable');
         }
-        $presence = ABJ_404_Solution_HostFilesystemCall::isFile($pluginFile);
+        $presence = ABJ404_Solution_HostFilesystemCall::isFile($pluginFile);
         if ($presence['warning'] !== null || !$presence['result']) {
             if ($presence['warning'] !== null) {
-                ABJ_404_Solution_FeedbackTransportLog::log('warn', 'WordPress inventory API presence probe failed: ' . $presence['warning']);
+                ABJ404_Solution_FeedbackTransportLog::log('warn', 'WordPress inventory API presence probe failed: ' . $presence['warning']);
             }
             return array('available' => false, 'reason' => 'api_unavailable');
         }
-        $load = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($pluginFile) {
+        $load = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(static function() use ($pluginFile) {
             return require_once $pluginFile;
         });
         if ($load['warning'] !== null) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', 'WordPress inventory API load failed: ' . $load['warning']);
+            ABJ404_Solution_FeedbackTransportLog::log('warn', 'WordPress inventory API load failed: ' . $load['warning']);
             return array('available' => false, 'reason' => 'api_unavailable');
         }
         return is_callable($function)
@@ -450,6 +455,10 @@ final class ABJ_404_Solution_FeedbackSiteSummary {
     }
 
     private function logFailure(string $subject, \Throwable $e): void {
-        ABJ_404_Solution_FeedbackTransportLog::log('warn', 'FeedbackSiteSummary ' . $subject . ' failed: ' . $e->getMessage());
+        ABJ404_Solution_FeedbackTransportLog::log('warn', 'FeedbackSiteSummary ' . $subject . ' failed: ' . $e->getMessage());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackSiteSummary::class);
 }

@@ -398,8 +398,11 @@ msgstr "Creato"
 msgid "Credits"
 msgstr "Crediti"
 
-msgid "Current approximate log disk usage"
-msgstr "Utilizzo approssimativo corrente del disco per i log"
+msgid "Current approximate log table size"
+msgstr "Dimensione approssimativa corrente della tabella dei log"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "Lo spazio liberato dalla pulizia viene riutilizzato dal database e non viene restituito al sistema operativo."
 
 msgid "Custom"
 msgstr "Personalizzato"
@@ -722,8 +725,8 @@ msgstr "Problema nell'eliminazione del file di debug. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "GIAPPONESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "Mantiene i record di log più recenti (ed elimina i più vecchi) quando l'utilizzo del disco raggiunge questo limite."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "Mantiene i record di log più recenti (ed elimina i più vecchi) quando la tabella dei log raggiunge questa dimensione."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -782,8 +785,8 @@ msgstr "Elimina redirect manuali dopo"
 msgid "Manually created"
 msgstr "Creato manualmente"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "Utilizzo massimo disco per i log (MB)"
+msgid "Maximum log table size (MB)"
+msgstr "Dimensione massima della tabella dei log (MB)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "Numero massimo di suggerimenti da visualizzare"
@@ -1689,6 +1692,27 @@ msgstr "Impossibile pianificare la ricostruzione della cache N-gram. Riprova o c
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Disattiva senza feedback"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "Disattivazione in corso..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "Disattiva con le ultime scelte salvate"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress non ha potuto confermare la disattivazione. Ricarica la pagina dei plugin per controllare lo stato del plugin."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "Grazie per il tuo feedback."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "Non è stato possibile inviare il tuo feedback ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3953,8 +3977,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "Errore: i giorni di scadenza dei redirect automatici devono essere un numero maggiore o uguale a zero"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "Errore: l'utilizzo massimo del disco per i log deve essere un numero maggiore di zero"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "Errore: la dimensione massima della tabella dei log deve essere un numero maggiore di zero"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4109,17 +4133,17 @@ msgstr "Scarica i miei dati"
 msgid "Delete my data"
 msgstr "Elimina i miei dati"
 
-msgid "Nothing currently stored."
-msgstr "Nulla attualmente memorizzato."
+msgid "No diagnostic reports remain in the active database."
+msgstr "Nel database attivo non rimangono rapporti diagnostici."
 
 msgid "Delete your diagnostic data?"
 msgstr "Eliminare i tuoi dati diagnostici?"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "Questa azione elimina definitivamente ogni rapporto diagnostico mai inviato da questo sito. L'operazione non può essere annullata. I tuoi reindirizzamenti e le tue impostazioni non sono interessati: viene rimossa solo la cronologia diagnostica e di telemetria."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "Questa azione elimina i rapporti diagnostici del tuo sito dal database attivo dello sviluppatore. Non puoi annullare l'eliminazione dal plugin. Il server conserva l'URL con cui è stato registrato il tuo sito. I rapporti eliminati possono rimanere nei backup notturni per un massimo di cinque settimane."
 
-msgid "Yes, delete permanently"
-msgstr "Sì, elimina definitivamente"
+msgid "Delete reports"
+msgstr "Elimina i rapporti"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "L'identità diagnostica non è ancora registrata."
@@ -4127,11 +4151,11 @@ msgstr "L'identità diagnostica non è ancora registrata."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "Conferma l'eliminazione dei dati diagnostici prima di continuare."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "La segnalazione diagnostica non è mai stata attivata per questo sito, quindi non c'è nulla memorizzato sul server dello sviluppatore da scaricare o eliminare."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "Per scaricare o eliminare i rapporti diagnostici qui, serve un token di registrazione del sito."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "Questo sito ha la segnalazione diagnostica %s. Puoi scaricare tutto ciò che è memorizzato sul server dello sviluppatore per questo sito, oppure eliminarlo permanentemente."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "L'invio di rapporti diagnostici è %s per questo sito. Puoi scaricare o eliminare i rapporti memorizzati per questo sito."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "Quando selezionato, il testo viene trattato come un'espressione regolare. Nota che un'espressione regolare errata o troppo lenta COMPROMETTERÀ il tuo sito web. Quindi usa cautela e testale altrove prima di provarle qui. Se non sai cosa stai facendo, per favore non usare questa opzione (non è necessaria per il funzionamento del plugin)."
@@ -4779,8 +4803,55 @@ msgstr "L'eliminazione si è interrotta perché il database ha segnalato: %s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "Gli altri reindirizzamenti selezionati sono rimasti al loro posto perché erano troppi per essere spostati in una sola richiesta. Esegui di nuovo l'eliminazione per continuare."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "Non è stato possibile verificare il modulo. Ricarica la pagina e invia di nuovo il modulo."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "Il link che hai seguito è scaduto. Riprova."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "Solo un amministratore di WordPress può modificare questo elenco."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "Reindirizzamenti importati con successo: %1$d; riga saltata: %2$s"
+msgstr[1] "Reindirizzamenti importati con successo: %1$d; righe saltate: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d reindirizzamento importato con successo."
+msgstr[1] "%d reindirizzamenti importati con successo."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "404 Solution è stato aggiornato mentre questa richiesta era in esecuzione. Ricarica la pagina e riprova."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution registra gli accessi 404 e i reindirizzamenti per aiutarti a diagnosticare i link non funzionanti e a configurare i reindirizzamenti."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "Le voci del registro possono includere gli URL richiesti, i referrer, le marche temporali e i dati sugli indirizzi IP dei visitatori. Per impostazione predefinita, il plugin memorizza uno pseudonimo dell’indirizzo IP generato con una chiave segreta conservata separatamente dai registri. Puoi attivare la registrazione degli indirizzi IP completi nelle impostazioni del plugin."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "Puoi esportare o cancellare i dati personali da Strumenti > Esporta dati personali / Cancella dati personali di WordPress."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "L’identità diagnostica di questo sito ha dovuto essere ristabilita dopo che il server dei report ha rifiutato le credenziali memorizzate."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "L’invio dei report è tornato a funzionare. La cronologia privacy self-service meno recente potrebbe richiedere la procedura manuale di richiesta privacy."
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "Il plugin 404 più intelligente: usa corrispondenze intelligenti e controllo ortografico per trovare ciò che i visitatori cercavano davvero, invece di reindirizzare semplicemente alla home page"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "Non è stato possibile rinnovare l’accesso a Search Console. 404 Solution riproverà automaticamente. (%s)"

@@ -1,5 +1,5 @@
 /* Frozen contract for the release already loaded in memory while the plugin
-   updates. Current readers use getPublishedPostCandidates.sql. Released
+   updates. Current readers use getPublishedPostCandidatesForConnection.sql. Released
    readers require this path with its original placeholders. */
 /* UNBOUNDED-OK: runtime LIMIT injected by the comment-break templating trick
    below (see the limit-results slot near the end of this file). Do NOT write a

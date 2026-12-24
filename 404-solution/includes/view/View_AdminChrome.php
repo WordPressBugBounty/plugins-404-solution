@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,10 +18,10 @@ if (!defined('ABSPATH')) {
  * sections, card icons, save controls, restore modal, toast container, and
  * settings mode toggles.
  */
-class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_AdminChrome extends ABJ404_Solution_ViewComponent {
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -33,17 +38,17 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
 
     /** @return void */
     function echoAdminFooter(): void {
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminFooter.html");
-        ABJ_404_Solution_AdminOutput::emit($this->f->renderTemplate($html, array('{JAPANESE_FLASHCARDS_URL}' => ABJ404_FC_URL)));
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminFooter.html");
+        ABJ404_Solution_AdminOutput::emit($this->f->renderTemplate($html, array('{JAPANESE_FLASHCARDS_URL}' => ABJ404_FC_URL)));
     }
 
     function outputAdminHeaderTabs(string $sub = 'list', string $message = ''): void {
-        ABJ_404_Solution_WPNotices::echoAdminNotices();
+        ABJ404_Solution_WPNotices::echoAdminNotices();
 
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('adminHeaderWrapOpen.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('adminHeaderWrapOpen.html'));
 
         if (RequestInput::query()->line('setup_complete') === '1') {
-            $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+            $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
             $auto = !empty($options['auto_redirects']) && $options['auto_redirects'] !== '0';
             $notify = !empty($options['admin_notification']) && $options['admin_notification'] !== '0';
 
@@ -56,7 +61,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             } else {
                 $body = esc_html__('404 Solution is now monitoring your site. You can create manual redirects anytime from the Page Redirects tab.', '404-solution');
             }
-            ABJ_404_Solution_AdminOutput::emit($this->fillTpl('setupCompleteWelcomeBanner.html', array(
+            ABJ404_Solution_AdminOutput::emit($this->fillTpl('setupCompleteWelcomeBanner.html', array(
                 'heading' => esc_html__("You're all set!", '404-solution'),
                 'body'    => $body,
             )) . "\n");
@@ -75,20 +80,20 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
                 $cssClasses = 'notice notice-success';
             }
 
-            ABJ_404_Solution_AdminOutput::emit($this->fillTpl('adminHeaderMessageNotice.html', array(
+            ABJ404_Solution_AdminOutput::emit($this->fillTpl('adminHeaderMessageNotice.html', array(
                 'cssClasses' => $cssClasses,
                 'message'    => (string)wp_kses($message, $allowed_tags),
             )) . "\n");
         }
 
-        if (class_exists('ABJ_404_Solution_RegexAutoPromote')) {
-            $regexNotice = ABJ_404_Solution_RegexAutoPromote::readNotice();
+        if (class_exists('ABJ404_Solution_RegexAutoPromote')) {
+            $regexNotice = ABJ404_Solution_RegexAutoPromote::readNotice();
             if (is_array($regexNotice) && $regexNotice['redirect_id'] > 0) {
                 $this->renderRegexAutoPromoteNotice($regexNotice);
             }
         }
 
-        $isSimpleMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleMode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
         $tabs = array(
             array('abj404_redirects', __('Page Redirects', '404-solution')),
             array('abj404_captured',  __('Captured 404s', '404-solution')),
@@ -100,7 +105,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
         $tabs[] = array('abj404_tools',   __('Tools', '404-solution'));
         $tabs[] = array('abj404_options', __('Options', '404-solution'));
 
-        $itemTpl = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminHeaderTab.html');
+        $itemTpl = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminHeaderTab.html');
         $tabsHtml = '';
         foreach ($tabs as $pair) {
             list($subKey, $label) = $pair;
@@ -113,8 +118,8 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             $tabsHtml .= $row;
         }
 
-        $outer = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminHeaderTabs.html');
-        ABJ_404_Solution_AdminOutput::emit(str_replace('{tabs}', $tabsHtml, $outer));
+        $outer = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminHeaderTabs.html');
+        ABJ404_Solution_AdminOutput::emit(str_replace('{tabs}', $tabsHtml, $outer));
     }
 
     /**
@@ -146,7 +151,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             );
         }
 
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('regexAutoPromoteNotice.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('regexAutoPromoteNotice.html', array(
             'label'      => esc_html__('404 Solution:', '404-solution'),
             'message'    => esc_html($message),
             'editUrl'    => esc_url($editUrl),
@@ -162,14 +167,14 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
      * @param mixed $content
      */
     function echoPostBox($id, string $title, $content): void {
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('postBox.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('postBox.html', array(
             'id'      => esc_attr((string)$id),
             'title'   => esc_html($title),
             'content' => (string)$content,
         )));
     }
 
-    function echoOptionsSection(ABJ_404_Solution_OptionsSectionView $section): void {
+    function echoOptionsSection(ABJ404_Solution_OptionsSectionView $section): void {
         $expandedClass = $section->initiallyVisible ? ' expanded' : '';
         $badgeHtml = '';
         if ($section->badge) {
@@ -178,7 +183,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             ));
         }
 
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('optionsSection.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('optionsSection.html', array(
             'expandedClass' => esc_attr($expandedClass),
             'sectionId'     => esc_attr($section->sectionId),
             'postboxId'     => esc_attr($section->postboxId),
@@ -216,7 +221,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
         /* translators: %s: the plugin version number, such as 4.3.6. */
         $versionLabel = esc_html(sprintf(__('Plugin v%s', '404-solution'), $version));
 
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('stickySaveBar.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('stickySaveBar.html', array(
             'versionLabel'  => $versionLabel,
             'restoreNonce'  => esc_attr($restoreNonce),
             'restoreLabel'  => esc_html__('Restore Defaults', '404-solution'),
@@ -226,7 +231,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
     }
 
     function echoRestoreDefaultsModal(): void {
-        ABJ_404_Solution_AdminOutput::emit("\n" . $this->fillTpl('restoreDefaultsModal.html', array(
+        ABJ404_Solution_AdminOutput::emit("\n" . $this->fillTpl('restoreDefaultsModal.html', array(
             'title'         => esc_html__('Restore Default Settings?', '404-solution'),
             'closeLabel'    => esc_attr__('Close', '404-solution'),
             'body'          => esc_html__('This will reset all plugin settings to their default values. This cannot be undone. Your redirect rules and 404 logs will not be affected.', '404-solution'),
@@ -236,14 +241,14 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
     }
 
     function echoToastNotification(): void {
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('toastNotification.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('toastNotification.html', array(
             'icon'    => '&#10003;',
             'message' => esc_html__('Settings saved successfully!', '404-solution'),
         )));
     }
 
     function echoExpandCollapseButton(bool $showSuggestions = true): void {
-        ABJ_404_Solution_AdminOutput::emit("\n" . $this->fillTpl('expandCollapseButton.html', array(
+        ABJ404_Solution_AdminOutput::emit("\n" . $this->fillTpl('expandCollapseButton.html', array(
             'expandAllLabel' => esc_html__('Expand All', '404-solution'),
             'saveLabel'      => esc_attr__('Save Settings', '404-solution'),
         )) . "\n        ");
@@ -261,7 +266,7 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             $modeDescription = __('Advanced Mode shows all options. Switch to Simple Mode for a streamlined view.', '404-solution');
         }
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsModeToggle.html");
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/settingsModeToggle.html");
         $html = $this->f->str_replace('{nonce}', esc_attr(wp_create_nonce('abj404_mode_toggle')), $html);
         $html = $this->f->str_replace('{simpleActive}', $simpleActive, $html);
         $html = $this->f->str_replace('{advancedActive}', $advancedActive, $html);
@@ -271,17 +276,17 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
         $html = $this->f->str_replace('{Advanced Mode}', esc_html__('Advanced Mode', '404-solution'), $html);
         $html = $this->f->str_replace('{mode_description}', esc_html($modeDescription), $html);
 
-        ABJ_404_Solution_AdminOutput::emit($html);
+        ABJ404_Solution_AdminOutput::emit($html);
     }
 
     function echoInlineModeToggle(): void {
-        $currentMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
+        $currentMode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
         $simpleActive = ($currentMode === 'simple') ? 'active' : '';
         $advancedActive = ($currentMode === 'advanced') ? 'active' : '';
         $simplePressedState = ($currentMode === 'simple') ? 'true' : 'false';
         $advancedPressedState = ($currentMode === 'advanced') ? 'true' : 'false';
 
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('inlineModeToggle.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('inlineModeToggle.html', array(
             'nonce'                => esc_attr(wp_create_nonce('abj404_mode_toggle')),
             'simpleActive'         => esc_attr($simpleActive),
             'advancedActive'       => esc_attr($advancedActive),
@@ -291,4 +296,8 @@ class ABJ_404_Solution_View_AdminChrome extends ABJ_404_Solution_ViewComponent {
             'advancedLabel'        => esc_html__('Advanced', '404-solution'),
         )));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_AdminChrome::class);
 }

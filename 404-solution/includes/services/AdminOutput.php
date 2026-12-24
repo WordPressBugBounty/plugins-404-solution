@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Prints the markup of the plugin's own admin screens: the page frame, the option cards, the tables, the forms,
  * the modals and the notices, all of which are built from the HTML templates in includes/html/.
@@ -24,7 +29,7 @@ if (!defined('ABSPATH')) {
  * Style properties are the ones the templates use, added to WordPress's own list for the duration of the call
  * so the result does not depend on which properties the running WordPress version allows.
  */
-final class ABJ_404_Solution_AdminOutput {
+final class ABJ404_Solution_AdminOutput {
     /** CSS properties the admin templates set in a style attribute. */
     private const STYLE_PROPERTIES = array(
         'display', 'font-weight', 'width', 'max-width', 'min-width', 'height', 'color', 'font-size', 'font-style',
@@ -93,7 +98,7 @@ final class ABJ_404_Solution_AdminOutput {
      * @return void
      */
     public static function emit(string $filled): void {
-        add_filter('safe_style_css', array(self::class, 'withTemplateStyleProperties'));
+        ABJ404_Solution_GuardedHooks::addFilter('safe_style_css', array(self::class, 'withTemplateStyleProperties'));
         try {
             echo wp_kses($filled, self::allowedHtml());
         } finally {
@@ -128,4 +133,8 @@ final class ABJ_404_Solution_AdminOutput {
         }
         return $allowed;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminOutput::class);
 }

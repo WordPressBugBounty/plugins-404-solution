@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseInfrastructureErrorTaxonomy.php';
 
 /**
@@ -16,26 +21,26 @@ require_once __DIR__ . '/DatabaseInfrastructureErrorTaxonomy.php';
  * invalid-data retry, deadlock retry and notice, collation recovery, timeout
  * fallback rows, and server-side issue state.
  */
-class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
+class ABJ404_Solution_DatabaseQueryRecoveryPolicy {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_DatabaseQueryDiagnostics */
+    /** @var ABJ404_Solution_DatabaseQueryDiagnostics */
     private $queryDiagnostics;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $core,
+        ABJ404_Solution_DatabaseCore $core,
         $logger,
-        ABJ_404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
+        ABJ404_Solution_DatabaseQueryDiagnostics $queryDiagnostics
     ) {
         $this->core = $core;
         $this->logger = $logger;
@@ -58,7 +63,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         $taxonomy = $this->core->errorClassifier()->taxonomy();
         if ($taxonomy->connectivity()->isCommandsOutOfSyncError($lastError)) {
             return array(
-                'strategy' => ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_IMMEDIATE,
+                'strategy' => ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_IMMEDIATE,
                 'branch' => 'commands_out_of_sync',
                 'reason' => 'pending_results_drained',
             );
@@ -75,7 +80,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
      * @param 'OBJECT'|'OBJECT_K'|'ARRAY_A'|'ARRAY_N' $resultType
      * @param bool $producesRows
      * @param int $timeoutSeconds
-     * @param ABJ_404_Solution_DatabaseQueryRecoveryTracer|null $tracer
+     * @param ABJ404_Solution_DatabaseQueryRecoveryTracer|null $tracer
      * @return bool Updated produces-rows decision after timeout-wrapper fallback.
      */
     public function recoverQueryResult(
@@ -85,9 +90,9 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         string $resultType,
         bool $producesRows,
         int $timeoutSeconds,
-        ?ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer = null
+        ?ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer = null
     ): bool {
-        $tracer = $tracer ?? ABJ_404_Solution_DatabaseQueryRecoveryTracer::begin(null);
+        $tracer = $tracer ?? ABJ404_Solution_DatabaseQueryRecoveryTracer::begin(null);
         $tracer->startRecovery();
         try {
             $producesRows = $this->retryWithoutSetStatementIfNeeded(
@@ -135,7 +140,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         array &$result,
         string $resultType,
         bool $producesRows,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): bool {
         $lastError = $this->lastErrorFromResult($result);
         if ($lastError === ''
@@ -172,12 +177,12 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         array &$result,
         string $resultType,
         bool $producesRows,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         $retryDecision = $this->classifyRetry($lastError);
         if ($lastError === ''
-            || $retryDecision['strategy'] !== ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_IMMEDIATE) {
+            || $retryDecision['strategy'] !== ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_IMMEDIATE) {
             return;
         }
 
@@ -226,7 +231,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         string $query,
         array &$result,
         array $options,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         if ($options['skip_repair'] || $lastError === '' || !$this->core->errorClassifier()->taxonomy()->schema()->isMissingPluginTableError($lastError)) {
@@ -253,7 +258,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
     private function retryInvalidDataIfNeeded(
         string $query,
         array &$result,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         if ($lastError !== '' && $this->core->errorClassifier()->taxonomy()->schema()->isInvalidDataError($lastError)) {
@@ -283,12 +288,12 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         array &$result,
         string $resultType,
         bool $producesRows,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         $retryDecision = $this->classifyRetry($lastError);
         if ($lastError === ''
-            || $retryDecision['strategy'] !== ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_BACKOFF) {
+            || $retryDecision['strategy'] !== ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::QUERY_RETRY_BACKOFF) {
             return;
         }
 
@@ -318,7 +323,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
                     'deadlock',
                     'notice_update',
                     function () use ($lastError): void {
-                        ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($lastError): void {
+                        ABJ404_Solution_DeferredTranslation::whenReady(function () use ($lastError): void {
                             // The notice names the event that happened: a deadlock and a lock wait
                             // timeout have different causes, and only the second means another
                             // session is holding a lock.
@@ -346,7 +351,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
      */
     private function recoverCollationIfNeeded(
         array $result,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         if ($lastError !== '' && $this->core->errorClassifier()->taxonomy()->schema()->isCollationError($lastError)) {
@@ -372,7 +377,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
         string $query,
         array &$result,
         int $timeoutSeconds,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         if ($lastError === '' || !$this->core->errorClassifier()->taxonomy()->connectivity()->isQueryTimeoutError($lastError)) {
@@ -407,7 +412,7 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
      */
     private function noteDatabaseIssueIfNeeded(
         array $result,
-        ABJ_404_Solution_DatabaseQueryRecoveryTracer $tracer
+        ABJ404_Solution_DatabaseQueryRecoveryTracer $tracer
     ): void {
         $lastError = $this->lastErrorFromResult($result);
         if ($lastError !== '') {
@@ -433,4 +438,8 @@ class ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
     private function lastErrorFromResult(array $result): string {
         return isset($result['last_error']) && is_scalar($result['last_error']) ? (string)$result['last_error'] : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryRecoveryPolicy::class);
 }

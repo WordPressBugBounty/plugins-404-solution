@@ -7,7 +7,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_FeedbackReportError extends UnexpectedValueException {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_FeedbackReportError extends UnexpectedValueException {
 
     /** Action that can resolve the failure. */
     public string $hint;
@@ -18,4 +23,8 @@ final class ABJ_404_Solution_FeedbackReportError extends UnexpectedValueExceptio
         $this->code = $code;
         $this->hint = $hint;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackReportError::class);
 }

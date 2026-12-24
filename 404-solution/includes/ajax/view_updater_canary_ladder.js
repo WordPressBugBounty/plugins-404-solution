@@ -55,7 +55,7 @@
         return;
     }
 
-    var ACTION = 'ajaxRunCanaryStep';
+    var ACTION = 'abj404_run_canary_step';
     var COOLDOWN_MS = 60 * 60 * 1000;
     var STATIC_ASSET_TIMEOUT_MS = 10000;
     var STEP_TIMEOUT_MS = 15000;

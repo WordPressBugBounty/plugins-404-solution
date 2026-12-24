@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 // allow-no-test-found: exercised through the real AJAX table handler in tests/AjaxRowProgressAttributionTest.php and tests/TableRendererPreludeTracerTest.php
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * implementations.
  *
  */
-final class ABJ_404_Solution_DurableOperationRecorder {
+final class ABJ404_Solution_DurableOperationRecorder {
 
     /** @var bool Prevent directory filters from recursively recording themselves. */
     private static $recordingActiveOperation = false;
@@ -168,13 +173,13 @@ final class ABJ_404_Solution_DurableOperationRecorder {
         // path must degrade to recording nothing, never fatal on the redaction
         // catalog after clearing the persistence class.
         if ($requestId === '' || self::$recordingActiveOperation
-                || !class_exists('ABJ_404_Solution_ActiveOperationBreadcrumbs')
-                || !class_exists('ABJ_404_Solution_ActiveOperationBoundaryManifest')) {
+                || !class_exists('ABJ404_Solution_ActiveOperationBreadcrumbs')
+                || !class_exists('ABJ404_Solution_ActiveOperationBoundaryManifest')) {
             return;
         }
         self::$recordingActiveOperation = true;
         try {
-            $safeFields = ABJ_404_Solution_ActiveOperationBoundaryManifest::selectFields(
+            $safeFields = ABJ404_Solution_ActiveOperationBoundaryManifest::selectFields(
                 $boundary,
                 $fields
             );
@@ -195,7 +200,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
             // file's fold is never selected as support evidence.
             $fixedSinkFields = array_merge(
                 self::SAFE_FIELDS,
-                ABJ_404_Solution_ActiveOperationBoundaryManifest::requiredEvidenceFields($boundary)
+                ABJ404_Solution_ActiveOperationBoundaryManifest::requiredEvidenceFields($boundary)
             );
             $intent = self::appendFixedState(
                 array(
@@ -270,15 +275,15 @@ final class ABJ_404_Solution_DurableOperationRecorder {
                 ARRAY_FILTER_USE_BOTH
             ));
         }
-        return class_exists('ABJ_404_Solution_ActiveOperationBreadcrumbState')
-            ? ABJ_404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($compacted)
+        return class_exists('ABJ404_Solution_ActiveOperationBreadcrumbState')
+            ? ABJ404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($compacted)
             : $compacted;
     }
 
     /** Active-state path for support collection, or empty when unavailable. */
     public static function activePath(string $directory): string {
-        return $directory !== '' && class_exists('ABJ_404_Solution_ActiveOperationBreadcrumbs')
-            ? ABJ_404_Solution_ActiveOperationBreadcrumbs::path($directory)
+        return $directory !== '' && class_exists('ABJ404_Solution_ActiveOperationBreadcrumbs')
+            ? ABJ404_Solution_ActiveOperationBreadcrumbs::path($directory)
             : '';
     }
 
@@ -295,15 +300,15 @@ final class ABJ_404_Solution_DurableOperationRecorder {
         self::$recordingJournalDepth++;
         try {
             $unfiltered = null;
-            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
+            $directory = ABJ404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
             if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
-            $directory = ABJ_404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
+            $directory = ABJ404_Solution_UploadsDirectory::prepareDiagnostic($directory, $unfiltered);
             if ($directory === '') {
                 return self::failure('directory_create_failed');
             }
-            return ABJ_404_Solution_CheckpointJournalWriter::append(
+            return ABJ404_Solution_CheckpointJournalWriter::append(
                 $directory,
                 array_merge(
                     $fields,
@@ -331,11 +336,11 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     ): array {
         try {
             $unfiltered = null;
-            $directory = ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
+            $directory = ABJ404_Solution_AjaxCheckpointLogger::resolveDirectoryPath($unfiltered);
             if ($directory === '') {
                 return self::failure('directory_unavailable');
             }
-            return ABJ_404_Solution_ActiveOperationBreadcrumbs::replace(
+            return ABJ404_Solution_ActiveOperationBreadcrumbs::replace(
                 $directory,
                 array_merge(
                     self::frequentRecord(
@@ -370,7 +375,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
      * @return array<string, mixed>
      */
     private static function appendFixedState(array $record): array {
-        return ABJ_404_Solution_CheckpointIntentStore::append(array_merge(
+        return ABJ404_Solution_CheckpointIntentStore::append(array_merge(
             self::frequentRecord(
                 $record['request_id'],
                 'durable_operation_state',
@@ -394,7 +399,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
         string $event,
         string $checkpointId
     ): array {
-        return ABJ_404_Solution_CheckpointRecordFactory::frequent(array(
+        return ABJ404_Solution_CheckpointRecordFactory::frequent(array(
             'ts' => self::nowFloat(),
             'hrtime_ns' => function_exists('hrtime') ? (int)hrtime(true) : null,
             'request_id' => $requestId,
@@ -442,7 +447,7 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     private static function newCheckpointId(): string {
         self::$checkpointSequence++;
         $identity = dechex(
-            ABJ_404_Solution_ProcessIdentity::processNumericToken()
+            ABJ404_Solution_ProcessIdentity::processNumericToken()
         ) . '-'
             . dechex(function_exists('hrtime') ? (int)hrtime(true) : 0) . '-'
             . dechex(self::$checkpointSequence);
@@ -450,11 +455,11 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -462,4 +467,8 @@ final class ABJ_404_Solution_DurableOperationRecorder {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('durable-operation-recorder', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DurableOperationRecorder::class);
 }

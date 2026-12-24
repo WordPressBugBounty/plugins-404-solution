@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Percent-encodes URLs for storage, legacy matching, and cache-key normalization.
  *
@@ -14,45 +19,45 @@ if (!defined('ABSPATH')) {
  *  - urlencodeEmojis: percent-encode only emoji characters within a URL
  *  - normalizeURLForCacheKey: canonical key used for cache/transient lookups
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split, parent task i802). This is a
  * percent-encoding concern, not a generic string utility.
  *
- * Depends on ABJ_404_Solution_MbStringAdapter for ord() (sibling task
- * i825) and ABJ_404_Solution_RegexHelper for regexReplace() (sibling
+ * Depends on ABJ404_Solution_MbStringAdapter for ord() (sibling task
+ * i825) and ABJ404_Solution_RegexHelper for regexReplace() (sibling
  * task i826). The constructor accepts the focused adapters directly, or
- * a legacy ABJ_404_Solution_Functions instance for backward compatibility
+ * a legacy ABJ404_Solution_Functions instance for backward compatibility
  * with existing test fixtures - it will extract both adapters from it.
  */
-class ABJ_404_Solution_UrlEncoder {
+class ABJ404_Solution_UrlEncoder {
 
-    /** @var ABJ_404_Solution_MbStringAdapter */
+    /** @var ABJ404_Solution_MbStringAdapter */
     private $mbAdapter;
 
-    /** @var ABJ_404_Solution_RegexHelper */
+    /** @var ABJ404_Solution_RegexHelper */
     private $regexHelper;
 
     /**
-     * @param ABJ_404_Solution_MbStringAdapter|ABJ_404_Solution_Functions $adapter
-     * @param ABJ_404_Solution_RegexHelper|null $regexHelper
+     * @param ABJ404_Solution_MbStringAdapter|ABJ404_Solution_Functions $adapter
+     * @param ABJ404_Solution_RegexHelper|null $regexHelper
      */
     public function __construct($adapter, $regexHelper = null) {
-        if ($adapter instanceof ABJ_404_Solution_MbStringAdapter) {
+        if ($adapter instanceof ABJ404_Solution_MbStringAdapter) {
             $this->mbAdapter = $adapter;
-            if (!($regexHelper instanceof ABJ_404_Solution_RegexHelper)) {
+            if (!($regexHelper instanceof ABJ404_Solution_RegexHelper)) {
                 $failure = new InvalidArgumentException(
-                    'ABJ_404_Solution_UrlEncoder requires a RegexHelper when constructed with an MbStringAdapter; got '
+                    'ABJ404_Solution_UrlEncoder requires a RegexHelper when constructed with an MbStringAdapter; got '
                     . (is_object($regexHelper) ? get_class($regexHelper) : gettype($regexHelper))
                 );
                 throw $failure;
             }
             $this->regexHelper = $regexHelper;
-        } else if ($adapter instanceof ABJ_404_Solution_Functions) {
+        } else if ($adapter instanceof ABJ404_Solution_Functions) {
             $this->mbAdapter   = $adapter->getMbStringAdapter();
             $this->regexHelper = $adapter->getRegexHelper();
         } else {
             $failure = new InvalidArgumentException(
-                'ABJ_404_Solution_UrlEncoder requires an MbStringAdapter or Functions instance; got '
+                'ABJ404_Solution_UrlEncoder requires an MbStringAdapter or Functions instance; got '
                 . (is_object($adapter) ? get_class($adapter) : gettype($adapter))
             );
             throw $failure;
@@ -154,7 +159,7 @@ class ABJ_404_Solution_UrlEncoder {
      * @return string The normalized URL (query string stripped, esc_url_raw applied)
      */
     public function normalizeURLForCacheKey($url) {
-        $url = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
+        $url = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
         // Strip query string (everything after '?')
         $normalized = $this->regexHelper->regexReplace('\?.*', '', $url) ?? $url;
         // Apply esc_url_raw for security and consistency (esc_url would turn "&" into "&#038;")
@@ -181,4 +186,8 @@ class ABJ_404_Solution_UrlEncoder {
         // Return the urlencoded string.
         return $url;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_UrlEncoder::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/LogsReadResult.php';
 
 /**
@@ -15,7 +20,7 @@ require_once __DIR__ . '/LogsReadResult.php';
  * says query failures throw so the consumer omits the field instead of
  * publishing a false zero.
  */
-class ABJ_404_Solution_TrendDataQueryException extends RuntimeException {
+class ABJ404_Solution_TrendDataQueryException extends RuntimeException {
 }
 
 /**
@@ -33,7 +38,7 @@ class ABJ_404_Solution_TrendDataQueryException extends RuntimeException {
  * cache is passed in by the facade so test rollups swapped in by
  * tests propagate naturally.
  */
-class ABJ_404_Solution_LogsReadQueries {
+class ABJ404_Solution_LogsReadQueries {
 
     /** @var int Max age for cached daily-activity trend data. */
     const TREND_DATA_CACHE_TTL_SECONDS = 900;
@@ -54,21 +59,21 @@ class ABJ_404_Solution_LogsReadQueries {
     /** Hard ceiling on the distinct URL cap. */
     const MAX_DISTINCT_URL_CAP = 5000;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var bool Whether the latest getLogRecords() read failed or had unknown shape. */
     private $lastLogRecordsReadIncomplete = true;
 
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Functions $f,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Functions $f,
         $logger
     ) {
         $this->dbCore = $dbCore;
@@ -94,7 +99,7 @@ class ABJ_404_Solution_LogsReadQueries {
     ): array {
         $recentLogWindow = max(1, min(self::MAX_RECENT_LOG_WINDOW, $recentLogWindow));
         $distinctUrlCap = max(1, min(self::MAX_DISTINCT_URL_CAP, $distinctUrlCap));
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getDistinctLoggedUrls.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getDistinctLoggedUrls.sql");
         if (!$this->timestampIndexReady()) {
             // Keep the released SQL template valid for older in-flight callers;
             // this caller only removes its hint when the live index is unusable.
@@ -117,10 +122,10 @@ class ABJ_404_Solution_LogsReadQueries {
      * @param string $specificURL
      * @param array<string, mixed> $tableOptions Internal timeout options.
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the read is unavailable.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the read is unavailable.
      */
     public function getLogsIDandURL($specificURL = '', array $tableOptions = array()) {
-        $whereClause = ABJ_404_Solution_SqlFragmentTemplate::none();
+        $whereClause = ABJ404_Solution_SqlFragmentTemplate::none();
         if ($specificURL != '') {
             // A 404 url is visitor-chosen. It is bound after the executor's token pass, so a
             // {wp_...} token inside it still matches the row that was logged with it.
@@ -129,8 +134,8 @@ class ABJ_404_Solution_LogsReadQueries {
                 'params' => array($this->f->sanitizeInvalidUTF8($specificURL)),
             );
         }
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogsIDandURL.sql");
-        $statement = ABJ_404_Solution_SqlFragmentTemplate::fill($query, array('where_clause_here' => $whereClause));
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogsIDandURL.sql");
+        $statement = ABJ404_Solution_SqlFragmentTemplate::fill($query, array('where_clause_here' => $whereClause));
         return $this->readLogRows($statement['sql'], array(
             'operation' => 'getLogsIDandURL',
             'table_options' => $tableOptions,
@@ -143,19 +148,19 @@ class ABJ_404_Solution_LogsReadQueries {
      * @param string|int $limitResults
      * @param array<string, mixed> $tableOptions Internal timeout options.
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the read is unavailable.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the read is unavailable.
      */
     public function getLogsIDandURLLike($specificURL, $limitResults, array $tableOptions = array()) {
         global $wpdb;
-        $whereClause = ABJ_404_Solution_SqlFragmentTemplate::none();
+        $whereClause = ABJ404_Solution_SqlFragmentTemplate::none();
         if ($specificURL != '') {
             $whereClause = array(
                 'sql' => "where lower(requested_url) like lower(%s)\nand min_log_id = true",
                 'params' => array('%' . $wpdb->esc_like($specificURL) . '%'),
             );
         }
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogsIDandURLForAjax.sql");
-        $statement = ABJ_404_Solution_SqlFragmentTemplate::fill($query, array(
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogsIDandURLForAjax.sql");
+        $statement = ABJ404_Solution_SqlFragmentTemplate::fill($query, array(
             'where_clause_here' => $whereClause,
             'limit-results' => array('sql' => 'limit ' . absint($limitResults), 'params' => array()),
         ));
@@ -179,23 +184,23 @@ class ABJ_404_Solution_LogsReadQueries {
         $tableOptions = is_array($tableOptions) ? $tableOptions : array();
         $sortPending = false;
         if (!empty($tableOptions['_abj404_allow_degraded_read'])) {
-            $ready = (new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady();
+            $ready = (new ABJ404_Solution_LogsUrlSortRepository($this->dbCore))->isReady();
             $timestampReady = $this->timestampIndexReady();
             $tableOptions['_abj404_logs_url_sort_ready'] = $ready;
             $tableOptions['_abj404_logs_timestamp_index_ready'] = $timestampReady;
             $pending = $ready ? array() : array('url', 'requested_url');
             if (!$timestampReady) { $pending[] = 'timestamp'; }
-            ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->setPendingSortColumns($pending);
+            ABJ404_Solution_ServiceLocator::get('admin_table_reader')->setPendingSortColumns($pending);
             $sortPending = in_array($tableOptions['orderby'] ?? 'timestamp', $pending, true);
         }
         $query = $this->buildLogRecordsQuery($tableOptions);
         try {
             if (!empty($tableOptions['_abj404_prepare_count'])) {
-                ABJ_404_Solution_ServiceLocator::get('view_read_service')->getLogsCount(
+                ABJ404_Solution_ServiceLocator::get('view_read_service')->getLogsCount(
                     $this->positiveIntOption($tableOptions, 'logsid', 0), $tableOptions);
             }
             $rows = !empty($tableOptions['_abj404_allow_degraded_read'])
-                ? ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->read(array(
+                ? ABJ404_Solution_ServiceLocator::get('admin_table_reader')->read(array(
                     'statement' => array('sql' => $query, 'params' => array()),
                     'fallback' => array('sql' => $this->buildLogRecordsQuery($tableOptions, true), 'params' => array()),
                     'subpage' => 'abj404_logs', 'tableOptions' => $tableOptions,
@@ -204,7 +209,7 @@ class ABJ_404_Solution_LogsReadQueries {
                 : $this->readLogRows($query, array('operation' => 'getLogRecords', 'table_options' => $tableOptions));
             $this->lastLogRecordsReadIncomplete = false;
             return $rows;
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
             if (!empty($tableOptions['_abj404_throw_on_view_query_error'])) {
                 throw $failure;
             }
@@ -215,10 +220,10 @@ class ABJ_404_Solution_LogsReadQueries {
     /** A verified full timestamp index can serve either Date direction without a filesort. */
     private function timestampIndexReady(): bool {
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        $indexes = (new ABJ_404_Solution_TableIndexDefinitions($this->dbCore))->readLive($table);
+        $indexes = (new ABJ404_Solution_TableIndexDefinitions($this->dbCore))->readLive($table);
         $index = $indexes['timestamp'] ?? null;
-        return is_array($index) && ABJ_404_Solution_TableIndexDefinitions::isDescribable($index)
-            && ABJ_404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
+        return is_array($index) && ABJ404_Solution_TableIndexDefinitions::isDescribable($index)
+            && ABJ404_Solution_TableIndexDefinitions::isOptimizerUsable($index)
             && $index['columns'] === array(array('column' => 'timestamp', 'prefix' => null));
     }
 
@@ -252,18 +257,20 @@ class ABJ_404_Solution_LogsReadQueries {
         if (!$bounded && !empty($tableOptions['_abj404_logs_url_sort_ready'])
             && in_array($orderby, array('url', 'requested_url'), true)) {
             $orderbyExpression = '{wp_abj404_logsv2}.url_sort_key';
-            $source .= ' FORCE INDEX (' . ABJ_404_Solution_LogsUrlSortRepository::INDEX_NAME . ')';
+            $source .= ' FORCE INDEX (' . ABJ404_Solution_LogsUrlSortRepository::INDEX_NAME . ')';
         }
         if (!$bounded && $orderby === 'timestamp' && !empty($tableOptions['_abj404_logs_timestamp_index_ready'])) {
             $source .= ' FORCE INDEX (timestamp)';
         }
         if ($bounded) {
             $start = 0;
-            $perpage = min(ABJ_404_Solution_AdminTableReadRepository::PAGE_LIMIT, $perpage);
+            $perpage = min(ABJ404_Solution_AdminTableReadRepository::PAGE_LIMIT, $perpage);
             $orderbyExpression = '{wp_abj404_logsv2}.id';
             $order = 'DESC';
+            // A selected URL can first appear after the unfiltered first page.
+            $candidateLimit = $logsIdValue > 0 ? ABJ404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT : $perpage;
             $source = '(SELECT * FROM {wp_abj404_logsv2} FORCE INDEX (PRIMARY) ORDER BY id DESC LIMIT '
-                . ABJ_404_Solution_AdminTableReadRepository::CANDIDATE_LIMIT . ') {wp_abj404_logsv2}';
+                . $candidateLimit . ') {wp_abj404_logsv2}';
         }
         // The sorted column is rarely unique (many hits share one second and one URL), and rows
         // that tie have no defined order: the engine may order them differently for page 1 and
@@ -275,7 +282,7 @@ class ABJ_404_Solution_LogsReadQueries {
         // getLogRecords.sql is the statement release 4.3.6 reads and fills without {log_records_source}
         // or {tie_order}; a plugin update can leave that release running this file, so this template
         // lives under its own name (see PreviousReleaseSqlTemplateContractTest).
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogRecordsFromSource.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getLogRecordsFromSource.sql");
         $query = $this->f->str_replace('{log_records_source}', $source, $query);
         $query = $this->f->str_replace('{logsid_included}', $logsid_included, $query);
         $query = $this->f->str_replace('{logsid}', $logsid, $query);
@@ -302,11 +309,11 @@ class ABJ_404_Solution_LogsReadQueries {
         $options = array();
         $tableOptions = $context['table_options'] ?? array();
         if (isset($tableOptions['_abj404_query_timeout'])) {
-            $timeout = ABJ_404_Solution_ExactInteger::readOr(
+            $timeout = ABJ404_Solution_ExactInteger::readOr(
                 $tableOptions['_abj404_query_timeout'], 1, 0
             );
             if ($timeout > 0) {
-                $options['timeout'] = ABJ_404_Solution_StatementTimeout::interactiveRead($timeout,
+                $options['timeout'] = ABJ404_Solution_StatementTimeout::interactiveRead($timeout,
                     'The calling Logs view preserves its current rows or marks the read incomplete');
             }
         }
@@ -315,10 +322,10 @@ class ABJ_404_Solution_LogsReadQueries {
         }
 
         $result = $this->dbCore->queryAndGetResults($query, $options);
-        $checked = new ABJ_404_Solution_LogsReadResult($result, $context['operation']);
+        $checked = new ABJ404_Solution_LogsReadResult($result, $context['operation']);
         try {
             return $checked->rows();
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
             $diagnostics = $failure->getDiagnostics();
             if ((!is_string($diagnostics['last_error'] ?? null) || $diagnostics['last_error'] === '')
                 && empty($diagnostics['timed_out'])) {
@@ -365,7 +372,7 @@ class ABJ_404_Solution_LogsReadQueries {
     /**
      * MAX(logsv2.id) for the trend cache key, or null when the read failed.
      */
-    private function trendCacheMaxLogId(ABJ_404_Solution_LogsRepositoryInterface $repo): ?int {
+    private function trendCacheMaxLogId(ABJ404_Solution_LogsRepositoryInterface $repo): ?int {
         try {
             return max(0, intval($repo->getMaxLogId()));
         } catch (Throwable $e) {
@@ -379,14 +386,14 @@ class ABJ_404_Solution_LogsReadQueries {
      * database cause in the same `timed_out=true` / `last_error=...` form the
      * histogram repository uses.
      *
-     * @param ABJ_404_Solution_ViewQueryFailureException $failure Original checked-read failure.
+     * @param ABJ404_Solution_ViewQueryFailureException $failure Original checked-read failure.
      */
-    private function trendQueryFailure(ABJ_404_Solution_ViewQueryFailureException $failure): ABJ_404_Solution_TrendDataQueryException {
+    private function trendQueryFailure(ABJ404_Solution_ViewQueryFailureException $failure): ABJ404_Solution_TrendDataQueryException {
         $diagnostics = $failure->getDiagnostics();
         $lastError = $diagnostics['last_error'] ?? '';
         $context = 'timed_out=' . (!empty($diagnostics['timed_out']) ? 'true' : 'false')
             . '; last_error=' . (is_string($lastError) ? $lastError : 'unknown');
-        return new ABJ_404_Solution_TrendDataQueryException(
+        return new ABJ404_Solution_TrendDataQueryException(
             'Trend query failed (' . $context . '): ' . $failure->getMessage(), 0, $failure
         );
     }
@@ -397,17 +404,22 @@ class ABJ_404_Solution_LogsReadQueries {
      * naturally as new rows arrive.
      *
      * @param int $days Number of days (clamped to 1-90)
-     * @param ABJ_404_Solution_LogsRepositoryInterface $repo Source of the cache-busting MAX(logsv2.id) read; passing the facade (rather than the raw rollup) ensures subclass overrides propagate.
+     * @param ABJ404_Solution_LogsRepositoryInterface $repo Source of the cache-busting MAX(logsv2.id) read; passing the facade (rather than the raw rollup) ensures subclass overrides propagate.
      * @return array<int, array<string, mixed>>
      */
-    public function getDailyActivityTrend(int $days, ABJ_404_Solution_LogsRepositoryInterface $repo): array {
+    public function getDailyActivityTrend(int $days, ABJ404_Solution_LogsRepositoryInterface $repo): array {
         $days = max(1, min(90, $days));
         $blogId = $this->trendCacheBlogId();
         $maxLogId = $this->trendCacheMaxLogId($repo);
         $cacheKey = $maxLogId === null ? null : 'abj404_trend_v3_' . $blogId . '_' . $days . '_' . $maxLogId;
-        if ($cacheKey !== null && function_exists('get_transient')) { $cached = get_transient($cacheKey); if (is_array($cached)) { return $cached; } }
+        if ($cacheKey !== null) {
+            $cached = ABJ404_Solution_ExpiringKeyStore::get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
+        $now = ABJ404_Solution_ServiceLocator::clock()->now();
         $cutoff = $now - ($days * 86400);
         $notFoundDest = '404';
         $query = "SELECT `timestamp` DIV 86400 AS `day_index`, SUM(CASE WHEN `dest_url` = %s THEN 1 ELSE 0 END) AS `hits_404`, SUM(CASE WHEN `dest_url` <> %s THEN 1 ELSE 0 END) AS `hits_redirect` FROM " . $logsTable . " WHERE `timestamp` >= " . intval($cutoff) . " GROUP BY `timestamp` DIV 86400 ORDER BY `day_index` ASC";
@@ -418,7 +430,7 @@ class ABJ_404_Solution_LogsReadQueries {
                 'operation' => 'getDailyActivityTrend',
                 'query_params' => array($notFoundDest, $notFoundDest),
             ));
-        } catch (ABJ_404_Solution_ViewQueryFailureException $failure) {
+        } catch (ABJ404_Solution_ViewQueryFailureException $failure) {
             $readFailure = $failure;
         }
         if ($readFailure !== null) {
@@ -439,7 +451,16 @@ class ABJ_404_Solution_LogsReadQueries {
             $counts = $byDayIndex[$dayIndex] ?? array('hits_404' => 0, 'hits_redirect' => 0, 'new_captures' => 0);
             $output[] = array('date' => $date) + $counts;
         }
-        if ($cacheKey !== null && function_exists('set_transient')) { set_transient($cacheKey, $output, self::TREND_DATA_CACHE_TTL_SECONDS); }
+        if ($cacheKey !== null) {
+            ABJ404_Solution_ExpiringKeyStore::set($cacheKey, $output, self::TREND_DATA_CACHE_TTL_SECONDS);
+        }
         return $output;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_TrendDataQueryException::class,
+        ABJ404_Solution_LogsReadQueries::class
+    );
 }

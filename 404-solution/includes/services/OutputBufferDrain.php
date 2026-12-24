@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Closes output buffers with a guaranteed exit, for every place this plugin
  * has to unwind buffers it opened (the AJAX and admin fatal-error responders,
@@ -40,7 +45,7 @@ if (!defined('ABSPATH')) {
  * The return value is deliberately a telemetry array rather than void: the
  * caller and tests can distinguish a complete unwind from a deliberate stop.
  */
-final class ABJ_404_Solution_OutputBufferDrain {
+final class ABJ404_Solution_OutputBufferDrain {
 
     /**
      * Close output buffers until the level reaches $minLevel, the level stops
@@ -68,7 +73,7 @@ final class ABJ_404_Solution_OutputBufferDrain {
      */
     public static function drainTo(int $minLevel, callable $closeOne, ?callable $levelReader = null): array {
         $readLevel = $levelReader === null
-            ? static function () { return ABJ_404_Solution_OutputBufferDrain::currentLevel(); }
+            ? static function () { return ABJ404_Solution_OutputBufferDrain::currentLevel(); }
             : static function () use ($levelReader) { return (int)$levelReader(); };
 
         $minLevel = max(0, $minLevel);
@@ -113,4 +118,8 @@ final class ABJ_404_Solution_OutputBufferDrain {
     public static function currentLevel(): int {
         return function_exists('ob_get_level') ? (int)ob_get_level() : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OutputBufferDrain::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Whether a live index and the DDL that declares it are the same index, and the
  * canonical comparable form both reduce to in order to answer that.
@@ -11,9 +16,9 @@ if (!defined('ABSPATH')) {
  * This is the third of three modules that together own the index picture, and
  * the only one that sees both halves:
  *
- *  - {@see ABJ_404_Solution_CreateTableIndexParser} turns DDL SOURCE TEXT (the
+ *  - {@see ABJ404_Solution_CreateTableIndexParser} turns DDL SOURCE TEXT (the
  *    plugin's own create*Table.sql templates) into specs. Regex over SQL.
- *  - {@see ABJ_404_Solution_TableIndexDefinitions} reads the LIVE ENGINE
+ *  - {@see ABJ404_Solution_TableIndexDefinitions} reads the LIVE ENGINE
  *    (SHOW INDEX) and normalizes whatever the driver reported into definitions.
  *  - this module reduces either representation to one signature string and
  *    compares them.
@@ -41,7 +46,7 @@ if (!defined('ABSPATH')) {
  * Everything here compares in-memory index and column definitions.
  * No queries, no DDL, no formatting for humans.
  */
-class ABJ_404_Solution_IndexDefinitionComparator {
+class ABJ404_Solution_IndexDefinitionComparator {
 
     /**
      * A canonical, comparable string for one index definition, or NULL when the
@@ -83,7 +88,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
 
     /**
      * The signature of a DDL spec produced by
-     * {@see ABJ_404_Solution_CreateTableIndexParser::fromCreateTableSql()}, or
+     * {@see ABJ404_Solution_CreateTableIndexParser::fromCreateTableSql()}, or
      * NULL when that spec's column fragment did not parse -- a truncated or
      * corrupted create*Table.sql, which defensive philosophy #7 says to expect.
      *
@@ -92,7 +97,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
      */
     public static function signatureOfDdlSpec(array $spec): ?string {
         return self::signature(
-            ABJ_404_Solution_CreateTableIndexParser::ddlColumnList(
+            ABJ404_Solution_CreateTableIndexParser::ddlColumnList(
                 isset($spec['columns']) ? (string)$spec['columns'] : ''),
             !empty($spec['unique'])
         );
@@ -100,7 +105,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
 
     /**
      * The signature of a live definition produced by
-     * {@see ABJ_404_Solution_TableIndexDefinitions::readLive()}, or NULL when
+     * {@see ABJ404_Solution_TableIndexDefinitions::readLive()}, or NULL when
      * the engine's description of it was incomplete.
      *
      * The describability check is repeated here rather than left to the caller
@@ -114,7 +119,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
      * @return string|null
      */
     public static function signatureOfLiveDefinition(array $definition): ?string {
-        if (!ABJ_404_Solution_TableIndexDefinitions::isDescribable($definition)) {
+        if (!ABJ404_Solution_TableIndexDefinitions::isDescribable($definition)) {
             return null;
         }
         $columns = isset($definition['columns']) && is_array($definition['columns'])
@@ -156,7 +161,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
      */
     public static function missingIndexColumns(array $spec, array $existingColumns): array {
         $indexColNames = [];
-        foreach (ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']) as $column) {
+        foreach (ABJ404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']) as $column) {
             $indexColNames[] = $column['column'];
         }
         return array_values(array_diff($indexColNames, $existingColumns));
@@ -175,7 +180,7 @@ class ABJ_404_Solution_IndexDefinitionComparator {
     public static function countNarrowedCompositeIndexes(array $liveDefinitions, array $ddlSpecs): ?int {
         $count = 0;
         foreach ($ddlSpecs as $name => $spec) {
-            $expected = ABJ_404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']);
+            $expected = ABJ404_Solution_CreateTableIndexParser::ddlColumnList($spec['columns']);
             if (count($expected) < 2) {
                 continue;
             }
@@ -193,4 +198,8 @@ class ABJ_404_Solution_IndexDefinitionComparator {
         }
         return $count;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_IndexDefinitionComparator::class);
 }

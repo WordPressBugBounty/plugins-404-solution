@@ -5,13 +5,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * URL normalization and multilingual redirect translation helpers.
  * Standalone class extracted from PluginLogicTrait_UrlNormalization.
  */
-class ABJ_404_Solution_PluginLogicUrlNormalization {
+class ABJ404_Solution_PluginLogicUrlNormalization {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /** @var string */
@@ -21,7 +26,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
     private $urlHomeDirectoryLength;
 
     /**
-     * @param ABJ_404_Solution_Functions $f
+     * @param ABJ404_Solution_Functions $f
      * @param string $urlHomeDirectory
      * @param int $urlHomeDirectoryLength
      */
@@ -146,7 +151,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
      * @return string
      */
     function sanitizeRedirectSource($url): string {
-        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
+        return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url);
     }
 
     /**
@@ -183,7 +188,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
      * @return string
      */
     function normalizeExternalDestinationUrl($url) {
-        return ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url, array('decode' => false));
+        return ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($url, array('decode' => false));
     }
 
     /**
@@ -205,7 +210,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
             $candidates[] = $lower;
         }
 
-        $encoded = $this->normalizeToRelativePath(ABJ_404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($decoded));
+        $encoded = $this->normalizeToRelativePath(ABJ404_Solution_ServiceLocator::get('url_encoder')->encodeUrlForLegacyMatch($decoded));
         if ($encoded !== $decoded) {
             $candidates[] = $encoded;
         }
@@ -448,7 +453,7 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
     public function buildFullUrlFromRequest(string $requestedURL): string {
         $path = $requestedURL;
         if ($path === '') {
-            $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+            $userRequest = ABJ404_Solution_UserRequest::getInstance();
             if ($userRequest !== null) {
                 $path = $userRequest->getPathWithSortedQueryString();
             }
@@ -482,4 +487,8 @@ class ABJ_404_Solution_PluginLogicUrlNormalization {
         return $siteHost !== '' && strtolower($parsedUrl['host']) === $siteHost;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicUrlNormalization::class);
 }

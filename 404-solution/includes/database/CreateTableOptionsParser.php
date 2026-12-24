@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parses the TABLE OPTIONS of a CREATE TABLE statement -- the engine, charset
  * and collation an engine writes after the closing paren of the body -- out of
@@ -11,8 +16,8 @@ if (!defined('ABSPATH')) {
  * engine hands back from SHOW CREATE TABLE.
  *
  * The third member of the family alongside
- * {@see ABJ_404_Solution_CreateTableColumnParser} and
- * {@see ABJ_404_Solution_CreateTableIndexParser}: pure text in, structure out,
+ * {@see ABJ404_Solution_CreateTableColumnParser} and
+ * {@see ABJ404_Solution_CreateTableIndexParser}: pure text in, structure out,
  * no database connection and no knowledge of what any engine currently reports.
  * Between them the three cover the whole statement -- the body's column entries,
  * the body's index entries, and everything after the body.
@@ -45,7 +50,7 @@ if (!defined('ABSPATH')) {
  * fall through to -- information_schema -- and a wrong answer is worse than no
  * answer for all of them.
  */
-class ABJ_404_Solution_CreateTableOptionsParser {
+class ABJ404_Solution_CreateTableOptionsParser {
 
     /**
      * The table-options section: everything after the close paren that matches
@@ -183,9 +188,11 @@ class ABJ_404_Solution_CreateTableOptionsParser {
         if ($section === null) { return null; }
         // The splitter blanks tokens in place, preserving the tail's offset.
         $tail = substr($createTableSql, strlen($createTableSql) - strlen($section));
-        $pattern = <<<'REGEX'
-~'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|/\*(?!\!)[\s\S]*?\*/|--\s[^\r\n]*|\#[^\r\n]*|\bTABLESPACE\s*(?:=\s*)?(?:`((?:``|[^`])+)`|"((?:""|[^"])+)"|([A-Za-z0-9_$]+))~i
-REGEX;
+        $pattern = '~\'(?:\'\'|\\\\.|[^\'\\\\])*\''
+            . '|"(?:""|\\\\.|[^"\\\\])*"'
+            . '|`(?:``|[^`])*`'
+            . '|/\\*(?!\\!)[\\s\\S]*?\\*/|--\\s[^\\r\\n]*|\\#[^\\r\\n]*'
+            . '|\\bTABLESPACE\\s*(?:=\\s*)?(?:`((?:``|[^`])+)`|"((?:""|[^"])+)"|([A-Za-z0-9_$]+))~i';
         $matches = [];
         if (preg_match_all($pattern, $tail, $matches, PREG_SET_ORDER) === false) { return null; }
         foreach ($matches as $match) {
@@ -310,4 +317,8 @@ REGEX;
 
         return $length - 1;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CreateTableOptionsParser::class);
 }

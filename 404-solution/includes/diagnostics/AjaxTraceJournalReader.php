@@ -4,23 +4,28 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read side of the AJAX stage-trace journal: everything the support-collection
  * pipeline is served from it.
  *
- * Split out of ABJ_404_Solution_AjaxTraceJournal, which is now the write-ahead
+ * Split out of ABJ404_Solution_AjaxTraceJournal, which is now the write-ahead
  * spool and retention owner and nothing else. The dependency stays
- * one-directional by design, exactly as for ABJ_404_Solution_CheckpointJournalReader:
+ * one-directional by design, exactly as for ABJ404_Solution_CheckpointJournalReader:
  * this reader learns the journal's file names from the journal's constants, and
  * the journal never calls back into the reader, so a bug in support collection
  * cannot take trace recording down with it.
  *
- * Consumers: ABJ_404_Solution_DiagnosticChannelEvidence (the bounded support
+ * Consumers: ABJ404_Solution_DiagnosticChannelEvidence (the bounded support
  * excerpt), the evidence classes that read the trace whole
  * (CanaryReceiptEvidence, EncodedTableResponseSize, FailingSessionEvidence,
  * ResponseBodyDeliveryEvidence).
  */
-final class ABJ_404_Solution_AjaxTraceJournalReader {
+final class ABJ404_Solution_AjaxTraceJournalReader {
 
     /**
      * Share of the support payload's excerpt field this journal may claim.
@@ -39,7 +44,7 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      * This journal holds no client verdicts of its own -- they are written to
      * the checkpoint journal -- so a caller that omits $knownFailingIds gets an
      * excerpt that cannot tell a browser-lost request from a healthy one. See
-     * ABJ_404_Solution_DiagnosticJournalExcerpt::failureIndex().
+     * ABJ404_Solution_DiagnosticJournalExcerpt::failureIndex().
      *
      * @param array<string, bool> $knownFailingIds
      * @param array{paths: array<int, string>, manifest: array<string, mixed>}|null $fileSelection
@@ -50,11 +55,11 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
         ?array $fileSelection = null
     ): string {
         try {
-            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve();
+            $directory = ABJ404_Solution_DiagnosticDirectoryResolver::resolve();
             if ($directory === '') {
                 return '';
             }
-            return ABJ_404_Solution_DiagnosticJournalExcerpt::compose(
+            return ABJ404_Solution_DiagnosticJournalExcerpt::compose(
                 self::supportExcerptPaths($directory),
                 self::MAX_SUPPORT_EXCERPT_BYTES,
                 "Recent AJAX stage traces (JSONL):\n",
@@ -70,7 +75,7 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
 
     /**
      * What readRecentForSupport() will look at, whether or not any of it
-     * exists, so ABJ_404_Solution_DiagnosticCollectionManifest can state what
+     * exists, so ABJ404_Solution_DiagnosticCollectionManifest can state what
      * was checked even when the answer is "nothing was there".
      *
      * The candidate list comes from the same private helper the reader itself
@@ -82,7 +87,7 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      * cannot see. Support report 2026-08-27 (Azure App Service, plugin 4.3.4)
      * spent the whole capture on that difference: usable directory, writable
      * directory, zero files, and no way to learn that
-     * ABJ_404_Solution_AjaxDiagnosticRequestPolicy had never armed the writer
+     * ABJ404_Solution_AjaxDiagnosticRequestPolicy had never armed the writer
      * on that site. "Nothing to record" and "recording was off" must not
      * produce the same manifest.
      *
@@ -91,7 +96,7 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      */
     public static function supportCollectionSource(): array {
         try {
-            $directory = ABJ_404_Solution_DiagnosticDirectoryResolver::resolve();
+            $directory = ABJ404_Solution_DiagnosticDirectoryResolver::resolve();
             return array(
                 'channel' => 'ajax_stage_trace',
                 'directory' => $directory,
@@ -120,11 +125,11 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      * @return array<string, mixed>
      */
     private static function writerArming(): array {
-        if (!class_exists('ABJ_404_Solution_AjaxDiagnosticRequestPolicy')) {
+        if (!class_exists('ABJ404_Solution_AjaxDiagnosticRequestPolicy')) {
             return array('status' => 'unavailable', 'reason' => 'policy_class_unavailable');
         }
         try {
-            return ABJ_404_Solution_AjaxDiagnosticRequestPolicy::armingState();
+            return ABJ404_Solution_AjaxDiagnosticRequestPolicy::armingState();
         } catch (Throwable $e) {
             self::reportFailure('AJAX trace arming state failed: ' . $e->getMessage());
             return array('status' => 'unavailable', 'reason' => 'policy_read_failed');
@@ -140,8 +145,8 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      */
     private static function supportExcerptPaths(string $directory): array {
         $paths = array(
-            $directory . ABJ_404_Solution_AjaxTraceJournal::ROTATED_FILE,
-            $directory . ABJ_404_Solution_AjaxTraceJournal::JOURNAL_FILE,
+            $directory . ABJ404_Solution_AjaxTraceJournal::ROTATED_FILE,
+            $directory . ABJ404_Solution_AjaxTraceJournal::JOURNAL_FILE,
         );
         return array_merge($paths, self::pendingPaths($directory));
     }
@@ -156,8 +161,8 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
      * @return array<int, string>
      */
     private static function pendingPaths(string $directory): array {
-        $pattern = $directory . ABJ_404_Solution_AjaxTraceJournal::PENDING_GLOB;
-        $result = ABJ_404_Solution_HostFilesystemCall::glob($pattern);
+        $pattern = $directory . ABJ404_Solution_AjaxTraceJournal::PENDING_GLOB;
+        $result = ABJ404_Solution_HostFilesystemCall::glob($pattern);
         if ($result['warning'] !== null && $result['warning'] !== '') {
             self::reportFailure('AJAX trace pending glob failed: ' . $pattern
                 . ' (' . $result['warning'] . ')');
@@ -169,4 +174,18 @@ final class ABJ_404_Solution_AjaxTraceJournalReader {
         // Unconditional; see AjaxCheckpointLogger::reportFailure().
         abj404_logPhpFallback('ajax-trace', $message);
     }
+
+    /**
+     * Upgrade-only: 4.4.2's log mailer, still in memory during an update, asks which journals to attach. Its mail goes
+     * without them. Delete with 4.4.2 update support.
+     *
+     * @return array<int, string>
+     */
+    public static function supportArchivePaths(): array {
+        return array();
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxTraceJournalReader::class);
 }

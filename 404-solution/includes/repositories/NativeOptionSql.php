@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Recognizes, and rewrites, the fixed-shape SQL that WordPress's native
  * update_option() and add_option() send for ONE option row.
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * never parsed, and a statement that is not exactly the known native shape is
  * reported as such so the writer can refuse it rather than guess.
  */
-final class ABJ_404_Solution_NativeOptionSql {
+final class ABJ404_Solution_NativeOptionSql {
 
     /** @var string Options table name without quoting. */
     private $bareTable;
@@ -192,4 +197,8 @@ final class ABJ_404_Solution_NativeOptionSql {
         $match[3] .= $valueLiteral . $tail[1];
         return $match;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NativeOptionSql::class);
 }

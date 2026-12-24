@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Turns the text of a "one pattern per line" setting into the anchored regular expressions the
  * request and suggestion code match against.
@@ -16,14 +21,14 @@ if (!defined('ABSPATH')) {
  *
  * A line is matched literally except that `*` stands for any run of characters.
  */
-class ABJ_404_Solution_WildcardLineRegexes {
+class ABJ404_Solution_WildcardLineRegexes {
 
     /**
-     * @param ABJ_404_Solution_Functions $functions Splits the text into trimmed-empty-free lowercase lines.
+     * @param ABJ404_Solution_Functions $functions Splits the text into trimmed-empty-free lowercase lines.
      * @param mixed $text The stored setting text; anything that is not a string means "no patterns".
      * @return array<int, string> One anchored regular expression per non-blank line.
      */
-    public static function fromText(ABJ_404_Solution_Functions $functions, $text): array {
+    public static function fromText(ABJ404_Solution_Functions $functions, $text): array {
         if (!is_string($text)) {
             return array();
         }
@@ -35,4 +40,8 @@ class ABJ_404_Solution_WildcardLineRegexes {
         }
         return $regexes;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WildcardLineRegexes::class);
 }

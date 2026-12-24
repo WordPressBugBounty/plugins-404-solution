@@ -54,6 +54,9 @@ if (!function_exists('abj404_degraded_register_support_request')) {
 				return;
 			}
 		}
+		if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+			return;
+		}
 		try {
 			foreach ($supportFiles as $file) {
 				require_once $file;
@@ -65,23 +68,22 @@ if (!function_exists('abj404_degraded_register_support_request')) {
 			}
 			return;
 		}
-		if (!class_exists('ABJ_404_Solution_PluginAjaxActions')
-			|| !class_exists('ABJ_404_Solution_Ajax_SupportRequest')
-			|| !class_exists('ABJ_404_Solution_Ajax_SupportRequestPreview')) {
+		if (!class_exists('ABJ404_Solution_PluginAjaxActions')
+			|| !class_exists('ABJ404_Solution_Ajax_SupportRequest')
+			|| !class_exists('ABJ404_Solution_Ajax_SupportRequestPreview')) {
 			return;
 		}
-		// Register the AJAX handlers directly. The normal init() path goes
-		// through ABJ_404_Solution_WPUtils::safeAddAction() but that helper
-		// may itself be missing on a corrupt install; falling back to
-		// add_action() avoids that dependency.
-		$supportInstance = ABJ_404_Solution_Ajax_SupportRequest::getInstance();
-		$previewInstance = ABJ_404_Solution_Ajax_SupportRequestPreview::getInstance();
-		add_action(ABJ_404_Solution_PluginAjaxActions::hook('abj404_support_request'), array($supportInstance, 'handleRequest'));
-		add_action(ABJ_404_Solution_PluginAjaxActions::hook('abj404_support_request_preview'), array($previewInstance, 'handleRequest'));
+		// The lean registrar is available even when the ordinary AJAX registration cannot load WPUtils.
+		$supportInstance = ABJ404_Solution_Ajax_SupportRequest::getInstance();
+		$previewInstance = ABJ404_Solution_Ajax_SupportRequestPreview::getInstance();
+		ABJ404_Solution_LeanHookRegistration::registerHook(ABJ404_Solution_PluginAjaxActions::hook('abj404_support_request'),
+			array($supportInstance, 'handleRequest'));
+		ABJ404_Solution_LeanHookRegistration::registerHook(ABJ404_Solution_PluginAjaxActions::hook('abj404_support_request_preview'),
+			array($previewInstance, 'handleRequest'));
 		// Enqueue the JS assets on the degraded admin page only. Using a
 		// closure keeps this self-contained without registering a new
 		// global function on the corrupted boot path.
-		add_action('admin_enqueue_scripts', function($hook) use ($inc) {
+		ABJ404_Solution_LeanHookRegistration::registerHook('admin_enqueue_scripts', function($hook) use ($inc) {
 			$ppSlug = defined('ABJ404_PP') ? ABJ404_PP : 'abj404_solution';
 			$isOurPage = is_string($hook) && (
 				strpos($hook, $ppSlug) !== false
@@ -114,11 +116,11 @@ if (!function_exists('abj404_degraded_register_support_request')) {
 			// The modal renders wp.i18n.__() strings, so it needs its JED file even on
 			// the degraded page. Guarded because this boot path runs on a broken install
 			// where the class file itself may be one of the missing ones.
-			if (class_exists('ABJ_404_Solution_WPUtils')) {
-				ABJ_404_Solution_WPUtils::registerScriptTranslations();
+			if (class_exists('ABJ404_Solution_WPUtils')) {
+				ABJ404_Solution_WPUtils::registerScriptTranslations();
 			}
-			$supportNonce = wp_create_nonce(ABJ_404_Solution_Ajax_SupportRequest::NONCE_ACTION);
-			$previewNonce = wp_create_nonce(ABJ_404_Solution_Ajax_SupportRequestPreview::NONCE_ACTION);
+			$supportNonce = wp_create_nonce(ABJ404_Solution_Ajax_SupportRequest::NONCE_ACTION);
+			$previewNonce = wp_create_nonce(ABJ404_Solution_Ajax_SupportRequestPreview::NONCE_ACTION);
 			$ajaxUrl = admin_url('admin-ajax.php');
 			$payload = wp_json_encode(array(
 				'ajaxurl' => $ajaxUrl,
@@ -143,11 +145,12 @@ if (!function_exists('abj404_degraded_admin_menu')) {
 		$badge = " <span class='update-plugins count-1'><span class='plugin-count'>!</span></span>";
 
 		if (isset($options['menuLocation']) && $options['menuLocation'] === 'settingsLevel') {
-			add_menu_page('404 Solution', $menuName . $badge, 'manage_options', 'abj404_solution', 'abj404_degraded_admin_page');
+			$pageHook = add_menu_page('404 Solution', $menuName . $badge, 'manage_options', 'abj404_solution', 'abj404_degraded_admin_page');
 		} else {
 			$ppSlug = defined('ABJ404_PP') ? ABJ404_PP : 'abj404_solution';
-			add_submenu_page('options-general.php', '404 Solution', $menuName . $badge, 'manage_options', $ppSlug, 'abj404_degraded_admin_page');
+			$pageHook = add_submenu_page('options-general.php', '404 Solution', $menuName . $badge, 'manage_options', $ppSlug, 'abj404_degraded_admin_page');
 		}
+		ABJ404_Solution_GuardedHooks::contain((string)$pageHook, 'abj404_degraded_admin_page');
 	}
 }
 
@@ -174,9 +177,12 @@ if (!function_exists('abj404_degraded_previous_fatal')) {
 	 * each is checked before it is required; this page is already the degraded
 	 * path and must not fatal.
 	 *
-	 * @return ABJ_404_Solution_CrashBeacon|null
+	 * @return ABJ404_Solution_CrashBeacon|null
 	 */
 	function abj404_degraded_previous_fatal() {
+		if (ABJ404_Solution_ReleaseBoundary::replaced()) {
+			return null;
+		}
 		try {
 			$inc = dirname(__DIR__) . '/';
 			foreach (array('diagnostics/CrashBeacon.php', 'diagnostics/CrashBeaconStore.php',
@@ -187,7 +193,7 @@ if (!function_exists('abj404_degraded_previous_fatal')) {
 			}
 			require_once $inc . 'diagnostics/CrashBeaconStore.php';
 			require_once $inc . 'core/UploadsDirectory.php';
-			$read = ABJ_404_Solution_CrashBeaconStore::forCurrentSite()->read();
+			$read = ABJ404_Solution_CrashBeaconStore::forCurrentSite()->read();
 			return $read['status'] === 'ok' ? $read['beacon'] : null;
 		} catch (\Throwable $cause) {
 			abj404_logPhpFallback('early-boot', '[DEGRADED_BEACON_READ_FAILED] The previous fatal could not be read ('
@@ -290,9 +296,9 @@ if (!function_exists('abj404_degraded_admin_page')) {
 		if ($bootErrorForSummary !== '') {
 			$contextSummary .= '. Boot error: ' . substr($bootErrorForSummary, 0, 200);
 		}
-		if (class_exists('ABJ_404_Solution_SupportRequestButton')) {
+		if (class_exists('ABJ404_Solution_SupportRequestButton')) {
 			echo wp_kses(
-				ABJ_404_Solution_SupportRequestButton::render('system_corrupt_install', $contextSummary),
+				ABJ404_Solution_SupportRequestButton::render('system_corrupt_install', $contextSummary),
 				array('div' => array('class' => true, 'data-triggered-from' => true, 'data-context-summary' => true))
 			);
 		}

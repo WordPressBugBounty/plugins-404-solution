@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "abj404_echoRedirectToPages",
+  "title": "abj404_redirect_to_pages",
   "description": "Redirect-destination autocomplete request from admin redirect/edit modals to Ajax_RedirectDestinationAutocomplete.php",
   "type": "object",
   "required": ["nonce"],

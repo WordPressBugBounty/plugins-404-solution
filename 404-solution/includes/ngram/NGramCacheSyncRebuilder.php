@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Synchronous (blocking) full rebuild of the N-gram cache from
  * permalink_cache. Used by manual rebuilds and by the all-content
@@ -19,31 +24,31 @@ if (!defined('ABSPATH')) {
  * collaborator assumes the lock is held and is therefore safe to
  * TRUNCATE the cache table.
  */
-class ABJ_404_Solution_NGramCacheSyncRebuilder {
+class ABJ404_Solution_NGramCacheSyncRebuilder {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var mixed */
     private $rebuilder;
 
-    /** @var ABJ_404_Solution_NGramCacheEmptier */
+    /** @var ABJ404_Solution_NGramCacheEmptier */
     private $emptier;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param mixed $rebuilder Object exposing rebuildCache().
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches(); handed to the emptier, which
      *     refuses a policy without it before any table is touched.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct($dbCore, $rebuilder, $coveragePolicy, $logger) {
         $this->dbCore = $dbCore;
         $this->rebuilder = $rebuilder;
-        $this->emptier = new ABJ_404_Solution_NGramCacheEmptier($dbCore, $coveragePolicy, $logger);
+        $this->emptier = new ABJ404_Solution_NGramCacheEmptier($dbCore, $coveragePolicy, $logger);
         $this->logger = $logger;
     }
 
@@ -183,9 +188,13 @@ class ABJ_404_Solution_NGramCacheSyncRebuilder {
             throw new RuntimeException('NGramCacheSyncRebuilder requires a rebuilder with rebuildCache().');
         }
         $stats = $rebuilder->rebuildCache($batchSize, $offset);
-        return ABJ_404_Solution_NGramRebuildBatchResult::normalize($stats, array(
+        return ABJ404_Solution_NGramRebuildBatchResult::normalize($stats, array(
             'size' => $batchSize,
             'afterId' => $offset,
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheSyncRebuilder::class);
 }

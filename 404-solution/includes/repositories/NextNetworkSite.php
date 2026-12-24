@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The answer to "which site comes after this one in the network?", as a value
  * with three states that cannot be confused for one another.
@@ -16,9 +21,9 @@ if (!defined('ABSPATH')) {
  * rebuild. Every previous defect on this path was a variation on collapsing
  * those two into one null.
  *
- * @see ABJ_404_Solution_NetworkSitesRepository
+ * @see ABJ404_Solution_NetworkSitesRepository
  */
-final class ABJ_404_Solution_NextNetworkSite {
+final class ABJ404_Solution_NextNetworkSite {
 
     const STATE_FOUND = 'found';
     const STATE_END_OF_NETWORK = 'end-of-network';
@@ -99,4 +104,8 @@ final class ABJ_404_Solution_NextNetworkSite {
     public function reason(): string {
         return $this->reason;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NextNetworkSite::class);
 }

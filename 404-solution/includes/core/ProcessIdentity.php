@@ -1,13 +1,18 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Process identity for 404 Solution lock values, filenames, and diagnostics. */
-final class ABJ_404_Solution_ProcessIdentity {
+final class ABJ404_Solution_ProcessIdentity {
 
     /** @var string|null Process-stable fallback when the host withholds its PID. */
     private static $syntheticProcessToken = null;
@@ -45,4 +50,8 @@ final class ABJ_404_Solution_ProcessIdentity {
         }
         return (int)hexdec(substr(hash('sha256', self::processToken()), 0, 7));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ProcessIdentity::class);
 }

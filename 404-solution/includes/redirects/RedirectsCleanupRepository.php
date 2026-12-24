@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/RedirectsRetentionPolicy.php';
 require_once __DIR__ . '/RedirectDuplicatesRepository.php';
 require_once __DIR__ . '/../view-build/ViewReadRuntimeState.php';
@@ -11,7 +16,9 @@ require_once __DIR__ . '/../view-build/ViewReadRuntimeState.php';
 /**
  * Repository operations for scheduled redirect and log cleanup.
  */
-class ABJ_404_Solution_RedirectsCleanupRepository {
+class ABJ404_Solution_RedirectsCleanupRepository {
+    private const LAST_AUTO_TRASH_TRANSIENT = 'abj404_last_auto_trash';
+
 
     /**
      * Rows handled per cleanup SELECT batch. Each cleanup SELECT is bounded
@@ -30,62 +37,62 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
      */
     const CLEANUP_MAX_BATCHES = 1000;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectsRetentionPolicy */
+    /** @var ABJ404_Solution_RedirectsRetentionPolicy */
     private $retentionPolicy;
 
-    /** @var ABJ_404_Solution_CleanupQuerySession */
+    /** @var ABJ404_Solution_CleanupQuerySession */
     private $querySession;
 
-    /** @var ABJ_404_Solution_LogRetentionRepository */
+    /** @var ABJ404_Solution_LogRetentionRepository */
     private $logRetentionRepository;
 
-    /** @var ABJ_404_Solution_RedirectBatchDeletion */
+    /** @var ABJ404_Solution_RedirectBatchDeletion */
     private $redirectBatchDeletion;
 
-    /** @var ABJ_404_Solution_RedirectDuplicatesRepository */
+    /** @var ABJ404_Solution_RedirectDuplicatesRepository */
     private $duplicateRepository;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_RedirectsRetentionPolicy|null $retentionPolicy
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_RedirectsRetentionPolicy|null $retentionPolicy
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepo,
-        ABJ_404_Solution_Functions $functions,
-        ABJ_404_Solution_Logging $logger,
-        ?ABJ_404_Solution_RedirectsRetentionPolicy $retentionPolicy = null
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepo,
+        ABJ404_Solution_Functions $functions,
+        ABJ404_Solution_Logging $logger,
+        ?ABJ404_Solution_RedirectsRetentionPolicy $retentionPolicy = null
     ) {
         $this->dbCore = $dbCore;
         $this->redirectsRepo = $redirectsRepo;
         $this->f = $functions;
         $this->logger = $logger;
-        $this->retentionPolicy = $retentionPolicy !== null ? $retentionPolicy : new ABJ_404_Solution_RedirectsRetentionPolicy();
-        $this->querySession = new ABJ_404_Solution_CleanupQuerySession($dbCore);
-        $this->logRetentionRepository = new ABJ_404_Solution_LogRetentionRepository(
+        $this->retentionPolicy = $retentionPolicy !== null ? $retentionPolicy : new ABJ404_Solution_RedirectsRetentionPolicy();
+        $this->querySession = new ABJ404_Solution_CleanupQuerySession($dbCore);
+        $this->logRetentionRepository = new ABJ404_Solution_LogRetentionRepository(
             $this->querySession, $this->retentionPolicy
         );
-        $this->redirectBatchDeletion = new ABJ_404_Solution_RedirectBatchDeletion(array(
+        $this->redirectBatchDeletion = new ABJ404_Solution_RedirectBatchDeletion(array(
             'dbCore' => $dbCore,
             'redirectsRepo' => $redirectsRepo,
             'querySession' => $this->querySession,
         ));
-        $this->duplicateRepository = new ABJ_404_Solution_RedirectDuplicatesRepository(
+        $this->duplicateRepository = new ABJ404_Solution_RedirectDuplicatesRepository(
             $this->querySession, $redirectsRepo
         );
     }
@@ -112,7 +119,7 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             return 0;
         }
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getOrphanedAutoRedirects.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getOrphanedAutoRedirects.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
         $query = $this->f->replaceKnownConstants($query);
 
@@ -136,7 +143,7 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
     public function deleteOldRedirectsByType($options, $now, $optionKey, $statusList, $debugMessageType,
             array $limits = array()) {
         $limits = $this->querySession->begin($limits);
-        $logsRepo = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        $logsRepo = ABJ404_Solution_ServiceLocator::get('logs_repository');
 
         $deletionDays = $this->retentionPolicy->daysFromOptions(is_array($options) ? $options : array(), $optionKey);
         $then = $this->retentionPolicy->cutoffForDays($deletionDays, $now);
@@ -152,16 +159,20 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             return 0;
         }
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getMostUnusedRedirects.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getMostUnusedRedirects.sql");
         $query = $this->f->str_replace('{status_list}', $statusList, $query);
         $query = $this->f->str_replace('{timelimit}', (string)$then, $query);
         $logsHitsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logs_hits}');
-        $redirectUrlExpression = "COALESCE(r.canonical_url, r.url)";
+        $redirectUrlExpression = 'COALESCE(r.canonical_url, '
+            . ABJ404_Solution_RedirectCanonicalUrl::hitsSqlExpression('r.url') . ')';
         $comparableRedirectUrl = $this->dbCore->collationHelper()->coerceExpressionToColumnCollation(
             $redirectUrlExpression,
             array('table' => $logsHitsTable, 'column' => 'requested_url')
         );
         $query = $this->f->str_replace('{logs_hits_url_rhs}', $comparableRedirectUrl, $query);
+        // Keep the on-disk SQL template usable by an older request during a plugin update.
+        $noRecentLog = $this->withoutRecentLogs($then);
+        $query .= ' AND ' . $this->f->str_replace('{redirect_url}', 'inner_table.from_url', $noRecentLog);
 
         $logRow = function (array $row) use ($debugMessageType): void {
             $fromUrl = isset($row['from_url']) && is_scalar($row['from_url']) ? (string)$row['from_url'] : '';
@@ -179,12 +190,38 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
                     $bestGuessDest . ' deleted (last used: ' . $lastUsed . ').');
             }
         };
-        return $this->redirectBatchDeletion->deleteMatches($query, $logRow, $limits);
+        // Log writes do not take the redirect graph lock. A hit can arrive after selection.
+        $deletePredicate = $this->f->str_replace('{redirect_url}', '{wp_abj404_redirects}.url', $noRecentLog);
+        return $this->redirectBatchDeletion->deleteMatches($query, $logRow, $limits, $deletePredicate);
+    }
+
+    private function withoutRecentLogs(int $cutoff): string {
+        $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
+        $redirectUrl = ABJ404_Solution_RedirectCanonicalUrl::hitsSqlExpression('{redirect_url}');
+        $collation = $this->dbCore->collationHelper();
+        $canonicalUrl = $collation->coerceExpressionToColumnCollation($redirectUrl,
+            array('table' => $logsTable, 'column' => 'canonical_url'));
+        $legacyUrl = $collation->coerceExpressionToColumnCollation($redirectUrl,
+            array('table' => $logsTable, 'column' => 'requested_url'));
+        $legacyLogUrl = ABJ404_Solution_RedirectCanonicalUrl::hitsSqlExpression('recent_log.requested_url');
+        $recent = ' FROM {wp_abj404_logsv2} recent_log WHERE recent_log.timestamp > ' . $cutoff;
+
+        return 'NOT EXISTS (SELECT 1' . $recent . ' AND recent_log.canonical_url = ' . $canonicalUrl . ')'
+            . ' AND NOT EXISTS (SELECT 1' . $recent . ' AND recent_log.canonical_url IS NULL'
+            . ' AND ' . $legacyLogUrl . ' = ' . $legacyUrl . ')';
     }
 
     /** @param array<string,mixed> $limits */
     public function deleteOldLogsByAge(int $daysToKeep, int $now, array $limits = array()): int {
         return $this->logRetentionRepository->deleteOldLogsByAge($daysToKeep, $now, $limits);
+    }
+
+    /**
+     * @param array<string,mixed> $limits
+     * @return array{read:int,converted:int,complete:bool}
+     */
+    public function convertOldVisitorStandIns(array $limits = array()): array {
+        return $this->logRetentionRepository->convertOldVisitorStandIns($limits);
     }
 
     /** @param array<string,mixed> $limits */
@@ -223,10 +260,9 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             return 0;
         }
 
-        $transientKey = 'abj404_last_auto_trash';
         // The one-hour cooldown is set only once the backlog is drained (below), so the continuation
         // batches of a draining backlog still run.
-        if (get_transient($transientKey) !== false) { return 0; }
+        if (get_transient(self::LAST_AUTO_TRASH_TRANSIENT) !== false) { return 0; }
 
         $patternsRaw = $options['auto_trash_junk_patterns'] ?? '';
         $patternsStr = is_string($patternsRaw) ? $patternsRaw : '';
@@ -267,12 +303,12 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             $patternsDrained = !$patternFailed && $patternAffected < $limits['batch_size'];
 
             if ($patternFailed) {
-                ABJ_404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
+                ABJ404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
                 return $totalTrashed;
             }
         }
 
-        $cutoff = ABJ_404_Solution_ServiceLocator::clock()->now() - (14 * DAY_IN_SECONDS);
+        $cutoff = ABJ404_Solution_ServiceLocator::clock()->now() - (14 * DAY_IN_SECONDS);
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
         $comparableRedirectUrl = $this->dbCore->collationHelper()->coerceExpressionToColumnCollation(
             'r.url',
@@ -300,14 +336,14 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
 
         if ($patternsDrained && $staleDrained) {
             // allow-cache-empty: cooldown starts only after both bounded predicates are drained.
-            set_transient($transientKey, ABJ_404_Solution_ServiceLocator::clock()->now(), HOUR_IN_SECONDS);
+            set_transient(self::LAST_AUTO_TRASH_TRANSIENT, ABJ404_Solution_ServiceLocator::clock()->now(), HOUR_IN_SECONDS);
         }
 
         if ($totalTrashed > 0) {
             $this->logger->infoMessage("Auto-trashed " . $totalTrashed . " junk/stale captured URLs during maintenance.");
         }
         if ($totalTrashed > 0 || $staleFailed) {
-            ABJ_404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
+            ABJ404_Solution_ViewCacheInvalidator::invalidateCapturedStatusCountsCache();
         }
 
         return $totalTrashed;
@@ -356,7 +392,7 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
             return is_array($result['rows'] ?? null) ? $result['rows'] : array();
         };
         $handleRow = function (array $row): bool {
-            $id = ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1);
+            $id = ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1);
             if ($id === null) {
                 $this->querySession->noteFailure('expireOldAutoRedirects SELECT: result row omitted a valid id');
                 return false;
@@ -389,4 +425,8 @@ class ABJ_404_Solution_RedirectsCleanupRepository {
         return $this->logRetentionRepository->trimOldestLogsToCount($targetKeep, $limits);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsCleanupRepository::class);
 }

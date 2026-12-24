@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The engine-profile table: where profile rows live, and how they are read,
  * written and deleted.
  *
- * Split out of ABJ_404_Solution_EngineProfileResolver, which had grown to hold
+ * Split out of ABJ404_Solution_EngineProfileResolver, which had grown to hold
  * three separate jobs -- deciding which engines run for a URL, memoizing that
  * decision's input per blog, and owning every query against
  * wp_abj404_engine_profiles. The first is business logic and the third is data
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * also the seam their tests inject at. They carry no SQL and no policy; the
  * table is owned here.
  */
-final class ABJ_404_Solution_EngineProfileRepository {
+final class ABJ404_Solution_EngineProfileRepository {
 
     /**
      * Ceiling on rows one admin profile-list request may read and return.
@@ -36,7 +41,7 @@ final class ABJ_404_Solution_EngineProfileRepository {
     /** Ceiling on the active-profile read that feeds matching. */
     const MAX_ACTIVE_PROFILES = 200;
 
-    /** @var ABJ_404_Solution_DatabaseCore|null */
+    /** @var ABJ404_Solution_DatabaseCore|null */
     private $dbCore = null;
 
     /** @var bool Whether the last admin read filled MAX_ADMIN_PROFILES. */
@@ -54,11 +59,11 @@ final class ABJ_404_Solution_EngineProfileRepository {
      * Lazy dbCore accessor, deferring resolution until first use so unit tests
      * that exercise pure-logic methods never boot the database layer.
      *
-     * @return ABJ_404_Solution_DatabaseCore
+     * @return ABJ404_Solution_DatabaseCore
      */
     private function dbCore() {
         if ($this->dbCore === null) {
-            $this->dbCore = ABJ_404_Solution_ServiceLocator::get('db_core');
+            $this->dbCore = ABJ404_Solution_ServiceLocator::get('db_core');
         }
         return $this->dbCore;
     }
@@ -182,7 +187,7 @@ final class ABJ_404_Solution_EngineProfileRepository {
         $this->lastWriteError = '';
         $table = $this->tableName();
 
-        $id = ABJ_404_Solution_ExactInteger::readOr($data['id'] ?? null, 0, 0);
+        $id = ABJ404_Solution_ExactInteger::readOr($data['id'] ?? null, 0, 0);
         [$name, $urlPattern, $isRegex, $enabledEngines, $priority, $status]
             = $this->normalizedColumns($data);
 
@@ -235,7 +240,7 @@ final class ABJ_404_Solution_EngineProfileRepository {
         // No lower bound: `priority` is a signed column, the admin form sends
         // negatives, and EngineProfileSaveRequest admits them. A floor here
         // would quietly move a -5 profile behind every 0 profile.
-        $priority = ABJ_404_Solution_ExactInteger::readOr($data['priority'] ?? null, PHP_INT_MIN, 0);
+        $priority = ABJ404_Solution_ExactInteger::readOr($data['priority'] ?? null, PHP_INT_MIN, 0);
         $status         = isset($data['status']) ? (int)(bool)$data['status'] : 1;
 
         // enabled_engines is stored as a JSON array; anything else becomes one.
@@ -294,4 +299,8 @@ final class ABJ_404_Solution_EngineProfileRepository {
         return array_key_exists('query_succeeded', $result) && $result['query_succeeded'] === true
             && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EngineProfileRepository::class);
 }

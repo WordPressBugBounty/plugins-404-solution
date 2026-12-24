@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Extracts N-grams (bigrams + trigrams) from a URL string.
  *
@@ -15,26 +20,26 @@ if (!defined('ABSPATH')) {
  * collaborator needed is the polymorphic mbstring adapter (Functions),
  * because URLs may contain UTF-8 (i18n permalink slugs).
  */
-class ABJ_404_Solution_NGramExtractor {
+class ABJ404_Solution_NGramExtractor {
 
     /** Cap on URL length before extraction; above this the URL is truncated.
      * Most real URLs are < 200 chars; 500 prevents memory blowup on 2083-char
      * legacy URLs (4000+ N-grams per URL) without losing matching value. */
     const MAX_URL_LENGTH = 500;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
      */
     public function __construct($functions = null, $logging = null) {
-        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
     }
 
     /**
@@ -77,4 +82,8 @@ class ABJ_404_Solution_NGramExtractor {
         /** @var array{bi: array<int, string>, tri: array<int, string>} $result */
         return $result;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramExtractor::class);
 }

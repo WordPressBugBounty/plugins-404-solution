@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through Tools page entry-point tests in tests/ViewToolsPageTest.php
 
 /**
  * Renders the Tools admin tab and debug-file viewer.
  */
-class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Tools extends ABJ404_Solution_ViewComponent {
 
     /**
      * Load an HTML template from includes/html/ as a string.
@@ -18,12 +23,12 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
      * @return string
      */
     private function tpl($name) {
-        return (string)ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
+        return (string)ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
     }
 
     /** @return void */
     function echoAdminDebugFile() {
-        $isPluginAdmin = ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
+        $isPluginAdmin = ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin();
         if ($isPluginAdmin) {
             // A logger that booted on 4.4.2 and is still in memory while an update replaces the files has neither
             // the archive lookup nor a buffer: its archive is the file beside the active log, and nothing is
@@ -38,14 +43,14 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
             list($wrapperHead, $wrapperTail) = explode('{contents}', $this->tpl('viewStatsDebugFileWrapper.html'), 2);
             for ($i = 0; $i < count($filesToEcho); $i++) {
                 $currentFile = $filesToEcho[$i];
-                ABJ_404_Solution_AdminOutput::emit($this->f->str_replace('{file_name}', esc_html((string)$currentFile), $wrapperHead));
+                ABJ404_Solution_AdminOutput::emit($this->f->str_replace('{file_name}', esc_html((string)$currentFile), $wrapperHead));
                 $this->echoFileContents($currentFile, $i === 0 ? $bufferedLines : array());
-                ABJ_404_Solution_AdminOutput::emit($wrapperTail);
+                ABJ404_Solution_AdminOutput::emit($wrapperTail);
             }
 
         } else {
             echo "Non-admin request to view debug file.";
-            $current_user = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+            $current_user = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
             $userLogin = $current_user !== null ? $current_user->getLogin() : '';
             $userDisplay = $current_user !== null ? $current_user->getDisplayName() : '';
             $userEmail = $current_user !== null ? $current_user->getEmail() : '';
@@ -70,35 +75,24 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
 
         if (file_exists($fileName)) {
             $linesRead = 0;
-            $handle = null;
             try {
-                if ($handle = fopen($fileName, "r")) {
-                    $truncatedTpl = $this->tpl('viewStatsDebugFileTruncated.html');
-                    while (($line = fgets($handle)) !== false) {
-                        $linesRead++;
-                        echo nl2br(esc_html($line));
-
-                        if ($linesRead > 1000000) {
-                            ABJ_404_Solution_AdminOutput::emit($this->f->str_replace('{lines_read}', esc_html((string)$linesRead), $truncatedTpl));
-                            break;
-                        }
+                $handle = new SplFileObject($fileName, 'r');
+                $truncatedTpl = $this->tpl('viewStatsDebugFileTruncated.html');
+                while (!$handle->eof()) {
+                    $line = $handle->fgets();
+                    if ($line === '') {
+                        break;
                     }
-                } else {
-                    $this->logger->errorMessage("Error opening debug file.");
-                }
+                    $linesRead++;
+                    echo nl2br(esc_html($line));
 
+                    if ($linesRead > 1000000) {
+                        ABJ404_Solution_AdminOutput::emit($this->f->str_replace('{lines_read}', esc_html((string)$linesRead), $truncatedTpl));
+                        break;
+                    }
+                }
             } catch (Exception $e) {
                 $this->logger->errorMessage("Error while reading debug file.", $e);
-            } finally {
-                // finally (not "after the try/catch") so the handle still
-                // closes if a Throwable that isn't an Exception escapes the
-                // loop -- the previous unconditional-looking cleanup below
-                // the try/catch was skipped in that case. Same
-                // resource-lifecycle shape as
-                // includes/import/ImportService.php::doImportFile().
-                if ($handle != null) {
-                    fclose($handle);
-                }
             }
 
         } elseif ($bufferedLines === array()) {
@@ -119,64 +113,64 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         $header = $this->tpl('viewStatsToolsPageHeader.html');
         $header = $this->f->str_replace('{title}', esc_html__('Tools', '404-solution'), $header);
         $header = $this->f->str_replace('{expand_all}', esc_html__('Expand All', '404-solution'), $header);
-        ABJ_404_Solution_AdminOutput::emit($header);
+        ABJ404_Solution_AdminOutput::emit($header);
 
         $link = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_exportRedirects");
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsExportForm.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsExportForm.html"),
             array('{toolsExportRedirectsLink}' => $link)
         );
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-export', 'abj404-exportRedirects', __('Export', '404-solution'), $html, true, $view->getCardIcon('download')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-export', 'abj404-exportRedirects', __('Export', '404-solution'), $html, true, $view->getCardIcon('download')));
 
         $link = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_importRedirectsFile");
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsImportForm.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsImportForm.html"),
             array('{toolsImportRedirectsLink}' => $link)
         );
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-import', 'abj404-importRedirects', __('Import', '404-solution'), $html, false, $view->getCardIcon('upload')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-import', 'abj404-importRedirects', __('Import', '404-solution'), $html, false, $view->getCardIcon('upload')));
 
         $url = "?page=" . ABJ404_PP . "&subpage=abj404_tools";
         $link = wp_nonce_url($url, "abj404_purgeRedirects");
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsPurgeForm.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsPurgeForm.html"),
             array('{toolsPurgeFormActionLink}' => $link)
         );
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-purge', 'abj404-purgeRedirects', __('Purge Options', '404-solution'), $html, false, $view->getCardIcon('trash')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-purge', 'abj404-purgeRedirects', __('Purge Options', '404-solution'), $html, false, $view->getCardIcon('trash')));
 
         $ngramLink = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_rebuildNgramCache");
         $spellingLink = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_clearSpellingCache");
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsCacheForm.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsCacheForm.html"),
             array(
                 '{toolsNgramCacheFormActionLink}' => $ngramLink,
                 '{toolsSpellingCacheFormActionLink}' => $spellingLink,
             )
         );
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-cache', 'abj404-cacheTools', __('Cache Management', '404-solution'), $html, false, $view->getCardIcon('database')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-cache', 'abj404-cacheTools', __('Cache Management', '404-solution'), $html, false, $view->getCardIcon('database')));
 
         $html = $this->getToolsDiagnosticsMarkup();
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-diagnostics', 'abj404-diagnosticsTools', __('Diagnostics', '404-solution'), $html, false, $view->getCardIcon('warning')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-diagnostics', 'abj404-diagnosticsTools', __('Diagnostics', '404-solution'), $html, false, $view->getCardIcon('warning')));
 
         // Requests PHP's time limit killed inside our code, with where their
         // time went. The card exists only when there is such a record, and
         // opens expanded while it holds one the admin has not seen (c305).
-        $timeLimitCard = ABJ_404_Solution_TimeLimitAdminReport::toolsCard(ABJ_404_Solution_ServiceLocator::clock()->now());
+        $timeLimitCard = ABJ404_Solution_TimeLimitAdminReport::toolsCard(ABJ404_Solution_ServiceLocator::clock()->now());
         if ($timeLimitCard !== null) {
-            $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-time-limits', ABJ_404_Solution_TimeLimitReportView::ANCHOR,
+            $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-time-limits', ABJ404_Solution_TimeLimitReportView::ANCHOR,
                 __('Timed-out requests', '404-solution'), $timeLimitCard['html'], $timeLimitCard['unseen'], $view->getCardIcon('clock')));
         }
 
         $link = wp_nonce_url("?page=" . ABJ404_PP . "&subpage=abj404_tools", "abj404_runMaintenance");
         $html = $this->f->renderTemplate(
-            ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsEtcForm.html"),
+            ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/toolsEtcForm.html"),
             array('{toolsMaintenanceFormActionLink}' => $link)
         );
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-etc', 'abj404-etcTools', __('Etcetera', '404-solution'), $html, false, $view->getCardIcon('cog')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-etc', 'abj404-etcTools', __('Etcetera', '404-solution'), $html, false, $view->getCardIcon('cog')));
 
         $html = $this->getMigrateFromPluginMarkup();
-        $view->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('tools-migrate', 'abj404-migrateFromPlugin', __('Migrate from Another Plugin', '404-solution'), $html, false, $view->getCardIcon('upload')));
+        $view->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('tools-migrate', 'abj404-migrateFromPlugin', __('Migrate from Another Plugin', '404-solution'), $html, false, $view->getCardIcon('upload')));
 
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewStatsToolsPageFooter.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewStatsToolsPageFooter.html'));
     }
 
     /**
@@ -188,16 +182,16 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
         // Use the redirects repository already injected into this component
         // (ViewComponent::$redirectsRepository) rather than re-resolving it from
         // the service container. The dependency is in hand; reaching for
-        // ABJ_404_Solution_ServiceLocator::get() here would bypass the component's own wiring.
+        // ABJ404_Solution_ServiceLocator::get() here would bypass the component's own wiring.
         $redirectsRepo = is_object($this->redirectsRepository)
             ? $this->redirectsRepository
-            : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-        $logger        = ABJ_404_Solution_ServiceLocator::get('logging');
-        $importer = new ABJ_404_Solution_CrossPluginImporter($redirectsRepo, $logger);
+            : ABJ404_Solution_ServiceLocator::get('redirects_repository');
+        $logger        = ABJ404_Solution_ServiceLocator::get('logging');
+        $importer = new ABJ404_Solution_CrossPluginImporter($redirectsRepo, $logger);
 
         try {
             $detected = $importer->detectInstalledPlugins();
-        } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+        } catch (ABJ404_Solution_ImportSourceReadException $e) {
             $html = $this->tpl('viewStatsMigrateEmpty.html');
             $html = $this->f->str_replace('{empty_text}', esc_html($e->getMessage()), $html);
             $html = $this->f->str_replace('{supported_text}', esc_html__('Supported plugins: Rank Math, Yoast SEO Premium, AIOSEO, Safe Redirect Manager, Redirection.', '404-solution'), $html);
@@ -246,11 +240,11 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
 
         /* translators: %1$d: how many redirects were found, %2$s: the name of the plugin they come from. */
         $msgFound = __('Found %1$d redirect(s) from %2$s. Proceed with import?', '404-solution');
-        // Encoded through ABJ_404_Solution_JsonResponseEncoder: every value below is a
+        // Encoded through ABJ404_Solution_JsonResponseEncoder: every value below is a
         // __() result, and a `gettext` filter returning bytes json_encode() cannot
         // represent would otherwise make this false, then '' after the cast, then a
         // JSON.parse('') throw in the importer's own script.
-        $migrateConfig = ABJ_404_Solution_JsonResponseEncoder::encode(array(
+        $migrateConfig = ABJ404_Solution_JsonResponseEncoder::encode(array(
             'ajaxUrl'  => $ajaxUrl,
             'nonce'    => $previewNonce,
             'msgFound' => $msgFound,
@@ -317,7 +311,7 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
      * @return array<int, array<string, mixed>>
      */
     public function getToolsDiagnosticsRows() {
-        $collector = new ABJ_404_Solution_ToolsDiagnostics();
+        $collector = new ABJ404_Solution_ToolsDiagnostics();
         $rows = $collector->getRows();
         foreach ($rows as $index => $row) {
             $controls = is_array($row) && isset($row['controls']) && is_array($row['controls'])
@@ -383,4 +377,8 @@ class ABJ_404_Solution_View_Tools extends ABJ_404_Solution_ViewComponent {
 
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Tools::class);
 }

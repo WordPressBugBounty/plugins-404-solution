@@ -1,7 +1,14 @@
 <?php
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 // allow-no-test-found: public daily-listener convergence, replay and refusal coverage in tests/MaintenanceContinuationIntegrationTest.php.
@@ -12,26 +19,30 @@ if (!defined('ABSPATH')) {
  * saved pass and the next eligible page load. If a worker dies after a SQL
  * commit, the same phase resumes against live data and cannot replay a saved
  * deletion count. Finished phases are checkpointed before the lock is released.
- * @phpstan-import-type MaintenancePass from ABJ_404_Solution_MaintenancePass
+ * @phpstan-import-type MaintenancePass from ABJ404_Solution_MaintenancePass
  */
-final class ABJ_404_Solution_MaintenanceDrain {
+final class ABJ404_Solution_MaintenanceDrain {
+    private const AFTER_RESPONSE_BUDGET_SECONDS = 5.0;
     private const MAX_RUNS = 4096;
-    private const LOCK = 'maintenance_pass';
-    private ABJ_404_Solution_MaintenancePassRepository $store;
-    private ABJ_404_Solution_SynchronizationUtils $sync;
-    private ABJ_404_Solution_CronScheduler $cron;
-    private ABJ_404_Solution_Logging $logger;
+    private const LOCK = ABJ404_Solution_BackgroundLockNames::MAINTENANCE_PASS;
+    /** Public visits that cannot detach share one loopback send per window. */
+    private const LOOPBACK_WINDOW = 'maintenance_loopback';
+    private const LOOPBACK_WINDOW_SECONDS = 65;
+    private ABJ404_Solution_MaintenancePassRepository $store;
+    private ABJ404_Solution_SynchronizationUtils $sync;
+    private ABJ404_Solution_CronScheduler $cron;
+    private ABJ404_Solution_Logging $logger;
     /** @var array<string,callable(array<string,mixed>,float):array<string,mixed>> */
     private array $stages;
-    private ABJ_404_Solution_RedirectsRetentionService $retention;
-    /** @var ABJ_404_Solution_DatabaseUpgradeDailyMaintenance */
+    private ABJ404_Solution_RedirectsRetentionService $retention;
+    /** @var ABJ404_Solution_DatabaseUpgradeDailyMaintenance */
     private $database;
     private bool $adminContinuationArmed = false;
 
     /**
-     * @param array{store:ABJ_404_Solution_MaintenancePassRepository,sync:ABJ_404_Solution_SynchronizationUtils,
-     * cron:ABJ_404_Solution_CronScheduler,logger:ABJ_404_Solution_Logging,
-     * retention:ABJ_404_Solution_RedirectsRetentionService,database:ABJ_404_Solution_DatabaseUpgradeDailyMaintenance} $dependencies
+     * @param array{store:ABJ404_Solution_MaintenancePassRepository,sync:ABJ404_Solution_SynchronizationUtils,
+     * cron:ABJ404_Solution_CronScheduler,logger:ABJ404_Solution_Logging,
+     * retention:ABJ404_Solution_RedirectsRetentionService,database:ABJ404_Solution_DatabaseUpgradeDailyMaintenance} $dependencies
      */
     public function __construct(array $dependencies) {
         $this->store = $dependencies['store'];
@@ -44,7 +55,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
     }
 
     /**
-     * Join retention and DB phase registries into one owned pass.
+     * Bind the saved pass's phases to their retention and database callbacks.
      *
      * A database stage is one run of its phase and, by default, the whole phase:
      * whatever it returns, the pass moves on. A stage that bounds its own work
@@ -64,16 +75,14 @@ final class ABJ_404_Solution_MaintenanceDrain {
                 return ['complete' => true];
             };
         }
-        // Repair schema before a retention predicate can delete rows.
-        return array_merge(['tables' => $retention['tables']],
-            array_intersect_key($database, ['schema_insurance' => true]), $retention, $database, [
+        return array_merge($retention, $database, [
                 // Calls the recovery class, not the cron listener function: a listener
                 // added in a later release is undefined in a request whose boot is an
                 // earlier one (BootDefinedFunctionConsumersTest). A failure is logged
                 // and the phase still completes, as the listener's own catch did.
                 'legacy_pages' => static function (): array {
                     try {
-                        (new ABJ_404_Solution_LegacySuggestionPageRecovery())->continuePendingBatch();
+                        (new ABJ404_Solution_LegacySuggestionPageRecovery())->continuePendingBatch();
                     } catch (\Throwable $e) {
                         abj404_logRuntimeWarning('Maintenance legacy suggestion page recovery failed', $e);
                     }
@@ -97,7 +106,9 @@ final class ABJ_404_Solution_MaintenanceDrain {
         $lock = $this->sync->synchronizerAcquireLockTry(self::LOCK);
         if (empty($lock)) { return null; }
         try {
-            return $this->runLockedTick($expectedId, $context);
+            $admission = $this->readAdmission($expectedId, $context);
+            if ($admission === null) { return null; }
+            return $this->runAdmittedTick($admission['pass'], $admission['previous_id'], false);
         } finally {
             $this->sync->synchronizerReleaseLock($lock, self::LOCK);
         }
@@ -127,13 +138,13 @@ final class ABJ_404_Solution_MaintenanceDrain {
     /** Admit overdue or unfinished maintenance on this plugin's admin page. */
     public function armAdminContinuation(): bool {
         if ($this->adminContinuationArmed || !function_exists('add_action')
-            || !ABJ_404_Solution_RequestKind::isAdminPageRender()
-            || !ABJ_404_Solution_PluginAdminAccessPolicy::isRequestForPluginAdminPage()
-            || !ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return false; }
+            || !ABJ404_Solution_RequestKind::isAdminPageRender()
+            || !ABJ404_Solution_PluginAdminAccessPolicy::isRequestForPluginAdminPage()
+            || !ABJ404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin()) { return false; }
         try {
             if (!$this->adminMaintenanceDue($this->store->read())) { return false; }
             $this->adminContinuationArmed = true;
-            add_action('shutdown', [$this, 'runAdminAfterResponse'], PHP_INT_MAX, 0);
+            ABJ404_Solution_GuardedHooks::addAction('shutdown', [$this, 'runAdminAfterResponse'], PHP_INT_MAX, 0);
             return true;
         } catch (Throwable $error) {
             $this->logger->warn('Maintenance admin admission failed: ' . $error->getMessage());
@@ -146,7 +157,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
         if (!$this->adminContinuationArmed) { return; }
         $this->adminContinuationArmed = false;
         try {
-            ABJ_404_Solution_ResponseDetach::detach();
+            ABJ404_Solution_ResponseDetach::detach();
             $lock = $this->sync->synchronizerAcquireLockTry(self::LOCK);
             if (empty($lock)) { return; }
             try {
@@ -163,31 +174,48 @@ final class ABJ_404_Solution_MaintenanceDrain {
 
     /** Register the frontend backstop before a redirect can end the request. */
     public function armPublicContinuation(): void {
-        if (ABJ_404_Solution_RequestKind::current() !== ABJ_404_Solution_RequestKind::KIND_FRONT_END) { return; }
-        if (ABJ_404_Solution_PublicMaintenanceDispatch::isAuthenticRequest()) { return; }
-        add_action('shutdown', [$this, 'runPublicAfterResponse'], PHP_INT_MAX, 0);
+        if (ABJ404_Solution_RequestKind::current() !== ABJ404_Solution_RequestKind::KIND_FRONT_END) { return; }
+        if (ABJ404_Solution_PublicMaintenanceDispatch::isAuthenticRequest()) { return; }
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', [$this, 'runPublicAfterResponse'], PHP_INT_MAX, 0);
     }
 
     /** Advance or dispatch overdue work after an ordinary public response. */
     public function runPublicAfterResponse(): void {
         try {
-            if (!$this->publicMaintenanceDue($this->store->read())) { return; }
-            if (ABJ_404_Solution_ResponseDetach::availableFunction() !== ABJ_404_Solution_ResponseDetach::FUNCTION_NONE) {
-                ABJ_404_Solution_ResponseDetach::detach();
-                $this->runPublicWorker();
-                return;
-            }
+            $pass = $this->store->read();
+            if (!$this->publicMaintenanceDue($pass)) { return; }
+            // Detaching also keeps a visitor who leaves from aborting the work or the send below.
+            $canDetach = ABJ404_Solution_ResponseDetach::detach() !== ABJ404_Solution_ResponseDetach::FUNCTION_NONE;
             $lock = $this->sync->synchronizerAcquireLockTry(self::LOCK);
             if (empty($lock)) { return; }
             try {
-                $due = $this->publicMaintenanceDue($this->store->read());
+                // A competing checkpoint can change eligibility between the first read and the lock claim.
+                $pass = $this->store->read();
+                if (!$this->publicMaintenanceDue($pass)) { return; }
+                if ($canDetach) {
+                    $this->runLockedDrain(null, [], true);
+                    return;
+                }
             } finally {
                 $this->sync->synchronizerReleaseLock($lock, self::LOCK);
             }
-            if ($due) { ABJ_404_Solution_PublicMaintenanceDispatch::send(); }
+            $this->dispatchOncePerWindow();
         } catch (Throwable $error) {
             $this->logger->warn('Maintenance public continuation failed: ' . $error->getMessage());
         }
+    }
+
+    /**
+     * Start the loopback worker for a server that cannot finish a response early.
+     * The send can hold this request for a second, so one visit per window pays:
+     * the window is claimed before the send and left to expire, which also covers
+     * the worker's boot and a loopback that never reaches the site.
+     */
+    private function dispatchOncePerWindow(): void {
+        if (ABJ404_Solution_SharedLocks::lease(self::LOOPBACK_WINDOW, self::LOOPBACK_WINDOW_SECONDS) === null) { return; }
+        // Hand the visitor the finished page before the send holds the request open.
+        if (PhpRuntime::isFunctionAvailable('flush')) { flush(); }
+        ABJ404_Solution_PublicMaintenanceDispatch::send();
     }
 
     /** Run automatic public work under the same lock, without dispatching again. */
@@ -212,11 +240,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      * @param array<array-key,mixed>|null $pass
      */
     private function publicMaintenanceDue(?array $pass): bool {
-        if ($pass !== null && !ABJ_404_Solution_MaintenancePass::isValid($pass, $this->stages)) { return false; }
-        if ($pass !== null && ($pass['retry_after'] ?? 0) > $this->cron->now()) { return false; }
-        if ($pass !== null && $pass['phase'] !== 'complete') { return true; }
-        $completed = $pass['last_completed_at'] ?? $pass['deleted_at'] ?? null;
-        return $completed === null || $this->cron->now() - $completed >= 172800;
+        return ABJ404_Solution_MaintenancePass::isPublicDue($pass, $this->cron->now());
     }
 
     /** Eligibility depends on the clock and is rechecked after lock acquisition.
@@ -225,21 +249,11 @@ final class ABJ_404_Solution_MaintenanceDrain {
      */
     private function adminMaintenanceDue(?array $pass): bool {
         if ($pass === null) { return true; }
-        if (!ABJ_404_Solution_MaintenancePass::isValid($pass, $this->stages)) { return false; }
+        if (!ABJ404_Solution_MaintenancePass::isValid($pass)) { return false; }
         if (($pass['retry_after'] ?? 0) > $this->cron->now()) { return false; }
         if ($pass['phase'] !== 'complete') { return true; }
         $completed = $pass['last_completed_at'] ?? $pass['deleted_at'];
         return $completed === null || $this->cron->now() - $completed >= 86400;
-    }
-
-    /**
-     * @param array{manual?:bool} $context
-     * @return MaintenancePass|null
-     */
-    private function runLockedTick(?string $expectedId, array $context, bool $admin = false): ?array {
-        $admission = $this->readAdmission($expectedId, $context);
-        if ($admission === null) { return null; }
-        return $this->runAdmittedTick($admission['pass'], $admission['previous_id'], $admin);
     }
 
     /**
@@ -250,7 +264,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      * @return MaintenancePass|null
      */
     private function runLockedDrain(?string $expectedId, array $context, bool $admin = false): ?array {
-        $deadline = ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS;
+        $deadline = ABJ404_Solution_ServiceLocator::clock()->nowFloat() + self::AFTER_RESPONSE_BUDGET_SECONDS;
         $admission = $this->readAdmission($expectedId, $context);
         if ($admission === null) { return null; }
         $before = $admission['pass'];
@@ -260,7 +274,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
             $result = $this->runAdmittedTick($before, $previousId, $admin, $deadline, $progressed);
             if ($result === null) { return null; }
             $after = $this->store->read();
-            if ($after === null || !ABJ_404_Solution_MaintenancePass::isValid($after, $this->stages) || $after !== $result) { return null; }
+            if ($after === null || !ABJ404_Solution_MaintenancePass::isValid($after) || $after !== $result) { return null; }
             $advanced = $before['phase'] !== $after['phase']
                 || array_sum($after['removed']) > array_sum($before['removed'])
                 || ($before['duplicate_scan'] ?? null) !== ($after['duplicate_scan'] ?? null)
@@ -269,7 +283,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
                 || $this->cron->now() >= $after['deadline']) { return $after; }
             $before = $after;
             $previousId = $after['id'];
-        } while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline);
+        } while (ABJ404_Solution_ServiceLocator::clock()->nowFloat() < $deadline);
         return $after;
     }
 
@@ -279,7 +293,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
      */
     private function readAdmission(?string $expectedId, array $context): ?array {
         $stored = $this->store->read();
-        if ($stored !== null && !ABJ_404_Solution_MaintenancePass::isValid($stored, $this->stages)) {
+        if ($stored !== null && !ABJ404_Solution_MaintenancePass::isValid($stored)) {
             $this->logger->warn('Maintenance saved pass is invalid or uses an unsupported version; preserving data.');
             return null;
         }
@@ -317,8 +331,8 @@ final class ABJ_404_Solution_MaintenanceDrain {
                 // Mail is an informational, non-replayable callout. Consume this
                 // phase while its original pass is still captured, so a checkpoint
                 // failure after mail cannot make a later continuation send it again.
-                $consumedRecord = ABJ_404_Solution_MaintenancePass::applyOutcome(
-                    $pass, ['complete' => true, 'removed' => 0], $this->stages, [$this->cron, 'now']
+                $consumedRecord = ABJ404_Solution_MaintenancePass::applyOutcome(
+                    $pass, ['complete' => true, 'removed' => 0], [$this->cron, 'now']
                 );
                 $pass = $consumedRecord['pass'];
                 if (!$this->store->save($pass, $phasePass['id'])) {
@@ -347,7 +361,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
             if ($phasePass['phase'] === 'schema_insurance' && $outcome['complete']) {
                 $pass = $this->retention->captureLogSizeBaseline($pass);
             }
-            $recorded = ABJ_404_Solution_MaintenancePass::applyOutcome($pass, $outcome, $this->stages, [$this->cron, 'now']);
+            $recorded = ABJ404_Solution_MaintenancePass::applyOutcome($pass, $outcome, [$this->cron, 'now']);
             $pass = $recorded['pass'];
             if (!$this->store->save($pass, $pass['id'])) {
                 $this->logger->warn('Maintenance checkpoint refused after phase work; live rows will be re-read: ' . $pass['id']
@@ -367,10 +381,18 @@ final class ABJ_404_Solution_MaintenanceDrain {
      * @return array{complete:bool, ...}
      */
     private function runStage(array $pass, ?float $deadline): array {
-        $deadline = $deadline ?? (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS);
+        $clock = ABJ404_Solution_ServiceLocator::clock();
+        $deadline = $deadline ?? ($clock->nowFloat() + self::AFTER_RESPONSE_BUDGET_SECONDS);
         $outcome = ($this->stages[$pass['phase']])($pass, $deadline);
         if (!is_array($outcome) || !is_bool($outcome['complete'] ?? null)) {
             throw new UnexpectedValueException('Maintenance phase returned no completion outcome: ' . esc_html((string)$pass['phase']));
+        }
+        // Incomplete with nothing done while time was left: an immediate repeat would find the same thing, so it is
+        // held like a failure. A unit cut off by its deadline was still working and keeps the fast continuation.
+        $idle = !$outcome['complete'] && ($outcome['progressed'] ?? false) !== true && empty($outcome['removed'])
+            && ($outcome['duplicate_scan'] ?? $pass['duplicate_scan'] ?? null) === ($pass['duplicate_scan'] ?? null);
+        if ($idle && ($outcome['failure'] ?? '') === '' && $clock->nowFloat() < $deadline) {
+            $outcome['failure'] = 'made no progress';
         }
         return $outcome;
     }
@@ -396,7 +418,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
     private function checkpointThrownFailure(string $unitId, Throwable $error): void {
         try {
             $stored = $this->store->read();
-            if ($stored !== null && ABJ_404_Solution_MaintenancePass::isValid($stored, $this->stages) && $stored['id'] === $unitId) {
+            if ($stored !== null && ABJ404_Solution_MaintenancePass::isValid($stored) && $stored['id'] === $unitId) {
                 $this->holdFailedPhase($stored, $error->getMessage());
             }
         } catch (Throwable $checkpointError) {
@@ -405,7 +427,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
     }
 
     /**
-     * Keep a failed phase pending. A smaller timeout retry need not wait for cooldown.
+     * Keep a failed or stalled phase pending. A smaller timeout retry need not wait for cooldown.
      * @param MaintenancePass $pass
      * @param mixed $failure
      * @return MaintenancePass
@@ -450,7 +472,7 @@ final class ABJ_404_Solution_MaintenanceDrain {
         $now = $this->cron->now();
         return ['version' => 1, 'type' => 'maintenance', 'id' => uniqid('maintenance-', true),
             'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null,
-            'deadline' => $now + 86400, 'runs' => 0, 'phase' => 'tables',
+            'deadline' => $now + 86400, 'runs' => 0, 'phase' => ABJ404_Solution_MaintenanceCheckpoint::PHASES[0],
             'removed' => [], 'log_plan' => $stored['log_plan'] ?? null,
             'manual' => ($context['manual'] ?? false) === true,
             'last_completed_at' => $stored['deleted_at'] ?? $stored['last_completed_at'] ?? null];
@@ -459,10 +481,14 @@ final class ABJ_404_Solution_MaintenanceDrain {
     /** @param MaintenancePass $pass */
     private function arm(array $pass): bool {
         $delay = max(10, ($pass['retry_after'] ?? 0) - $this->cron->now());
-        $ok = $this->cron->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_CLEANUP, $delay, [$pass['id']]);
+        $ok = $this->cron->scheduleSingleIfMissing(ABJ404_Solution_CronScheduler::HOOK_CLEANUP, $delay, [$pass['id']]);
         if (!$ok) {
             $this->logger->warn('Maintenance continuation refused before work: ' . $pass['id'] . ': ' . $this->cron->lastFailureDetail());
         }
         return $ok;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MaintenanceDrain::class);
 }

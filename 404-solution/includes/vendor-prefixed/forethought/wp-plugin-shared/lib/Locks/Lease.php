@@ -3,13 +3,13 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\ServerInteger;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\ServerInteger;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 final class Lease
 {
@@ -162,10 +162,14 @@ final class Lease
         return ['token' => $record['token'], 'expires' => $record['expires'], 'taken' => is_int($taken) && $taken > 0 ? $taken : null];
     }
 
-    /** Compare all stored bytes after converting the stored value and the literal to one encoding. */
+    /**
+     * Compare all stored bytes with the literal. The literal is the record persist() wrote: ASCII hex and integers, whose bytes
+     * are the same in every character set a WordPress options column can have, so a binary comparison needs no character set
+     * conversion, no collation, and runs on a server that has no utf8mb4 (MySQL before 5.5.3, MariaDB 5.1).
+     */
     private static function sameBytes(string $column, string $literal): string
     {
-        return "CAST(CONVERT({$column} USING utf8mb4) AS BINARY) = CAST(CONVERT('{$literal}' USING utf8mb4) AS BINARY)";
+        return "CAST({$column} AS BINARY) = CAST('{$literal}' AS BINARY)";
     }
 
     private static function validToken(string $token): bool

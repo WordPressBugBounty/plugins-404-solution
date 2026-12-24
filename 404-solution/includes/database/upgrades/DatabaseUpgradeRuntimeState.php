@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Request-scoped runtime state and static configuration for database upgrades.
  */
-final class ABJ_404_Solution_DatabaseUpgradeRuntimeState {
+final class ABJ404_Solution_DatabaseUpgradeRuntimeState {
 
     /**
      * Conservative initial batch size for backfillRedirectsCanonicalUrl(); a
@@ -134,4 +139,8 @@ final class ABJ_404_Solution_DatabaseUpgradeRuntimeState {
     public static function getPluginTableSuffixes(): array {
         return self::PLUGIN_TABLE_SUFFIXES;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeRuntimeState::class);
 }

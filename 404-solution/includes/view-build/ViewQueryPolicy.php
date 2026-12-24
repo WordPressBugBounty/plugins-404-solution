@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../database/DatabaseCollationHelper.php';
 require_once __DIR__ . '/../database/SqlFragmentTemplate.php';
 
@@ -19,9 +24,9 @@ require_once __DIR__ . '/../database/SqlFragmentTemplate.php';
  * the whole statement and only then binds `query_params`, so a value placed in the
  * text would be rewritten along with the template.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-class ABJ_404_Solution_ViewQueryPolicy {
+class ABJ404_Solution_ViewQueryPolicy {
 
     /**
      * @param array<string, mixed> $tableOptions
@@ -32,16 +37,16 @@ class ABJ_404_Solution_ViewQueryPolicy {
         $rawScoreRange = $tableOptions['score_range'] ?? 'all';
         $scoreRange = is_string($rawScoreRange) ? $rawScoreRange : 'all';
         $col = $columnPrefix . 'score';
-        $high = (int) ABJ_404_Solution_ScoreThresholds::HIGH;
-        $medium = (int) ABJ_404_Solution_ScoreThresholds::MEDIUM;
+        $high = (int) ABJ404_Solution_ScoreThresholds::HIGH;
+        $medium = (int) ABJ404_Solution_ScoreThresholds::MEDIUM;
         switch ($scoreRange) {
-            case ABJ_404_Solution_ScoreThresholds::RANGE_HIGH:
+            case ABJ404_Solution_ScoreThresholds::RANGE_HIGH:
                 return 'AND ' . $col . ' >= ' . $high;
-            case ABJ_404_Solution_ScoreThresholds::RANGE_MEDIUM:
+            case ABJ404_Solution_ScoreThresholds::RANGE_MEDIUM:
                 return 'AND ' . $col . ' >= ' . $medium . ' AND ' . $col . ' < ' . $high;
-            case ABJ_404_Solution_ScoreThresholds::RANGE_LOW:
+            case ABJ404_Solution_ScoreThresholds::RANGE_LOW:
                 return 'AND ' . $col . ' IS NOT NULL AND ' . $col . ' < ' . $medium;
-            case ABJ_404_Solution_ScoreThresholds::MANUAL:
+            case ABJ404_Solution_ScoreThresholds::MANUAL:
                 return 'AND ' . $col . ' IS NULL';
             default:
                 return '';
@@ -158,12 +163,12 @@ class ABJ_404_Solution_ViewQueryPolicy {
         $rawFilterText = $tableOptions['filterText'] ?? '';
         $rawFilterText = is_string($rawFilterText) ? $rawFilterText : '';
         if ($rawFilterText === '') {
-            return ABJ_404_Solution_SqlFragmentTemplate::none();
+            return ABJ404_Solution_SqlFragmentTemplate::none();
         }
 
         $filterText = $this->sanitizeFilterText($rawFilterText);
-        $collation = $this->resolveCollation($tableOptions);
-        $needleSql = $this->normalizedSearchExpression('%s', $collation);
+        $comparison = $this->resolveComparisonPair($tableOptions);
+        $needleSql = $this->normalizedSearchExpression('%s', $comparison);
         $needleParams = array('%' . $filterText . '%');
         if ($sub === 'abj404_redirects') {
             $predicates = $this->labelPredicatesForFilterText($filterText, $singleTable);
@@ -171,17 +176,17 @@ class ABJ_404_Solution_ViewQueryPolicy {
                 ? "CONCAT(url, '////', dest_for_view, '////', code)"
                 : "CONCAT(url, '////', code)";
             $predicates[] = array(
-                'sql' => $this->normalizedSearchExpression($searchConcat, $collation) . " LIKE " . $needleSql,
+                'sql' => $this->normalizedSearchExpression($searchConcat, $comparison) . " LIKE " . $needleSql,
                 'params' => $needleParams,
             );
-            return ABJ_404_Solution_SqlFragmentTemplate::fill(
+            return ABJ404_Solution_SqlFragmentTemplate::fill(
                 'AND ({predicates})',
-                array('predicates' => ABJ_404_Solution_SqlFragmentTemplate::join(' OR ', $predicates))
+                array('predicates' => ABJ404_Solution_SqlFragmentTemplate::join(' OR ', $predicates))
             );
         }
         if ($sub === 'abj404_captured') {
             return array(
-                'sql' => "AND " . $this->normalizedSearchExpression('url', $collation) . " LIKE " . $needleSql,
+                'sql' => "AND " . $this->normalizedSearchExpression('url', $comparison) . " LIKE " . $needleSql,
                 'params' => $needleParams,
             );
         }
@@ -190,12 +195,12 @@ class ABJ_404_Solution_ViewQueryPolicy {
 
     /**
      * @param string $sqlExpression
-     * @param string $collation
+     * @param array{charset: string, collation: string} $comparison
      * @return string
      */
-    private function normalizedSearchExpression(string $sqlExpression, string $collation): string {
-        return "REPLACE(LOWER(CONVERT(" . $sqlExpression . " USING utf8mb4) COLLATE "
-            . $collation . "), ' ', '')";
+    private function normalizedSearchExpression(string $sqlExpression, array $comparison): string {
+        return "REPLACE(LOWER(CONVERT(" . $sqlExpression . " USING " . $comparison['charset']
+            . ") COLLATE " . $comparison['collation'] . "), ' ', '')";
     }
 
     /**
@@ -224,6 +229,14 @@ class ABJ_404_Solution_ViewQueryPolicy {
      * @return string
      */
     public function resolveCollation(array $tableOptions): string {
+        return $this->resolveComparisonPair($tableOptions)['collation'];
+    }
+
+    /**
+     * @param array<string, mixed> $tableOptions
+     * @return array{charset: string, collation: string}
+     */
+    private function resolveComparisonPair(array $tableOptions): array {
         global $wpdb;
         $rawCollate = '';
         if (array_key_exists('forceCollate', $tableOptions) && !empty($tableOptions['forceCollate'])) {
@@ -234,12 +247,7 @@ class ABJ_404_Solution_ViewQueryPolicy {
             $rawCollate = (string)$wpdb->collate;
         }
 
-        // normalizedSearchExpression() CONVERTs to a hard-coded utf8mb4, so the
-        // collation it pairs with must belong to that charset whatever the site
-        // (or an explicit forceCollate) asked for. A latin1 site collation reached
-        // the engine verbatim here and every filtered admin table read died with
-        // "COLLATION 'latin1_swedish_ci' is not valid for CHARACTER SET 'utf8mb4'".
-        return ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($rawCollate);
+        return ABJ404_Solution_DatabaseComparisonCollation::comparisonPair($rawCollate);
     }
 
     /**
@@ -331,7 +339,7 @@ class ABJ_404_Solution_ViewQueryPolicy {
         if (count($safeSlugs) === 0) {
             return array();
         }
-        $slugList = ABJ_404_Solution_SqlFragmentTemplate::inList($safeSlugs);
+        $slugList = ABJ404_Solution_SqlFragmentTemplate::inList($safeSlugs);
         if ($singleTable) {
             // No wp_post_type column on wp_abj404_redirects: resolve the matching
             // destination posts by id. final_dest holds the numeric post id as a
@@ -419,6 +427,8 @@ class ABJ_404_Solution_ViewQueryPolicy {
      * destination-title match drops to url/label matching when the dest_for_view
      * column is absent (schema-drift tolerance).
      *
+     * Only a 4.4.3 caller asks here; ViewQueryBuilder assembles this itself. Delete with 4.4.3 update support.
+     *
      * @param string $sub
      * @param array<string, mixed> $tableOptions
      * @param bool $derivedPresent
@@ -438,4 +448,8 @@ class ABJ_404_Solution_ViewQueryPolicy {
             'params' => $filterTextClause['params'],
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewQueryPolicy::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * View UI component. Owns the admin-page chrome (wrap open, header tabs,
  * message notices, regex auto-promote notice, postbox / options-section /
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * that contract: it loads the template, substitutes values, and echoes.
  * Do not add raw inline HTML strings here. New surface gets a new template.
  */
-class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_UI extends ABJ404_Solution_ViewComponent {
 
     /**
      * Load a template file from includes/html/ and trim its trailing newline.
@@ -27,7 +32,7 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
      * @return string Template contents, no trailing newline.
      */
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -74,15 +79,15 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
      *                                    Callers escape per their own
      *                                    needs (esc_html / wp_kses_post).
      * @param string      $triggeredFrom  One of
-     *   ABJ_404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES.
+     *   ABJ404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES.
      * @param string|null $contextSummary Optional one-line summary shown
      *   in the support-request modal.
      * @return string Notice HTML, ready to echo.
      */
     public static function renderErrorNoticeWithSupportButton(string $messageHtml,
             string $triggeredFrom, ?string $contextSummary = null): string {
-        $linkHtml = class_exists('ABJ_404_Solution_SupportRequestButton')
-            ? ABJ_404_Solution_SupportRequestButton::renderInlineLink($triggeredFrom, $contextSummary)
+        $linkHtml = class_exists('ABJ404_Solution_SupportRequestButton')
+            ? ABJ404_Solution_SupportRequestButton::renderInlineLink($triggeredFrom, $contextSummary)
             : '';
         $tpl = dirname(__DIR__) . '/html/ajaxErrorNoticeWithSupportLink.html';
         $template = is_readable($tpl) ? (string)@file_get_contents($tpl) : '';
@@ -189,7 +194,11 @@ class ABJ_404_Solution_View_UI extends ABJ_404_Solution_ViewComponent {
             return false;
         }
 
-        return $this->shared->viewRequestNamesRedirect();
+        return ABJ404_Solution_EditScreenRequest::namesRedirect();
     }
     
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_UI::class);
 }

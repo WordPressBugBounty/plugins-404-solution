@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Keeps a bounded sample of import diagnostics and the count hidden by bounds.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * keeps the first 100 diagnostics, bounded to 2048 bytes each, while retaining
  * an exact count for the omitted rows so callers can report the full result.
  */
-class ABJ_404_Solution_ImportIssueSummary {
+class ABJ404_Solution_ImportIssueSummary {
 
     const MAX_DETAILS = 100;
     const MAX_DETAIL_BYTES = 2048;
@@ -72,6 +77,7 @@ class ABJ_404_Solution_ImportIssueSummary {
         $hidden = $this->omitted + max(0, count($this->details) - $limit);
         if ($hidden > 0) {
             $messages[] = sprintf(
+                /* translators: %d: Number of additional import issues. */
                 __('Additional import issues omitted: %d.', '404-solution'),
                 $hidden
             );
@@ -115,4 +121,8 @@ class ABJ_404_Solution_ImportIssueSummary {
         }
         return $value;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportIssueSummary::class);
 }

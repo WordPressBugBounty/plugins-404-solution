@@ -7,7 +7,7 @@
  * nothing in the surviving evidence used to record it, so a cross-tab cause
  * could not even be suspected after the fact. This module is the browser's
  * half of that measurement; the server's half is
- * ABJ_404_Solution_SameSiteRequestCensus.
+ * ABJ404_Solution_SameSiteRequestCensus.
  *
  * ONE ENTRY PER TAB, written only by the tab it names. Any shared-key scheme
  * that a tab reads-modifies-writes would lose entries exactly when several

@@ -4,31 +4,36 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Permanently deletes disabled rows from the captured or redirect trash sets.
  *
  * This is data mutation infrastructure for the empty-trash admin handlers. It
  * centralizes the status-set selection so the handlers never build SQL.
  */
-class ABJ_404_Solution_TrashEmptier {
+class ABJ404_Solution_TrashEmptier {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewRead;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface Owns the sweep that removes deleted redirects' conditions. */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface Owns the sweep that removes deleted redirects' conditions. */
     private $redirectsRepo;
 
     /**
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
-     * @param ABJ_404_Solution_ViewReadServiceInterface $viewRead
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface|null $redirectsRepo This slot did not exist through 4.4.2, and a
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_ViewReadServiceInterface $viewRead
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_RedirectsRepositoryInterface|null $redirectsRepo This slot did not exist through 4.4.2, and a
      *     request that runs while the plugin updates can still hold that release's PluginLogicAdminActions, which builds
      *     the emptier with three arguments. Without it the repository is the one the service container holds, which is
      *     the one the current caller passes.
@@ -37,13 +42,13 @@ class ABJ_404_Solution_TrashEmptier {
         $this->dbCore = $dbCore;
         $this->viewRead = $viewRead;
         $this->logger = $logger;
-        $this->redirectsRepo = $redirectsRepo !== null ? $redirectsRepo : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+        $this->redirectsRepo = $redirectsRepo !== null ? $redirectsRepo : ABJ404_Solution_ServiceLocator::get('redirects_repository');
     }
 
     /**
      * Permanently delete the trashed rows of one admin table, in LIMIT-bounded batches.
      *
-     * The admin asked for the whole trash to go, so the request keeps deleting batches (ABJ_404_Solution_BoundedWriteSweep:
+     * The admin asked for the whole trash to go, so the request keeps deleting batches (ABJ404_Solution_BoundedWriteSweep:
      * a batch of 1,000 rows that halves after a slow statement) until a batch comes back short, which proves nothing
      * trashed is left. A trash too large for the sweep's time budget is not an error: the rows not reached stay in the
      * Trash, where they were, and the outcome says so, so the next Empty Trash continues. The table is the state of the
@@ -85,10 +90,10 @@ class ABJ_404_Solution_TrashEmptier {
         // as soon as the page re-renders. Foreground count reads are
         // cache-only (the aggregate is deferred to cron), so invalidating
         // alone would leave the emptied Trash tab showing its old number.
-        $countsSync = new ABJ_404_Solution_StatusCountsMutationSync($this->dbCore);
+        $countsSync = new ABJ404_Solution_StatusCountsMutationSync($this->dbCore);
         $before = $countsSync->snapshot($trashedRows);
 
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore);
         $drained = $sweep->drain(
             "DELETE FROM {wp_abj404_redirects} WHERE " . $trashedRows . " LIMIT %d",
             array(),
@@ -107,7 +112,7 @@ class ABJ_404_Solution_TrashEmptier {
             return $outcome;
         }
 
-        ABJ_404_Solution_RedirectMutationCompletion::complete(array(
+        ABJ404_Solution_RedirectMutationCompletion::complete(array(
             'status-count-invalidation' => function (): void {
                 $this->viewRead->invalidateStatusCountsCache();
             },
@@ -124,15 +129,15 @@ class ABJ_404_Solution_TrashEmptier {
             'optimize' => function (): void {
                 // Share daily maintenance ownership and its durable per-table
                 // cooldown, including failed or interrupted rebuild attempts.
-                $sync = ABJ_404_Solution_ServiceLocator::get('sync_utils');
-                $lock = $sync->synchronizerAcquireLockTry('maintenance_pass');
+                $sync = ABJ404_Solution_ServiceLocator::get('sync_utils');
+                $lock = $sync->synchronizerAcquireLockTry(ABJ404_Solution_BackgroundLockNames::MAINTENANCE_PASS);
                 if (empty($lock)) { return; }
                 try {
-                    (new ABJ_404_Solution_TableSpaceReclaimer(
-                        new ABJ_404_Solution_TableStorageRepository($this->dbCore), $this->logger, ABJ_404_Solution_ServiceLocator::clock()
+                    (new ABJ404_Solution_TableSpaceReclaimer(
+                        new ABJ404_Solution_TableStorageRepository($this->dbCore), $this->logger, ABJ404_Solution_ServiceLocator::clock()
                     ))->run('redirects');
                 } finally {
-                    $sync->synchronizerReleaseLock($lock, 'maintenance_pass');
+                    $sync->synchronizerReleaseLock($lock, ABJ404_Solution_BackgroundLockNames::MAINTENANCE_PASS);
                 }
             },
         ));
@@ -156,4 +161,8 @@ class ABJ_404_Solution_TrashEmptier {
         }
         $this->redirectsRepo->deleteOrphanedConditions();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TrashEmptier::class);
 }

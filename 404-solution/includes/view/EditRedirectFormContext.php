@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parameter object for the add/edit redirect form renderer,
- * {@see ABJ_404_Solution_View_RedirectForms::echoEditRedirect()}.
+ * {@see ABJ404_Solution_View_RedirectForms::echoEditRedirect()}.
  *
  * Replaces a 9-positional-parameter method signature (criterion 220
  * Interface Size). Plain data carrier read directly by the consumer.
  */
 // allow-no-test-found: pure parameter-object DTO (typed public fields, constructor-only assignment, no behavior); fields consumed by View_RedirectForms::echoEditRedirect(), exercised in ViewFormRenderingTest and EditRedirectNativeFormShapeTest.
-class ABJ_404_Solution_EditRedirectFormContext {
+class ABJ404_Solution_EditRedirectFormContext {
 
     /** @var string */
     public string $destination;
@@ -65,4 +70,8 @@ class ABJ_404_Solution_EditRedirectFormContext {
         $this->startDate = $startDate;
         $this->endDate = $endDate;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EditRedirectFormContext::class);
 }

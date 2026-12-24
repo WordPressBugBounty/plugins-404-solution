@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents option values for admin settings views.
  *
  * Owns checked-state helpers, safe string extraction, the options-over-shipped-defaults
  * merge for the settings views, and the behavior-tile markup for the default 404 destination setting.
  */
-class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_OptionsPresenter extends ABJ404_Solution_ViewComponent {
 
 	/** Get the 'checked' attribute for a checkbox based on option value.
-	 * @param array<string, mixed> $options The options array
+	 * @param mixed $options The stored options, if available
 	 * @param string $key The option key to check
 	 * @return string Returns ' checked' if option is '1', empty string otherwise
 	 */
 	public function getCheckedAttr($options, $key) {
-		return (array_key_exists($key, $options) && $options[$key] == '1') ? " checked" : "";
+		return (is_array($options) && isset($options[$key]) && $options[$key] == '1') ? " checked" : "";
 	}
 
 	/**
@@ -26,7 +31,7 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 	 * @return array<string, mixed>
 	 */
 	public function normalizeOptionsForView($options) {
-		return array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
+		return array_merge(ABJ404_Solution_PluginLogicDefaults::defaults(), $options);
 	}
 
 	/**
@@ -39,8 +44,8 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 	 * @return array<string, mixed>
 	 */
 	public function getOptionsWithDefaults() {
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
-		return array_merge(ABJ_404_Solution_PluginLogicDefaults::defaults(), $options);
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		return array_merge(ABJ404_Solution_PluginLogicDefaults::defaults(), $options);
 	}
 
 	/**
@@ -64,7 +69,7 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 		$pageTitle = $this->logic->pageOrdering()->getPageTitleFromIDAndType($userSelectedDefault404Page, $urlDestination);
 		$pageMissingWarning = "";
 		if ($behavior === 'custom' && $userSelectedDefault404Page !== '') {
-			$permalink = ABJ_404_Solution_PermalinkResolver::permalinkInfoToArray($userSelectedDefault404Page, 0);
+			$permalink = ABJ404_Solution_PermalinkResolver::permalinkInfoToArray($userSelectedDefault404Page, 0);
 			if (!in_array($permalink['status'], array('publish', 'published'))) {
 				$pageMissingWarning = __("(The specified page doesn't exist. Please update this setting.)", '404-solution');
 			}
@@ -72,7 +77,7 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 
 		// Rendered to a finished fragment first: the page title is user data, so it must be bound
 		// into this template and never sit in a string that a later pass scans for `{msgid}` tokens.
-		$customDropdown = $this->f->renderTemplate(ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) .
+		$customDropdown = $this->f->renderTemplate(ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) .
 			"/html/addManualRedirectPageSearchDropdown.html"), array(
 			'{redirect_to_label}' => '',
 			'{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => __('(Type a page name or an external URL)', '404-solution'),
@@ -82,7 +87,7 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 			'{REDIRECT_TO_USER_FIELD_WARNING}' => $pageMissingWarning,
 			'{redirectPageTitle}' => esc_attr($pageTitle),
 			'{pageIDAndType}' => esc_attr($userSelectedDefault404Page),
-			'{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+			'{data-url}' => "admin-ajax.php?action=abj404_redirect_to_pages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
 			// The picker is shown only for the "Custom page" behavior. Hidden, it must not be
 			// required: a required field that is hidden and empty (the stored destination has no
 			// title, for example a deleted page) makes the browser refuse to submit the whole
@@ -117,7 +122,7 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 		}
 
 		return $this->f->renderTemplate(
-			ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/behaviorTiles.html"),
+			ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/behaviorTiles.html"),
 			$tileVars
 		);
 	}
@@ -143,4 +148,8 @@ class ABJ_404_Solution_View_OptionsPresenter extends ABJ_404_Solution_ViewCompon
 		}
 		return $default;
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_OptionsPresenter::class);
 }

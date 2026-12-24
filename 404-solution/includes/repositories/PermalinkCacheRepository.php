@@ -4,20 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered by tests/ContentRepositoryDecompositionTest.php through ContentRepository facade entry points.
 
 /**
  * Owns reads and writes for the permalink cache table.
  */
-class ABJ_404_Solution_PermalinkCacheRepository {
+class ABJ404_Solution_PermalinkCacheRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -29,12 +34,12 @@ class ABJ_404_Solution_PermalinkCacheRepository {
      */
     public function truncatePermalinkCacheTable(): string {
         $query = "truncate table {wp_abj404_permalink_cache}";
-        $error = ABJ_404_Solution_DatabaseMutationResultValidator::errorOf(
+        $error = ABJ404_Solution_DatabaseMutationResultValidator::errorOf(
             $this->dbCore->queryAndGetResults($query),
             'The permalink cache truncate did not confirm success.'
         );
 
-        ABJ_404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
+        ABJ404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
         return $error;
     }
 
@@ -43,7 +48,7 @@ class ABJ_404_Solution_PermalinkCacheRepository {
         $query = "delete from {wp_abj404_permalink_cache} where id = %d";
         $this->dbCore->queryAndGetResults($query, array('query_params' => array($post_id)));
 
-        ABJ_404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
+        ABJ404_Solution_ServiceLocator::get('ngram_filter')->invalidateCoverageCaches();
     }
 
     /**
@@ -106,8 +111,9 @@ class ABJ_404_Solution_PermalinkCacheRepository {
 
     /** @return array<string, mixed> */
     public function updatePermalinkCache() {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ .
-            "/../sql/updatePermalinkCache.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ .
+            "/../sql/updatePermalinkCacheForConnection.sql");
+        $query = strtr($query, ABJ404_Solution_DatabaseComparisonCollation::comparisonPlaceholders());
 
         $this->dbCore->tableNameResolver()->setSqlBigSelects();
 
@@ -130,9 +136,9 @@ class ABJ_404_Solution_PermalinkCacheRepository {
      *     complete is false when the call stopped on its budget or on an error with pages still to move.
      */
     public function updatePermalinkCacheParentPages() {
-        $updateSql = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ .
+        $updateSql = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ .
             "/../sql/updatePermalinkCacheParentPagesBatch.sql");
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore);
 
         $moved = 0;
         for ($pass = 1; $pass <= self::MAX_PARENT_PASSES; $pass++) {
@@ -151,12 +157,12 @@ class ABJ_404_Solution_PermalinkCacheRepository {
     /**
      * One pass over the cached pages that have a cached parent, in key order.
      *
-     * @param ABJ_404_Solution_BoundedWriteSweep $sweep The paced run this pass belongs to.
+     * @param ABJ404_Solution_BoundedWriteSweep $sweep The paced run this pass belongs to.
      * @param string $updateSql The batch statement.
      * @return array{moved: int, finished: bool, error: string} finished is false when the sweep ran out of budget
      *     before the pass reached the end of the cache.
      */
-    private function moveEveryPageUpOneLevel(ABJ_404_Solution_BoundedWriteSweep $sweep, string $updateSql): array {
+    private function moveEveryPageUpOneLevel(ABJ404_Solution_BoundedWriteSweep $sweep, string $updateSql): array {
         $moved = 0;
         $after = 0;
         while (!$sweep->isSpent()) {
@@ -236,7 +242,7 @@ class ABJ_404_Solution_PermalinkCacheRepository {
                 || !array_key_exists('cache_count', $rows[0])) {
             return array('state' => 'failed', 'error' => 'Malformed permalink cache count result.');
         }
-        $count = ABJ_404_Solution_ExactInteger::read($rows[0]['cache_count'], 0);
+        $count = ABJ404_Solution_ExactInteger::read($rows[0]['cache_count'], 0);
         if ($count === null) {
             return array('state' => 'failed', 'error' => 'Malformed permalink cache count value.');
         }
@@ -276,4 +282,8 @@ class ABJ_404_Solution_PermalinkCacheRepository {
         }
         return $stringKeyed;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PermalinkCacheRepository::class);
 }

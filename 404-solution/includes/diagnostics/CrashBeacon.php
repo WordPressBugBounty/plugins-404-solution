@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/RequestKind.php';
 
 /**
@@ -20,12 +25,12 @@ require_once __DIR__ . '/../core/RequestKind.php';
  * The shared runtime writes the versioned record, and the recovered plugin
  * reads it tolerantly. CrashBeaconStore leaves newer formats untouched.
  *
- * PII: the persisted message is redacted AT REST (absolute paths folded to
- * basename, non-printable bytes dropped, long digit runs folded) because the
+ * PII: the persisted message is redacted AT REST (absolute paths replaced by
+ * "[path]", non-printable bytes dropped, long digit runs folded) because the
  * uploads dir can be web-accessible or backed up. The stored "file" is always
  * plugin-relative or a bare basename, never an absolute server path.
  */
-final class ABJ_404_Solution_CrashBeacon {
+final class ABJ404_Solution_CrashBeacon {
 
     /**
      * On-disk format version. Bump ONLY on a breaking shape change. Readers
@@ -47,6 +52,8 @@ final class ABJ_404_Solution_CrashBeacon {
     private $capturedAt;
     /** @var array<string, mixed>|null Original request primitives captured before fatal handling. */
     private $failureFrame;
+    /** @var array<string, mixed>|null Class-link evidence (opcache guard, stamp, limits, file identities) captured at fatal time. */
+    private $linkEvidence;
     /** @var string|null Stable request kind captured before fatal handling. */
     private $requestKind;
     /** @var string|null Sanitized admin-ajax action, when applicable. */
@@ -68,6 +75,7 @@ final class ABJ_404_Solution_CrashBeacon {
         $this->message = $message;
         $this->capturedAt = $capturedAt;
         $this->failureFrame = null;
+        $this->linkEvidence = null;
         $this->requestKind = null;
         $this->requestAction = null;
     }
@@ -85,8 +93,11 @@ final class ABJ_404_Solution_CrashBeacon {
             'message' => $this->message,
             'captured_at' => $this->capturedAt,
         );
-        $frame = $this->failureFrame();
-        if ($frame !== null) { $record['failure_frame'] = $frame; }
+        // The shared capture job carries one plugin-supplied "failure_frame" object; the
+        // link evidence rides inside it beside the request frame's own allowlisted keys.
+        $frame = ($this->failureFrame() ?? array())
+            + ($this->linkEvidence !== null ? array('link_evidence' => $this->linkEvidence) : array());
+        if ($frame !== array()) { $record['failure_frame'] = $frame; }
         if ($this->requestKind !== null) { $record['request_kind'] = $this->requestKind; }
         if ($this->requestAction !== null) { $record['request_action'] = $this->requestAction; }
         return $record;
@@ -130,18 +141,30 @@ final class ABJ_404_Solution_CrashBeacon {
             (int)$values['captured_at']
         );
         $rawFrame = $data['failure_frame'] ?? null;
-        if (is_array($rawFrame) && class_exists('ABJ_404_Solution_RequestFailureFrame')) {
-            $beacon->failureFrame = ABJ_404_Solution_RequestFailureFrame::normalize($rawFrame);
+        if (is_array($rawFrame) && class_exists('ABJ404_Solution_RequestFailureFrame')) {
+            $beacon->failureFrame = ABJ404_Solution_RequestFailureFrame::normalize($rawFrame);
+        }
+        if (is_array($rawFrame) && class_exists('ABJ404_Solution_LinkFailureEvidence')) {
+            $beacon->linkEvidence = ABJ404_Solution_LinkFailureEvidence::normalize($rawFrame['link_evidence'] ?? null);
         }
         $beacon->requestKind = self::normalizeRequestKind($data['request_kind'] ?? null);
-        $beacon->requestAction = $beacon->requestKind === ABJ_404_Solution_RequestKind::KIND_ADMIN_AJAX
-            ? ABJ_404_Solution_RequestKind::sanitizeAjaxAction($data['request_action'] ?? null) : null;
+        $beacon->requestAction = $beacon->requestKind === ABJ404_Solution_RequestKind::KIND_ADMIN_AJAX
+            ? ABJ404_Solution_RequestKind::sanitizeAjaxAction($data['request_action'] ?? null) : null;
         return $beacon;
     }
 
     /** @return array<string, mixed>|null */
     public function failureFrame(): ?array {
         return $this->failureFrame;
+    }
+
+    /**
+     * What the crashing request knew about the class link that failed.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function linkEvidence(): ?array {
+        return $this->linkEvidence;
     }
 
     /** @return string */
@@ -188,11 +211,11 @@ final class ABJ_404_Solution_CrashBeacon {
     private static function normalizeRequestKind($kind): ?string {
         if (!is_string($kind)) { return null; }
         $allowed = array(
-            ABJ_404_Solution_RequestKind::KIND_ADMIN_AJAX,
-            ABJ_404_Solution_RequestKind::KIND_REST,
-            ABJ_404_Solution_RequestKind::KIND_CRON,
-            ABJ_404_Solution_RequestKind::KIND_ADMIN_PAGE,
-            ABJ_404_Solution_RequestKind::KIND_FRONT_END,
+            ABJ404_Solution_RequestKind::KIND_ADMIN_AJAX,
+            ABJ404_Solution_RequestKind::KIND_REST,
+            ABJ404_Solution_RequestKind::KIND_CRON,
+            ABJ404_Solution_RequestKind::KIND_ADMIN_PAGE,
+            ABJ404_Solution_RequestKind::KIND_FRONT_END,
         );
         return in_array($kind, $allowed, true) ? $kind : null;
     }
@@ -207,4 +230,8 @@ final class ABJ_404_Solution_CrashBeacon {
     public function signatureKey(): string {
         return $this->pluginVersion . '|' . $this->errorType . '|' . $this->relativeFile . '|' . $this->line;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CrashBeacon::class);
 }

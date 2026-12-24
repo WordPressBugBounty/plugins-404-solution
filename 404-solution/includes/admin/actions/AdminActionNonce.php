@@ -1,20 +1,24 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The nonce checks an admin action request passes before any of its fields are read.
  *
- * Every check answers with the POST source of the request whose nonce verified, or null: a handler takes its
- * fields from that value and never calls RequestInput::post() itself, so a form field is only readable once a
- * nonce has proven the request.
+ * A handler reads form data through the POST source returned after verification. The POST action field can
+ * identify which form needs verification.
  */
-final class ABJ_404_Solution_AdminActionNonce {
+final class ABJ404_Solution_AdminActionNonce {
 
     /** Nonce action that proves the status message a page posts back to itself after a settings save. */
     const MESSAGE_ACTION = 'abj404DisplayMessage';
@@ -39,32 +43,40 @@ final class ABJ_404_Solution_AdminActionNonce {
      * the same action. A handler that took the routed action as its form made the bulk request demand the other
      * form's nonce, and WordPress died on it (KD-619). A request that does not submit `$formAction` is not this
      * handler's: null, without a nonce check, so the form it does submit is checked by its own handler. A request
-     * that does submit it is checked strictly, exactly as verifiedLinkPost() does.
+     * that does submit it is checked without terminating the page, so the handler can show a recovery notice.
      *
      * @param string $formAction The value of the POST field `action` that names the form.
      * @param string $nonceAction Nonce action string the form's nonce was made for.
      * @param string $queryArg Nonce request parameter name (default '_wpnonce')
+     * @param bool $submitted Receives whether the POST named this form, even when its nonce was refused.
      * @return RequestSource|null The POST source of the verified request, null when the request submits another
      *         form or its nonce did not verify.
      */
-    public static function verifiedFormPost(string $formAction, string $nonceAction, string $queryArg = '_wpnonce'): ?RequestSource {
-        return self::verifiedPost($nonceAction, $queryArg, $formAction);
+    public static function verifiedFormPost(
+        string $formAction, string $nonceAction, string $queryArg = '_wpnonce', bool &$submitted = false
+    ): ?RequestSource {
+        return self::verifiedPost($nonceAction, $queryArg, $formAction, $submitted);
     }
 
     /**
-     * The one nonce check behind verifiedLinkPost() and verifiedFormPost().
+     * Verify the token from the merged WordPress request. Row links keep WordPress's expired-link screen.
+     * Named forms return to their handlers on refusal.
      *
      * @param string $action Nonce action string.
      * @param string $queryArg Nonce request parameter name.
      * @param string|null $formAction The form the request must submit, or null for a link that names no form.
+     * @param bool $submitted Receives whether the POST named the form.
      * @return RequestSource|null The POST source of the verified request, null otherwise.
      */
-    private static function verifiedPost(string $action, string $queryArg, ?string $formAction): ?RequestSource {
+    private static function verifiedPost(
+        string $action, string $queryArg, ?string $formAction, bool &$submitted = false
+    ): ?RequestSource {
         $post = RequestInput::post();
-        if ($formAction !== null && $post->line('action') !== $formAction) {
+        $submitted = $formAction !== null && $post->line('action') === $formAction;
+        if ($formAction !== null && !$submitted) {
             return null;
         }
-        if (function_exists('check_admin_referer') && check_admin_referer($action, $queryArg)) {
+        if ($formAction === null && function_exists('check_admin_referer') && check_admin_referer($action, $queryArg)) {
             return $post;
         }
 
@@ -85,10 +97,10 @@ final class ABJ_404_Solution_AdminActionNonce {
      * 'updateOptions' branch uses wp_verify_nonce() on the POST field directly. Behavior is preserved
      * per-handler so nonce semantics do not change.
      *
-     * @param ABJ_404_Solution_AdminActionHandlerInterface $handler
+     * @param ABJ404_Solution_AdminActionHandlerInterface $handler
      * @return RequestSource|null The POST source of the request whose nonce verified, null when it did not.
      */
-    public static function verifiedHandlerPost(ABJ_404_Solution_AdminActionHandlerInterface $handler): ?RequestSource {
+    public static function verifiedHandlerPost(ABJ404_Solution_AdminActionHandlerInterface $handler): ?RequestSource {
         $action = $handler->nonceAction();
         $arg = $handler->nonceArg();
         $post = RequestInput::post();
@@ -116,4 +128,8 @@ final class ABJ_404_Solution_AdminActionNonce {
         }
         return $post->line('display-this-message') ?? '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminActionNonce::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which component owns a source file or a hook callback: a plugin, a
  * must-use plugin, the theme, WordPress core, a wp-content drop-in, or 404
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
  * directory slugs (or the file name for single-file plugins and
  * mu-plugins); display names are the presenter's concern.
  */
-final class ABJ_404_Solution_CodeOwnerResolver {
+final class ABJ404_Solution_CodeOwnerResolver {
 
     /** @var string */
     private $abspath;
@@ -50,21 +55,44 @@ final class ABJ_404_Solution_CodeOwnerResolver {
      * @return self
      */
     public static function forCurrentSite(): self {
-        $abspath = defined('ABSPATH') ? (string)ABSPATH : '';
-        $content = defined('WP_CONTENT_DIR') ? (string)WP_CONTENT_DIR : $abspath . 'wp-content';
-        $themes = array();
-        if (function_exists('get_theme_root')) {
-            $themes[] = (string)get_theme_root();
-        }
-        $themes[] = $content . '/themes';
+        $themeRoot = function_exists('get_theme_root') ? (string)get_theme_root() : '';
+        $content = $themeRoot === '' ? '' : dirname($themeRoot);
+        $plugins = self::pluginsDirectory();
+        $muPlugins = function_exists('wp_get_mu_plugins') ? wp_get_mu_plugins() : array();
         return new self(array(
-            'abspath' => $abspath,
+            'abspath' => defined('ABSPATH') ? (string)ABSPATH : '',
             'content' => $content,
-            'plugins' => defined('WP_PLUGIN_DIR') ? (string)WP_PLUGIN_DIR : $content . '/plugins',
-            'mu_plugins' => defined('WPMU_PLUGIN_DIR') ? (string)WPMU_PLUGIN_DIR : $content . '/mu-plugins',
-            'themes' => array_values(array_unique($themes)),
+            'plugins' => $plugins !== '' || $content === '' ? $plugins : $content . '/plugins',
+            'mu_plugins' => $muPlugins !== array() ? dirname((string)reset($muPlugins))
+                : ($content === '' ? '' : $content . '/mu-plugins'),
+            'themes' => $themeRoot === '' ? array() : array($themeRoot),
             'self' => defined('ABJ404_PATH') ? (string)ABJ404_PATH : dirname(__DIR__, 2),
         ));
+    }
+
+    /**
+     * Where plugins are installed, which a site may move: WordPress names each
+     * active plugin by its full path, and that path ends in its basename.
+     *
+     * @return string '' when WordPress names no active plugin.
+     */
+    private static function pluginsDirectory(): string {
+        if (!function_exists('wp_get_active_and_valid_plugins') || !function_exists('plugin_basename')) {
+            return '';
+        }
+        $files = wp_get_active_and_valid_plugins();
+        if (function_exists('is_multisite') && is_multisite() && function_exists('wp_get_active_network_plugins')) {
+            $files = array_merge($files, wp_get_active_network_plugins());
+        }
+        foreach ($files as $file) {
+            $path = str_replace('\\', '/', (string)$file);
+            $suffix = '/' . plugin_basename($path);
+            // The list can also hold my-hacks.php, whose "basename" is the whole path.
+            if (strlen($path) > strlen($suffix) && substr($path, -strlen($suffix)) === $suffix) {
+                return substr($path, 0, -strlen($suffix));
+            }
+        }
+        return '';
     }
 
     /**
@@ -110,7 +138,7 @@ final class ABJ_404_Solution_CodeOwnerResolver {
      * @return array{kind: string, key: string}
      */
     public function ownerOfCallable($callback): array {
-        $reflection = self::reflect($callback);
+        $reflection = self::reflect(ABJ404_Solution_GuardedCallback::unwrap($callback));
         if ($reflection === null) {
             return array('kind' => 'other', 'key' => '');
         }
@@ -125,6 +153,7 @@ final class ABJ_404_Solution_CodeOwnerResolver {
      * @return string
      */
     public function describeCallable($callback): string {
+        $callback = ABJ404_Solution_GuardedCallback::unwrap($callback);
         if (is_string($callback)) {
             return $callback;
         }
@@ -202,4 +231,8 @@ final class ABJ_404_Solution_CodeOwnerResolver {
     private static function dir(string $dir): string {
         return rtrim(str_replace('\\', '/', $dir), '/') . '/';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CodeOwnerResolver::class);
 }

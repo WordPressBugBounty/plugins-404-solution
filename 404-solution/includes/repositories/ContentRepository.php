@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/ContentRepositoryInterface.php';
 require_once __DIR__ . '/PublishedContentRepository.php';
 require_once __DIR__ . '/PublishedTermsProvider.php';
@@ -18,38 +23,38 @@ require_once __DIR__ . '/OldSlugRepository.php';
  * injection point while the data-access responsibilities live in focused
  * repositories.
  */
-class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepositoryInterface {
+class ABJ404_Solution_ContentRepository implements ABJ404_Solution_ContentRepositoryInterface {
 
-    /** @var ABJ_404_Solution_PublishedContentRepository */
+    /** @var ABJ404_Solution_PublishedContentRepository */
     private $publishedContentRepository;
 
-    /** @var ABJ_404_Solution_PublishedTermsProvider */
+    /** @var ABJ404_Solution_PublishedTermsProvider */
     private $publishedTermsProvider;
 
-    /** @var ABJ_404_Solution_PermalinkCacheRepository */
+    /** @var ABJ404_Solution_PermalinkCacheRepository */
     private $permalinkCacheRepository;
 
-    /** @var ABJ_404_Solution_SpellingCacheRepository */
+    /** @var ABJ404_Solution_SpellingCacheRepository */
     private $spellingCacheRepository;
 
-    /** @var ABJ_404_Solution_OldSlugRepository */
+    /** @var ABJ404_Solution_OldSlugRepository */
     private $oldSlugRepository;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
      * @param mixed $optionsProvider Object exposing getOptions(): array. Defaults to options_repository service.
-     * @param ABJ_404_Solution_DatabaseErrorClassifier|null $errorClassifier
-     * @param ABJ_404_Solution_DatabaseCollationHelper|null $collationHelper
-     * @param ABJ_404_Solution_PublishedContentRepository|null $publishedContentRepository
-     * @param ABJ_404_Solution_PermalinkCacheRepository|null $permalinkCacheRepository
-     * @param ABJ_404_Solution_SpellingCacheRepository|null $spellingCacheRepository
-     * @param ABJ_404_Solution_OldSlugRepository|null $oldSlugRepository
-     * @param ABJ_404_Solution_PublishedTermsProvider|null $publishedTermsProvider
+     * @param ABJ404_Solution_DatabaseErrorClassifier|null $errorClassifier
+     * @param ABJ404_Solution_DatabaseCollationHelper|null $collationHelper
+     * @param ABJ404_Solution_PublishedContentRepository|null $publishedContentRepository
+     * @param ABJ404_Solution_PermalinkCacheRepository|null $permalinkCacheRepository
+     * @param ABJ404_Solution_SpellingCacheRepository|null $spellingCacheRepository
+     * @param ABJ404_Solution_OldSlugRepository|null $oldSlugRepository
+     * @param ABJ404_Solution_PublishedTermsProvider|null $publishedTermsProvider
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_DatabaseCore $dbCore,
         $functions = null,
         $logging = null,
         $optionsProvider = null,
@@ -61,14 +66,14 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
         $oldSlugRepository = null,
         $publishedTermsProvider = null
     ) {
-        $f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $resolvedErrorClassifier = $errorClassifier !== null ? $errorClassifier : $dbCore->errorClassifier();
         $resolvedCollationHelper = $collationHelper !== null ? $collationHelper : $dbCore->collationHelper();
 
         $this->publishedContentRepository = $publishedContentRepository !== null
             ? $publishedContentRepository
-            : new ABJ_404_Solution_PublishedContentRepository(
+            : new ABJ404_Solution_PublishedContentRepository(
                 $dbCore,
                 $f,
                 $logger,
@@ -78,7 +83,7 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
             );
         $this->publishedTermsProvider = $publishedTermsProvider !== null
             ? $publishedTermsProvider
-            : new ABJ_404_Solution_PublishedTermsProvider(
+            : new ABJ404_Solution_PublishedTermsProvider(
                 $dbCore,
                 $logger,
                 $resolvedErrorClassifier,
@@ -88,13 +93,13 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
             );
         $this->permalinkCacheRepository = $permalinkCacheRepository !== null
             ? $permalinkCacheRepository
-            : new ABJ_404_Solution_PermalinkCacheRepository($dbCore);
+            : new ABJ404_Solution_PermalinkCacheRepository($dbCore);
         $this->spellingCacheRepository = $spellingCacheRepository !== null
             ? $spellingCacheRepository
-            : new ABJ_404_Solution_SpellingCacheRepository($dbCore, $f);
+            : new ABJ404_Solution_SpellingCacheRepository($dbCore, $f);
         $this->oldSlugRepository = $oldSlugRepository !== null
             ? $oldSlugRepository
-            : new ABJ_404_Solution_OldSlugRepository($dbCore, $f);
+            : new ABJ404_Solution_OldSlugRepository($dbCore, $f);
     }
 
     /** @inheritDoc */
@@ -203,12 +208,12 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
 
     /** @inheritDoc */
     public function storeSpellingPermalinksToCache(string $requestedURLRaw, $returnValue,
-            ?ABJ_404_Solution_SpellingMatchScope $scope = null): void {
+            ?ABJ404_Solution_SpellingMatchScope $scope = null): void {
         $this->spellingCacheRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue, $scope);
     }
 
     /** @inheritDoc */
-    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ?ABJ_404_Solution_SpellingMatchScope $scope = null) {
+    public function getSpellingPermalinksFromCache(string $requestedURLRaw, ?ABJ404_Solution_SpellingMatchScope $scope = null) {
         return $this->spellingCacheRepository->getSpellingPermalinksFromCache($requestedURLRaw, $scope);
     }
 
@@ -221,4 +226,8 @@ class ABJ_404_Solution_ContentRepository implements ABJ_404_Solution_ContentRepo
     public function getOldSlug($post_id) {
         return $this->oldSlugRepository->getOldSlug($post_id);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ContentRepository::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read-only metadata queries against the database engine and WordPress content.
  *
@@ -13,15 +18,15 @@ if (!defined('ABSPATH')) {
  * decomposition so the staged view-read service stays focused on its
  * pipeline.
  */
-class ABJ_404_Solution_DatabaseMetadataReader {
+class ABJ404_Solution_DatabaseMetadataReader {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -32,25 +37,29 @@ class ABJ_404_Solution_DatabaseMetadataReader {
      * @return array<string, mixed>
      */
     public function getTableEngines(): array {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/selectTableEngines.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/selectTableEngines.sql");
         return $this->dbCore->queryAndGetResults($query);
     }
 
     /**
-     * @return bool True if information_schema.ENGINES reports SUPPORT=YES for MyISAM.
+     * @return bool True if the server reports SUPPORT=YES for MyISAM.
      */
     public function isMyISAMSupported(): bool {
-        $supportResults = $this->dbCore->queryAndGetResults(
-            "SELECT ENGINE, SUPPORT FROM information_schema.ENGINES WHERE lower(ENGINE) = 'myisam'",
-            array('log_errors' => false)
-        );
-
-        if (!empty($supportResults) && !empty($supportResults['rows']) && is_array($supportResults['rows'])) {
-            $rows = $supportResults['rows'];
-            $row = is_array($rows[0] ?? null) ? $rows[0] : array();
-            $supportValue = array_key_exists('support', $row) ? (string)($row['support'] ?? '')
-                : (array_key_exists('SUPPORT', $row) ? (string)($row['SUPPORT'] ?? '') : 'nope');
-            return strtolower($supportValue) == 'yes';
+        // MySQL 5.0 has SHOW ENGINES but no information_schema.ENGINES table.
+        $result = $this->dbCore->queryAndGetResults('SHOW ENGINES', array('log_errors' => false));
+        if (($result['last_error'] ?? '') !== '' || !is_array($result['rows'] ?? null)) {
+            return false;
+        }
+        foreach ($result['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $fields = array_change_key_case($row, CASE_LOWER);
+            $engine = $fields['engine'] ?? null;
+            if (is_string($engine) && strcasecmp($engine, 'MyISAM') === 0) {
+                $support = $fields['support'] ?? null;
+                return is_string($support) && strcasecmp($support, 'YES') === 0;
+            }
         }
         return false;
     }
@@ -76,4 +85,8 @@ class ABJ_404_Solution_DatabaseMetadataReader {
         }
         return $postType;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseMetadataReader::class);
 }

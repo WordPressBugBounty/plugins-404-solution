@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Who may change the list of delegated plugin admins (the `plugin_admin_users` option).
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * method added to the old copy would not exist there. The policy is therefore asked behind a method_exists guard, and
  * when its copy cannot answer the answer is "no" with a warning: the stored list is kept, which is the safe side.
  */
-final class ABJ_404_Solution_PluginAdminListAccess {
+final class ABJ404_Solution_PluginAdminListAccess {
 
     /**
      * Whether the signed-in user may change the plugin-admin list. Fails closed when no policy can answer.
@@ -27,7 +32,7 @@ final class ABJ_404_Solution_PluginAdminListAccess {
      */
     public static function currentUserMayChange(): bool {
         try {
-            $policy = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('admin_access_policy') : null;
+            $policy = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('admin_access_policy') : null;
             if (is_object($policy) && method_exists($policy, 'currentUserHoldsAdminInOwnRight')) {
                 return (bool)$policy->currentUserHoldsAdminInOwnRight();
             }
@@ -54,4 +59,8 @@ final class ABJ_404_Solution_PluginAdminListAccess {
         }
         abj404_logPhpFallback('service-resolution-fallback', $line);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginAdminListAccess::class);
 }

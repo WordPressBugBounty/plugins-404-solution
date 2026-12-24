@@ -15,8 +15,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through DatabaseInfrastructureErrorTaxonomy facade by tests/ErrorClassifierTest.php and tests/StagedBuildHostQuirksTest.php
-class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
+class ABJ404_Solution_DatabaseConnectivityErrorTaxonomy {
 
     /** @var array<int, string> */
     private const COMMANDS_OUT_OF_SYNC_MARKERS = array(
@@ -42,11 +47,11 @@ class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
         'error 1205',
     );
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct($functions) {
         $this->f = $functions;
@@ -86,13 +91,7 @@ class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
 
     /** @param string $errorText @return bool */
     public function isQueryTimeoutError(string $errorText): bool {
-        if ($errorText === '') {
-            return false;
-        }
-        return (strpos($errorText, '3024') !== false ||
-            strpos($errorText, '1969') !== false ||
-            stripos($errorText, 'maximum statement execution time exceeded') !== false ||
-            ABJ_404_Solution_DatabaseQueryTimeoutManager::mentionsStatementLimit($errorText));
+        return ABJ404_Solution_StatementTimeoutText::isTimeoutError($errorText);
     }
 
     /** @param string $errorText @return bool */
@@ -154,4 +153,8 @@ class ABJ_404_Solution_DatabaseConnectivityErrorTaxonomy {
         }
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseConnectivityErrorTaxonomy::class);
 }

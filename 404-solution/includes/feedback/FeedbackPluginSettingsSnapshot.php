@@ -6,6 +6,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
@@ -17,7 +22,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * user-authored free text. The keys below come from PluginLogicDefaults and the
  * settings policies that persist per-page, sorting, and scheduling behavior.
  */
-class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
+class ABJ404_Solution_FeedbackPluginSettingsSnapshot {
 
     private const TYPE_BOOL = 'bool';
     private const TYPE_INT = 'int';
@@ -40,7 +45,6 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
         'debug_mode' => self::TYPE_BOOL,
         'log_raw_ips' => self::TYPE_BOOL,
         'maximum_log_disk_usage' => self::TYPE_INT,
-        'remove_matches' => self::TYPE_BOOL,
         'suggest_max' => self::TYPE_INT,
         'suggest_cats' => self::TYPE_BOOL,
         'suggest_tags' => self::TYPE_BOOL,
@@ -80,8 +84,8 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
      * @return array<string, bool|int|string>
      */
     public function collect(): array {
-        $repository = class_exists('ABJ_404_Solution_ServiceLocator')
-            ? ABJ_404_Solution_ServiceLocator::optional('options_repository')
+        $repository = class_exists('ABJ404_Solution_ServiceLocator')
+            ? ABJ404_Solution_ServiceLocator::optional('options_repository')
             : null;
         if (!is_object($repository) || !method_exists($repository, 'getOptions')) {
             return array();
@@ -90,14 +94,14 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
         try {
             $options = $repository->getOptions(true);
         } catch (\Throwable $e) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn',
                 'FeedbackPluginSettingsSnapshot options_repository probe failed: ' . $e->getMessage()
             );
             return array();
         }
         if (!is_array($options)) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn',
                 'FeedbackPluginSettingsSnapshot expected options array, got ' . gettype($options)
             );
@@ -123,7 +127,7 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
      */
     private function normalizeValue($value, string $type) {
         if ($type === self::TYPE_INT) {
-            return ABJ_404_Solution_ExactInteger::read($value, PHP_INT_MIN);
+            return ABJ404_Solution_ExactInteger::read($value, PHP_INT_MIN);
         }
         if ($type === self::TYPE_BOOL) {
             if (in_array($value, array(true, 1, '1', 'on', 'yes'), true)) {
@@ -145,4 +149,8 @@ class ABJ_404_Solution_FeedbackPluginSettingsSnapshot {
         }
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackPluginSettingsSnapshot::class);
 }

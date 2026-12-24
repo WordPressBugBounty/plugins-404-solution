@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Per-site self-heal prologue: verify required plugin tables exist on every heavy
  * boot path, and either trigger full CREATE TABLE recovery or run the lightweight
@@ -19,17 +24,13 @@ if (!defined('ABSPATH')) {
  * point.
  *
  * Reached by Loader heavy boot, multisite activation/upgrade batches, the daily
- * cron via {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance}, and direct
+ * cron via {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance}, and direct
  * coordinator calls.
  */
-class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeSelfHeal extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     private const ADMIN_TABLE_REPAIR_QUEUE_TRANSIENT = 'abj404_admin_table_repair_queued';
     private const ADMIN_TABLE_REPAIR_QUEUE_TTL = 60;
-    private const ADMIN_TABLE_REPAIR_LOCK = 'maintenance_pass';
-
-    /** @var ABJ_404_Solution_QueuedCronEventAdminContinuation|null One admission per request. */
-    private $adminTableRepairContinuation = null;
 
     /**
      * Queue the background repair requested by an upgrade or bounded admin table read.
@@ -42,9 +43,9 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         }
 
         try {
-            $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
+            $scheduler = ABJ404_Solution_ServiceLocator::cronScheduler();
             $scheduled = $scheduler->scheduleSingleIfMissing(
-                ABJ_404_Solution_CronScheduler::HOOK_REPAIR_ADMIN_TABLES,
+                ABJ404_Solution_CronScheduler::HOOK_REPAIR_ADMIN_TABLES,
                 1
             );
             if (!$scheduled) {
@@ -69,7 +70,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
 
     /** Bootstrap storage repair in the current blog context. Only cron converts inline. */
     public function repairTableStorage(): void {
-        if (!ABJ_404_Solution_RequestKind::isCron()) {
+        if (!ABJ404_Solution_RequestKind::isCron()) {
             $this->enqueueTableStorageRepair();
             return;
         }
@@ -79,7 +80,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
 
     /** Use the site's existing collation and admin-table repair events. */
     private function enqueueTableStorageRepair(): void {
-        ABJ_404_Solution_QueuedCollationRepair::enqueueCollationRepair();
+        ABJ404_Solution_QueuedCollationRepair::enqueueCollationRepair();
         if ($this->upgrades()->engineNormalizationUpgrade()->hasPendingWork()) {
             self::enqueueAdminTableRepair();
         }
@@ -93,7 +94,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
      * @return void
      */
     public function repairAdminTables(): void {
-        $lock = $this->syncUtils->synchronizerAcquireLockTry(self::ADMIN_TABLE_REPAIR_LOCK);
+        $lock = $this->syncUtils->synchronizerAcquireLockTry(ABJ404_Solution_BackgroundLockNames::MAINTENANCE_PASS);
         if ($lock === '') {
             $this->scheduleAdminTableRepairContinuation();
             return;
@@ -111,42 +112,30 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
             );
             $this->scheduleAdminTableRepairContinuation(self::ADMIN_TABLE_REPAIR_QUEUE_TTL);
         } finally {
-            $this->syncUtils->synchronizerReleaseLock($lock, self::ADMIN_TABLE_REPAIR_LOCK);
+            $this->syncUtils->synchronizerReleaseLock($lock, ABJ404_Solution_BackgroundLockNames::MAINTENANCE_PASS);
         }
     }
 
-    /**
-     * Ordinary admin views consume the queued repair when the site has proved
-     * WP-Cron is stalled, through the same lock and body as the cron listener.
-     *
-     * @return bool Whether this request registered the post-response slice.
-     */
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armAdminTableRepairCronFallback(): bool {
-        if ($this->adminTableRepairContinuation === null) {
-            $this->adminTableRepairContinuation = new ABJ_404_Solution_QueuedCronEventAdminContinuation(array(
-                'hook' => ABJ_404_Solution_CronScheduler::HOOK_REPAIR_ADMIN_TABLES,
-                'lockKey' => self::ADMIN_TABLE_REPAIR_LOCK,
-                'label' => 'admin table repair',
-                'sync' => $this->syncUtils,
-                'clock' => ABJ_404_Solution_ServiceLocator::clock(),
-                'cron' => $this->cronScheduler !== null ? $this->cronScheduler : ABJ_404_Solution_ServiceLocator::cronScheduler(),
-                'logger' => $this->logger,
-                'pending' => function (): bool { return $this->adminTableRepairPending(); },
-                'slice' => function (float $deadline): array { return $this->repairAdminTablesLocked($deadline); },
-                'describe' => function (): array {
-                    return array(
-                        'logs_url_sort_ready' => (new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady(),
-                        'denorm_backlog' => $this->upgrades()->redirectsDenormBackfillUpgrade()->hasDeferredBacklog(),
-                        'engine_normalization_pending' => $this->upgrades()->engineNormalizationUpgrade()->hasPendingWork(),
-                    );
-                },
-            ));
-        }
-        return $this->adminTableRepairContinuation->arm();
+        return false;
     }
 
     /**
-     * The repair body, run under ADMIN_TABLE_REPAIR_LOCK by its caller.
+     * Check whether the queued repair still has work while holding its lease.
+     * @return array{complete:bool,progressed:bool}
+     */
+    public function recoverAdminTables(float $deadline): array {
+        if (!$this->adminTableRepairPending()) {
+            return ['complete' => true, 'progressed' => true];
+        }
+        $outcome = $this->repairAdminTablesLocked($deadline);
+        $outcome['progressed'] = $outcome['progressed'] || $outcome['complete'];
+        return $outcome;
+    }
+
+    /**
+     * The repair body, run under the maintenance-pass lease by its caller.
      * Completion is read from the rows afterwards, never from a cursor.
      *
      * @param ?float $deadline Absolute clock deadline for the row drains; null
@@ -157,12 +146,12 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         // Use the normal additive schema verifier before the index pass:
         // dropped legacy columns must recover in the same background tick.
         $logsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        $logsDdl = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../../sql/createLogTable.sql');
-        $this->upgrades()->schemaDiffUpgrade()->verifyColumns($logsTable, $logsDdl);
+        $logsDdl = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../../sql/createLogTable.sql');
+        $this->upgrades()->schemaDiffUpgrade()->verifyColumns($logsTable, $logsDdl, $logsDdl);
         $engineProgress = false;
         // A shutdown callback without SAPI detach still holds the HTTP response.
         if ($deadline === null
-                || ABJ_404_Solution_ResponseDetach::availableFunction() !== ABJ_404_Solution_ResponseDetach::FUNCTION_NONE) {
+                || ABJ404_Solution_ResponseDetach::availableFunction() !== ABJ404_Solution_ResponseDetach::FUNCTION_NONE) {
             $engineProgress = $this->upgrades()->engineNormalizationUpgrade()->updateTableEngineToInnoDB($deadline);
         }
         // Bootstrap leaves index builds to this pass. A slice that only built
@@ -171,7 +160,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         $indexWorkBefore = $indexes->hasPendingIndexWork();
         $indexes->createIndexes();
         $indexesBuilt = $indexWorkBefore && !$indexes->hasPendingIndexWork();
-        $logs = (new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->backfill(
+        $logs = (new ABJ404_Solution_LogsUrlSortRepository($this->dbCore))->backfill(
             $deadline === null ? 5.0 : $this->secondsUntil($deadline));
         $written = $this->upgrades()->redirectsDenormBackfillUpgrade()->runDeferredDenormBackfillPass(
             $deadline === null ? null : $this->secondsUntil($deadline));
@@ -184,21 +173,21 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
     /** Whether any engine conversion, index build or row drain remains. */
     private function adminTableRepairPending(): bool {
         return $this->upgrades()->indexesUpgrade()->hasPendingIndexWork()
-            || !(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()
+            || !(new ABJ404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()
             || $this->upgrades()->redirectsDenormBackfillUpgrade()->hasDeferredBacklog()
             || $this->upgrades()->engineNormalizationUpgrade()->hasPendingWork();
     }
 
     private function secondsUntil(float $deadline): float {
-        return max(0.0, $deadline - ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
+        return max(0.0, $deadline - ABJ404_Solution_ServiceLocator::clock()->nowFloat());
     }
 
     /** @return void */
     private function scheduleAdminTableRepairContinuation(int $delaySeconds = 1): void {
         try {
-            $scheduler = $this->cronScheduler !== null ? $this->cronScheduler : ABJ_404_Solution_ServiceLocator::cronScheduler();
+            $scheduler = $this->cronScheduler !== null ? $this->cronScheduler : ABJ404_Solution_ServiceLocator::cronScheduler();
             if (!$scheduler->scheduleSingleIfMissing(
-                ABJ_404_Solution_CronScheduler::HOOK_REPAIR_ADMIN_TABLES, $delaySeconds
+                ABJ404_Solution_CronScheduler::HOOK_REPAIR_ADMIN_TABLES, $delaySeconds
             )) {
                 $this->logger->warn(
                     'Admin table repair continuation failed: ' . $scheduler->lastFailureDetail()
@@ -215,8 +204,8 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
     /** @param string $message @return void */
     private static function logAdminTableRepairWarning(string $message): void {
         try {
-            if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-                $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            if (class_exists('ABJ404_Solution_ServiceLocator')) {
+                $logger = ABJ404_Solution_ServiceLocator::get('logging');
                 if (is_object($logger) && method_exists($logger, 'warn')) {
                     $logger->warn($message);
                     return;
@@ -348,7 +337,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         foreach ($requiredTables as $tableName) {
             $fullTableName = $this->dbCore->tableNameResolver()->getPrefixedTableName($tableName);
             // DAO-bypass-approved: Schema-bootstrap inside repairMissingTables() -- runs before CREATE TABLE; routing through DAO would trigger the same missing-table auto-repair we are about to invoke ourselves (recursion)
-            $tableExists = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '{$fullTableName}'");
+            $tableExists = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '{$fullTableName}'");
 
             if (!$tableExists) {
                 $missingTables[] = $tableName;
@@ -376,7 +365,7 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
             // and enforce InnoDB engine. This catches collation drift (including column-level
             // drift), missed index additions, and MyISAM reversions from hosting migrations
             // or table restores -- without waiting for the next plugin upgrade.
-            $doingCron = ABJ_404_Solution_RequestKind::isCron();
+            $doingCron = ABJ404_Solution_RequestKind::isCron();
             if ($doingCron) {
                 $this->upgrades()->collationDriftUpgrade()->correctCollations();
             } else {
@@ -396,4 +385,8 @@ class ABJ_404_Solution_DatabaseUpgradeSelfHeal extends ABJ_404_Solution_Database
         // edge cases where tables exist under the current prefix but orphans remain.)
         $this->upgrades()->orphanAdoptionUpgrade()->adoptOrphanedTables();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeSelfHeal::class);
 }

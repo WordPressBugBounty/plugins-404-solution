@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Runs work that translates text only once WordPress allows translating.
  *
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  *
  * A producer hands the whole job, translation included, to whenReady():
  *
- *     ABJ_404_Solution_DeferredTranslation::whenReady(function () use ($error) {
+ *     ABJ404_Solution_DeferredTranslation::whenReady(function () use ($error) {
  *         $noticeState->setPluginDbNotice('read_only', __('...', '404-solution'), ...);
  *     });
  *
@@ -45,7 +50,7 @@ if (!defined('ABSPATH')) {
  * call, so translation extraction sees every string exactly once, and a
  * producer needs no knowledge of which of the two paths ran it.
  */
-final class ABJ_404_Solution_DeferredTranslation {
+final class ABJ404_Solution_DeferredTranslation {
 
     /** @var string The hook after which WordPress itself permits translation. */
     const READY_HOOK = 'after_setup_theme';
@@ -79,8 +84,8 @@ final class ABJ_404_Solution_DeferredTranslation {
         self::$pending[] = $work;
         if (!self::$flushArmed) {
             self::$flushArmed = true;
-            add_action(self::READY_HOOK, array(self::class, 'flush'), PHP_INT_MAX, 0);
-            add_action(self::FALLBACK_HOOK, array(self::class, 'flushAtShutdown'), PHP_INT_MAX, 0);
+            ABJ404_Solution_GuardedHooks::addAction(self::READY_HOOK, array(self::class, 'flush'), PHP_INT_MAX, 0);
+            ABJ404_Solution_GuardedHooks::addAction(self::FALLBACK_HOOK, array(self::class, 'flushAtShutdown'), PHP_INT_MAX, 0);
         }
     }
 
@@ -184,4 +189,8 @@ final class ABJ_404_Solution_DeferredTranslation {
         self::$pending = array();
         self::$flushArmed = false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DeferredTranslation::class);
 }

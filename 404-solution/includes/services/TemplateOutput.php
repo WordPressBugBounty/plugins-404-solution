@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Prints one of the plugin's own small standalone responses: a script, a whole page or an admin notice (the
  * 410 and 451 pages, the meta-refresh page, the redirect and cookie fallbacks, the admin fatal-error page,
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * declaration is printed here. Templates carry no style attributes: wp_kses keeps only the style
  * properties a given WordPress version allows, and the supported floor differs from the newest release.
  */
-final class ABJ_404_Solution_TemplateOutput {
+final class ABJ404_Solution_TemplateOutput {
     /** wp_json_encode flags for a value placed inside a script: no raw ampersand or angle bracket. */
     public const JSON_HEX_FLAGS = JSON_HEX_AMP | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT;
 
@@ -61,4 +66,8 @@ final class ABJ_404_Solution_TemplateOutput {
             'pre' => array('class' => true),
         ));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TemplateOutput::class);
 }

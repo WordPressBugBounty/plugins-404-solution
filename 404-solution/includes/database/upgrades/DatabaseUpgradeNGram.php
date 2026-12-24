@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../../ngram/NGramNetworkOptionStore.php';
 require_once __DIR__ . '/../../ngram/NGramCacheRebuildScheduler.php';
 require_once __DIR__ . '/../../ngram/NGramCacheRebuildBatchRunner.php';
@@ -38,9 +43,9 @@ require_once __DIR__ . '/../../ngram/NGramLastUpdatedEpochMigration.php';
  * the actual work. This keeps the lock contract on the public
  * surface while the collaborators stay pure.
  */
-class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeNGram extends ABJ404_Solution_DatabaseUpgradeComponent {
 
-    /** @var ABJ_404_Solution_NGramCronFallbackCoordinator|null */
+    /** @var ABJ404_Solution_NGramCronFallbackCoordinator|null */
     private $ngramCronFallbackCoordinator = null;
 
     /**
@@ -57,7 +62,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
      *
      * Cross-component contract: DatabaseUpgradeBootstrap reaches this via the
      * upgrade dispatcher. The conversion itself lives in
-     * {@see ABJ_404_Solution_NGramLastUpdatedEpochMigration}.
+     * {@see ABJ404_Solution_NGramLastUpdatedEpochMigration}.
      *
      * @param string $tableName Physical n-gram cache table name.
      * @return bool True when the table is already safe for generic schema
@@ -67,8 +72,8 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         return $this->newLastUpdatedEpochMigration()->ensureEpochColumn($tableName);
     }
 
-    private function newLastUpdatedEpochMigration(): ABJ_404_Solution_NGramLastUpdatedEpochMigration {
-        return new ABJ_404_Solution_NGramLastUpdatedEpochMigration($this->dbCore, $this->logger);
+    private function newLastUpdatedEpochMigration(): ABJ404_Solution_NGramLastUpdatedEpochMigration {
+        return new ABJ404_Solution_NGramLastUpdatedEpochMigration($this->dbCore, $this->logger);
     }
 
     /**
@@ -97,7 +102,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
      * Exposed so callers outside the n-gram package (the Tools-tab rebuild
      * button) can ask the question instead of probing WP-Cron themselves: the
      * chain is identified by hook AND args, and only
-     * {@see ABJ_404_Solution_NGramCacheRebuildScheduler::armedRebuildTimestamp()}
+     * {@see ABJ404_Solution_NGramCacheRebuildScheduler::armedRebuildTimestamp()}
      * knows which args a given moment's chain carries.
      *
      * @return bool
@@ -190,7 +195,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         // 'ngram_schedule' lock and the batch driver this arms takes
         // 'ngram_rebuild' itself.
         if (is_array($stats) && !empty($stats['posts_backlogged'])) {
-            ABJ_404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
+            ABJ404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
                 $stats['posts_remaining'] ?? null, $this->logger, [$this, 'scheduleNGramCacheRebuild']
             );
         }
@@ -212,18 +217,18 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
             } finally {
                 $this->syncUtils->synchronizerReleaseLock($lock, 'ngram_rebuild');
             }
-            if (!empty($outcome['posts_backlogged']) && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
-                ABJ_404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
+            if (!empty($outcome['posts_backlogged']) && ABJ404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
+                ABJ404_Solution_NGramCacheRebuildScheduler::scheduleBackloggedRebuild(
                     null, $this->logger, [$this, 'scheduleNGramCacheRebuild']
                 );
             }
             return $outcome;
         }
         $stats = $this->syncMissingNGrams(50);
-        $remaining = ABJ_404_Solution_ExactInteger::read($stats['posts_remaining'] ?? null, 0);
+        $remaining = ABJ404_Solution_ExactInteger::read($stats['posts_remaining'] ?? null, 0);
         $failed = !empty($stats['locked']) || !empty($stats['error']) || !empty($stats['posts_failed'])
             || !empty($stats['categories_failed']) || !empty($stats['tags_failed']);
-        $added = ABJ_404_Solution_ExactInteger::read($stats['posts_added'] ?? null, 0);
+        $added = ABJ404_Solution_ExactInteger::read($stats['posts_added'] ?? null, 0);
         return ['complete' => !$failed && $remaining === 0 && $added !== null,
             'progressed' => !$failed && $added !== null && $added > 0];
     }
@@ -288,16 +293,16 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         return $this->newScheduler()->countTotalPagesForRebuild();
     }
 
-    private function newOptionStore(): ABJ_404_Solution_NGramNetworkOptionStore {
-        return new ABJ_404_Solution_NGramNetworkOptionStore();
+    private function newOptionStore(): ABJ404_Solution_NGramNetworkOptionStore {
+        return new ABJ404_Solution_NGramNetworkOptionStore();
     }
 
-    private function newScheduler(): ABJ_404_Solution_NGramCacheRebuildScheduler {
-        return new ABJ_404_Solution_NGramCacheRebuildScheduler(
+    private function newScheduler(): ABJ404_Solution_NGramCacheRebuildScheduler {
+        return new ABJ404_Solution_NGramCacheRebuildScheduler(
             $this->dbCore,
             $this->logger,
             $this->newOptionStore(),
-            $this->cronScheduler instanceof ABJ_404_Solution_CronScheduler ? $this->cronScheduler : null
+            $this->cronScheduler instanceof ABJ404_Solution_CronScheduler ? $this->cronScheduler : null
         );
     }
 
@@ -308,26 +313,26 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
      * the runtime's constructor, instead of once here and again in each
      * receiving constructor.
      *
-     * @return ABJ_404_Solution_NGramRebuildRuntime
+     * @return ABJ404_Solution_NGramRebuildRuntime
      */
-    private function newRebuildRuntime(): ABJ_404_Solution_NGramRebuildRuntime {
-        return new ABJ_404_Solution_NGramRebuildRuntime(
+    private function newRebuildRuntime(): ABJ404_Solution_NGramRebuildRuntime {
+        return new ABJ404_Solution_NGramRebuildRuntime(
             $this->dbCore,
             $this->logger,
-            $this->cronScheduler instanceof ABJ_404_Solution_CronScheduler ? $this->cronScheduler : null
+            $this->cronScheduler instanceof ABJ404_Solution_CronScheduler ? $this->cronScheduler : null
         );
     }
 
-    private function newBatchRunner(): ABJ_404_Solution_NGramCacheRebuildBatchRunner {
-        return new ABJ_404_Solution_NGramCacheRebuildBatchRunner(
+    private function newBatchRunner(): ABJ404_Solution_NGramCacheRebuildBatchRunner {
+        return new ABJ404_Solution_NGramCacheRebuildBatchRunner(
             $this->newRebuildRuntime(),
             $this->resolveNGramRebuilder(),
             $this->newOptionStore()
         );
     }
 
-    private function newNGramCronFallbackCoordinator(): ABJ_404_Solution_NGramCronFallbackCoordinator {
-        return $this->ngramCronFallbackCoordinator ??= new ABJ_404_Solution_NGramCronFallbackCoordinator(
+    private function newNGramCronFallbackCoordinator(): ABJ404_Solution_NGramCronFallbackCoordinator {
+        return $this->ngramCronFallbackCoordinator ??= new ABJ404_Solution_NGramCronFallbackCoordinator(
             $this->newOptionStore(),
             $this->newScheduler(),
             $this->dbCore->clock(),
@@ -341,8 +346,8 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         );
     }
 
-    private function newSyncRebuilder(): ABJ_404_Solution_NGramCacheSyncRebuilder {
-        return new ABJ_404_Solution_NGramCacheSyncRebuilder(
+    private function newSyncRebuilder(): ABJ404_Solution_NGramCacheSyncRebuilder {
+        return new ABJ404_Solution_NGramCacheSyncRebuilder(
             $this->dbCore,
             $this->resolveNGramRebuilder(),
             $this->resolveNGramCoveragePolicy(),
@@ -350,8 +355,8 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         );
     }
 
-    private function newReconciler(): ABJ_404_Solution_NGramCacheReconciler {
-        return new ABJ_404_Solution_NGramCacheReconciler(
+    private function newReconciler(): ABJ404_Solution_NGramCacheReconciler {
+        return new ABJ404_Solution_NGramCacheReconciler(
             $this->dbCore,
             $this->resolveNGramRebuilder(),
             $this->resolveNGramExtractor(),
@@ -365,7 +370,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
 
     /** @return object */
     private function resolveNGramExtractor() {
-        if ($this->ngramExtractor instanceof ABJ_404_Solution_NGramExtractor) {
+        if ($this->ngramExtractor instanceof ABJ404_Solution_NGramExtractor) {
             return $this->ngramExtractor;
         }
         if (is_object($this->ngramExtractor) && method_exists($this->ngramExtractor, 'extractNGrams')) {
@@ -375,12 +380,12 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         if ($legacy !== null) {
             return $legacy;
         }
-        return new ABJ_404_Solution_NGramExtractor($this->f, $this->logger);
+        return new ABJ404_Solution_NGramExtractor($this->f, $this->logger);
     }
 
     /** @return object */
     private function resolveNGramCacheRepository() {
-        if ($this->ngramCacheRepository instanceof ABJ_404_Solution_NGramCacheRepository) {
+        if ($this->ngramCacheRepository instanceof ABJ404_Solution_NGramCacheRepository) {
             return $this->ngramCacheRepository;
         }
         if (is_object($this->ngramCacheRepository) && method_exists($this->ngramCacheRepository, 'storeNGrams')) {
@@ -390,7 +395,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         if ($legacy !== null) {
             return $legacy;
         }
-        return new ABJ_404_Solution_NGramCacheRepository(
+        return new ABJ404_Solution_NGramCacheRepository(
             $this->dbCore,
             $this->logger,
             function() {
@@ -401,7 +406,7 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
 
     /** @return object */
     private function resolveNGramCoveragePolicy() {
-        if ($this->ngramCoveragePolicy instanceof ABJ_404_Solution_NGramCoveragePolicy) {
+        if ($this->ngramCoveragePolicy instanceof ABJ404_Solution_NGramCoveragePolicy) {
             return $this->ngramCoveragePolicy;
         }
         if (is_object($this->ngramCoveragePolicy) && method_exists($this->ngramCoveragePolicy, 'invalidateCoverageCaches')) {
@@ -411,12 +416,12 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         if ($legacy !== null) {
             return $legacy;
         }
-        return new ABJ_404_Solution_NGramCoveragePolicy($this->dbCore);
+        return new ABJ404_Solution_NGramCoveragePolicy($this->dbCore);
     }
 
     /** @return object */
     private function resolveNGramRebuilder() {
-        if ($this->ngramRebuilder instanceof ABJ_404_Solution_NGramRebuilder) {
+        if ($this->ngramRebuilder instanceof ABJ404_Solution_NGramRebuilder) {
             return $this->ngramRebuilder;
         }
         if (is_object($this->ngramRebuilder) && method_exists($this->ngramRebuilder, 'rebuildCache')) {
@@ -426,8 +431,8 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         if ($legacy !== null) {
             return $legacy;
         }
-        return new ABJ_404_Solution_NGramRebuilder(
-            new ABJ_404_Solution_NGramRebuilderDependencies(
+        return new ABJ404_Solution_NGramRebuilder(
+            new ABJ404_Solution_NGramRebuilderDependencies(
                 $this->dbCore,
                 $this->logger,
                 $this->f,
@@ -448,20 +453,20 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
             : null;
     }
 
-    /** @return ABJ_404_Solution_NGramExtractor */
+    /** @return ABJ404_Solution_NGramExtractor */
     private function resolveConcreteNGramExtractor() {
-        if ($this->ngramExtractor instanceof ABJ_404_Solution_NGramExtractor) {
+        if ($this->ngramExtractor instanceof ABJ404_Solution_NGramExtractor) {
             return $this->ngramExtractor;
         }
-        return new ABJ_404_Solution_NGramExtractor($this->f, $this->logger);
+        return new ABJ404_Solution_NGramExtractor($this->f, $this->logger);
     }
 
-    /** @return ABJ_404_Solution_NGramCacheRepository */
+    /** @return ABJ404_Solution_NGramCacheRepository */
     private function resolveConcreteNGramCacheRepository() {
-        if ($this->ngramCacheRepository instanceof ABJ_404_Solution_NGramCacheRepository) {
+        if ($this->ngramCacheRepository instanceof ABJ404_Solution_NGramCacheRepository) {
             return $this->ngramCacheRepository;
         }
-        return new ABJ_404_Solution_NGramCacheRepository(
+        return new ABJ404_Solution_NGramCacheRepository(
             $this->dbCore,
             $this->logger,
             function() {
@@ -470,11 +475,15 @@ class ABJ_404_Solution_DatabaseUpgradeNGram extends ABJ_404_Solution_DatabaseUpg
         );
     }
 
-    /** @return ABJ_404_Solution_NGramCoveragePolicy */
+    /** @return ABJ404_Solution_NGramCoveragePolicy */
     private function resolveConcreteNGramCoveragePolicy() {
-        if ($this->ngramCoveragePolicy instanceof ABJ_404_Solution_NGramCoveragePolicy) {
+        if ($this->ngramCoveragePolicy instanceof ABJ404_Solution_NGramCoveragePolicy) {
             return $this->ngramCoveragePolicy;
         }
-        return new ABJ_404_Solution_NGramCoveragePolicy($this->dbCore);
+        return new ABJ404_Solution_NGramCoveragePolicy($this->dbCore);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeNGram::class);
 }

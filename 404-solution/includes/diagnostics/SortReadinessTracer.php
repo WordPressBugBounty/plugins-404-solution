@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Request-scoped attribution for pre-query sort-readiness evaluation.
  *
@@ -13,8 +18,8 @@ if (!defined('ABSPATH')) {
  * restoring both even when platform code throws. Option and cache values are
  * never recorded.
  */
-final class ABJ_404_Solution_SortReadinessTracer
-    implements ABJ_404_Solution_CacheOperationTraceSink {
+final class ABJ404_Solution_SortReadinessTracer
+    implements ABJ404_Solution_CacheOperationTraceSink {
 
     /** @var int */
     private static $operationSequence = 0;
@@ -42,22 +47,22 @@ final class ABJ_404_Solution_SortReadinessTracer
 
     /** @var string */
     private $requestId;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array<string,mixed>> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array<string,mixed>> */
     private $hookInstrumenter;
     /** @var object|null */
     private $originalCache;
-    /** @var ABJ_404_Solution_InstrumentedObjectCache|null */
+    /** @var ABJ404_Solution_InstrumentedObjectCache|null */
     private $cacheProxy;
 
     private function __construct(string $requestId) {
         $this->requestId = $requestId;
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'sort_readiness'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -147,7 +152,7 @@ final class ABJ_404_Solution_SortReadinessTracer
     }
 
     /**
-     * Called by ABJ_404_Solution_InstrumentedObjectCache.
+     * Called by ABJ404_Solution_InstrumentedObjectCache.
      *
      * @template T
      * @param mixed $key
@@ -170,10 +175,10 @@ final class ABJ_404_Solution_SortReadinessTracer
     private function beginHookCallback(string $hook, int $priority, array $identity): array {
         $fields = array(
             'kind' => 'hook',
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($hook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($hook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
         );
         $token = $this->identity('option_callback', $fields);
         $this->write('sort_readiness_operation_start', $token);
@@ -196,11 +201,11 @@ final class ABJ_404_Solution_SortReadinessTracer
 
     private function installCacheProxy(): void {
         $cache = $GLOBALS['wp_object_cache'] ?? null;
-        if (!is_object($cache) || $cache instanceof ABJ_404_Solution_InstrumentedObjectCache) {
+        if (!is_object($cache) || $cache instanceof ABJ404_Solution_InstrumentedObjectCache) {
             return;
         }
         $this->originalCache = $cache;
-        $this->cacheProxy = new ABJ_404_Solution_InstrumentedObjectCache($cache, $this);
+        $this->cacheProxy = new ABJ404_Solution_InstrumentedObjectCache($cache, $this);
         $GLOBALS['wp_object_cache'] = $this->cacheProxy;
     }
 
@@ -260,7 +265,7 @@ final class ABJ_404_Solution_SortReadinessTracer
     private function write(string $event, array $fields): void {
         self::$recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
         } catch (Throwable $error) {
             abj404_logPhpFallback('sort-readiness-tracer', $error->getMessage());
         } finally {
@@ -269,8 +274,8 @@ final class ABJ_404_Solution_SortReadinessTracer
     }
 
     private static function requestId(): string {
-        return class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+        return class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
             : '';
     }
 
@@ -287,11 +292,11 @@ final class ABJ_404_Solution_SortReadinessTracer
     }
 
     private static function nowFloat(): float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        return class_exists('ABJ_404_Solution_SystemClock')
-            ? (new ABJ_404_Solution_SystemClock())->nowFloat()
+        return class_exists('ABJ404_Solution_SystemClock')
+            ? (new ABJ404_Solution_SystemClock())->nowFloat()
             : 0.0;
     }
 
@@ -308,4 +313,8 @@ final class ABJ_404_Solution_SortReadinessTracer
             'message' => 'message#' . substr(hash('sha256', $error->getMessage()), 0, 12),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SortReadinessTracer::class);
 }

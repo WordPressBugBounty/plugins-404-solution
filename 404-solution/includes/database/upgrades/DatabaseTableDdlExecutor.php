@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../DatabaseCollationHelper.php';
 require_once __DIR__ . '/../PluginTableCollationPolicy.php';
 
@@ -23,40 +28,40 @@ require_once __DIR__ . '/../PluginTableCollationPolicy.php';
  * discovery and per-table materialization verification.
  *
  * Seeding the DATA a newly added column needs is deliberately NOT here: that
- * is {@see ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill}, reached from
+ * is {@see ABJ404_Solution_DatabaseUpgradeAddedColumnBackfill}, reached from
  * the schema-diff component that knows a column was actually added.
  *
- * Collaborator of ABJ_404_Solution_DatabaseUpgradeBootstrap, which constructs
+ * Collaborator of ABJ404_Solution_DatabaseUpgradeBootstrap, which constructs
  * it fresh on every call (never cached) with the upgrade coordinator and the
  * current DB core / logger, so it always observes whichever dependencies are
  * current at call time (dbCore / logger can be swapped at runtime via
  * replaceDatabaseUpgradeDependencies() on the owning component).
  */
-class ABJ_404_Solution_DatabaseTableDdlExecutor {
+class ABJ404_Solution_DatabaseTableDdlExecutor {
 
-    /** @var ABJ_404_Solution_DatabaseUpgradeCoordinator */
+    /** @var ABJ404_Solution_DatabaseUpgradeCoordinator */
     private $coordinator;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator
-     * @param ABJ_404_Solution_DatabaseCore $dbCore Deliberately untyped at the
-     *   PHP level (matching ABJ_404_Solution_DatabaseUpgradeComponent::$dbCore):
+     * @param ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator
+     * @param ABJ404_Solution_DatabaseCore $dbCore Deliberately untyped at the
+     *   PHP level (matching ABJ404_Solution_DatabaseUpgradeComponent::$dbCore):
      *   this collaborator needs methods from both DatabaseCoreInterface
      *   (tableNameResolver) and DatabaseQueryInterface (queryAndGetResults,
      *   doTableNameReplacements), and PHP 7.4 (the plugin's floor version) has
      *   no intersection types. Test doubles (e.g. Abj404NullDatabaseCore)
      *   implement those interfaces without extending the concrete class, so a
      *   native type hint here would break them.
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator,
-            $dbCore, ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator,
+            $dbCore, ABJ404_Solution_Logging $logger) {
         $this->coordinator = $coordinator;
         $this->dbCore = $dbCore;
         $this->logger = $logger;
@@ -65,14 +70,13 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
     /**
      * Discover all permanent (non-Temp) DDL files and extract table metadata.
      *
+     * @param-out string|null $bundledLogsDdl The log table definition before extension filters.
      * @return array<int, array{placeholder: string, bareTableName: string, ddlContent: string}>
      */
-    public function discoverPermanentDDLFiles(): array {
+    public function discoverPermanentDDLFiles(?string &$bundledLogsDdl = null): array {
+        $bundledLogsDdl = null;
         $sqlDir = __DIR__ . '/../../sql';
-        $files = glob($sqlDir . '/create*Table.sql');
-        if (!is_array($files)) {
-            $files = [];
-        }
+        $files = glob($sqlDir . '/create*Table.sql') ?: [];
         sort($files);
 
         $result = [];
@@ -80,26 +84,22 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             if (stripos(basename($file), 'Temp') !== false) {
                 continue;
             }
-            $ddlContent = ABJ_404_Solution_FileSystemService::readFileContents($file);
+            $ddlContent = ABJ404_Solution_FileSystemService::readFileContents($file);
+            $invalidReason = null;
             if (!is_string($ddlContent) || trim($ddlContent) === '') {
+                $invalidReason = 'empty or unreadable.';
+            } elseif (!preg_match('/\{(wp_(abj404_\w+))\}/', $ddlContent, $m)) {
+                $invalidReason = 'malformed: no {wp_abj404_*} table-name placeholder found.';
+            }
+            if ($invalidReason !== null) {
                 // Tie the diagnostic to this specific file: the zero-entries
                 // guard in runInitialCreateTables() only fires when EVERY
                 // file fails, so a lone empty/unreadable file among otherwise
                 // healthy ones would otherwise leave its table missing with
                 // no trail explaining why.
                 $this->logger->errorMessage(
-                    'discoverPermanentDDLFiles() found ' . basename($file) . ' empty or '
-                    . 'unreadable. The table this file defines will not be created or '
-                    . 'repaired until the file is restored. Likely cause: a corrupted or '
-                    . 'incomplete plugin installation.'
-                );
-                continue;
-            }
-            if (!preg_match('/\{(wp_(abj404_\w+))\}/', $ddlContent, $m)) {
-                $this->logger->errorMessage(
-                    'discoverPermanentDDLFiles() found ' . basename($file) . ' malformed: '
-                    . 'no {wp_abj404_*} table-name placeholder found. The table this file '
-                    . 'defines will not be created or repaired until the file is restored. '
+                    'discoverPermanentDDLFiles() found ' . basename($file) . ' ' . $invalidReason
+                    . ' The table this file defines will not be created or repaired until the file is restored. '
                     . 'Likely cause: a corrupted or incomplete plugin installation.'
                 );
                 continue;
@@ -114,6 +114,9 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             // not a corruption signal.
             if (in_array($m[2], array('abj404_view_build', 'abj404_view_done', 'abj404_view_deleteme'), true)) {
                 continue;
+            }
+            if (basename($file) === 'createLogTable.sql') {
+                $bundledLogsDdl = $ddlContent;
             }
             $result[] = [
                 'placeholder' => '{' . $m[1] . '}',
@@ -157,7 +160,8 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
         $ngramTable = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
         $ngramEpochMigrationSafe = $this->coordinator->nGramUpgrade()->ensureLastUpdatedEpochColumn($ngramTable);
 
-        $ddlEntries = $this->discoverPermanentDDLFiles();
+        $bundledLogsDdl = null;
+        $ddlEntries = $this->discoverPermanentDDLFiles($bundledLogsDdl);
         if (empty($ddlEntries)) {
             // Zero DDL files discovered means no plugin table can be created
             // or repaired this run -- the plugin cannot function. Per the
@@ -186,12 +190,7 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
                 ? $ddlEntry['ddlContent'] : '';
 
             $tableName = $this->dbCore->doTableNameReplacements($placeholder);
-            $query = $this->applyPluginTableCharsetCollate($ddlContent);
-            if ($query === null) {
-                $this->logCreateRefused($tableName);
-                continue;
-            }
-            $this->dbCore->queryAndGetResults($query);
+            $query = $this->executePermanentCreate($ddlContent, $tableName);
 
             // Per-table post-CREATE verification: confirm the table actually
             // exists on disk. queryAndGetResults logs SQL errors generically,
@@ -200,7 +199,7 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             // without an explicit existence check. Log per-table so the debug
             // log identifies which DDL didn't materialize and why downstream
             // auto-repair attempts will keep failing.
-            if (!$this->verifyTableMaterialized(array('tableName' => $tableName, 'placeholder' => $placeholder))) {
+            if ($query === null || !$this->verifyTableMaterialized(array('tableName' => $tableName, 'placeholder' => $placeholder))) {
                 // Don't abort the loop. Other tables can still get created.
                 continue;
             }
@@ -234,12 +233,12 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
                 continue;
             }
 
-            $this->coordinator->schemaDiffUpgrade()->verifyColumns($tableName, $query);
+            $this->coordinator->schemaDiffUpgrade()->verifyColumns($tableName, $query, $bundledLogsDdl);
         }
 
-        // Table-specific post-creation steps.
+        // Check the log index against the bundled DDL already read during discovery.
         $logsTable = $this->dbCore->doTableNameReplacements("{wp_abj404_logsv2}");
-        $this->coordinator->indexesUpgrade()->ensureLogsCompositeIndex($logsTable);
+        $this->coordinator->indexesUpgrade()->ensureLogsCompositeIndex($logsTable, $bundledLogsDdl);
     }
 
     /**
@@ -300,14 +299,8 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
                 continue;
             }
 
-            $query = $this->applyPluginTableCharsetCollate($ddlContent);
-            if ($query === null) {
-                $this->logCreateRefused($tableName);
-                continue;
-            }
-            $this->dbCore->queryAndGetResults($query);
-
-            if ($this->verifyTableMaterialized(array('tableName' => $tableName, 'placeholder' => $placeholder))) {
+            if ($this->executePermanentCreate($ddlContent, $tableName) !== null
+                && $this->verifyTableMaterialized(array('tableName' => $tableName, 'placeholder' => $placeholder))) {
                 $created[] = $tableName;
             }
         }
@@ -394,10 +387,16 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
         return false;
     }
 
-    /** Ties a refused CREATE to its table: the cause is logged where the missing pair is decided. */
-    private function logCreateRefused(string $tableName): void {
-        $this->logger->errorMessage("CREATE TABLE for '" . $tableName . "' was not sent: no charset and "
-            . "collation pair exists to create it in (cause logged just above).");
+    /** Send the charset-completed CREATE, or tie a refused CREATE to its table. */
+    private function executePermanentCreate(string $ddlContent, string $tableName): ?string {
+        $query = $this->applyPluginTableCharsetCollate($ddlContent);
+        if ($query === null) {
+            $this->logger->errorMessage("CREATE TABLE for '" . $tableName . "' was not sent: no charset and "
+                . "collation pair exists to create it in (cause logged just above).");
+            return null;
+        }
+        $this->dbCore->queryAndGetResults($query);
+        return $query;
     }
 
     /**
@@ -407,16 +406,10 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
      * names no table charset or collation of its own, appends the table default.
      * Both come from ONE pair, so a column and the table default never disagree.
      *
-     * The pair is always whole, ignores letter case (a redirect source matches
-     * a request in any letter case, KD-476) and belongs to one charset: utf8mb4
-     * on an engine that has it, the connection's own charset on one that does
-     * not ({@see ABJ_404_Solution_PluginTableCollationPolicy}, KD-597). When no
-     * such pair exists there is nothing to send: this returns null (the cause
-     * is logged where the pair is decided) and the caller refuses the CREATE.
-     * Sending the template with its placeholders unresolved is no option, the
-     * engine rejects it as a syntax error (KD-643); nor is a table in a
-     * collation nobody chose, or an exception that would abort the loop that
-     * creates the remaining tables.
+     * The pair keeps redirect matching case-insensitive (KD-476) and belongs
+     * to one charset: utf8mb4 on capable engines or the connection charset
+     * otherwise (KD-597). With no usable pair, this returns null so the caller
+     * can refuse the CREATE and continue to the remaining tables (KD-643).
      *
      * @param string $createTableSql
      * @return string|null The statement to send, or null when there is nothing safe to send.
@@ -427,7 +420,7 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             return null;
         }
 
-        if (ABJ_404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
+        if (ABJ404_Solution_PluginTableCollationPolicy::engineLacksUtf8mb4($wpdb)) {
             $pair = $this->legacyEnginePluginTablePair();
         } else {
             // Prefer utf8mb4 on capable engines, regardless of site defaults,
@@ -435,7 +428,7 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             $rawCollate = isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : '';
             $pair = array(
                 'charset' => 'utf8mb4',
-                'collation' => ABJ_404_Solution_PluginTableCollationPolicy::utf8mb4Collation($rawCollate),
+                'collation' => ABJ404_Solution_PluginTableCollationPolicy::utf8mb4Collation($rawCollate),
             );
         }
         if ($pair === null) {
@@ -446,7 +439,7 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
 
         $createTableSql = strtr($createTableSql, array('{CHARSET}' => $charset, '{COLLATION}' => $collate));
         // Already specified AS A TABLE OPTION? Then don't override.
-        if (ABJ_404_Solution_CreateTableOptionsParser::declaresTableCharsetOrCollation($createTableSql)) {
+        if (ABJ404_Solution_CreateTableOptionsParser::declaresTableCharsetOrCollation($createTableSql)) {
             return $createTableSql;
         }
 
@@ -467,14 +460,9 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
         global $wpdb;
         $rawCharset = isset($wpdb->charset) && is_scalar($wpdb->charset) ? (string)$wpdb->charset : '';
         $rawCollate = isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : '';
-        $dbCore = $this->dbCore;
-        $catalog = new ABJ_404_Solution_CharacterSetCatalog(
-            static function ($sql, $options = array()) use ($dbCore) {
-                return $dbCore->queryAndGetResults($sql, $options);
-            }
-        );
+        $catalog = new ABJ404_Solution_CharacterSetCatalog(array($this->dbCore, 'queryAndGetResults'));
         $serverDefault = null;
-        $pair = ABJ_404_Solution_PluginTableCollationPolicy::connectionCharsetPair(
+        $pair = ABJ404_Solution_PluginTableCollationPolicy::connectionCharsetPair(
             $rawCharset,
             $rawCollate,
             static function (string $charset) use ($catalog, &$serverDefault): string {
@@ -483,17 +471,28 @@ class ABJ_404_Solution_DatabaseTableDdlExecutor {
             }
         );
         if ($pair === null) {
-            $this->logger->errorMessage(
-                "No case-insensitive charset and collation pair exists for this database connection, so the "
+            $version = is_object($wpdb) && method_exists($wpdb, 'db_server_info') ? $wpdb->db_server_info() : '';
+            if ((!is_string($version) || trim($version) === '') && is_object($wpdb) && method_exists($wpdb, 'db_version')) {
+                $version = $wpdb->db_version();
+            }
+            $version = is_string($version) ? sanitize_text_field($version) : '';
+            $error = new UnexpectedValueException(
+                "No case-insensitive charset and collation pair exists for database engine version "
+                . ($version !== '' ? $version : 'unknown') . ", so the "
                 . "plugin tables are neither created nor repaired. Connection charset: '"
-                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCharset)
+                . ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCharset)
                 . "', site collation (DB_COLLATE): '"
-                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCollate)
+                . ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($rawCollate)
                 . "', the server's default collation for that charset: '"
-                . ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($serverDefault)
+                . ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($serverDefault)
                 . "' (empty means the server catalog did not answer)."
             );
+            $this->logger->errorMessage($error->getMessage(), $error);
         }
         return $pair;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableDdlExecutor::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Records automatic redirects for URLs changed by a term edit or by moving a
  * hierarchical post.  WordPress has already discarded the old URL by the
@@ -14,21 +19,21 @@ if (!defined('ABSPATH')) {
  * resolves that id at request time, which keeps these redirects chain-free if
  * the content is renamed again later.
  */
-class ABJ_404_Solution_AutoRedirectSnapshotService {
+class ABJ404_Solution_AutoRedirectSnapshotService {
 
     /** Maximum descendant count for one parent update. */
     const DESCENDANT_CAP = 2000;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_PluginLogicOptionsResolver */
+    /** @var ABJ404_Solution_PluginLogicOptionsResolver */
     private $optionsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ContentDescendantWalker */
+    /** @var ABJ404_Solution_ContentDescendantWalker */
     private $descendants;
 
     /**
@@ -51,22 +56,22 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
     private $postSnapshots = array();
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository Redirect writer/lookup.
-     * @param ABJ_404_Solution_PluginLogicOptionsResolver $optionsRepository Options resolver.
-     * @param ABJ_404_Solution_Logging $logger Logger.
-     * @param ABJ_404_Solution_ContentRepositoryInterface|null $contentRepository Bounded content reads.
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository Redirect writer/lookup.
+     * @param ABJ404_Solution_PluginLogicOptionsResolver $optionsRepository Options resolver.
+     * @param ABJ404_Solution_Logging $logger Logger.
+     * @param ABJ404_Solution_ContentRepositoryInterface|null $contentRepository Bounded content reads.
      */
     public function __construct(
-        ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository,
-        ABJ_404_Solution_PluginLogicOptionsResolver $optionsRepository,
-        ABJ_404_Solution_Logging $logger,
-        ?ABJ_404_Solution_ContentRepositoryInterface $contentRepository = null
+        ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository,
+        ABJ404_Solution_PluginLogicOptionsResolver $optionsRepository,
+        ABJ404_Solution_Logging $logger,
+        ?ABJ404_Solution_ContentRepositoryInterface $contentRepository = null
     ) {
         $this->redirectsRepository = $redirectsRepository;
         $this->optionsRepository = $optionsRepository;
         $this->logger = $logger;
-        $this->descendants = new ABJ_404_Solution_ContentDescendantWalker(
-            $contentRepository !== null ? $contentRepository : ABJ_404_Solution_ServiceLocator::get('content_repository'),
+        $this->descendants = new ABJ404_Solution_ContentDescendantWalker(
+            $contentRepository !== null ? $contentRepository : ABJ404_Solution_ServiceLocator::get('content_repository'),
             $logger,
             self::DESCENDANT_CAP
         );
@@ -153,7 +158,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
             if ($newPath === null || $newPath === $snapshot['old_path']) {
                 continue;
             }
-            $this->writeRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+            $this->writeRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
                 'fromURL' => $snapshot['old_path'],
                 'status' => (string)ABJ404_STATUS_AUTO,
                 'type' => (string)$snapshot['type'],
@@ -196,7 +201,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
             if ($descendantId <= 0) {
                 continue;
             }
-            $postRef = ABJ_404_Solution_PostRef::fromWpPost($descendant);
+            $postRef = ABJ404_Solution_PostRef::fromWpPost($descendant);
             if ($postRef === null || !$postRef->isPublished()) {
                 continue;
             }
@@ -273,7 +278,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
             if ($newPath === null || $newPath === $snapshot['old_path']) {
                 continue;
             }
-            $this->writeRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+            $this->writeRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
                 'fromURL' => $snapshot['old_path'],
                 'status' => (string)ABJ404_STATUS_AUTO,
                 'type' => (string)ABJ404_TYPE_POST,
@@ -321,8 +326,8 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
         return (string)$parsed['path'];
     }
 
-    /** @param ABJ_404_Solution_RedirectSpec $spec */
-    private function writeRedirect(ABJ_404_Solution_RedirectSpec $spec): void {
+    /** @param ABJ404_Solution_RedirectSpec $spec */
+    private function writeRedirect(ABJ404_Solution_RedirectSpec $spec): void {
         // The writer owns the atomic source admission policy. Automatic writes
         // refuse an active manual source while captured and other rows do not
         // suppress the new immutable destination id.
@@ -347,4 +352,8 @@ class ABJ_404_Solution_AutoRedirectSnapshotService {
     private function info(string $message): void {
         $this->logger->infoMessage(__CLASS__ . ': ' . $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AutoRedirectSnapshotService::class);
 }

@@ -3,7 +3,10 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** @internal */
 final class EventStore
@@ -90,44 +93,73 @@ final class EventStore
         return null;
     }
 
-    /** Write a recurring occurrence and confirm its timestamp, argument tuple and recurrence. */
-    public static function scheduleRecurring(int $when, string $schedule, string $hook, array $args): bool
+    /** Write a recurring occurrence through the plugin's call and confirm its timestamp, argument tuple and recurrence. */
+    public static function scheduleRecurring(int $when, string $schedule, string $hook, array $args, callable $write): bool
     {
-        \wp_schedule_event($when, $schedule, $hook, $args);
+        // WordPress before 5.7 ignores the plugin's wp_error argument, so the fresh readback still decides success.
+        $result = $write($when, $args, $schedule);
         $stored = self::snapshot(true)[$when][$hook][self::argsKey($args)] ?? null;
-        return ($stored['schedule'] ?? null) === $schedule;
+        if (($stored['schedule'] ?? null) === $schedule) {
+            return true;
+        }
+        return self::failedWrite($result, 'wp_schedule_event', $hook);
     }
 
     /** Write a single wake and confirm a pending occurrence; core can collapse duplicate singles. */
-    public static function scheduleSingle(int $when, string $hook, array $args = []): bool
+    public static function scheduleSingle(int $when, string $hook, array $args, callable $write): bool
     {
         self::refresh();
-        \wp_schedule_single_event($when, $hook, $args);
+        $result = $write($when, $args, null);
         self::refresh();
-        return self::next($hook, $args) !== null;
+        if (self::next($hook, $args) !== null) {
+            return true;
+        }
+        return self::failedWrite($result, 'wp_schedule_single_event', $hook);
     }
 
     /** Remove a single exact occurrence and confirm its absence. */
     public static function unschedule(array $event): bool
     {
-        \wp_unschedule_event($event['timestamp'], $event['hook'], $event['args']);
-        return self::exact($event) === null;
+        $result = \wp_unschedule_event($event['timestamp'], $event['hook'], $event['args'], true);
+        if (self::exact($event) === null) {
+            return true;
+        }
+        return self::failedWrite($result, 'wp_unschedule_event', $event['hook']);
     }
 
     /** Preserve core's schedule phase before removing a due recurring occurrence. */
     public static function consume(array $event, int $now): bool
     {
         if (is_string($event['schedule']) && $event['schedule'] !== '') {
-            \wp_reschedule_event($event['timestamp'], $event['schedule'], $event['hook'], $event['args']);
+            $result = \wp_reschedule_event($event['timestamp'], $event['schedule'], $event['hook'], $event['args'], true);
             $snapshot = self::snapshot(true);
             foreach (self::occurrences($snapshot, $event['hook'], $event['args']) as $stored) {
                 if ($stored['timestamp'] > $now && $stored['schedule'] === $event['schedule']) {
                     return self::unschedule($event);
                 }
             }
-            return false;
+            return self::failedWrite($result, 'wp_reschedule_event', $event['hook']);
         }
         return self::unschedule($event);
+    }
+
+    /**
+     * Report an available WordPress cause after failed readback and return false.
+     * @param bool|\WP_Error|null $result
+     */
+    private static function failedWrite($result, string $operation, string $hook): bool
+    {
+        if ($result instanceof \WP_Error) {
+            $code = (string) $result->get_error_code();
+            $cause = ['cause' => 'WP_Error', 'causeCode' => $code];
+            // Developer logs use fixed English text. Cron filters can supply arbitrary error messages.
+            if ($code === 'could_not_set') {
+                $cause['causeMessage'] = 'The cron event list could not be saved.';
+            }
+            Diagnostic::write(new PackageError('CRON_WRITE_FAILED', $operation . '.' . $hook,
+                'The cron write could not be verified.', 'Check the WordPress cron option.'), $cause);
+        }
+        return false;
     }
 
     private static function refresh(): void

@@ -402,8 +402,11 @@ msgstr "تم الإنشاء"
 msgid "Credits"
 msgstr "الاعتمادات"
 
-msgid "Current approximate log disk usage"
-msgstr "الاستخدام التقريبي الحالي لقرص السجل"
+msgid "Current approximate log table size"
+msgstr "الحجم التقريبي الحالي لجدول السجل"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "تتم إعادة استخدام المساحة التي يحررها التنظيف داخل قاعدة البيانات ولا تُعاد إلى نظام التشغيل."
 
 msgid "Custom"
 msgstr "مخصص"
@@ -726,8 +729,8 @@ msgstr "مشكلة في حذف ملف التصحيح. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "يحتفظ بأحدث السجلات (ويحذف الأقدم) عندما يصل استخدام القرص إلى هذا الحد."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "يحتفظ بأحدث السجلات (ويحذف الأقدم) عندما يصل جدول السجل إلى هذا الحجم."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -786,8 +789,8 @@ msgstr "حذف إعادة التوجيه اليدوية بعد"
 msgid "Manually created"
 msgstr "تم إنشاؤها يدوياً"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "الحد الأقصى لاستخدام قرص السجل (ميجابايت)"
+msgid "Maximum log table size (MB)"
+msgstr "الحد الأقصى لحجم جدول السجل (ميجابايت)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "الحد الأقصى لعدد الاقتراحات المعروضة"
@@ -1701,6 +1704,27 @@ msgstr "عندما يتسبب عدد أخطاء 404 الملتقطة في إشع
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "إلغاء التفعيل بدون ملاحظات"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "جارٍ التعطيل..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "تعطيل الإضافة باستخدام آخر الخيارات المحفوظة"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "تعذّر على ووردبريس تأكيد التعطيل. أعد تحميل صفحة الإضافات للتحقق من حالة الإضافة."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "شكرًا لك على إرسال ملاحظاتك."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "تعذّر إرسال ملاحظاتك ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3986,8 +4010,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "خطأ: يجب أن يكون عدد أيام انتهاء صلاحية إعادة التوجيه التلقائية رقمًا أكبر من أو يساوي صفرًا"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "خطأ: يجب أن يكون الحد الأقصى لاستخدام القرص للسجلات رقمًا أكبر من صفر"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "خطأ: يجب أن يكون الحد الأقصى لحجم جدول السجل رقمًا أكبر من صفر"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4142,17 +4166,17 @@ msgstr "تنزيل بياناتي"
 msgid "Delete my data"
 msgstr "حذف بياناتي"
 
-msgid "Nothing currently stored."
-msgstr "لا يوجد شيء مخزّن حالياً."
+msgid "No diagnostic reports remain in the active database."
+msgstr "لم يتبقّ أي تقرير تشخيصي في قاعدة البيانات النشطة."
 
 msgid "Delete your diagnostic data?"
 msgstr "هل تريد حذف بيانات التشخيص الخاصة بك؟"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "يؤدي هذا إلى الحذف الدائم لكل تقرير تشخيصي أرسله هذا الموقع من قبل، ولا يمكن التراجع عن هذا الإجراء. لا تتأثر عمليات إعادة التوجيه والإعدادات الخاصة بك، حيث تتم إزالة سجل التشخيص والقياس عن بُعد فقط."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "يؤدي هذا الإجراء إلى حذف التقارير التشخيصية لموقعك من قاعدة البيانات النشطة لدى المطور. لا يمكنك التراجع عن الحذف من داخل الإضافة. يحتفظ الخادم بعنوان URL الذي سُجّل به موقعك. قد تبقى التقارير المحذوفة في النسخ الاحتياطية الليلية لمدة تصل إلى خمسة أسابيع."
 
-msgid "Yes, delete permanently"
-msgstr "نعم، احذف نهائياً"
+msgid "Delete reports"
+msgstr "حذف التقارير"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "لم يتم تسجيل هوية التشخيص بعد."
@@ -4160,11 +4184,11 @@ msgstr "لم يتم تسجيل هوية التشخيص بعد."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "أكّد حذف بيانات التشخيص قبل المتابعة."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "لم يتم تفعيل التقارير التشخيصية لهذا الموقع مطلقاً، لذا لا يوجد شيء مخزّن على خادم المطور لتقوم بتنزيله أو حذفه."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "يتطلب تنزيل التقارير التشخيصية أو حذفها هنا رمز تسجيل الموقع."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "هذا الموقع لديه تقارير تشخيصية %s. يمكنك تنزيل كل ما هو مخزّن على خادم المطور لهذا الموقع، أو حذفه نهائياً."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "إرسال التقارير التشخيصية لهذا الموقع %s. يمكنك تنزيل التقارير المخزّنة لهذا الموقع أو حذفها."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "عند التحديد، يُعامل النص كتعبير نمطي. لاحظ أن تعبيراً نمطياً غير صحيح أو بطيئاً للغاية سيعطل موقعك. لذا يرجى توخي الحذر واختبارها في مكان آخر قبل تجربتها هنا. إذا كنت لا تعرف ما تفعله، يرجى عدم استخدام هذا الخيار (فهو غير ضروري لعمل الإضافة)."
@@ -4820,8 +4844,63 @@ msgstr "توقف التطهير لأن قاعدة البيانات أبلغت ع
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "بقية عمليات إعادة التوجيه المحددة لا تزال في مكانها لأن عددها أكبر من أن يُنقل في طلب واحد. شغّل التطهير مرة أخرى للمتابعة."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "تعذّر التحقق من النموذج. أعد تحميل الصفحة ثم أرسل النموذج مرة أخرى."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "انتهت صلاحية الرابط الذي اتبعته. يُرجى المحاولة مرة أخرى."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "يمكن لمسؤول ووردبريس فقط تغيير هذه القائمة."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصفوف المتجاوزة: %2$s"
+msgstr[1] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصف المتجاوز: %2$s"
+msgstr[2] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصفان المتجاوزان: %2$s"
+msgstr[3] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصفوف المتجاوزة: %2$s"
+msgstr[4] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصفوف المتجاوزة: %2$s"
+msgstr[5] "عدد إعادات التوجيه المستوردة بنجاح: %1$d؛ الصفوف المتجاوزة: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "لم يتم استيراد أي إعادة توجيه بنجاح."
+msgstr[1] "تم استيراد إعادة توجيه واحدة بنجاح."
+msgstr[2] "تم استيراد إعادتي توجيه بنجاح."
+msgstr[3] "تم استيراد %d عمليات إعادة توجيه بنجاح."
+msgstr[4] "تم استيراد %d إعادة توجيه بنجاح."
+msgstr[5] "تم استيراد %d إعادة توجيه بنجاح."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "تم تحديث 404 Solution أثناء تنفيذ هذا الطلب. يرجى إعادة تحميل الصفحة والمحاولة مرة أخرى."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "يسجّل 404 Solution زيارات صفحات 404 وعمليات إعادة التوجيه لمساعدتك على تشخيص الروابط المعطلة وإعداد إعادة التوجيه."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "قد تتضمن إدخالات السجل عناوين URL المطلوبة والإحالات والطوابع الزمنية وبيانات عناوين IP للزوار. تخزّن الإضافة افتراضيًا معرّفًا مستعارًا لعنوان IP يُنشأ بمفتاح سري محفوظ بشكل منفصل عن السجلات. يمكنك تفعيل تسجيل عناوين IP كاملة من إعدادات الإضافة."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "يمكنك تصدير البيانات الشخصية أو محوها عبر «الأدوات > تصدير البيانات الشخصية / محو البيانات الشخصية» في ووردبريس."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "اضطُر الموقع إلى إعادة إنشاء هويته التشخيصية بعد أن رفض خادم التقارير بيانات الاعتماد المخزنة."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "عاد إرسال التقارير للعمل. قد يتطلب سجل الخصوصية الأقدم الذي يُدار ذاتيًا اتباع مسار طلب الخصوصية اليدوي."
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "أذكى إضافة لصفحات 404: تستخدم المطابقة الذكية والتدقيق الإملائي للعثور على ما كان الزوار يبحثون عنه فعلًا، بدلًا من إعادة التوجيه إلى الصفحة الرئيسية فقط"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "تعذّر تجديد الوصول إلى Search Console. سيحاول 404 Solution مرة أخرى تلقائيًا. (%s)"

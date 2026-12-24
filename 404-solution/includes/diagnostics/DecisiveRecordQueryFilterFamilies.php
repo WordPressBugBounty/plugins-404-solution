@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Decisive records separating WordPress query callbacks from driver entry. */
-final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
+final class ABJ404_Solution_DecisiveRecordQueryFilterFamilies {
 
     /** @return array<string, array{emitter:string,events:array<int,string>,presence:string,reserve:array{start:string,end:string}|null,sentinel:string|null}> */
     public static function records(string $always, string $conditional): array {
         return array(
             'query_preflight' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryPreflightTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryPreflightTracer',
                 'events' => array('query_preflight_start', 'query_preflight_end'),
                 'presence' => $always,
                 'reserve' => array(
@@ -21,7 +26,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => null,
             ),
             'query_preflight_operation' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryPreflightTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryPreflightTracer',
                 'events' => array(
                     'query_preflight_operation_start',
                     'query_preflight_operation_end',
@@ -34,14 +39,14 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => null,
             ),
             'query_first_driver_return' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryRecoveryTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryRecoveryTracer',
                 'events' => array('query_first_driver_return'),
                 'presence' => $always,
                 'reserve' => null,
                 'sentinel' => null,
             ),
             'query_recovery' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryRecoveryTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryRecoveryTracer',
                 'events' => array('query_recovery_start', 'query_recovery_end'),
                 'presence' => $always,
                 'reserve' => array(
@@ -51,7 +56,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => null,
             ),
             'query_recovery_branch' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryRecoveryTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryRecoveryTracer',
                 'events' => array(
                     'query_recovery_branch_start',
                     'query_recovery_branch_end',
@@ -64,7 +69,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => 'query_recovery_end.branches_selected',
             ),
             'query_recovery_operation' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryRecoveryTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryRecoveryTracer',
                 'events' => array(
                     'query_recovery_operation_start',
                     'query_recovery_operation_end',
@@ -77,7 +82,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => 'query_recovery_end.operations_traced',
             ),
             'query_recovery_attempt' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryRecoveryTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryRecoveryTracer',
                 'events' => array(
                     'query_recovery_attempt_start',
                     'query_recovery_attempt_end',
@@ -90,14 +95,14 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => 'query_recovery_end.attempts_traced',
             ),
             'query_filter_instrumentation' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryFilterTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryFilterTracer',
                 'events' => array('query_filter_instrumentation'),
                 'presence' => $always,
                 'reserve' => null,
                 'sentinel' => null,
             ),
             'query_filter_callback' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryFilterTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryFilterTracer',
                 'events' => array(
                     'query_filter_callback_start',
                     'query_filter_callback_end',
@@ -110,14 +115,14 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                 'sentinel' => 'query_filter_instrumentation.callbacks_attributed',
             ),
             'query_driver_entry' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryFilterTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryFilterTracer',
                 'events' => array('query_driver_entry', 'query_driver_exit'),
                 'presence' => $always,
                 'reserve' => null,
                 'sentinel' => null,
             ),
             'query_filter_callback_capped' => array(
-                'emitter' => 'ABJ_404_Solution_DatabaseQueryFilterTracer',
+                'emitter' => 'ABJ404_Solution_DatabaseQueryFilterTracer',
                 'events' => array('query_filter_callback_capped'),
                 'presence' => $conditional,
                 'reserve' => null,
@@ -141,6 +146,11 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
         );
         $callbackIdentityFields = array(
             'operation_id', 'q', 'sql_id', 'hook', 'callback', 'source',
+        );
+        $callbackFieldTypes = array(
+            'q' => 'positive_integer',
+            'priority' => 'integer',
+            'callback_ordinal' => 'positive_integer',
         );
         $callbackActivation = array(
             'event' => 'query_filter_instrumentation',
@@ -260,11 +270,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                         'event' => 'query_filter_callback_start',
                         'required_fields' => $callbackFields,
                         'non_empty_fields' => $callbackIdentityFields,
-                        'field_types' => array(
-                            'q' => 'positive_integer',
-                            'priority' => 'integer',
-                            'callback_ordinal' => 'positive_integer',
-                        ),
+                        'field_types' => $callbackFieldTypes,
                         'all_matches' => true,
                         'activation' => $callbackActivation,
                     ),
@@ -273,11 +279,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                         'event' => 'query_filter_callback_end',
                         'required_fields' => $callbackFields,
                         'non_empty_fields' => $callbackIdentityFields,
-                        'field_types' => array(
-                            'q' => 'positive_integer',
-                            'priority' => 'integer',
-                            'callback_ordinal' => 'positive_integer',
-                        ),
+                        'field_types' => $callbackFieldTypes,
                         'all_matches' => true,
                         'activation' => $callbackActivation,
                     ),
@@ -302,11 +304,7 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
                     'event' => 'query_filter_callback_start',
                     'required_fields' => $callbackFields,
                     'non_empty_fields' => $callbackIdentityFields,
-                    'field_types' => array(
-                        'q' => 'positive_integer',
-                        'priority' => 'integer',
-                        'callback_ordinal' => 'positive_integer',
-                    ),
+                    'field_types' => $callbackFieldTypes,
                     'all_matches' => true,
                     'unmatched_end_event' => 'query_filter_callback_end',
                     'activation' => array(
@@ -491,4 +489,8 @@ final class ABJ_404_Solution_DecisiveRecordQueryFilterFamilies {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordQueryFilterFamilies::class);
 }

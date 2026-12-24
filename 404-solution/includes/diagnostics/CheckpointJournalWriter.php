@@ -4,19 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Persists one checkpoint record with bounded lock acquisition.
  *
  * A held filesystem lock must never manufacture the timeout this diagnostic
- * is measuring. Normal writes remain serialized for rotation safety; when
- * the advisory lock exceeds its deadline, one O_APPEND emergency record is
- * written without taking that same lock and the caller resumes immediately.
+ * is measuring. The journal lock sequences normal writes and rotation. All
+ * writers hold the active inode lock from capacity check through flush or
+ * rename, including the paired O_APPEND write after a journal lock timeout.
  */
-final class ABJ_404_Solution_CheckpointJournalWriter {
+final class ABJ404_Solution_CheckpointJournalWriter {
 
     const CHECKPOINT_FILE = 'abj404_ajax_checkpoints.jsonl';
     const ROTATED_FILE = 'abj404_ajax_checkpoints.old.jsonl';
     const LOCK_FILE = 'abj404_ajax_checkpoints.lock';
+    /**
+     * The single pending generation. Rotation cannot reuse this path until
+     * ABJ404_Solution_RequiredEvidenceRetention has published its evidence.
+     */
+    const EVICTING_FILE = 'abj404_ajax_checkpoints.evicting.jsonl';
     /**
      * One current plus one rotated file retain a measured worst-case session.
      *
@@ -37,6 +47,16 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
      * exceed a whole session. 4 MB leaves roughly 1.9x headroom over the
      * measured one. SupportEvidenceWorstCaseVolumeTest is that measurement
      * turned into a gate, and it fails if this drifts back under it.
+     *
+     * The ~59 records / ~30 KB per table request above predates the write-ahead
+     * brackets. Measured on 2026-12-06 with debug mode on, one Redirects table
+     * request writes ~2,050 records / ~915 KB (hook-lifecycle brackets 34%,
+     * per-query preflight brackets 17%), and a whole page load with its count
+     * and pagination requests ~2 MB. No cap sized to a session can promise
+     * that a given request outlives the traffic after it, so the evidence
+     * that is read back by identity rather than by volume does not rely on
+     * the cap: rotation hands the generation it deletes to
+     * ABJ404_Solution_RequiredEvidenceRetention first.
      */
     const MAX_CHECKPOINT_BYTES = 4194304;
     const LOCK_WAIT_TIMEOUT_US = 50000;
@@ -50,7 +70,7 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
         $event = is_string($record['event'] ?? null) ? $record['event'] : 'unknown';
         $requestId = is_string($record['request_id'] ?? null) ? $record['request_id'] : 'unknown00';
         $path = $directory . self::CHECKPOINT_FILE;
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($record, 'AJAX checkpoint record', JSON_UNESCAPED_SLASHES);
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($record, 'AJAX checkpoint record', JSON_UNESCAPED_SLASHES);
         if ($json === '') {
             self::reportFailure('AJAX checkpoint JSON encoding failed.');
             return self::result(array('status' => 'failed', 'reason' => 'json_encode_failed',
@@ -58,7 +78,7 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
         }
 
         $lockPath = $directory . self::LOCK_FILE;
-        $acquired = ABJ_404_Solution_DiagnosticAppendStream::acquireExclusive(
+        $acquired = ABJ404_Solution_DiagnosticAppendStream::acquireExclusive(
             $lockPath,
             self::LOCK_WAIT_TIMEOUT_US
         );
@@ -70,6 +90,7 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
         }
         $status = 'complete';
         $reason = '';
+        $pending = '';
         try {
             if ($acquired['status'] === 'lock_timeout') {
                 $status = 'lock_timeout';
@@ -93,13 +114,19 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
             ));
             $status = $outcome['status'];
             $reason = $outcome['reason'];
+            $pending = $outcome['pending'];
         } finally {
-            $released = ABJ_404_Solution_DiagnosticAppendStream::release($lockPath);
+            $released = ABJ404_Solution_DiagnosticAppendStream::release($lockPath);
             if ($released['status'] === 'failed') {
                 $status = 'failed';
                 $reason = 'unlock_failed';
                 self::reportFailure('AJAX checkpoint lock could not be released: ' . $path);
             }
+        }
+        if ($pending !== '') {
+            // Outside the append lock: reading a whole generation must not
+            // make every concurrent writer wait out its lock deadline.
+            ABJ404_Solution_RequiredEvidenceRetention::retain($directory, $pending);
         }
         return self::result(array('status' => $status, 'reason' => $reason,
             'request_id' => $requestId, 'event' => $event, 'started_ns' => $startedNs));
@@ -107,71 +134,121 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
 
     /**
      * @param array{directory: string, path: string, line: string} $write
-     * @return array{status: string, reason: string}
+     * @return array{status: string, reason: string, pending: string} pending is
+     *   the path to fold after unlocking, or '' when no fold is needed.
      */
     private static function appendUnderLock(array $write): array {
-        $directory = $write['directory'];
         $path = $write['path'];
         $line = $write['line'];
-        $status = 'complete';
-        $reason = '';
-        // The size comes from the request-scoped descriptor rather than a
-        // filesize() per record: one stat at open, re-seeded whenever the
-        // descriptor is revalidated. See ABJ_404_Solution_DiagnosticAppendStream.
-        $size = ABJ_404_Solution_DiagnosticAppendStream::sizeOf($path);
-        if (($size + strlen($line)) > self::MAX_CHECKPOINT_BYTES) {
-            // A sibling may have rotated the held descriptor away from this
-            // path. Revalidate before a destructive decision: its stale size
-            // must not delete the retained generation and rotate a small live
-            // journal merely because the old inode was near the cap.
-            $size = ABJ_404_Solution_DiagnosticAppendStream::revalidatedSizeOf($path);
+        $bytes = strlen($line);
+        if ($bytes > self::MAX_CHECKPOINT_BYTES) {
+            self::reportFailure('AJAX checkpoint record exceeds the journal size limit: ' . $path);
+            return array('status' => 'failed', 'reason' => 'record_too_large', 'pending' => '');
         }
-        if (($size + strlen($line)) > self::MAX_CHECKPOINT_BYTES) {
-            $old = $directory . self::ROTATED_FILE;
-            $oldIsFile = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($old) { return is_file($old); }
-            );
-            if ($oldIsFile['result']) {
-                $removed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                    static function () use ($old) { return unlink($old); }
-                );
-                if (!$removed['result']) {
-                    $status = 'failed';
-                    $reason = 'rotated_file_delete_failed';
-                    self::reportFailure('AJAX checkpoint rotated file could not be deleted: ' . $old
-                        . ($removed['warning'] !== null ? ' (' . $removed['warning'] . ')' : ''));
+        // A request that began on 4.4.2 or 4.4.3 can still hold its append stream after the update.
+        if (!method_exists(ABJ404_Solution_DiagnosticAppendStream::class, 'acquireCurrentExclusive')) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            self::reportFailure('AJAX checkpoint skipped after plugin update because the active journal reservation is unavailable: ' . $path);
+            return array('status' => 'failed', 'reason' => 'released_append_stream', 'pending' => '');
+        }
+        $pending = '';
+        for ($generation = 0; $generation < 2; $generation++) {
+            $active = ABJ404_Solution_DiagnosticAppendStream::acquireCurrentExclusive($path);
+            if ($active['bytes'] === null) {
+                if ($active['reason'] === 'lock_open_failed') {
+                    $warning = $active['warning'] !== '' ? ' (' . $active['warning'] . ')' : '';
+                    self::reportFailure('AJAX checkpoint file could not be opened: ' . $path . $warning);
+                    return array('status' => 'failed', 'reason' => 'journal_open_failed', 'pending' => $pending);
+                }
+                $cause = $active['warning'] !== '' ? $active['warning'] : $active['reason'];
+                self::reportFailure('AJAX checkpoint live file could not be locked and measured: ' . $path . ' (' . $cause . ')');
+                return array('status' => 'failed', 'reason' => $active['reason'], 'pending' => $pending);
+            }
+            try {
+                if ($bytes <= self::MAX_CHECKPOINT_BYTES - $active['bytes']) {
+                    return self::appendToLockedJournal($path, $line, $pending);
+                }
+                if ($generation === 0) {
+                    $rotation = self::rotateUnderLock($write['directory']);
+                    if ($rotation['status'] !== 'complete') {
+                        return $rotation;
+                    }
+                    $pending = $rotation['pending'];
+                }
+            } finally {
+                // Rotation already closed the retired descriptor.
+                $released = ABJ404_Solution_DiagnosticAppendStream::release($path);
+                if ($released['status'] === 'failed') {
+                    ABJ404_Solution_DiagnosticAppendStream::invalidate($path);
+                    self::reportFailure('AJAX checkpoint live file lock could not be released: ' . $path);
                 }
             }
-            $pathIsFile = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($path) { return is_file($path); }
-            );
-            if ($pathIsFile['result']) {
-                $renamed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                    static function () use ($path, $old) { return rename($path, $old); }
-                );
-                if (!$renamed['result']) {
-                    $status = 'failed';
-                    $reason = 'rotation_rename_failed';
-                    self::reportFailure('AJAX checkpoint file could not be rotated: ' . $path
-                        . ($renamed['warning'] !== null ? ' (' . $renamed['warning'] . ')' : ''));
-                }
-            }
-            // The held descriptor now names the rotated file, so drop it: the
-            // record that triggered the rotation belongs in the new journal.
-            ABJ_404_Solution_DiagnosticAppendStream::invalidate($path);
         }
-        $written = ABJ_404_Solution_DiagnosticAppendStream::append($path, $line);
-        if ($written['status'] !== 'complete') {
-            // The append stream captured the native cause; name it in the report.
-            $cause = $written['warning'] !== '' ? ' (' . $written['warning'] . ')' : '';
-            if ($written['reason'] === 'open_failed') {
-                self::reportFailure('AJAX checkpoint file could not be opened: ' . $path . $cause);
-                return array('status' => 'failed', 'reason' => 'journal_open_failed');
-            }
-            self::reportFailure('AJAX checkpoint append/flush failed: ' . $path . $cause);
-            return array('status' => 'failed', 'reason' => 'append_flush_failed');
+        // A timeout writer can fill the replacement after rename.
+        self::reportFailure('AJAX checkpoint record exceeds the remaining capacity of the replacement journal: ' . $path);
+        return array('status' => 'failed', 'reason' => 'replacement_at_capacity', 'pending' => $pending);
+    }
+
+    /** @return array{status: string, reason: string, pending: string} */
+    private static function appendToLockedJournal(string $path, string $line, string $pending): array {
+        $written = ABJ404_Solution_DiagnosticAppendStream::append($path, $line);
+        if ($written['status'] === 'complete') {
+            return array('status' => 'complete', 'reason' => '', 'pending' => $pending);
         }
-        return array('status' => $status, 'reason' => $reason);
+        // The append stream captured the native cause; name it in the report.
+        $cause = $written['warning'] !== '' ? ' (' . $written['warning'] . ')' : '';
+        if ($written['reason'] === 'open_failed') {
+            self::reportFailure('AJAX checkpoint file could not be opened: ' . $path . $cause);
+            return array('status' => 'failed', 'reason' => 'journal_open_failed', 'pending' => $pending);
+        }
+        self::reportFailure('AJAX checkpoint append/flush failed: ' . $path . $cause);
+        return array('status' => 'failed', 'reason' => 'append_flush_failed', 'pending' => $pending);
+    }
+
+    /** @return array{status: string, reason: string, pending: string} */
+    private static function rotateUnderLock(string $directory): array {
+        $pending = $directory . self::EVICTING_FILE;
+        clearstatcache(true, $pending);
+        if (ABJ404_Solution_HostFilesystemCall::fileExists($pending)['result']) {
+            // This append would exceed the cap. Keep the pending evidence
+            // for the fold this request retries after releasing the lock.
+            return array('status' => 'failed', 'reason' => 'retirement_pending', 'pending' => $pending);
+        }
+
+        // The lock used to measure capacity still seals the active inode.
+        try {
+            return self::moveJournalGenerations($directory);
+        } finally {
+            // Close the rotated descriptor and release its inode lock. A
+            // writer that opened it earlier must recheck the active name.
+            ABJ404_Solution_DiagnosticAppendStream::invalidate($directory . self::CHECKPOINT_FILE);
+        }
+    }
+
+    /** @return array{status: string, reason: string, pending: string} */
+    private static function moveJournalGenerations(string $directory): array {
+        $pending = $directory . self::EVICTING_FILE;
+        $old = $directory . self::ROTATED_FILE;
+        $pendingPath = '';
+        if (ABJ404_Solution_HostFilesystemCall::isFile($old)['result']) {
+            $retired = ABJ404_Solution_HostFilesystemCall::rename($old, $pending);
+            if (!$retired['result']) {
+                self::reportFailure('AJAX checkpoint rotated file could not be retired: ' . $old
+                    . ($retired['warning'] !== null ? ' (' . $retired['warning'] . ')' : ''));
+                return array('status' => 'failed', 'reason' => 'rotated_file_retire_failed', 'pending' => '');
+            }
+            $pendingPath = $pending;
+        }
+
+        $path = $directory . self::CHECKPOINT_FILE;
+        if (ABJ404_Solution_HostFilesystemCall::isFile($path)['result']) {
+            $renamed = ABJ404_Solution_HostFilesystemCall::rename($path, $old);
+            if (!$renamed['result']) {
+                self::reportFailure('AJAX checkpoint file could not be rotated: ' . $path
+                    . ($renamed['warning'] !== null ? ' (' . $renamed['warning'] . ')' : ''));
+                return array('status' => 'failed', 'reason' => 'rotation_rename_failed', 'pending' => $pendingPath);
+            }
+        }
+        return array('status' => 'complete', 'reason' => '', 'pending' => $pendingPath);
     }
 
     /**
@@ -195,45 +272,75 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
         $timeoutRecord['blocked_event'] = $blockedEvent;
         $timeoutRecord['lock_wait_us'] = $waitUs;
         $timeoutRecord['lock_timeout_us'] = self::LOCK_WAIT_TIMEOUT_US;
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($timeoutRecord, 'AJAX checkpoint lock-timeout record', JSON_UNESCAPED_SLASHES);
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($timeoutRecord, 'AJAX checkpoint lock-timeout record', JSON_UNESCAPED_SLASHES);
         if ($json === '') {
             self::reportFailure('AJAX checkpoint lock-timeout JSON encoding failed.');
             return;
         }
-        $opened = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'ab');
-        $handle = $opened['result'];
-        if ($handle === false) {
-            self::reportFailure('AJAX checkpoint lock-timeout journal could not be opened: ' . $path
-                . ($opened['warning'] !== null ? ' (' . $opened['warning'] . ')' : ''));
+        self::appendTimeoutPair($path, $timeout['line'] . $json . "\n");
+    }
+
+    /** Open the live file again once if rotation won the first attempt. */
+    private static function appendTimeoutPair(string $path, string $line): void {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $opened = ABJ404_Solution_HostFilesystemCall::fopen($path, 'a+b');
+            $handle = $opened['result'];
+            if ($handle === false) {
+                self::reportFailure('AJAX checkpoint lock-timeout journal could not be opened: ' . $path
+                    . ($opened['warning'] !== null ? ' (' . $opened['warning'] . ')' : ''));
+                return;
+            }
+            try {
+                $lock = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+                    static function () use ($handle) { return flock($handle, LOCK_EX | LOCK_NB); }
+                );
+                if (!$lock['result']) {
+                    if ($lock['warning'] === null) {
+                        continue;
+                    }
+                    self::reportFailure('AJAX checkpoint lock-timeout journal could not be locked: '
+                        . $path . ' (' . $lock['warning'] . ')');
+                    return;
+                }
+                $identity = ABJ404_Solution_DiagnosticSinkIdentity::inspect($handle, $path);
+                if (!$identity['still_names_path']) {
+                    continue;
+                }
+                self::writeTimeoutPair($handle, $path, $line, $identity['bytes']);
+                return;
+            } finally {
+                $closed = ABJ404_Solution_HostFilesystemCall::fclose($handle);
+                if (!$closed['result'] && $closed['warning'] !== null) {
+                    self::reportFailure('AJAX checkpoint lock-timeout journal could not be closed: ' . $path
+                        . ' (' . $closed['warning'] . ')');
+                }
+            }
+        }
+        self::reportFailure('AJAX checkpoint lock-timeout journal changed or was busy during both attempts: ' . $path);
+    }
+
+    /** @param resource $handle */
+    private static function writeTimeoutPair($handle, string $path, string $line, ?int $size): void {
+        if ($size === null) {
+            self::reportFailure('AJAX checkpoint lock-timeout journal size could not be read: ' . $path);
             return;
         }
-        try {
-            // Contention is a recorder failure, not an event replacement:
-            // consumers still need the original boundary and its fields.
-            // Both newline-terminated records share one O_APPEND write so a
-            // concurrent writer cannot split this checkpoint/diagnostic pair.
-            $line = $timeout['line'] . $json . "\n";
-            $writtenResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($handle, $line) { return fwrite($handle, $line); }
-            );
-            $written = $writtenResult['result'];
-            $flushedResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($handle) { return fflush($handle); }
-            );
-            $flushed = $flushedResult['result'];
-            if ($written !== strlen($line) || !$flushed) {
-                $warning = $writtenResult['warning'] ?? $flushedResult['warning'];
-                self::reportFailure('AJAX checkpoint lock-timeout record could not be appended: ' . $path
-                    . ($warning !== null ? ' (' . $warning . ')' : ''));
-            }
-        } finally {
-            $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($handle) { return fclose($handle); }
-            );
-            if (!$closed['result'] && $closed['warning'] !== null) {
-                self::reportFailure('AJAX checkpoint lock-timeout journal could not be closed: ' . $path
-                    . ' (' . $closed['warning'] . ')');
-            }
+        $bytes = strlen($line);
+        if ($size + $bytes > self::MAX_CHECKPOINT_BYTES) {
+            self::reportFailure('AJAX checkpoint lock-timeout pair exceeds the remaining journal capacity: ' . $path);
+            return;
+        }
+        // One O_APPEND write keeps the original checkpoint and timeout adjacent.
+        $written = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static function () use ($handle, $line) { return fwrite($handle, $line); }
+        );
+        $flushed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static function () use ($handle) { return fflush($handle); }
+        );
+        if ($written['result'] !== $bytes || !$flushed['result']) {
+            $warning = $written['warning'] ?? $flushed['warning'];
+            self::reportFailure('AJAX checkpoint lock-timeout record could not be appended: ' . $path
+                . ($warning !== null ? ' (' . $warning . ')' : ''));
         }
     }
 
@@ -279,4 +386,8 @@ final class ABJ_404_Solution_CheckpointJournalWriter {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('ajax-checkpoint', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CheckpointJournalWriter::class);
 }

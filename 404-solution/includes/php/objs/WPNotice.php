@@ -5,8 +5,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Stores a message and its importance. */
-class ABJ_404_Solution_WPNotice {
+class ABJ404_Solution_WPNotice {
     
     const ERROR = 'notice-error';
     const WARNING = 'notice-warning';
@@ -26,7 +31,7 @@ class ABJ_404_Solution_WPNotice {
     public function __construct($type, $message) {
     	$this->type = self::INFO;
     	
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         $typeStr = is_string($type) ? $type : (is_scalar($type) ? (string)$type : '');
         $VALID_TYPES = array(self::ERROR, self::WARNING, self::SUCCESS, self::INFO);
         if (!in_array($typeStr, $VALID_TYPES)) {
@@ -59,4 +64,8 @@ class ABJ_404_Solution_WPNotice {
         return $this->message;
     }
     
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPNotice::class);
 }

@@ -3,7 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input;
+// phpcs:disable WordPress.Security.NonceVerification -- a generic request reader cannot hold a nonce check; the Forethought RequestInputNonce sniff makes every caller that takes a POST, REQUEST or FILES source verify one
+
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input;
 
 use InvalidArgumentException;
 
@@ -17,6 +19,9 @@ use InvalidArgumentException;
  * index in one of the shapes WordPress-Coding-Standards' ValidatedSanitizedInput sniff accepts, so the
  * release check sees the real line (see docs/request-input-design.md, section 3.3). The source is a
  * private integer and the same read is written once per superglobal, which is what keeps each line checkable.
+ * The scalar sanitizer reads are written here; the reads that return a field as sent (has, names, literal,
+ * float), the array-shaped reads (entry, members, cell, lines) and the JSON read are written in AsSentReader,
+ * ArrayFieldReader and JsonFieldReader, which this class builds and calls, and which never refer back to it.
  *
  * Every read returns null when the field is absent or has the wrong shape (an array where a string is
  * expected, or the reverse); the caller states its default with `??`. A string check comes first in every
@@ -42,17 +47,20 @@ use InvalidArgumentException;
 final class RequestSource
 {
     /** @internal `$_GET` */
-    public const QUERY = 1;
+    public const QUERY = Superglobal::QUERY;
     /** @internal `$_POST` */
-    public const POST = 2;
+    public const POST = Superglobal::POST;
     /** @internal `$_REQUEST` (WordPress: GET merged with POST, POST wins) */
-    public const REQUEST = 3;
+    public const REQUEST = Superglobal::REQUEST;
     /** @internal `$_COOKIE` */
-    public const COOKIE = 4;
+    public const COOKIE = Superglobal::COOKIE;
     /** @internal `$_SERVER` */
-    public const SERVER = 5;
+    public const SERVER = Superglobal::SERVER;
 
     private int $source;
+    private AsSentReader $asSent;
+    private ArrayFieldReader $arrays;
+    private JsonFieldReader $json;
 
     /**
      * The id is checked here, so every `default:` branch below is the SERVER source.
@@ -63,28 +71,20 @@ final class RequestSource
      */
     public function __construct(int $source)
     {
-        if ($source < self::QUERY || $source > self::SERVER) {
+        if (!Superglobal::isKnown($source)) {
             // The (int) cast is the escaping an integer needs when an exception message may be printed (WPCS EscapeOutput).
             throw new InvalidArgumentException('Unknown request source ' . (int) $source . '. Use RequestInput::query(), post(), request(), cookie() or server().');
         }
         $this->source = $source;
+        $this->asSent = new AsSentReader($source);
+        $this->arrays = new ArrayFieldReader($source);
+        $this->json = new JsonFieldReader($source);
     }
 
     /** Whether the field is set, whatever its shape or value. */
     public function has(string $name): bool
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name]);
-            case self::POST:
-                return isset($_POST[$name]);
-            case self::REQUEST:
-                return isset($_REQUEST[$name]);
-            case self::COOKIE:
-                return isset($_COOKIE[$name]);
-            default:
-                return isset($_SERVER[$name]);
-        }
+        return $this->asSent->has($name);
     }
 
     /**
@@ -98,18 +98,7 @@ final class RequestSource
      */
     public function names(): array
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return array_map('strval', array_keys($_GET));
-            case self::POST:
-                return array_map('strval', array_keys($_POST));
-            case self::REQUEST:
-                return array_map('strval', array_keys($_REQUEST));
-            case self::COOKIE:
-                return array_map('strval', array_keys($_COOKIE));
-            default:
-                return array_map('strval', array_keys($_SERVER));
-        }
+        return $this->asSent->names();
     }
 
     /** An identifier (verbs, hashes, cursors, request ids), or null. */
@@ -189,29 +178,7 @@ final class RequestSource
      */
     public function literal(string $name): ?string
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name]) && is_string($_GET[$name])
-                    ? self::literalOf(filter_var(\wp_unslash($_GET[$name]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
-            case self::POST:
-                return isset($_POST[$name]) && is_string($_POST[$name])
-                    ? self::literalOf(filter_var(\wp_unslash($_POST[$name]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
-            case self::REQUEST:
-                return isset($_REQUEST[$name]) && is_string($_REQUEST[$name])
-                    ? self::literalOf(filter_var(\wp_unslash($_REQUEST[$name]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
-            case self::COOKIE:
-                return isset($_COOKIE[$name]) && is_string($_COOKIE[$name])
-                    ? self::literalOf(filter_var(\wp_unslash($_COOKIE[$name]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
-            default:
-                return isset($_SERVER[$name]) && is_string($_SERVER[$name])
-                    ? self::literalOf(filter_var(\wp_unslash($_SERVER[$name]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
-        }
-    }
-
-    /** filter_var() returns false for input it cannot filter; a string read is always a string or null. */
-    private static function literalOf($filtered): ?string
-    {
-        return is_string($filtered) ? $filtered : null;
+        return $this->asSent->literal($name);
     }
 
     /** An address with `%xx` octets kept and a script scheme refused, or null. */
@@ -254,23 +221,7 @@ final class RequestSource
      */
     public function entry(string $name, string $key): ?string
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name][$key]) && is_array($_GET[$name]) && is_string($_GET[$name][$key])
-                    ? \sanitize_text_field(\wp_unslash($_GET[$name][$key])) : null;
-            case self::POST:
-                return isset($_POST[$name][$key]) && is_array($_POST[$name]) && is_string($_POST[$name][$key])
-                    ? \sanitize_text_field(\wp_unslash($_POST[$name][$key])) : null;
-            case self::REQUEST:
-                return isset($_REQUEST[$name][$key]) && is_array($_REQUEST[$name]) && is_string($_REQUEST[$name][$key])
-                    ? \sanitize_text_field(\wp_unslash($_REQUEST[$name][$key])) : null;
-            case self::COOKIE:
-                return isset($_COOKIE[$name][$key]) && is_array($_COOKIE[$name]) && is_string($_COOKIE[$name][$key])
-                    ? \sanitize_text_field(\wp_unslash($_COOKIE[$name][$key])) : null;
-            default:
-                return isset($_SERVER[$name][$key]) && is_array($_SERVER[$name]) && is_string($_SERVER[$name][$key])
-                    ? \sanitize_text_field(\wp_unslash($_SERVER[$name][$key])) : null;
-        }
+        return $this->arrays->entry($name, $key);
     }
 
     /**
@@ -290,23 +241,7 @@ final class RequestSource
      */
     public function float(string $name): ?float
     {
-        switch ($this->source) {
-            case self::QUERY:
-                $number = isset($_GET[$name]) && is_numeric($_GET[$name]) ? \floatval($_GET[$name]) : null;
-                break;
-            case self::POST:
-                $number = isset($_POST[$name]) && is_numeric($_POST[$name]) ? \floatval($_POST[$name]) : null;
-                break;
-            case self::REQUEST:
-                $number = isset($_REQUEST[$name]) && is_numeric($_REQUEST[$name]) ? \floatval($_REQUEST[$name]) : null;
-                break;
-            case self::COOKIE:
-                $number = isset($_COOKIE[$name]) && is_numeric($_COOKIE[$name]) ? \floatval($_COOKIE[$name]) : null;
-                break;
-            default:
-                $number = isset($_SERVER[$name]) && is_numeric($_SERVER[$name]) ? \floatval($_SERVER[$name]) : null;
-        }
-        return $number !== null && is_finite($number) ? $number : null;
+        return $this->asSent->float($name);
     }
 
     /** A boolean spelling (`1`, `true`, `on`, `yes`) as true, anything else present as false, null when absent. */
@@ -324,44 +259,23 @@ final class RequestSource
     }
 
     /**
-     * The keys of an array field, in request order, or null when the field is not an array. A form's repeated
-     * rows (`rows[0][a]`, `rows[1][a]`) are walked through members() and cell(), so a caller can stop at its own
-     * cap before reading the rest. The field is cleaned leaf by leaf with map_deep(), so a nested row never reaches
-     * sanitize_text_field() as an array (WordPress 5.0 turns one into "Array" with a notice), and the keys are read
-     * from the cleaned field.
+     * The keys of an array field, in request order, each as a string (PHP turns a numeric key into an integer),
+     * or null when the field is not an array. A form's repeated rows (`rows[0][a]`, `rows[1][a]`) are walked
+     * through members() and cell(), so a caller can stop at its own cap before reading the rest.
+     *
+     * Each key is exactly the one the field holds, so passing it back to cell() or entry() finds its row. As with
+     * names(), a key is request input and is not cleaned here: a caller that prints one escapes it first.
+     * Nothing is unslashed from a key either, because wp_magic_quotes() slashes values and never keys.
+     *
+     * The line still unslashes and sanitizes the field, the shape the release sniff accepts: both calls keep every
+     * key, and the cleaned values are dropped. map_deep() hands the sanitizer only leaves, because a row is an
+     * array and WordPress 5.0 turns an array given to sanitize_text_field() into "Array" with a notice.
      *
      * @return list<string>|null
      */
     public function members(string $name): ?array
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name]) && is_array($_GET[$name]) ? self::cleanKeys(array_keys(\map_deep(\wp_unslash($_GET[$name]), 'sanitize_text_field'))) : null;
-            case self::POST:
-                return isset($_POST[$name]) && is_array($_POST[$name]) ? self::cleanKeys(array_keys(\map_deep(\wp_unslash($_POST[$name]), 'sanitize_text_field'))) : null;
-            case self::REQUEST:
-                return isset($_REQUEST[$name]) && is_array($_REQUEST[$name]) ? self::cleanKeys(array_keys(\map_deep(\wp_unslash($_REQUEST[$name]), 'sanitize_text_field'))) : null;
-            case self::COOKIE:
-                return isset($_COOKIE[$name]) && is_array($_COOKIE[$name]) ? self::cleanKeys(array_keys(\map_deep(\wp_unslash($_COOKIE[$name]), 'sanitize_text_field'))) : null;
-            default:
-                return isset($_SERVER[$name]) && is_array($_SERVER[$name]) ? self::cleanKeys(array_keys(\map_deep(\wp_unslash($_SERVER[$name]), 'sanitize_text_field'))) : null;
-        }
-    }
-
-    /**
-     * Array keys as plain-text strings: keys are not unslashed by wp_unslash() on a value array, and an
-     * integer key becomes its decimal string.
-     *
-     * @param array<int|string> $keys
-     * @return list<string>
-     */
-    private static function cleanKeys(array $keys): array
-    {
-        $clean = array();
-        foreach ($keys as $key) {
-            $clean[] = \sanitize_text_field(\wp_unslash((string) $key));
-        }
-        return $clean;
+        return $this->arrays->members($name);
     }
 
     /**
@@ -370,23 +284,7 @@ final class RequestSource
      */
     public function cell(string $name, string $row, string $field): ?string
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name][$row][$field]) && is_array($_GET[$name]) && is_array($_GET[$name][$row]) && is_string($_GET[$name][$row][$field])
-                    ? \sanitize_text_field(\wp_unslash($_GET[$name][$row][$field])) : null;
-            case self::POST:
-                return isset($_POST[$name][$row][$field]) && is_array($_POST[$name]) && is_array($_POST[$name][$row]) && is_string($_POST[$name][$row][$field])
-                    ? \sanitize_text_field(\wp_unslash($_POST[$name][$row][$field])) : null;
-            case self::REQUEST:
-                return isset($_REQUEST[$name][$row][$field]) && is_array($_REQUEST[$name]) && is_array($_REQUEST[$name][$row]) && is_string($_REQUEST[$name][$row][$field])
-                    ? \sanitize_text_field(\wp_unslash($_REQUEST[$name][$row][$field])) : null;
-            case self::COOKIE:
-                return isset($_COOKIE[$name][$row][$field]) && is_array($_COOKIE[$name]) && is_array($_COOKIE[$name][$row]) && is_string($_COOKIE[$name][$row][$field])
-                    ? \sanitize_text_field(\wp_unslash($_COOKIE[$name][$row][$field])) : null;
-            default:
-                return isset($_SERVER[$name][$row][$field]) && is_array($_SERVER[$name]) && is_array($_SERVER[$name][$row]) && is_string($_SERVER[$name][$row][$field])
-                    ? \sanitize_text_field(\wp_unslash($_SERVER[$name][$row][$field])) : null;
-        }
+        return $this->arrays->cell($name, $row, $field);
     }
 
     /**
@@ -397,23 +295,7 @@ final class RequestSource
      */
     public function lines(string $name): ?array
     {
-        switch ($this->source) {
-            case self::QUERY:
-                return isset($_GET[$name]) && is_array($_GET[$name]) && count($_GET[$name], COUNT_RECURSIVE) === count($_GET[$name])
-                    ? array_values(array_map('sanitize_text_field', \wp_unslash($_GET[$name]))) : null;
-            case self::POST:
-                return isset($_POST[$name]) && is_array($_POST[$name]) && count($_POST[$name], COUNT_RECURSIVE) === count($_POST[$name])
-                    ? array_values(array_map('sanitize_text_field', \wp_unslash($_POST[$name]))) : null;
-            case self::REQUEST:
-                return isset($_REQUEST[$name]) && is_array($_REQUEST[$name]) && count($_REQUEST[$name], COUNT_RECURSIVE) === count($_REQUEST[$name])
-                    ? array_values(array_map('sanitize_text_field', \wp_unslash($_REQUEST[$name]))) : null;
-            case self::COOKIE:
-                return isset($_COOKIE[$name]) && is_array($_COOKIE[$name]) && count($_COOKIE[$name], COUNT_RECURSIVE) === count($_COOKIE[$name])
-                    ? array_values(array_map('sanitize_text_field', \wp_unslash($_COOKIE[$name]))) : null;
-            default:
-                return isset($_SERVER[$name]) && is_array($_SERVER[$name]) && count($_SERVER[$name], COUNT_RECURSIVE) === count($_SERVER[$name])
-                    ? array_values(array_map('sanitize_text_field', \wp_unslash($_SERVER[$name]))) : null;
-        }
+        return $this->arrays->lines($name);
     }
 
     /**
@@ -447,68 +329,6 @@ final class RequestSource
      */
     public function json(string $name, int $maxBytes): JsonField
     {
-        $max = max(1, $maxBytes);
-        switch ($this->source) {
-            case self::QUERY:
-                if (!isset($_GET[$name]) || !is_string($_GET[$name])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-                }
-                if (isset($_GET[$name][2 * $max])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, null, $max);
-                }
-                return self::decode(\wp_strip_all_tags(\wp_unslash($_GET[$name])), $max);
-            case self::POST:
-                if (!isset($_POST[$name]) || !is_string($_POST[$name])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-                }
-                if (isset($_POST[$name][2 * $max])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, null, $max);
-                }
-                return self::decode(\wp_strip_all_tags(\wp_unslash($_POST[$name])), $max);
-            case self::REQUEST:
-                if (!isset($_REQUEST[$name]) || !is_string($_REQUEST[$name])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-                }
-                if (isset($_REQUEST[$name][2 * $max])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, null, $max);
-                }
-                return self::decode(\wp_strip_all_tags(\wp_unslash($_REQUEST[$name])), $max);
-            case self::COOKIE:
-                if (!isset($_COOKIE[$name]) || !is_string($_COOKIE[$name])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-                }
-                if (isset($_COOKIE[$name][2 * $max])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, null, $max);
-                }
-                return self::decode(\wp_strip_all_tags(\wp_unslash($_COOKIE[$name])), $max);
-            default:
-                if (!isset($_SERVER[$name]) || !is_string($_SERVER[$name])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-                }
-                if (isset($_SERVER[$name][2 * $max])) {
-                    return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, null, $max);
-                }
-                return self::decode(\wp_strip_all_tags(\wp_unslash($_SERVER[$name])), $max);
-        }
-    }
-
-    /** Measure the read document against the ceiling, then decode it, as 404 Solution's bounded decoder did. */
-    private static function decode(string $document, int $max): JsonField
-    {
-        $bytes = strlen($document);
-        if ($bytes === 0) {
-            return JsonField::unavailable(JsonField::PAYLOAD_MISSING, 0, $max);
-        }
-        if ($bytes > $max) {
-            return JsonField::unavailable(JsonField::PAYLOAD_TRUNCATED, $bytes, $max);
-        }
-        $decoded = json_decode($document, true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            return JsonField::unavailable(JsonField::INVALID_JSON, $bytes, $max, json_last_error_msg());
-        }
-        if (!is_array($decoded)) {
-            return JsonField::unavailable(JsonField::INVALID_SHAPE, $bytes, $max);
-        }
-        return JsonField::available($decoded, $bytes, $max);
+        return $this->json->read($name, $maxBytes);
     }
 }

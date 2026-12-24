@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Site-wide evidence that WP-Cron is not dispatching its queue.
  *
@@ -20,11 +25,10 @@ if (!defined('ABSPATH')) {
  * view doing work cron was also about to do, under the same locks; it never
  * makes work run twice or out of order.
  *
- * Consumers: QueuedCronEventAdminContinuation (min_log_id backfill, admin
- * table repair), NGramCronFallback and LogsHitsRollupStallWatchdog. It is
- * the only place the overdue threshold is applied.
+ * The n-gram and logs/hits watchdogs share this proof with the runtime cron job.
+ * Lean cron requests also retire the proof before any plugin event fires.
  */
-final class ABJ_404_Solution_CronDispatchStallEvidence {
+final class ABJ404_Solution_CronDispatchStallEvidence {
 
     /** How far past due an event must be before it proves no dispatch. */
     public const OVERDUE_SECONDS = 900;
@@ -32,23 +36,23 @@ final class ABJ_404_Solution_CronDispatchStallEvidence {
     /** Durable record of the observed stall; not autoloaded. */
     public const OPTION = 'abj404_cron_dispatch_stall_observed';
 
-    /** @var ABJ_404_Solution_CronScheduler */
+    /** @var ABJ404_Solution_CronScheduler */
     private $cron;
 
-    /** @var ABJ_404_Solution_ScheduledEventInspector */
+    /** @var ABJ404_Solution_ScheduledEventInspector */
     private $inspector;
 
     /**
-     * @param ABJ_404_Solution_CronScheduler $cron Supplies the scheduler's clock.
-     * @param ABJ_404_Solution_ScheduledEventInspector|null $inspector Reads the
+     * @param ABJ404_Solution_CronScheduler $cron Supplies the scheduler's clock.
+     * @param ABJ404_Solution_ScheduledEventInspector|null $inspector Reads the
      *   stored queue; defaults to a plain one, which owns no state.
      */
     public function __construct(
-        ABJ_404_Solution_CronScheduler $cron,
-        ?ABJ_404_Solution_ScheduledEventInspector $inspector = null
+        ABJ404_Solution_CronScheduler $cron,
+        ?ABJ404_Solution_ScheduledEventInspector $inspector = null
     ) {
         $this->cron = $cron;
-        $this->inspector = $inspector ?? new ABJ_404_Solution_ScheduledEventInspector();
+        $this->inspector = $inspector ?? new ABJ404_Solution_ScheduledEventInspector();
     }
 
     /**
@@ -65,7 +69,7 @@ final class ABJ_404_Solution_CronDispatchStallEvidence {
         if (!function_exists('get_option')) {
             return false;
         }
-        $record = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION, null);
+        $record = ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION, null);
         if (is_array($record) && ($record['version'] ?? null) === 1) {
             return true;
         }
@@ -88,8 +92,9 @@ final class ABJ_404_Solution_CronDispatchStallEvidence {
     }
 
     /**
-     * WordPress boundary on `init`: a request WordPress dispatched as cron
-     * proves dispatch works again, so the recorded stall is retired.
+     * WordPress boundary on `init`, and ahead of each plugin cron hook: a request
+     * WordPress dispatched as cron proves dispatch works again, so the recorded
+     * stall is retired. On `init` nothing has booted the plugin yet.
      */
     public static function observeRequest(): void {
         if (!function_exists('wp_doing_cron') || !wp_doing_cron() || !function_exists('delete_option')) {
@@ -98,7 +103,12 @@ final class ABJ_404_Solution_CronDispatchStallEvidence {
         try {
             delete_option(self::OPTION);
         } catch (Throwable $error) {
+            require_once __DIR__ . '/../root-boot/RuntimeHelpers.php';
             abj404_logRuntimeWarning('Could not retire the WP-Cron stall marker', $error);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CronDispatchStallEvidence::class);
 }

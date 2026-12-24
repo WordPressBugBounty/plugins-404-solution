@@ -422,8 +422,11 @@ msgstr "Created"
 msgid "Credits"
 msgstr "Credits"
 
-msgid "Current approximate log disk usage"
-msgstr "Current approximate log disk usage"
+msgid "Current approximate log table size"
+msgstr "Current approximate log table size"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "Space freed by cleanup is reused by the database and is not returned to the operating system."
 
 msgid "Custom"
 msgstr "Custom"
@@ -747,8 +750,8 @@ msgstr "Issue deleting debug file. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -807,8 +810,8 @@ msgstr "Delete manual redirects after"
 msgid "Manually created"
 msgstr "Manually created"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "Maximum log disk usage (MB)"
+msgid "Maximum log table size (MB)"
+msgstr "Maximum log table size (MB)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "Maximum number of suggestions to display"
@@ -1715,6 +1718,27 @@ msgstr "When the number of captured 404s would cause an admin notification, an e
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Deactivate without feedback"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "Deactivating..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "Deactivate with the last saved choices"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "Thank you for your feedback."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "Your feedback could not be sent ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3996,8 +4020,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "Error: Auto-redirect expiration days must be a number greater than or equal to zero"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "Error: Maximum log disk usage must be a number greater than zero"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "Error: Maximum log table size must be a number greater than zero"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4152,17 +4176,17 @@ msgstr "Download my data"
 msgid "Delete my data"
 msgstr "Delete my data"
 
-msgid "Nothing currently stored."
-msgstr "Nothing currently stored."
+msgid "No diagnostic reports remain in the active database."
+msgstr "No diagnostic reports remain in the active database."
 
 msgid "Delete your diagnostic data?"
 msgstr "Delete your diagnostic data?"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
 
-msgid "Yes, delete permanently"
-msgstr "Yes, delete permanently"
+msgid "Delete reports"
+msgstr "Delete reports"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "Diagnostic identity is not registered yet."
@@ -4170,11 +4194,11 @@ msgstr "Diagnostic identity is not registered yet."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "Confirm diagnostic data deletion before continuing."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "Downloading or deleting diagnostic reports here requires a site registration token."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
@@ -4822,8 +4846,53 @@ msgstr "The purge stopped because the database reported: %s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "The form could not be verified. Reload the page and submit the form again."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "The link you followed has expired. Please try again."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "Only a WordPress administrator can change this list."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "Imported redirects: %1$d; skipped row: %2$s"
+msgstr[1] "Imported redirects: %1$d; skipped rows: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d redirect imported successfully."
+msgstr[1] "%d redirects imported successfully."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "404 Solution was updated while this request was running. Please reload the page and try again."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"

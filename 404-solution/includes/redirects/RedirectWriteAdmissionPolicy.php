@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/RedirectChainTraversal.php';
 
 /**
@@ -30,21 +35,21 @@ require_once __DIR__ . '/RedirectChainTraversal.php';
  * it holds no SQL and touches no cache. Admin, REST, CLI and import writes
  * reach these same decisions through RedirectWriteService.
  */
-class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
+class ABJ404_Solution_RedirectWriteAdmissionPolicy {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectChainTraversal|null */
+    /** @var ABJ404_Solution_RedirectChainTraversal|null */
     private $chainWalker;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_RedirectChainTraversal|null $chainWalker
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_RedirectChainTraversal|null $chainWalker
      */
     public function __construct($functions, $logger, $chainWalker = null) {
         $this->f = $functions;
@@ -61,7 +66,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      * @return bool
      */
     public function regexSourceIsValid(string $source): bool {
-        $validator = new ABJ_404_Solution_RegexSourcePatternValidator($this->f);
+        $validator = new ABJ404_Solution_RegexSourcePatternValidator($this->f);
         $validation = $validator->validate($source);
         if ($validation['valid']) {
             return true;
@@ -108,7 +113,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
             if (!function_exists('get_post')) {
                 return true;
             }
-            $ref = ABJ_404_Solution_PostRef::fromWpPost(get_post($destId));
+            $ref = ABJ404_Solution_PostRef::fromWpPost(get_post($destId));
             if ($ref === null) {
                 return false;
             }
@@ -206,12 +211,12 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      * Apply the insert admission rules before the write service builds SQL.
      * The metadata callback is invoked only when an explicit query mode needs it.
      *
-     * @param ABJ_404_Solution_RedirectSpec $spec
+     * @param ABJ404_Solution_RedirectSpec $spec
      * @param callable(): bool $queryModeColumnExists
      * @return bool
-     * @throws ABJ_404_Solution_RedirectCycleException
+     * @throws ABJ404_Solution_RedirectCycleException
      */
-    public function insertIsAllowed(ABJ_404_Solution_RedirectSpec $spec, callable $queryModeColumnExists): bool {
+    public function insertIsAllowed(ABJ404_Solution_RedirectSpec $spec, callable $queryModeColumnExists): bool {
         $fromURL = $spec->getFromURL();
         $status = $spec->getStatus();
         $type = $spec->getType();
@@ -220,8 +225,8 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         // unreadable discriminator is not the legitimate -1 sentinel: '1.5'
         // would bypass manual-cycle admission as -1, then persist as status 1.
         // Preserve exact signed integers, but refuse values SQL would truncate.
-        $statusAsInt = ABJ_404_Solution_ExactInteger::read($status, PHP_INT_MIN);
-        $typeAsInt = ABJ_404_Solution_ExactInteger::read($type, PHP_INT_MIN);
+        $statusAsInt = ABJ404_Solution_ExactInteger::read($status, PHP_INT_MIN);
+        $typeAsInt = ABJ404_Solution_ExactInteger::read($type, PHP_INT_MIN);
         if ($statusAsInt === null || $typeAsInt === null) {
             $this->logger->warn('Redirect refused: status and type must be exact integers. From: ' .
                 esc_url($fromURL) . ' to: ' . esc_url($finalDest) . ', Type: ' . esc_html((string)$type) .
@@ -250,15 +255,13 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
     }
 
     /**
-     * Whether a stored status marks a recorded request (a captured, ignored or later URL) rather than a redirect
-     * rule. Such a row is evidence of a 404, not a redirect: no visitor is sent anywhere by it, and giving the URL a
-     * destination promotes the row in place. Every place that asks "does this URL already have a redirect?" asks this.
+     * Whether a stored status marks a recorded request rather than a redirect rule. Only a 4.4.3 caller asks here;
+     * current code asks ABJ404_Solution_EvidenceRedirectStatus. Delete with 4.4.3 update support.
      *
      * @param mixed $status A status as stored (an int, or the numeric string a database row carries).
      */
     public static function isEvidenceStatus($status): bool {
-        return in_array(ABJ_404_Solution_ExactInteger::readOr($status, 0, 0),
-            array(ABJ404_STATUS_CAPTURED, ABJ404_STATUS_IGNORED, ABJ404_STATUS_LATER), true);
+        return ABJ404_Solution_EvidenceRedirectStatus::is($status);
     }
 
     /**
@@ -267,20 +270,21 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      *
      * @param array<int, array<string, mixed>> $rows Existing live source owners.
      * @param array{source: string, mustBeAbsent: bool} $request
-     * @return array{id: int, error: string, reason?: 'source-owned'} Zero id with no error means a new source.
+     * @return array{id: int, error: string, reason?: 'source-owned', promotedQueryMode?: string|null} Zero id with no error means a new source.
      */
-    public function sourceOwner(ABJ_404_Solution_RedirectSpec $spec, array $rows, array $request): array {
+    public function sourceOwner(ABJ404_Solution_RedirectSpec $spec, array $rows, array $request): array {
         if ($rows === array()) { return array('id' => 0, 'error' => ''); }
         $promotable = !$request['mustBeAbsent'] && count($rows) === 1
-            && in_array(ABJ_404_Solution_ExactInteger::readOr($spec->getStatus(), 0, 0),
+            && in_array(ABJ404_Solution_ExactInteger::readOr($spec->getStatus(), 0, 0),
                 array(ABJ404_STATUS_MANUAL, ABJ404_STATUS_AUTO, ABJ404_STATUS_REGEX), true)
-            && self::isEvidenceStatus($rows[0]['status'] ?? null);
+            && ABJ404_Solution_EvidenceRedirectStatus::is($rows[0]['status'] ?? null);
         if (!$promotable) {
             return array('id' => 0, 'error' => self::sourceConflictMessage($request['source']),
                 'reason' => 'source-owned');
         }
-        $id = ABJ_404_Solution_ExactInteger::readOr($rows[0]['id'] ?? null, 1, 0);
-        return array('id' => $id, 'error' => $id > 0 ? '' : 'Stored source row has an invalid ID.');
+        $id = ABJ404_Solution_ExactInteger::readOr($rows[0]['id'] ?? null, 1, 0);
+        return array('id' => $id, 'error' => $id > 0 ? '' : 'Stored source row has an invalid ID.',
+            'promotedQueryMode' => ABJ404_Solution_QueryStringHelper::storedQueryMode($rows[0]));
     }
 
     /**
@@ -311,7 +315,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      *
      * @param array{status: int, type: int, source: string, destination: string, disabled?: int, code?: int, excludedRedirectId?: int, queryMode?: string|null} $rule
      * @return void
-     * @throws ABJ_404_Solution_RedirectCycleException
+     * @throws ABJ404_Solution_RedirectCycleException
      */
     public function assertRedirectTerminates(array $rule): void {
         $normalized = $rule + array('disabled' => 0, 'code' => 301, 'excludedRedirectId' => 0, 'queryMode' => null);
@@ -320,7 +324,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         }
         $walker = $this->chainWalker();
         if (is_string($walker)) {
-            $failure = ABJ_404_Solution_RedirectCycleException::unverifiable(array($normalized['source']), $walker);
+            $failure = ABJ404_Solution_RedirectCycleException::unverifiable(array($normalized['source']), $walker);
             throw $failure;
         }
         $excludedRedirectId = $normalized['excludedRedirectId'];
@@ -346,27 +350,27 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
             'code' => (int)$normalized['code'],
         ), $visited, $lookupContext);
         if ($result['status'] === 'cycle') {
-            $failure = new ABJ_404_Solution_RedirectCycleException($result['path']);
+            $failure = new ABJ404_Solution_RedirectCycleException($result['path']);
             throw $failure;
         }
         if ($result['status'] === 'unverifiable') {
-            $failure = ABJ_404_Solution_RedirectCycleException::unverifiable($result['path'], $result['reason'] ?? 'unknown');
+            $failure = ABJ404_Solution_RedirectCycleException::unverifiable($result['path'], $result['reason'] ?? 'unknown');
             throw $failure;
         }
     }
 
-    /** @return ABJ_404_Solution_RedirectChainTraversal|string The injected or registered traversal, or why neither is available. */
+    /** @return ABJ404_Solution_RedirectChainTraversal|string The injected or registered traversal, or why neither is available. */
     private function chainWalker() {
-        if ($this->chainWalker instanceof ABJ_404_Solution_RedirectChainTraversal) {
+        if ($this->chainWalker instanceof ABJ404_Solution_RedirectChainTraversal) {
             return $this->chainWalker;
         }
         try {
-            $walker = ABJ_404_Solution_ServiceLocator::get('redirect_chain_walker');
+            $walker = ABJ404_Solution_ServiceLocator::get('redirect_chain_walker');
         } catch (\Throwable $e) {
             return sprintf('redirect_chain_walker unavailable: %s (code %s): %s',
                 get_class($e), (string)$e->getCode(), $e->getMessage());
         }
-        return $walker instanceof ABJ_404_Solution_RedirectChainTraversal ? $walker
+        return $walker instanceof ABJ404_Solution_RedirectChainTraversal ? $walker
             : 'redirect_chain_walker resolved to ' . (is_object($walker) ? get_class($walker) : gettype($walker));
     }
 
@@ -375,7 +379,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
      *
      * @param array{row: array<string, mixed>, excludedRedirectId: int, status?: int|null, disabled?: int|null} $request
      * @return void
-     * @throws ABJ_404_Solution_RedirectCycleException
+     * @throws ABJ404_Solution_RedirectCycleException
      */
     public function assertStoredRedirectTerminates(array $request): void {
         $row = isset($request['row']) && is_array($request['row']) ? $request['row'] : array();
@@ -392,14 +396,14 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
             'disabled' => $disabled,
             'code' => $this->rowInt($row, 'code', 301),
             'excludedRedirectId' => $excludedRedirectId,
-            'queryMode' => ABJ_404_Solution_QueryStringHelper::storedQueryMode($row),
+            'queryMode' => ABJ404_Solution_QueryStringHelper::storedQueryMode($row),
         ));
     }
 
     /**
      * Resolve partial-update semantics and schema admission before any write.
      *
-     * @param array{update: ABJ_404_Solution_RedirectUpdate, sourceURL: string, existingRow: array<string, mixed>, hasQueryModeColumn: bool} $request
+     * @param array{update: ABJ404_Solution_RedirectUpdate, sourceURL: string, existingRow: array<string, mixed>, hasQueryModeColumn: bool} $request
      * @return array{sourceURL: string, changes: array<string, string|null>, error: string}
      */
     public function queryPolicyForUpdate(array $request): array {
@@ -410,7 +414,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         $changes = $update->getQueryModeChange();
         $mode = $changes['query_mode'] ?? null;
         if ($changes === array()) {
-            $mode = ABJ_404_Solution_QueryStringHelper::storedQueryMode($existingRow);
+            $mode = ABJ404_Solution_QueryStringHelper::storedQueryMode($existingRow);
         } elseif (!$hasQueryModeColumn) {
             if ($mode !== null) {
                 $this->logger->warn('Redirect update refused: query_mode column is unavailable.');
@@ -420,7 +424,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         }
         $status = (int)$update->getStatusType();
         if ($status !== ABJ404_STATUS_REGEX) {
-            $fromURL = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $mode,
+            $fromURL = ABJ404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $mode,
                 in_array($status, array(ABJ404_STATUS_AUTO, ABJ404_STATUS_CAPTURED), true));
         }
         return array('sourceURL' => $fromURL, 'changes' => $changes, 'error' => '');
@@ -442,7 +446,7 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         if ($disabled !== 0) {
             return false;
         }
-        if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+        if (ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
             return false;
         }
         $supportedTypes = array(
@@ -462,12 +466,12 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         // single path to walk; RedirectLoopGuard checks the substituted URL at
         // request time. Any other `$` is literal and the walk must run.
         return $type !== (int)ABJ404_TYPE_EXTERNAL || $status !== ABJ404_STATUS_REGEX
-            || !(new ABJ_404_Solution_RegexDestinationSubstitutor())->hasCaptureTokens($destination);
+            || !(new ABJ404_Solution_RegexDestinationSubstitutor())->hasCaptureTokens($destination);
     }
 
     /** @param array<string, mixed> $row */
     private function rowInt(array $row, string $key, int $default): int {
-        return ABJ_404_Solution_ExactInteger::readOr($row[$key] ?? null, PHP_INT_MIN, $default);
+        return ABJ404_Solution_ExactInteger::readOr($row[$key] ?? null, PHP_INT_MIN, $default);
     }
 
     /** @param array<string, mixed> $row */
@@ -475,4 +479,8 @@ class ABJ_404_Solution_RedirectWriteAdmissionPolicy {
         $value = $row[$key] ?? '';
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectWriteAdmissionPolicy::class);
 }

@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * WordPress privacy integration (export/erase + privacy policy content).
  *
  * WordPress's privacy tools are keyed on email address, so we map email -> WP user -> user_login,
  * then export/anonymize plugin log rows associated with that username (via lookup table).
  */
-class ABJ_404_Solution_Privacy {
+class ABJ404_Solution_Privacy {
 
     const EXPORTER_ID = 'abj404-solution';
     const ERASER_ID = 'abj404-solution';
@@ -18,11 +23,11 @@ class ABJ_404_Solution_Privacy {
     /** @return void */
     public static function init(): void {
         // Add privacy policy content in wp-admin.
-        add_action('admin_init', array(__CLASS__, 'addPrivacyPolicyContent'));
+        ABJ404_Solution_GuardedHooks::addAction('admin_init', array(__CLASS__, 'addPrivacyPolicyContent'));
 
         // Register exporter/eraser with WP privacy tools.
-        add_filter('wp_privacy_personal_data_exporters', array(__CLASS__, 'registerExporter'));
-        add_filter('wp_privacy_personal_data_erasers', array(__CLASS__, 'registerEraser'));
+        ABJ404_Solution_GuardedHooks::addFilter('wp_privacy_personal_data_exporters', array(__CLASS__, 'registerExporter'));
+        ABJ404_Solution_GuardedHooks::addFilter('wp_privacy_personal_data_erasers', array(__CLASS__, 'registerEraser'));
     }
 
     /** @return void */
@@ -31,7 +36,7 @@ class ABJ_404_Solution_Privacy {
             return;
         }
 
-        $tpl = ABJ_404_Solution_FileSystemService::readFileContents(
+        $tpl = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/privacyPolicyContent.html'
         );
         $content = strtr($tpl, [
@@ -40,7 +45,7 @@ class ABJ_404_Solution_Privacy {
                 '404-solution'
             ),
             '{logging_details}' => esc_html__(
-                'Log entries may include requested URLs, referrers, timestamps, and an IP address. By default, IP addresses are anonymized; you can enable raw IP logging in the plugin settings.',
+                'Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings.',
                 '404-solution'
             ),
             '{tools_pointer}' => esc_html__(
@@ -59,7 +64,7 @@ class ABJ_404_Solution_Privacy {
     public static function registerExporter(array $exporters): array {
         $exporters[self::EXPORTER_ID] = array(
             'exporter_friendly_name' => __('404 Solution Logs', '404-solution'),
-            'callback' => array(__CLASS__, 'exporter'),
+            'callback' => ABJ404_Solution_GuardedHooks::errorReturning(array(__CLASS__, 'exporter'), 'privacy exporter'),
         );
         return $exporters;
     }
@@ -71,20 +76,24 @@ class ABJ_404_Solution_Privacy {
     public static function registerEraser(array $erasers): array {
         $erasers[self::ERASER_ID] = array(
             'eraser_friendly_name' => __('404 Solution Logs', '404-solution'),
-            'callback' => array(__CLASS__, 'eraser'),
+            'callback' => ABJ404_Solution_GuardedHooks::errorReturning(array(__CLASS__, 'eraser'), 'privacy eraser'),
         );
         return $erasers;
     }
 
-    /** @return ABJ_404_Solution_LogsRepository */
+    /** @return ABJ404_Solution_LogsRepository */
     private static function resolveLogsRepo() {
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $svc = ABJ_404_Solution_ServiceContainer::safeGet('logs_repository');
-            if ($svc instanceof ABJ_404_Solution_LogsRepository) {
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $svc = ABJ404_Solution_ServiceContainer::safeGet('logs_repository');
+            if ($svc instanceof ABJ404_Solution_LogsRepository) {
                 return $svc;
             }
         }
-        return ABJ_404_Solution_ServiceLocator::get('logs_repository');
+        // Core has selected this plugin's privacy callback for a known user.
+        if (class_exists('ABJ404_Solution_LeanBootRegistrar', false)) {
+            ABJ404_Solution_LeanBootRegistrar::bootFully();
+        }
+        return ABJ404_Solution_ServiceLocator::get('logs_repository');
     }
 
     /**
@@ -100,7 +109,7 @@ class ABJ_404_Solution_Privacy {
             return null;
         }
 
-        $user = ABJ_404_Solution_UserRef::fromWpUser(get_user_by('email', $email_address));
+        $user = ABJ404_Solution_UserRef::fromWpUser(get_user_by('email', $email_address));
         if ($user === null) {
             return null;
         }
@@ -111,9 +120,9 @@ class ABJ_404_Solution_Privacy {
     /**
      * @param string $email_address
      * @param int $page
-     * @return array{data: array<int, mixed>, done: bool}
+     * @return array{data: array<int, mixed>, done: bool}|WP_Error
      */
-    public static function exporter(string $email_address, int $page = 1): array {
+    public static function exporter(string $email_address, int $page = 1) {
         $username = self::getUsernameFromEmail($email_address);
         if ($username === null) {
             return array(
@@ -126,9 +135,14 @@ class ABJ_404_Solution_Privacy {
         $perPage = 50;
         $page = max(1, absint($page));
 
-        $rows = method_exists($dao, 'getLogsv2RowsForLookupValue')
-            ? $dao->getLogsv2RowsForLookupValue($username, $page, $perPage)
-            : array();
+        try {
+            $rows = method_exists($dao, 'getLogsv2RowsForLookupValue')
+                ? $dao->getLogsv2RowsForLookupValue($username, $page, $perPage)
+                : array();
+        } catch (RuntimeException $failure) {
+            // allow-silent-catch: return a WP_Error to the exporter and keep SQL details out of the response.
+            return self::logReadError();
+        }
 
         $data = array();
         foreach ($rows as $row) {
@@ -179,9 +193,9 @@ class ABJ_404_Solution_Privacy {
     /**
      * @param string $email_address
      * @param int $page
-     * @return array{items_removed: bool, items_retained: bool, messages: array<int, string>, done: bool}
+     * @return array{items_removed: bool, items_retained: bool, messages: array<int, string>, done: bool}|WP_Error
      */
-    public static function eraser(string $email_address, int $page = 1): array {
+    public static function eraser(string $email_address, int $page = 1) {
         $username = self::getUsernameFromEmail($email_address);
         if ($username === null) {
             return array(
@@ -196,9 +210,14 @@ class ABJ_404_Solution_Privacy {
         $perPage = 100;
         $page = max(1, absint($page));
 
-        $ids = method_exists($dao, 'getLogsv2IdsForLookupValue')
-            ? $dao->getLogsv2IdsForLookupValue($username, $page, $perPage)
-            : array();
+        try {
+            $ids = method_exists($dao, 'getLogsv2IdsForLookupValue')
+                ? $dao->getLogsv2IdsForLookupValue($username, $page, $perPage)
+                : array();
+        } catch (RuntimeException $failure) {
+            // allow-silent-catch: return a WP_Error to the eraser and keep SQL details out of the response.
+            return self::logReadError();
+        }
 
         if (empty($ids)) {
             return array(
@@ -223,5 +242,12 @@ class ABJ_404_Solution_Privacy {
             'done' => count($ids) < $perPage,
         );
     }
+
+    private static function logReadError(): WP_Error {
+        return new WP_Error('abj404_privacy_read_failed', __('Error: Unknown Database Error!', '404-solution'));
+    }
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Privacy::class);
+}

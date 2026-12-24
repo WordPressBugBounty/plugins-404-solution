@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One immutable detach A/B workload scope: the session, request part, and
  * payload shape whose attempts are counted together.
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  * because both normalizers happen to be idempotent, which is a property nobody
  * had written down and nothing was checking.
  */
-final class ABJ_404_Solution_DetachAbScope {
+final class ABJ404_Solution_DetachAbScope {
 
     /** The table endpoint's finite request-part catalog. */
     const PARTS = array('all', 'table', 'counts', 'pagination');
@@ -49,7 +54,7 @@ final class ABJ_404_Solution_DetachAbScope {
      * named constructors below would still compile with two of them swapped,
      * and the value they produced would be a well-formed scope for the wrong
      * workload. The same mistake was made and caught once already in
-     * ABJ_404_Solution_RequestedRedirectIds' own private constructor.
+     * ABJ404_Solution_RequestedRedirectIds' own private constructor.
      *
      * @param array{sessionId: string, part: string, payloadKey: string} $fields
      */
@@ -130,7 +135,7 @@ final class ABJ_404_Solution_DetachAbScope {
      *
      * The formula lives here, on the type that defines what a scope IS, so the
      * scope does not have to reach back into the policy class that consumes it.
-     * ABJ_404_Solution_DetachAbExperiment::sessionKey() is the plugin-wide name
+     * ABJ404_Solution_DetachAbExperiment::sessionKey() is the plugin-wide name
      * the diagnostics classes already call and forwards to this.
      */
     public static function sessionKeyFor(string $sessionId): string {
@@ -194,4 +199,8 @@ final class ABJ_404_Solution_DetachAbScope {
             ? $payloadKey
             : sha1($payloadKey === '' ? 'legacy-payload' : $payloadKey);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbScope::class);
 }

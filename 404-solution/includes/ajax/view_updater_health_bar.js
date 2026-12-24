@@ -234,7 +234,7 @@ function abj404HealthBarRequestPlan() {
         config: {
             url: url,
             nonce: nonce,
-            action: $bar.attr('data-health-bar-ajax-action') || 'ajaxRefreshHealthBar'
+            action: 'abj404_refresh_health_bar'
         }
     };
 }

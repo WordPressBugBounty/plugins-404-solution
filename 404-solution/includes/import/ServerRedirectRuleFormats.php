@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Turns a list of exportable redirects into the rule file of a server-level or edge/CDN format.
  *
@@ -13,17 +18,17 @@ if (!defined('ABSPATH')) {
  * handing it redirects, and adding a format is one registry row plus one renderer here.
  *
  * A rule file is configuration or code the server runs, so a redirect is written only after
- * ABJ_404_Solution_ServerRuleSafety admits it for that format. A redirect it refuses is left out, and so is one the
+ * ABJ404_Solution_ServerRuleSafety admits it for that format. A redirect it refuses is left out, and so is one the
  * format has no way to say (Vercel cannot answer a 410, a 451 or a meta refresh page; Apache and Nginx have no rule
  * that serves a meta refresh page). Every redirect left out, whatever the reason, is counted in the one `left_out`
  * of the render() result, so the caller can tell the person who asked for the export; a renderer never skips a
  * redirect without counting it. A format that has comments also says it in one comment line that holds no redirect
  * data. JSON has no comment syntax, so the Vercel file cannot carry that line and its count reaches the person only
  * through the caller: the browser download records it on the plugin screen and WP-CLI prints a warning
- * (ABJ_404_Solution_ExportService, ABJ_404_Solution_WPCLIImportExportCommandService; leftOutMessage() words it for
+ * (ABJ404_Solution_ExportService, ABJ404_Solution_WPCLIImportExportCommandService; leftOutMessage() words it for
  * both, and for the Redirection CSV, whose conversion reports its own count the same way).
  *
- * Does NOT read redirects, serve downloads or write files: ABJ_404_Solution_ExportService supplies the list
+ * Does NOT read redirects, serve downloads or write files: ABJ404_Solution_ExportService supplies the list
  * (getExportableRedirects()) and delivers the result.
  *
  * Each redirect is an array with:
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  *   code     int     HTTP status code (301, 302, 410, ...).
  *   is_regex bool    Whether this is a regex redirect.
  */
-final class ABJ_404_Solution_ServerRedirectRuleFormats {
+final class ABJ404_Solution_ServerRedirectRuleFormats {
 
     /**
      * The single place that names the server-level / edge formats.
@@ -40,7 +45,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
      * Each entry pairs the format key with (a) the renderer method, (b) the name a person knows the format by,
      * (c) the filename presented to the browser, and (d) the Content-Type header. The browser download and WP-CLI
      * both reach this map
-     * through ABJ_404_Solution_ExportService, and the export workspace stores every format under one
+     * through ABJ404_Solution_ExportService, and the export workspace stores every format under one
      * format-neutral file, so adding a server format is one row here, not coupled edits elsewhere.
      *
      * @return array<string, array{method: string, label: string, filename: string, mime: string}>
@@ -104,7 +109,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
         $admitted = array();
         $skipped  = 0;
         foreach ($redirects as $redirect) {
-            $safe = ABJ_404_Solution_ServerRuleSafety::admit($format, $redirect);
+            $safe = ABJ404_Solution_ServerRuleSafety::admit($format, $redirect);
             if ($safe === null) {
                 $skipped++;
                 continue;
@@ -170,7 +175,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
                 $pattern = $pattern . '/?';
             }
 
-            if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+            if (ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
                 // Apache [G] flag sends a 410 Gone response; it is the closest equivalent for 451.
                 $rules[] = 'RewriteRule ^' . $pattern . '$ - [G,L]';
             } elseif ($code === 0) {
@@ -229,7 +234,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
                 $directive = 'location = ' . $source;
             }
 
-            if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($code)) {
+            if (ABJ404_Solution_RedirectCodePolicy::isTerminal($code)) {
                 $rules[] = $directive . ' { return ' . $code . '; }';
             } elseif ($code === 0) {
                 $skipped++;
@@ -280,7 +285,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
 
         // The statuses the worker answers itself come from the policy that admitted their empty destination, so a
         // code added there is answered here and never redirected to an empty Location.
-        $terminalStatuses = implode(', ', array_map('intval', ABJ_404_Solution_RedirectCodePolicy::terminalCodes()));
+        $terminalStatuses = implode(', ', array_map('intval', ABJ404_Solution_RedirectCodePolicy::terminalCodes()));
 
         $script  = $skipped > 0 ? self::skippedNote('//', $skipped) . "\n" : '';
         $script .= "const REDIRECTS = {\n";
@@ -348,7 +353,7 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
         $entries = array();
 
         foreach ($redirects as $r) {
-            if (ABJ_404_Solution_RedirectCodePolicy::isTerminal($r['code']) || $r['code'] === 0) {
+            if (ABJ404_Solution_RedirectCodePolicy::isTerminal($r['code']) || $r['code'] === 0) {
                 $skipped++;
                 continue;
             }
@@ -366,4 +371,8 @@ final class ABJ_404_Solution_ServerRedirectRuleFormats {
         }
         return array('body' => $encoded, 'left_out' => $skipped);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ServerRedirectRuleFormats::class);
 }

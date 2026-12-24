@@ -4,12 +4,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../DatabaseCollationHelper.php';
 
 /**
  * Adopts verified old-prefix plugin data while preserving tenant isolation.
  */
-class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ404_Solution_DatabaseUpgradeComponent {
 
 	/**
 	 * Detect orphaned plugin tables under old prefixes and adopt their data
@@ -51,7 +56,7 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 		$tablesByPrefix = $this->groupAbj404TablesByPrefix($results['rows']);
 
 		// Skip prefixes we've already adopted.
-		$adoptedPrefixes = ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_adopted_prefixes', array());
+		$adoptedPrefixes = ABJ404_Solution_OptionShapeRead::arrayValue('abj404_adopted_prefixes', array());
 		if (!is_array($adoptedPrefixes)) {
 			$adoptedPrefixes = array();
 		}
@@ -192,33 +197,12 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 			if (!in_array($tableName, $knownTables, true)) {
 				continue;
 			}
-			$result = $this->dbCore->queryAndGetResults(
-				"SELECT COUNT(*) AS cnt FROM `{$tableName}`",
-				['ignore_errors' => ["doesn't exist", "not found"]]
-			);
-			if (!$this->queryResultSucceeded($result)) {
-				if (!$this->queryResultIsExpectedMissingTable($result)) {
-					$uncertain = true;
-				}
-				continue;
-			}
-			if (!array_key_exists('rows', $result) || !is_array($result['rows']) || empty($result['rows'])
-					|| !is_array($result['rows'][0] ?? null)) {
+			$count = $this->oldTableRowCount($tableName);
+			if ($count === null) {
 				$uncertain = true;
 				continue;
 			}
-			if (array_key_exists('cnt', $result['rows'][0]) || array_key_exists('CNT', $result['rows'][0])) {
-				$row = $result['rows'][0];
-                $countValue = $row['cnt'] ?? $row['CNT'] ?? 0;
-				$cnt = ABJ_404_Solution_ExactInteger::read($countValue, 0);
-				if ($cnt === null) {
-					$uncertain = true;
-					continue;
-				}
-				$total += $cnt;
-			} else {
-				$uncertain = true;
-			}
+			$total += $count;
 		}
 		return array('total' => $total, 'uncertain' => $uncertain);
 	}
@@ -244,15 +228,9 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 		// the query returns nothing, ownership is never verified, and the
 		// site's orphaned tables stay stranded under the old prefix. Converting
 		// BOTH operands to one charset and one collation is the same treatment
-		// updatePermalinkCache.sql and getPublishedPagesAndPostsIDs.sql already
-		// give their wp_posts / wp_terms comparisons; this query is built
-		// inline, which is how it missed out. The collation comes from the one
-		// derivation that guarantees it is valid for the charset beside it.
-		$collation = ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback(
-			isset($wpdb->collate) && is_scalar($wpdb->collate) ? (string)$wpdb->collate : ''
-		);
-		$postNameOperand = "CONVERT(p.post_name USING utf8mb4) COLLATE " . $collation;
-		$destUrlOperand = "CONVERT(dest_url USING utf8mb4) COLLATE " . $collation;
+		$pair = ABJ404_Solution_DatabaseComparisonCollation::comparisonPair($wpdb->collate ?? '', $wpdb);
+		$postNameOperand = "CONVERT(p.post_name USING " . $pair['charset'] . ") COLLATE " . $pair['collation'];
+		$destUrlOperand = "CONVERT(dest_url USING " . $pair['charset'] . ") COLLATE " . $pair['collation'];
 
 		// Check distinct internal dest_urls against published post slugs.
 		$query = "SELECT COUNT(*) AS total,
@@ -284,8 +262,8 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 		$matches = 0;
 		foreach ($row as $key => $value) {
 			$lk = strtolower((string)$key);
-			if ($lk === 'total') { $total = ABJ_404_Solution_ExactInteger::readOr($value, 0, 0); }
-			if ($lk === 'matches') { $matches = ABJ_404_Solution_ExactInteger::readOr($value, 0, 0); }
+			if ($lk === 'total') { $total = ABJ404_Solution_ExactInteger::readOr($value, 0, 0); }
+			if ($lk === 'matches') { $matches = ABJ404_Solution_ExactInteger::readOr($value, 0, 0); }
 		}
 
 		if ($total === 0) {
@@ -342,8 +320,8 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 		$matches = 0;
 		foreach ($row as $key => $value) {
 			$lk = strtolower((string)$key);
-			if ($lk === 'total') { $total = ABJ_404_Solution_ExactInteger::readOr($value, 0, 0); }
-			if ($lk === 'matches') { $matches = ABJ_404_Solution_ExactInteger::readOr($value, 0, 0); }
+			if ($lk === 'total') { $total = ABJ404_Solution_ExactInteger::readOr($value, 0, 0); }
+			if ($lk === 'matches') { $matches = ABJ404_Solution_ExactInteger::readOr($value, 0, 0); }
 		}
 
 		if ($total === 0) {
@@ -400,7 +378,7 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 		);
 
 		// Record this prefix as adopted so we don't re-detect it on every page load.
-		$adoptedPrefixes = ABJ_404_Solution_OptionShapeRead::arrayValue('abj404_adopted_prefixes', array());
+		$adoptedPrefixes = ABJ404_Solution_OptionShapeRead::arrayValue('abj404_adopted_prefixes', array());
 		if (!is_array($adoptedPrefixes)) {
 			$adoptedPrefixes = array();
 		}
@@ -426,7 +404,7 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 			return array('affected' => 0, 'failed' => true);
 		}
 		// Match columns to tolerate schema drift in tables from older versions.
-		$common = (new ABJ_404_Solution_DatabaseColumnIntersection($this->dbCore))->between($oldTable, $newTable);
+		$common = (new ABJ404_Solution_DatabaseColumnIntersection($this->dbCore))->between($oldTable, $newTable);
 		if ($common['uncertain'] || empty($common['columns'])) {
 			$this->logger->infoMessage("Common columns between '{$oldTable}' and '{$newTable}' could not be safely established. Skipping and retaining the prefix for retry.");
 			return array('affected' => 0, 'failed' => true);
@@ -435,7 +413,7 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
         if ($affected === null) { return array('affected' => 0, 'failed' => true); }
 		if ($affected > 0) {
 			$this->logger->infoMessage("Adopted {$affected} rows from '{$oldTable}' into '{$newTable}'");
-			if ($suffix === 'abj404_redirects' || $suffix === 'abj404_redirect_conditions') { ABJ_404_Solution_RedirectPageCachePurge::queueSiteWide(); }
+			if ($suffix === 'abj404_redirects' || $suffix === 'abj404_redirect_conditions') { ABJ404_Solution_RedirectPageCachePurge::queueSiteWide(); }
 		}
 		return array('affected' => $affected, 'failed' => false);
 	}
@@ -451,7 +429,7 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
         if (!is_array($rows) || empty($rows) || !is_array($rows[0] ?? null)) { return null; }
         $row = $rows[0];
         if (!array_key_exists('cnt', $row) && !array_key_exists('CNT', $row)) { return null; }
-        return ABJ_404_Solution_ExactInteger::read($row['cnt'] ?? $row['CNT'] ?? 0, 0);
+        return ABJ404_Solution_ExactInteger::read($row['cnt'] ?? $row['CNT'] ?? 0, 0);
     }
 
     /** @param array{source:string,destination:string} $tables
@@ -463,11 +441,11 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
         $result = $this->dbCore->queryAndGetResults("INSERT IGNORE INTO `{$newTable}` (`{$columnList}`) SELECT `{$columnList}` FROM `{$oldTable}`",
             array('ignore_errors' => array("doesn't exist", 'not found', 'Duplicate')));
         if (!$this->queryResultSucceeded($result)) {
-            if ($suffix === 'abj404_redirects' || $suffix === 'abj404_redirect_conditions') { ABJ_404_Solution_RedirectPageCachePurge::queueSiteWide(); }
+            if ($suffix === 'abj404_redirects' || $suffix === 'abj404_redirect_conditions') { ABJ404_Solution_RedirectPageCachePurge::queueSiteWide(); }
             $this->logger->warn("Adoption write for '{$newTable}' did not succeed; retaining the old-prefix work for retry.");
             return null;
         }
-        return ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0);
     }
 
 	/** @param array<string,mixed> $result */
@@ -495,4 +473,8 @@ class ABJ_404_Solution_DatabaseUpgradeOrphanAdoption extends ABJ_404_Solution_Da
 			&& (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeOrphanAdoption::class);
 }

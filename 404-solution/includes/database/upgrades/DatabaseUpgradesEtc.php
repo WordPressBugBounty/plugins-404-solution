@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseUpgradeCoordinator.php';
 require_once __DIR__ . '/DatabaseUpgradeComponent.php';
 require_once __DIR__ . '/DatabaseUpgradeRuntimeState.php';
@@ -31,60 +36,56 @@ require_once __DIR__ . '/DatabaseUpgradeBootstrap.php';
  * dependency map, and hands callers the registry through {@see self::components()}.
  * All upgrade operations live on the 13 component classes (reached via the
  * registry's typed accessors); all runtime-state values live on
- * {@see ABJ_404_Solution_DatabaseUpgradeRuntimeState}. Callers run an operation
+ * {@see ABJ404_Solution_DatabaseUpgradeRuntimeState}. Callers run an operation
  * with, for example:
  *
- *     ABJ_404_Solution_DatabaseUpgradesEtc::getInstance()
+ *     ABJ404_Solution_DatabaseUpgradesEtc::getInstance()
  *         ->components()->bootstrapUpgrade()->createDatabaseTables();
  *
  * `components()` refreshes the dependency map before returning the registry, so
  * every component access sees the current collaborators (this preserves the old
  * per-operation "refresh then delegate" behavior in a single place).
  */
-class ABJ_404_Solution_DatabaseUpgradesEtc {
+class ABJ404_Solution_DatabaseUpgradesEtc {
 
-    /**
-     * Independent schema revision; avoids a plugin release bump for DDL changes.
-     * 6: plugin tables on a case-sensitive site collation convert to a
-     * case-insensitive one (KD-492).
-     */
-    const SCHEMA_REVISION = 6;
+    /** Independent schema revision. Released settings stamps read it through this facade. */
+    const SCHEMA_REVISION = ABJ404_Solution_DatabaseSchemaRevision::CURRENT;
 
 
 	/** @var self|null */
 	private static $instance = null;
 
-	/** @var ABJ_404_Solution_DataAccess */
+	/** @var ABJ404_Solution_DataAccess */
 	private $dao;
 
-	/** @var ABJ_404_Solution_DatabaseCore */
+	/** @var ABJ404_Solution_DatabaseCore */
 	private $dbCore;
 
-	/** @var ABJ_404_Solution_ContentRepositoryInterface */
+	/** @var ABJ404_Solution_ContentRepositoryInterface */
 	private $contentRepo;
 
-	/** @var ABJ_404_Solution_ViewReadServiceInterface */
+	/** @var ABJ404_Solution_ViewReadServiceInterface */
 	private $viewRead;
 
-	/** @var ABJ_404_Solution_LogsRepositoryInterface */
+	/** @var ABJ404_Solution_LogsRepositoryInterface */
 	private $logsRepo;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PermalinkCache */
+	/** @var ABJ404_Solution_PermalinkCache */
 	private $permalinkCache;
 
-	/** @var ABJ_404_Solution_SynchronizationUtils */
+	/** @var ABJ404_Solution_SynchronizationUtils */
 	private $syncUtils;
 
-	/** @var ABJ_404_Solution_PluginLogicInterface */
+	/** @var ABJ404_Solution_PluginLogicInterface */
 	private $logic;
 
-	/** @var ABJ_404_Solution_NGramFilter */
+	/** @var ABJ404_Solution_NGramFilter */
 	private $ngramFilter;
 
 	/** @var mixed */
@@ -99,19 +100,19 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 	/** @var mixed */
 	private $ngramRebuilder;
 
-	/** @var ABJ_404_Solution_CronScheduler|null */
+	/** @var ABJ404_Solution_CronScheduler|null */
 	private $cronScheduler;
 
-	/** @var ABJ_404_Solution_DatabaseUpgradeComponentRegistry */
+	/** @var ABJ404_Solution_DatabaseUpgradeComponentRegistry */
 	private $components;
 
 	/**
 	 * Constructor with dependency injection.
 	 *
-	 * @param ABJ_404_Solution_DatabaseUpgradesDependencies|null $dependencies Upgrade facade collaborators.
+	 * @param ABJ404_Solution_DatabaseUpgradesDependencies|null $dependencies Upgrade facade collaborators.
 	 */
-	public function __construct(?ABJ_404_Solution_DatabaseUpgradesDependencies $dependencies = null) {
-		$dependencies = $dependencies !== null ? $dependencies : new ABJ_404_Solution_DatabaseUpgradesDependencies();
+	public function __construct(?ABJ404_Solution_DatabaseUpgradesDependencies $dependencies = null) {
+		$dependencies = $dependencies !== null ? $dependencies : new ABJ404_Solution_DatabaseUpgradesDependencies();
 
 		$this->dao = $dependencies->getDataAccess();
 		$this->logger = $dependencies->getLogging();
@@ -131,13 +132,13 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 		$this->viewRead = $this->dao->getViewReadService();
 		$this->logsRepo = $this->dao->getLogsRepo();
 
-		$this->components = new ABJ_404_Solution_DatabaseUpgradeComponentRegistry($this->buildComponentDependencyMap());
+		$this->components = new ABJ404_Solution_DatabaseUpgradeComponentRegistry($this->buildComponentDependencyMap());
 	}
 
 	/**
 	 * Return the current singleton instance without consulting the container
 	 * or building a new one. Mirrors the peekInstance pattern on
-	 * PluginLogic / Logging / DataAccess so ABJ_404_Solution_ServiceLocator::get() can honor a
+	 * PluginLogic / Logging / DataAccess so ABJ404_Solution_ServiceLocator::get() can honor a
 	 * caller-installed singleton override.
 	 *
 	 * @return self|null
@@ -162,8 +163,8 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 	/** @return self */
 	public static function getInstance() {
 		if (self::$instance == null) {
-			self::$instance = new ABJ_404_Solution_DatabaseUpgradesEtc();
-			ABJ_404_Solution_DatabaseUpgradeRuntimeState::initializeRuntimeId();
+			self::$instance = new ABJ404_Solution_DatabaseUpgradesEtc();
+			ABJ404_Solution_DatabaseUpgradeRuntimeState::initializeRuntimeId();
 		}
 
 		return self::$instance;
@@ -178,9 +179,9 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 	 * preserves the behavior of the former per-operation refresh-then-delegate
 	 * methods in one place.
 	 *
-	 * @return ABJ_404_Solution_DatabaseUpgradeComponentRegistry
+	 * @return ABJ404_Solution_DatabaseUpgradeComponentRegistry
 	 */
-	public function components(): ABJ_404_Solution_DatabaseUpgradeComponentRegistry {
+	public function components(): ABJ404_Solution_DatabaseUpgradeComponentRegistry {
 		$this->refreshUpgradeComponentDependencies();
 		return $this->components;
 	}
@@ -296,4 +297,8 @@ class ABJ_404_Solution_DatabaseUpgradesEtc {
 	public function refreshUpgradeComponentDependencies(): void {
 		$this->components->refreshDependencies($this->buildComponentDependencyMap());
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradesEtc::class);
 }

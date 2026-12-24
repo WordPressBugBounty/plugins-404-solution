@@ -4,29 +4,34 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * One-time data backfills and cache invalidations triggered by a column that
  * was just added to a plugin table.
  *
  * Peer of the other column-triggered backfill components
- * ({@see ABJ_404_Solution_DatabaseUpgradeCanonicalUrlBackfill},
- * {@see ABJ_404_Solution_DatabaseUpgradeRedirectsDenormBackfill}): those make
+ * ({@see ABJ404_Solution_DatabaseUpgradeCanonicalUrlBackfill},
+ * {@see ABJ404_Solution_DatabaseUpgradeRedirectsDenormBackfill}): those make
  * sure a column EXISTS, this one seeds the data that a column needs once it
  * does. Reached from
- * {@see ABJ_404_Solution_DatabaseUpgradeSchemaDiff::verifyColumns()}, the only
+ * {@see ABJ404_Solution_DatabaseUpgradeSchemaDiff::verifyColumns()}, the only
  * caller that verifies both new and already-present columns needing data work.
  *
- * Extracted from ABJ_404_Solution_DatabaseTableDdlExecutor, where it shared a
+ * Extracted from ABJ404_Solution_DatabaseTableDdlExecutor, where it shared a
  * file with permanent-DDL discovery and execution but never shared a call
  * graph with them: nothing in that file called it and it called nothing in
  * that file, and it owned that file's only use of the content repository.
  * Seeding table DATA is a different job from executing table DDL; the two only
  * ever met because both happen during an upgrade.
  */
-class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     private const MIN_LOG_ID_BATCH_SIZE = 500;
-    /** @var array<string,ABJ_404_Solution_MinLogIdBackfillContinuation> Request-local coordinators by table. */
+    /** @var array<string,ABJ404_Solution_MinLogIdBackfillContinuation> Request-local coordinators by table. */
     private $minLogIdContinuations = array();
 
     /**
@@ -68,11 +73,12 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
      * next schema verification.
      *
      * @param string $tableName
+     * @param string|null $bundledLogsDdl
      * @return void
      */
-    public function runPendingBackfills(string $tableName): void {
+    public function runPendingBackfills(string $tableName, ?string $bundledLogsDdl = null): void {
         if (strpos($tableName, 'abj404_logsv2') !== false) {
-            $this->backfillLogsMinLogId($tableName);
+            $this->backfillLogsMinLogId($tableName, $bundledLogsDdl);
         }
         if (strpos($tableName, 'abj404_permalink_cache') !== false) {
             // NULL is the existing pending marker. Keep it intact on a failed
@@ -81,7 +87,7 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
                 'select id from ' . $tableName . ' where url_length is null limit 1', array('log_errors' => false));
             $rows = $result['rows'] ?? null;
             $id = is_array($rows) && is_array($rows[0] ?? null)
-                ? ABJ_404_Solution_ExactInteger::read($rows[0]['id'] ?? null, 0) : null;
+                ? ABJ404_Solution_ExactInteger::read($rows[0]['id'] ?? null, 0) : null;
             if ($id !== null && ($result['query_succeeded'] ?? null) === true && ($result['last_error'] ?? null) === ''
                     && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false)) {
                 $this->contentRepo->truncatePermalinkCacheTable();
@@ -97,10 +103,16 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
      * lives in its own method instead of inline in the dispatch logic.
      *
      * @param string $tableName
+     * @param string|null $bundledLogsDdl
      * @return void
      */
-    private function backfillLogsMinLogId($tableName) {
-        $this->minLogIdContinuation($tableName)->runForeground();
+    private function backfillLogsMinLogId($tableName, ?string $bundledLogsDdl = null) {
+        $this->minLogIdContinuation($tableName)->runForeground($bundledLogsDdl);
+    }
+
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
+    public function armMinLogIdCronFallback(): bool {
+        return false;
     }
 
     /** Continue the resumable min_log_id pass from the registered cron hook. */
@@ -114,20 +126,23 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
         $this->minLogIdContinuation($tableName)->runScheduled();
     }
 
-    /** Admit a bounded continuation for already-pending work, never start a pass. */
-    public function armMinLogIdCronFallback(): bool {
+    /** Resolve the site-specific continuation and lock used by cron recovery. */
+    public function minLogIdRecovery(): ABJ404_Solution_MinLogIdBackfillContinuation {
         $table = $this->dbCore->doTableNameReplacements('{wp_abj404_logsv2}');
-        return is_string($table) && $table !== '' && $this->minLogIdContinuation($table)->arm();
+        if (!is_string($table) || $table === '') {
+            throw new UnexpectedValueException('Cannot continue min_log_id backfill: log table name is unreadable.');
+        }
+        return $this->minLogIdContinuation($table);
     }
 
-    private function minLogIdContinuation(string $table): ABJ_404_Solution_MinLogIdBackfillContinuation {
+    private function minLogIdContinuation(string $table): ABJ404_Solution_MinLogIdBackfillContinuation {
         if (!isset($this->minLogIdContinuations[$table])) {
-            $this->minLogIdContinuations[$table] = new ABJ_404_Solution_MinLogIdBackfillContinuation(array(
-                'table' => $table, 'sync' => $this->syncUtils, 'clock' => ABJ_404_Solution_ServiceLocator::clock(),
-                'cron' => $this->cronScheduler ?? ABJ_404_Solution_ServiceLocator::cronScheduler(), 'logger' => $this->logger,
-                'batch' => function () use ($table): array { return $this->runMinLogIdBatch($table); },
-                'state' => function () use ($table): ?array { return $this->stateStore()->read($table); },
-                'schedule' => function (): void { $this->scheduleMinLogIdContinuation(); },
+            $this->minLogIdContinuations[$table] = new ABJ404_Solution_MinLogIdBackfillContinuation(array(
+                'table' => $table, 'sync' => $this->syncUtils, 'clock' => ABJ404_Solution_ServiceLocator::clock(),
+                'batch' => function (?string $bundledLogsDdl = null) use ($table): array {
+                    return $this->runMinLogIdBatch($table, $bundledLogsDdl);
+                },
+                'schedule' => function (int $delaySeconds = 1): void { $this->scheduleMinLogIdContinuation($delaySeconds); },
             ));
         }
         return $this->minLogIdContinuations[$table];
@@ -146,7 +161,7 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
     /**
      * @return array{complete: bool, progressed: bool}
      */
-    private function runMinLogIdBatch(string $tableName): array {
+    private function runMinLogIdBatch(string $tableName, ?string $bundledLogsDdl): array {
         $tableName = $this->dbCore->doTableNameReplacements($tableName);
         if ($tableName === '') {
             $this->logger->warn('Cannot run min_log_id backfill: log table name is unreadable.');
@@ -154,7 +169,7 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
         }
         $state = $this->stateStore()->readOrFresh($tableName);
         if ($state['complete']) {
-            $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName);
+            $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName, $bundledLogsDdl);
             return array('complete' => true, 'progressed' => false);
         }
 
@@ -173,66 +188,32 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
         }
 
         if ($state['cursor'] >= $state['ceiling']) {
-            return $this->completeMinLogIdPass($tableName, $state);
+            return $this->completeMinLogIdPass($tableName, $state, $bundledLogsDdl);
         }
 
-        $candidateResult = $this->dbCore->queryAndGetResults(
-            'select id from ' . $tableName . ' where id > ' . $state['cursor']
-            . ' and id <= ' . $state['ceiling'] . ' order by id asc limit '
-            . self::MIN_LOG_ID_BATCH_SIZE
-        );
-        if (!$this->querySucceeded($candidateResult, $tableName, 'candidate read')) {
+        $idResult = $this->queryMinLogIdBatchIds($tableName, $state);
+        if (!$this->querySucceeded($idResult, $tableName, 'candidate lookup')) {
             return array('complete' => false, 'progressed' => false);
         }
-        $candidateIds = $this->readCandidateIds($candidateResult, $state, $tableName);
-        if ($candidateIds === null) {
+        $ids = $this->readMinLogIdBatchIds($idResult, $state, $tableName);
+        if ($ids === null) {
             return array('complete' => false, 'progressed' => false);
         }
-        if (empty($candidateIds)) {
-            return $this->completeMinLogIdPass($tableName, $state);
+        if ($ids === array()) {
+            return $this->completeMinLogIdPass($tableName, $state, $bundledLogsDdl);
         }
 
-        $markerResult = $this->dbCore->queryAndGetResults(
-            'select candidate.id, case when not exists (select 1 from ' . $tableName
-            . ' earlier_row where earlier_row.requested_url = candidate.requested_url'
-            . ' and earlier_row.id < candidate.id) then 1 else 0 end as min_log_id'
-            . ' from ' . $tableName . ' candidate where candidate.id in ('
-            . implode(', ', $candidateIds) . ') order by candidate.id asc limit '
-            . self::MIN_LOG_ID_BATCH_SIZE
-        );
-        if (!$this->querySucceeded($markerResult, $tableName, 'minimum lookup')) {
-            return array('complete' => false, 'progressed' => false);
-        }
-        $markers = $this->readMinLogIdMarkers($markerResult, $candidateIds, $tableName);
-        if ($markers === null) {
-            return array('complete' => false, 'progressed' => false);
-        }
-
-        try {
-            $query = ABJ_404_Solution_FileSystemService::readFileContents(
-                __DIR__ . "/../../sql/logsSetMinLogIDFromMarkers.sql"
-            );
-        } catch (Exception $e) {
-            $this->logger->errorMessage(
-                'Could not read logsSetMinLogIDFromMarkers.sql backfill file for ' . $tableName
-                . ': ' . $e->getMessage() . '. Skipping min_log_id backfill and composite '
-                . 'index creation this run; will retry on the next upgrade check.'
-            );
-            return array('complete' => false, 'progressed' => false);
-        }
-        $markerCases = '';
-        foreach ($candidateIds as $candidateId) {
-            $markerCases .= ' when ' . $candidateId . ' then ' . $markers[$candidateId];
-        }
-        $query = strtr($query, array(
-            '{candidate_ids}' => implode(', ', $candidateIds),
-            '{marker_cases}' => $markerCases,
-        ));
-        $query = $this->dbCore->doTableNameReplacements($query);
+        // Which rows are first is decided by the write itself, from the table as it is then: retention and the
+        // table-full trim delete rows (carrying the flag to a survivor) at any moment, so markers read earlier
+        // could be written over a flag they just moved (KD-846).
+        $urlIndexHint = ABJ404_Solution_RedirectsSchemaProbe::requestedUrlIndexIsOptimizerUsable($this->dbCore, $tableName)
+            ? ' force index (requested_url)' : '';
+        $query = ABJ404_Solution_LogFirstRowFlag::flagFirstRowsSql($tableName, $ids, $urlIndexHint);
         $queryResponse = $this->dbCore->queryAndGetResults($query);
         if (!$this->querySucceeded($queryResponse, $tableName, 'update')) {
             return array('complete' => false, 'progressed' => false);
         }
+        // Retention can delete batch ids before the update and some rows may already hold their final value.
         $rowsAffected = $queryResponse['rows_affected'] ?? null;
         if (!is_int($rowsAffected) && !is_numeric($rowsAffected)) {
             $this->logger->errorMessage(
@@ -243,13 +224,13 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
             return array('complete' => false, 'progressed' => false);
         }
 
-        $state['cursor'] = $candidateIds[count($candidateIds) - 1];
-        $state['complete'] = count($candidateIds) < self::MIN_LOG_ID_BATCH_SIZE;
+        $state['cursor'] = $ids[count($ids) - 1];
+        $state['complete'] = count($ids) < self::MIN_LOG_ID_BATCH_SIZE;
         if (!$this->stateStore()->persist($tableName, $state)) {
             return array('complete' => false, 'progressed' => false);
         }
         if ($state['complete']) {
-            $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName);
+            $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName, $bundledLogsDdl);
         } else {
             $this->scheduleMinLogIdContinuation();
         }
@@ -257,22 +238,35 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
     }
 
     /**
+     * Read the next bounded batch of log ids, in ascending order.
+     *
+     * @param array{cursor: int, ceiling: int} $state
+     * @return array<string, mixed>
+     */
+    private function queryMinLogIdBatchIds(string $tableName, array $state): array {
+        return $this->dbCore->queryAndGetResults(
+            'select id from ' . $tableName . ' where id > ' . $state['cursor']
+            . ' and id <= ' . $state['ceiling'] . ' order by id asc limit ' . self::MIN_LOG_ID_BATCH_SIZE
+        );
+    }
+
+    /**
      * Built per call: the logger can be swapped by replaceDatabaseUpgradeDependencies().
      */
-    private function stateStore(): ABJ_404_Solution_MinLogIdBackfillStateStore {
-        return new ABJ_404_Solution_MinLogIdBackfillStateStore($this->logger);
+    private function stateStore(): ABJ404_Solution_MinLogIdBackfillStateStore {
+        return new ABJ404_Solution_MinLogIdBackfillStateStore($this->logger);
     }
 
     /**
      * @param array{release: string, table: string, cursor: int, ceiling: int|null, complete: bool} $state
      * @return array{complete: bool, progressed: bool}
      */
-    private function completeMinLogIdPass(string $tableName, array $state): array {
+    private function completeMinLogIdPass(string $tableName, array $state, ?string $bundledLogsDdl): array {
         $state['complete'] = true;
         if (!$this->stateStore()->persist($tableName, $state)) {
             return array('complete' => false, 'progressed' => false);
         }
-        $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName);
+        $this->upgrades()->indexesUpgrade()->ensureLogsCompositeIndex($tableName, $bundledLogsDdl);
         return array('complete' => true, 'progressed' => true);
     }
 
@@ -348,7 +342,7 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
             return null;
         }
         $maxId = $rows[0]['max_id'] === null
-            ? 0 : ABJ_404_Solution_ExactInteger::read($rows[0]['max_id'], 0);
+            ? 0 : ABJ404_Solution_ExactInteger::read($rows[0]['max_id'], 0);
         if ($maxId === null) {
             $this->logger->errorMessage('min_log_id backfill returned malformed MAX(id) for ' . $tableName
                 . '; will retry on the next upgrade check.');
@@ -358,87 +352,48 @@ class ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill extends ABJ_404_Soluti
 
     /**
      * @param array<string, mixed> $result
-     * @param array{cursor: int, ceiling: int|null} $state
-     * @return array<int, int>|null
+     * @param array{cursor: int, ceiling: int} $state
+     * @return list<int>|null The ids in ascending order, or null (already logged) when the result is malformed.
      */
-    private function readCandidateIds(array $result, array $state, string $tableName): ?array {
+    private function readMinLogIdBatchIds(array $result, array $state, string $tableName): ?array {
         $rows = $result['rows'] ?? null;
-        if (!is_array($rows)) {
-            $this->logger->errorMessage('min_log_id backfill returned unreadable candidate metadata for '
-                . $tableName . '; will retry on the next upgrade check.');
-            return null;
-        }
-        if (count($rows) > self::MIN_LOG_ID_BATCH_SIZE) {
-            $this->logger->errorMessage('min_log_id backfill returned more than the bounded candidate batch for '
-                . $tableName . '; will retry on the next upgrade check.');
+        if (!is_array($rows) || count($rows) > self::MIN_LOG_ID_BATCH_SIZE) {
+            $this->invalidMinLogIdBatchIds($tableName);
             return null;
         }
         $ids = array();
         $previousId = $state['cursor'];
         foreach ($rows as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
-            if ($id === null || $id <= $previousId || $state['ceiling'] === null || $id > $state['ceiling']
-                    || isset($ids[$id])) {
-                $this->logger->errorMessage('min_log_id backfill returned malformed candidate IDs for '
-                    . $tableName . '; will retry on the next upgrade check.');
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            if ($id === null || $id <= $previousId || $id > $state['ceiling']) {
+                $this->invalidMinLogIdBatchIds($tableName);
                 return null;
             }
-            $ids[$id] = $id;
+            $ids[] = $id;
             $previousId = $id;
         }
-        return array_values($ids);
+        return $ids;
     }
 
-    /**
-     * @param array<string, mixed> $result
-     * @param array<int, int> $candidateIds
-     * @return array<int, int>|null
-     */
-    private function readMinLogIdMarkers(array $result, array $candidateIds, string $tableName): ?array {
-        $rows = $result['rows'] ?? null;
-        if (!is_array($rows) || count($rows) !== count($candidateIds)) {
-            $this->logger->errorMessage('min_log_id backfill returned incomplete minimum markers for '
-                . $tableName . '; will retry on the next upgrade check.');
-            return null;
-        }
-        $expected = array_fill_keys($candidateIds, true);
-        $markers = array();
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                $this->invalidMinLogIdMarkers($tableName);
-                return null;
-            }
-            $id = ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1);
-            $marker = ABJ_404_Solution_ExactInteger::read($row['min_log_id'] ?? null, 0);
-            if ($id === null || $marker === null || ($marker !== 0 && $marker !== 1)
-                    || !isset($expected[$id]) || array_key_exists($id, $markers)) {
-                $this->invalidMinLogIdMarkers($tableName);
-                return null;
-            }
-            $markers[$id] = $marker;
-        }
-        if (count($markers) !== count($candidateIds)) {
-            $this->invalidMinLogIdMarkers($tableName);
-            return null;
-        }
-        return $markers;
-    }
-
-    private function invalidMinLogIdMarkers(string $tableName): void {
-        $this->logger->errorMessage('min_log_id backfill returned malformed minimum markers for '
+    private function invalidMinLogIdBatchIds(string $tableName): void {
+        $this->logger->errorMessage('min_log_id backfill returned malformed candidate ids for '
             . $tableName . '; will retry on the next upgrade check.');
     }
 
-    private function scheduleMinLogIdContinuation(): void {
-        if (!class_exists('ABJ_404_Solution_ServiceLocator')) {
+    private function scheduleMinLogIdContinuation(int $delaySeconds = 1): void {
+        if (!class_exists('ABJ404_Solution_ServiceLocator')) {
             $this->logger->warn('Cannot schedule min_log_id backfill continuation: cron scheduler unavailable.');
             return;
         }
-        $scheduled = ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
-            ABJ_404_Solution_CronScheduler::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL, 1
+        $scheduled = ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(
+            ABJ404_Solution_CronScheduler::HOOK_LOGSV2_MIN_LOG_ID_BACKFILL, $delaySeconds
         );
         if (!$scheduled) {
             $this->logger->warn('Could not schedule min_log_id backfill continuation; will retry on the next upgrade check.');
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeAddedColumnBackfill::class);
 }

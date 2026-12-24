@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Collects and ranks the two durable AJAX diagnostic journal channels.
  *
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * to those requests, while retaining carrier records whose client verdict
  * identifies a pinned request.
  */
-final class ABJ_404_Solution_DiagnosticChannelEvidence {
+final class ABJ404_Solution_DiagnosticChannelEvidence {
 
     /**
      * @param array{status: string, ids: array<int, string>, records: int, outcomes: array<string, bool>} $clientAttempts
@@ -24,8 +29,8 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
         // related writer being present says nothing about its journal reader.
         $sources = array();
         foreach (array(
-            'ajax_stage_trace' => ABJ_404_Solution_AjaxTraceJournalReader::class,
-            'ajax_checkpoints' => ABJ_404_Solution_CheckpointJournalReader::class,
+            'ajax_stage_trace' => ABJ404_Solution_AjaxTraceJournalReader::class,
+            'ajax_checkpoints' => ABJ404_Solution_CheckpointJournalReader::class,
         ) as $channel => $reader) {
             $sources[$channel] = class_exists($reader)
                 ? $reader::supportCollectionSource()
@@ -42,10 +47,10 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
                 $failingIds[$requestId] = true;
             }
         }
-        if (class_exists('ABJ_404_Solution_DiagnosticJournalExcerpt')) {
+        if (class_exists('ABJ404_Solution_DiagnosticJournalExcerpt')) {
             foreach ($sources as $source) {
                 if (!isset($source['unavailable_reason'])) {
-                    $failingIds += ABJ_404_Solution_DiagnosticJournalExcerpt::failureIndex($source['paths']);
+                    $failingIds += ABJ404_Solution_DiagnosticJournalExcerpt::failureIndex($source['paths']);
                 }
             }
         }
@@ -56,8 +61,8 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
                 $failingIds[(string)$requestId] = true;
             }
         }
-        if (class_exists('ABJ_404_Solution_StrandedRequestLedger')) {
-            $failingIds += ABJ_404_Solution_StrandedRequestLedger::condemnedRequestIds();
+        if (class_exists('ABJ404_Solution_StrandedRequestLedger')) {
+            $failingIds += ABJ404_Solution_StrandedRequestLedger::condemnedRequestIds();
         }
 
         $channels = array();
@@ -65,16 +70,16 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
             $source['collected'] = '';
             $source['file_selection'] = array();
             if (!isset($source['unavailable_reason'])) {
-                if (!class_exists('ABJ_404_Solution_DiagnosticJournalExcerpt')) {
-                    $source['unavailable_reason'] = 'ABJ_404_Solution_DiagnosticJournalExcerpt could not be loaded';
+                if (!class_exists('ABJ404_Solution_DiagnosticJournalExcerpt')) {
+                    $source['unavailable_reason'] = 'ABJ404_Solution_DiagnosticJournalExcerpt could not be loaded';
                 } else {
                     $source = self::collectSource($source, $failingIds, $pinned, $channel === 'ajax_stage_trace');
                 }
             }
-            if (!class_exists('ABJ_404_Solution_StrandedRequestLedger')) {
+            if (!class_exists('ABJ404_Solution_StrandedRequestLedger')) {
                 $source['unavailable_reason'] = (isset($source['unavailable_reason'])
                     ? $source['unavailable_reason'] . '; ' : '')
-                    . 'ABJ_404_Solution_StrandedRequestLedger could not be loaded';
+                    . 'ABJ404_Solution_StrandedRequestLedger could not be loaded';
             }
             $channels[] = $source;
         }
@@ -93,7 +98,7 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
         array $pinned,
         bool $isTrace
     ): array {
-        $selection = ABJ_404_Solution_DiagnosticJournalFileSelector::select(
+        $selection = ABJ404_Solution_DiagnosticJournalFileSelector::select(
             $source['paths'],
             $failingIds
         );
@@ -101,12 +106,12 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
         if ($pinned !== array()) {
             $source['collected'] = self::collectPinned($source, $pinned, $selection, $isTrace);
         } elseif ($isTrace) {
-            $source['collected'] = ABJ_404_Solution_AjaxTraceJournalReader::readRecentForSupport(
+            $source['collected'] = ABJ404_Solution_AjaxTraceJournalReader::readRecentForSupport(
                 $failingIds,
                 $selection
             );
         } else {
-            $source['collected'] = ABJ_404_Solution_CheckpointJournalReader::readRecentForSupport(
+            $source['collected'] = ABJ404_Solution_CheckpointJournalReader::readRecentForSupport(
                 $failingIds,
                 $selection
             );
@@ -139,12 +144,16 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
         }
 
         $budget = $isTrace
-            ? ABJ_404_Solution_AjaxTraceJournalReader::MAX_SUPPORT_EXCERPT_BYTES
-            : ABJ_404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES;
+            ? ABJ404_Solution_AjaxTraceJournalReader::MAX_SUPPORT_EXCERPT_BYTES
+            : ABJ404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES;
         $header = $isTrace
             ? "Recent AJAX stage traces for the reported failure (JSONL):\n"
             : "Recent AJAX request checkpoints for the reported failure (JSONL):\n";
-        return ABJ_404_Solution_DiagnosticJournalExcerpt::compose(
+        if (!$isTrace) {
+            // Later traffic can refresh the intent file's mtime. Read the selected files in checkpoint order.
+            $selection['paths'] = array_values(array_intersect($source['paths'], $selection['paths']));
+        }
+        return ABJ404_Solution_DiagnosticJournalExcerpt::compose(
             $source['paths'],
             $budget,
             $header,
@@ -160,17 +169,21 @@ final class ABJ_404_Solution_DiagnosticChannelEvidence {
                             return true;
                         }
                         $reportedId = is_array($record)
-                            ? ABJ_404_Solution_DiagnosticClientVerdict::condemnedRequestId($record)
+                            ? ABJ404_Solution_DiagnosticClientVerdict::condemnedRequestId($record)
                             : '';
                         return isset($ids[$reportedId]);
                     }
                 ));
                 return $isTrace
                     ? $scoped
-                    : ABJ_404_Solution_CheckpointJournalReader::compactForSupport($scoped);
+                    : ABJ404_Solution_CheckpointJournalReader::compactForSupport($scoped);
             },
             $selection
         );
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticChannelEvidence::class);
 }

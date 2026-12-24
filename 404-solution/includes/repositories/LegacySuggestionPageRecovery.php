@@ -4,19 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/SiteResourceLock.php';
 require_once __DIR__ . '/SettingsOptionWriter.php';
-require_once __DIR__ . '/../services/QueuedCronEventAdminContinuation.php';
 
 /** Repairs positively identified legacy generated posts without changing user destinations. */
-class ABJ_404_Solution_LegacySuggestionPageRecovery {
+class ABJ404_Solution_LegacySuggestionPageRecovery {
     /** Post meta key used to identify the system page. */
-    const META_KEY = '_abj404_system_page';
+    const META_KEY = ABJ404_Solution_WordPressRequestHooks::SYSTEM_PAGE_META;
 
     /** Durable ID keyset, scoped to the current blog and never autoloaded. */
     public const CURSOR_OPTION = 'abj404_legacy_page_recovery_cursor';
     /** Bound both materialized posts and metadata writes per request. */
     private const BATCH_SIZE = 25;
+    /** How long a batch that could not move its cursor waits before the cron event repeats it. */
+    private const STALLED_RETRY_SECONDS = 300;
 
     /** SEO-plugin noindex metadata shared by created and recovered pages. */
     public const NOINDEX_META = array(
@@ -49,64 +55,82 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
      *
      * @param int $destinationId Legacy caller hint; ignored in favor of the
      *   exact settings row read after the initialization lock.
+     * @param bool $fromCronEvent The WP-Cron listener is running this batch.
      * @return void
      */
-    public function recoverLegacyPages(int $destinationId): void {
-        $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-        if (!$lock->acquire()) {
-            // INSERT IGNORE preserves a concurrent worker's existing cursor.
-            // Retain a retry marker even when this upgrade cannot enter yet.
-            (new ABJ_404_Solution_ExclusiveOptionRow())->claim(array(
-                'optionName' => self::CURSOR_OPTION, 'value' => '0'));
-            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY, 30);
-            return;
+    public function recoverLegacyPages(int $destinationId, bool $fromCronEvent = false): void {
+        ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+            function (ABJ404_Solution_SiteResourceLock $lock) use ($fromCronEvent): void {
+                $cursor = $this->readCursor();
+                if ($cursor === null || !$this->persistCursor($cursor)) { return; }
+                // Arm continuation before work: process death cannot strand a batch.
+                if (!ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY, 30)) { return; }
+                try {
+                    $this->recoverBatch($lock, $cursor);
+                } finally {
+                    if ($fromCronEvent && $this->rawCursor() === (string)$cursor) { $this->delayStalledContinuation(); }
+                }
+            },
+            function (): void {
+                // INSERT IGNORE preserves a concurrent worker's existing cursor.
+                // Retain a retry marker even when this upgrade cannot enter yet.
+                (new ABJ404_Solution_ExclusiveOptionRow())->claim(array(
+                    'optionName' => self::CURSOR_OPTION, 'value' => '0'));
+                ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY, 30);
+            }
+        );
+    }
+
+    /** One locked batch after the durable cursor. A return that leaves the cursor in place retries the same pages. */
+    private function recoverBatch(ABJ404_Solution_SiteResourceLock $lock, int $cursor): void {
+        // A caller's pre-lock snapshot cannot arbitrate against page creators.
+        // Read the exact settings row after acquiring this lock; the raw
+        // bytes are also carried into every guarded post/meta mutation.
+        $savedSettings = $this->savedSettingsReference();
+        if ($savedSettings === null) { return; }
+        $destinationId = $savedSettings['destinationId'];
+        $canonicalId = ABJ404_Solution_SystemPage::getInstance()->getSystemPageId();
+        $mutation = new ABJ404_Solution_LegacyPageRecoveryMutation(
+            ABJ404_Solution_ServiceLocator::get('data_access')->getDbCore(), $lock, $savedSettings['raw']
+        );
+        $notifications = new ABJ404_Solution_WordPressPostMutationNotifications();
+        $ids = $this->batchIds($cursor);
+        if ($ids === null) { return; }
+        if (empty($ids)) { $this->finish(); return; }
+        $pages = get_posts(array('post_type' => 'page', 'post_status' => 'publish',
+            'post__in' => $ids, 'posts_per_page' => self::BATCH_SIZE, 'no_found_rows' => true,
+            'orderby' => 'ID', 'order' => 'ASC', 'cache_results' => false));
+        if (!is_array($pages)) { return; }
+        $byId = array();
+        foreach ($pages as $page) {
+            if (!($page instanceof WP_Post) || !in_array((int)$page->ID, $ids, true)) { return; }
+            $byId[(int)$page->ID] = $page;
         }
-        try {
-            $cursor = $this->readCursor();
-            if ($cursor === null || !$this->persistCursor($cursor)) { return; }
-            // Arm continuation before work: process death cannot strand a batch.
-            if (!ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleIfMissing(ABJ_404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY, 30)) { return; }
-            // A caller's pre-lock snapshot cannot arbitrate against page creators.
-            // Read the exact settings row after acquiring this lock; the raw
-            // bytes are also carried into every guarded post/meta mutation.
-            $savedSettings = $this->savedSettingsReference();
-            if ($savedSettings === null) { return; }
-            $destinationId = $savedSettings['destinationId'];
-            $canonicalId = ABJ_404_Solution_SystemPage::getInstance()->getSystemPageId();
-            $mutation = new ABJ_404_Solution_LegacyPageRecoveryMutation(
-                ABJ_404_Solution_ServiceLocator::get('data_access')->getDbCore(), $lock, $savedSettings['raw']
+        $advance = true;
+        foreach ($ids as $id) {
+            // A deleted or unpublished page no longer needs recovery.
+            $completed = !isset($byId[$id]) || $this->recoverPage(
+                $byId[$id], $destinationId, $canonicalId, $mutation, $notifications
             );
-            $notifications = new ABJ_404_Solution_WordPressPostMutationNotifications();
-            $ids = $this->batchIds($cursor);
-            if ($ids === null) { return; }
-            if (empty($ids)) { $this->finish(); return; }
-            $pages = get_posts(array('post_type' => 'page', 'post_status' => 'publish',
-                'post__in' => $ids, 'posts_per_page' => self::BATCH_SIZE, 'no_found_rows' => true,
-                'orderby' => 'ID', 'order' => 'ASC', 'cache_results' => false));
-            if (!is_array($pages)) { return; }
-            $byId = array();
-            foreach ($pages as $page) {
-                if (!($page instanceof WP_Post) || !in_array((int)$page->ID, $ids, true)) { return; }
-                $byId[(int)$page->ID] = $page;
-            }
-            $advance = true;
-            foreach ($ids as $id) {
-                // A deleted or unpublished page no longer needs recovery.
-                $completed = !isset($byId[$id]) || $this->recoverPage(
-                    $byId[$id], $destinationId, $canonicalId, $mutation, $notifications
-                );
-                $advance = $advance && $completed;
-                if ($advance && !$this->persistCursor($id)) { return; }
-            }
-            if ($advance && count($ids) < self::BATCH_SIZE) { $this->finish(); }
-        } finally {
-            $lock->release();
+            $advance = $advance && $completed;
+            if ($advance && !$this->persistCursor($id)) { return; }
+        }
+        if ($advance && count($ids) < self::BATCH_SIZE) { $this->finish(); }
+    }
+
+    /** Replace the crash-safety event, due in seconds, with one a cooldown ahead. */
+    private function delayStalledContinuation(): void {
+        $scheduler = ABJ404_Solution_ServiceLocator::cronScheduler();
+        $scheduler->clearHook(ABJ404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY);
+        if (!$scheduler->scheduleSingle(ABJ404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY, self::STALLED_RETRY_SECONDS)) {
+            ABJ404_Solution_ServiceLocator::get('logging')->warn(
+                'Could not delay the stalled legacy page recovery: ' . $scheduler->lastFailureDetail());
         }
     }
 
     /** @return bool Whether daily maintenance should retry a stranded continuation. */
     public function hasPendingBatch(): bool {
-        return (new ABJ_404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION) !== '';
+        return (new ABJ404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION) !== '';
     }
 
     /**
@@ -114,39 +138,20 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
      * destination: the step the cron listener, daily maintenance and the
      * admin-view continuation all run.
      *
+     * @param bool $fromCronEvent The WP-Cron listener is running this batch.
      * @return void
      */
-    public function continuePendingBatch(): void {
+    public function continuePendingBatch(bool $fromCronEvent = false): void {
         if (!$this->hasPendingBatch()) { return; }
         // recoverLegacyPages() re-reads the exact saved row after taking the
         // shared lock. Never let this pre-lock continuation snapshot choose a
         // destination for a later mutation.
-        $this->recoverLegacyPages(0);
+        $this->recoverLegacyPages(0, $fromCronEvent);
     }
 
-    /**
-     * Admit the queued continuation on an authorized ordinary admin page
-     * render of a site whose WP-Cron is proved stalled. Each batch still takes
-     * the initialization lock itself, as the cron listener's does.
-     *
-     * @return bool Whether a post-response slice was registered.
-     */
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armAdminContinuation(): bool {
-        return (new ABJ_404_Solution_QueuedCronEventAdminContinuation(array(
-            'hook' => ABJ_404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY,
-            'lockKey' => 'legacy_page_recovery',
-            'label' => 'legacy page recovery',
-            'sync' => ABJ_404_Solution_ServiceLocator::get('sync_utils'),
-            'clock' => ABJ_404_Solution_ServiceLocator::clock(),
-            'cron' => ABJ_404_Solution_ServiceLocator::cronScheduler(),
-            'logger' => ABJ_404_Solution_ServiceLocator::get('logging'),
-            'pending' => function (): bool { return $this->hasPendingBatch(); },
-            'slice' => function (float $deadline): array { return $this->continueUntil($deadline); },
-            'describe' => function (): array {
-                return array('cursor' => $this->rawCursor(),
-                    'dest404page' => ABJ_404_Solution_ServiceLocator::get('options_repository')->getRawSettingValue('dest404page', '0|0'));
-            },
-        )))->arm();
+        return false;
     }
 
     /**
@@ -155,7 +160,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
      *
      * @return array{complete:bool,progressed:bool}
      */
-    private function continueUntil(float $deadline): array {
+    public function continueUntil(float $deadline): array {
         $progressed = false;
         do {
             $before = $this->rawCursor();
@@ -163,19 +168,19 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
             if (!$this->hasPendingBatch()) { return array('complete' => true, 'progressed' => true); }
             if ($this->rawCursor() === $before) { return array('complete' => false, 'progressed' => $progressed); }
             $progressed = true;
-        } while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline);
+        } while (ABJ404_Solution_ServiceLocator::clock()->nowFloat() < $deadline);
         return array('complete' => false, 'progressed' => true);
     }
 
     private function rawCursor(): string {
-        return (new ABJ_404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION);
+        return (new ABJ404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION);
     }
 
     /**
      * @return array{destinationId:int,raw:string}|null
      */
     private function savedSettingsReference(): ?array {
-        $snapshot = ABJ_404_Solution_SettingsOptionWriter::readSnapshot();
+        $snapshot = ABJ404_Solution_SettingsOptionWriter::readSnapshot();
         if ($snapshot['status'] !== 'found') {
             abj404_logPhpFallback('system-page-recovery',
                 'Saved recovery settings row is absent or unreadable; preserving legacy pages.');
@@ -190,7 +195,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
                 . '; preserving legacy pages.');
             return null;
         }
-        $destinationId = ABJ_404_Solution_ExactInteger::read($match[1], 0);
+        $destinationId = ABJ404_Solution_ExactInteger::read($match[1], 0);
         if ($destinationId === null) {
             abj404_logPhpFallback('system-page-recovery', 'Saved recovery destination ID is out of range: '
                 . $match[1] . '; preserving legacy pages.');
@@ -204,9 +209,9 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
     private function readCursor(): ?int {
         $raw = $this->rawCursor();
         if ($raw === '') { return 0; }
-        $cursor = ABJ_404_Solution_ExactInteger::read($raw, 0);
+        $cursor = ABJ404_Solution_ExactInteger::read($raw, 0);
         if ($cursor === null) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->warn('Legacy suggestion page recovery cursor is malformed: ' . $raw);
+            ABJ404_Solution_ServiceLocator::get('logging')->warn('Legacy suggestion page recovery cursor is malformed: ' . $raw);
         }
         return $cursor;
     }
@@ -214,7 +219,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
     /** @param int $cursor @return bool Verify the durable checkpoint, not the changed-byte flag. */
     private function persistCursor(int $cursor): bool {
         update_option(self::CURSOR_OPTION, (string)$cursor, false);
-        if ((new ABJ_404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION) === (string)$cursor) { return true; }
+        if ((new ABJ404_Solution_ExclusiveOptionRow())->valueOf(self::CURSOR_OPTION) === (string)$cursor) { return true; }
         abj404_logPhpFallback('system-page-recovery', 'Could not persist recovery cursor ' . $cursor);
         return false;
     }
@@ -226,7 +231,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
             abj404_logPhpFallback('system-page-recovery', 'Could not remove completed recovery cursor; retaining continuation.');
             return;
         }
-        ABJ_404_Solution_ServiceLocator::cronScheduler()->clearHook(ABJ_404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY);
+        ABJ404_Solution_ServiceLocator::cronScheduler()->clearHook(ABJ404_Solution_CronScheduler::HOOK_LEGACY_PAGE_RECOVERY);
     }
 
     /**
@@ -235,7 +240,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
      * @return array<int, int>|null
      */
     private function batchIds(int $cursor): ?array {
-        $core = ABJ_404_Solution_ServiceLocator::get('data_access')->getDbCore();
+        $core = ABJ404_Solution_ServiceLocator::get('data_access')->getDbCore();
         // allow-unbounded-select: the statement ends with "LIMIT self::BATCH_SIZE" (the LIMIT lands in a separate concatenated string than SELECT/FROM)
         $result = $core->queryAndGetResults("SELECT ID FROM {wp_posts} WHERE ID > %d"
             . " AND post_type = 'page' AND post_status = 'publish' AND post_content LIKE %s"
@@ -252,7 +257,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
         }
         $ids = array();
         foreach ($result['rows'] as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['ID'] ?? null, $cursor + 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['ID'] ?? null, $cursor + 1) : null;
             if ($id === null) { return null; }
             $ids[] = $id;
         }
@@ -286,22 +291,22 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
 
     /** @param WP_Post $page @param int $destinationId @param int $canonicalId @return bool */
     private function recoverPage(WP_Post $page, int $destinationId, int &$canonicalId,
-        ABJ_404_Solution_LegacyPageRecoveryMutation $mutation,
-        ABJ_404_Solution_WordPressPostMutationNotifications $notifications): bool {
+        ABJ404_Solution_LegacyPageRecoveryMutation $mutation,
+        ABJ404_Solution_WordPressPostMutationNotifications $notifications): bool {
         if (!$this->isUntouchedLegacyPage($page) || (int)$page->ID === $destinationId) { return true; }
         $id = (int)$page->ID;
         $metadata = self::NOINDEX_META;
         if ($canonicalId === 0) { $metadata[self::META_KEY] = '1'; }
         try {
             $metadataResult = $this->persistRecoveryMetadata($page, $metadata, $mutation, $notifications);
-        } catch (ABJ_404_Solution_DatabaseMutationFailedException $failure) {
-            abj404_logPhpFallback('system-page-recovery', $failure->getMessage());
+        } catch (ABJ404_Solution_DatabaseMutationFailedException $failure) {
+            abj404_logPhpFallback('system-page-recovery', ABJ404_Solution_MutationFailure::databaseError($failure));
             return false;
         }
-        if ($metadataResult['kind'] === ABJ_404_Solution_LegacyPageRecoveryMutation::FAILED) { return false; }
-        if ($metadataResult['kind'] === ABJ_404_Solution_LegacyPageRecoveryMutation::CHANGED) { return true; }
+        if ($metadataResult['kind'] === ABJ404_Solution_LegacyPageRecoveryMutation::FAILED) { return false; }
+        if ($metadataResult['kind'] === ABJ404_Solution_LegacyPageRecoveryMutation::CHANGED) { return true; }
         if ($canonicalId === 0) {
-            if ($metadataResult['canonical_kind'] !== ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED) {
+            if ($metadataResult['canonical_kind'] !== ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED) {
                 return true;
             }
             $canonicalId = $id;
@@ -312,14 +317,14 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
             $draftResult = $mutation->draftIfUnchanged(array(
                 'snapshot' => $page, 'systemTagKey' => self::META_KEY,
             ));
-        } catch (ABJ_404_Solution_DatabaseMutationFailedException $failure) {
-            abj404_logPhpFallback('system-page-recovery', $failure->getMessage());
+        } catch (ABJ404_Solution_DatabaseMutationFailedException $failure) {
+            abj404_logPhpFallback('system-page-recovery', ABJ404_Solution_MutationFailure::databaseError($failure));
             return false;
         }
-        if ($draftResult['kind'] === ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED) {
+        if ($draftResult['kind'] === ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED) {
             $notifications->afterDraft($page);
         }
-        return $draftResult['kind'] !== ABJ_404_Solution_LegacyPageRecoveryMutation::FAILED;
+        return $draftResult['kind'] !== ABJ404_Solution_LegacyPageRecoveryMutation::FAILED;
     }
 
     /**
@@ -331,9 +336,9 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
      * @return array{kind:string,canonical_kind:string}
      */
     private function persistRecoveryMetadata(WP_Post $page, array $metadata,
-        ABJ_404_Solution_LegacyPageRecoveryMutation $mutation,
-        ABJ_404_Solution_WordPressPostMutationNotifications $notifications): array {
-        $canonicalKind = ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED;
+        ABJ404_Solution_LegacyPageRecoveryMutation $mutation,
+        ABJ404_Solution_WordPressPostMutationNotifications $notifications): array {
+        $canonicalKind = ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED;
         foreach ($metadata as $key => $value) {
             $key = (string)$key;
             $prepared = $notifications->prepareValue((int)$page->ID, $key, $value);
@@ -354,7 +359,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
                     'snapshot' => $page, 'metaKey' => $key, 'storedValue' => $stored,
                     'systemTagKey' => self::META_KEY,
                 ));
-                if ($result['kind'] === ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED) {
+                if ($result['kind'] === ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED) {
                     $notifications->afterAdd(array(
                         'metaId' => (int)($result['meta_id'] ?? 0), 'postId' => (int)$page->ID,
                         'key' => $key, 'rawValue' => $value,
@@ -373,7 +378,7 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
                     'metaId' => $old['meta_id'], 'oldValue' => $old['meta_value'],
                     'systemTagKey' => self::META_KEY,
                 ));
-                if ($result['kind'] === ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED) {
+                if ($result['kind'] === ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED) {
                     $notifications->afterUpdate(array(
                         'metaId' => $old['meta_id'], 'postId' => (int)$page->ID, 'key' => $key,
                         'rawValue' => $value, 'serializedValue' => $stored,
@@ -383,19 +388,19 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
             if ($key === self::META_KEY) {
                 $canonicalKind = $result['kind'];
             }
-            if ($result['kind'] !== ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED) {
+            if ($result['kind'] !== ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED) {
                 return array('kind' => $result['kind'], 'canonical_kind' => $canonicalKind);
             }
         }
-        return array('kind' => ABJ_404_Solution_LegacyPageRecoveryMutation::APPLIED,
+        return array('kind' => ABJ404_Solution_LegacyPageRecoveryMutation::APPLIED,
             'canonical_kind' => $canonicalKind);
     }
 
     /** @return array{kind:string,canonical_kind:string} */
     private function metadataRefused(string $key, string $reason): array {
         abj404_logPhpFallback('system-page-recovery', 'Metadata filter refused key ' . $key . ': ' . $reason);
-        return array('kind' => ABJ_404_Solution_LegacyPageRecoveryMutation::FAILED,
-            'canonical_kind' => ABJ_404_Solution_LegacyPageRecoveryMutation::FAILED);
+        return array('kind' => ABJ404_Solution_LegacyPageRecoveryMutation::FAILED,
+            'canonical_kind' => ABJ404_Solution_LegacyPageRecoveryMutation::FAILED);
     }
 
     /** @param WP_Post $page @return bool Positive fingerprint of an unedited generated page. */
@@ -411,4 +416,8 @@ class ABJ_404_Solution_LegacySuggestionPageRecovery {
             && !metadata_exists('post', $page->ID, self::META_KEY);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacySuggestionPageRecovery::class);
 }

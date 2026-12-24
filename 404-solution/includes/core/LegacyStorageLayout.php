@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The pre-4.x on-disk layout: where legacy diagnostics lived and which file
  * names were the plugin's own.
@@ -13,13 +18,15 @@ if (!defined('ABSPATH')) {
  * are literals on purpose: they record what OLD releases wrote, so a later
  * rename of a current file must not change what is recognised as legacy.
  */
-final class ABJ_404_Solution_LegacyStorageLayout {
+final class ABJ404_Solution_LegacyStorageLayout {
 
     public const BEACON = 'abj404_crash_beacon.json';
     public const FALLBACK = 'abj404_debug_fallback.txt';
     public const GUARDS = array('.htaccess', 'index.html');
     private const EPHEMERAL = array(
         'abj404_ajax_checkpoints.jsonl', 'abj404_ajax_checkpoints.old.jsonl', 'abj404_ajax_checkpoints.lock',
+        'abj404_ajax_checkpoints.evicting.jsonl', 'abj404_ajax_required_evidence.jsonl',
+        'abj404_ajax_required_evidence.lock',
         'abj404_ajax_stage_trace.jsonl', 'abj404_ajax_stage_trace.old.jsonl', 'abj404_ajax_stage_trace.lock',
         'abj404_ajax_active_operations.jsonl', 'abj404_ajax_active_operations.lock',
         'abj404_ajax_active_operations.jsonl.compact.tmp', 'abj404_ajax_shutdown_inventory.marker',
@@ -39,7 +46,7 @@ final class ABJ_404_Solution_LegacyStorageLayout {
         $absolute = DIRECTORY_SEPARATOR === '\\'
             ? preg_match('~\A(?:[a-zA-Z]:[/\\\\]|[/\\\\]{2}[^/\\\\]+[/\\\\][^/\\\\]+)~', $base) === 1
             : $base[0] === '/';
-        return $absolute ? ABJ_404_Solution_UploadsDirectory::path($base) : null;
+        return $absolute ? ABJ404_Solution_UploadsDirectory::path($base) : null;
     }
 
     /** The sibling directory older releases used instead of the current uploads directory. */
@@ -47,16 +54,8 @@ final class ABJ_404_Solution_LegacyStorageLayout {
         return dirname(rtrim($directory, '/\\')) . DIRECTORY_SEPARATOR . 'temp_abj404_solution' . DIRECTORY_SEPARATOR;
     }
 
-    /** Resolve the same logical plugin directory the old fallback used. */
+    /** This plugin's own directory, where old releases wrote when uploads could not be used. */
     public static function pluginDirectory(): string {
-        if (defined('ABJ404_FILE') && defined('WP_PLUGIN_DIR') && WP_PLUGIN_DIR !== ''
-                && function_exists('plugin_basename')) {
-            $basename = plugin_basename(ABJ404_FILE);
-            if (is_string($basename) && preg_match('~\A(?:[^/\\\\\x00]+/)+[^/\\\\\x00]+\z~', $basename) === 1
-                    && !preg_match('~(?:\A|/)\.{1,2}(?:/|\z)~', $basename)) {
-                return rtrim(WP_PLUGIN_DIR, '/\\') . DIRECTORY_SEPARATOR . dirname($basename) . DIRECTORY_SEPARATOR;
-            }
-        }
         return defined('ABJ404_PATH') ? rtrim(ABJ404_PATH, '/\\') . DIRECTORY_SEPARATOR : '';
     }
 
@@ -115,4 +114,8 @@ final class ABJ_404_Solution_LegacyStorageLayout {
     public static function isSyncOwnerFile(string $name): bool {
         return preg_match(self::OWNER_FILE, $name) === 1;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyStorageLayout::class);
 }

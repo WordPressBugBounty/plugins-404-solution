@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides when a database admin notice has been proven recovered.
  *
@@ -12,12 +17,12 @@ if (!defined('ABSPATH')) {
  * have produced the result envelope. It depends on infrastructure state and
  * SQL command parsing, never on the reporter itself.
  */
-class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
+class ABJ404_Solution_DatabaseNoticeRecoveryPolicy {
 
-    /** @var ABJ_404_Solution_DatabaseNoticeStateHolder */
+    /** @var ABJ404_Solution_DatabaseNoticeStateHolder */
     private $noticeState;
 
-    /** @var ABJ_404_Solution_DatabaseQueryTimeoutManager */
+    /** @var ABJ404_Solution_DatabaseQueryTimeoutManager */
     private $queryTimeoutManager;
 
     /** @var callable(): bool */
@@ -35,13 +40,13 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
     );
 
     /**
-     * @param ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState
-     * @param ABJ_404_Solution_DatabaseQueryTimeoutManager $queryTimeoutManager
+     * @param ABJ404_Solution_DatabaseNoticeStateHolder $noticeState
+     * @param ABJ404_Solution_DatabaseQueryTimeoutManager $queryTimeoutManager
      * @param callable(): bool $quotaCooldownChecker
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseNoticeStateHolder $noticeState,
-        ABJ_404_Solution_DatabaseQueryTimeoutManager $queryTimeoutManager,
+        ABJ404_Solution_DatabaseNoticeStateHolder $noticeState,
+        ABJ404_Solution_DatabaseQueryTimeoutManager $queryTimeoutManager,
         callable $quotaCooldownChecker
     ) {
         $this->noticeState = $noticeState;
@@ -103,7 +108,7 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
         $this->noticeState->setRuntimeFlag(
             'abj404_plugin_db_notice',
             $notice,
-            ABJ_404_Solution_DatabaseNoticeStateHolder::DB_WRITE_BLOCK_COOLDOWN_SECONDS
+            ABJ404_Solution_DatabaseNoticeStateHolder::DB_WRITE_BLOCK_COOLDOWN_SECONDS
         );
     }
 
@@ -182,12 +187,12 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
 
     /** @param array<string, mixed> $result @return bool */
     private function hasPositiveAffectedRows(array $result): bool {
-        return ABJ_404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) > 0;
+        return ABJ404_Solution_ExactInteger::readOr($result['rows_affected'] ?? null, 0, 0) > 0;
     }
 
     /** @param array<string, mixed> $result @return bool */
     private function hasPositiveRawMutationCount(array $result): bool {
-        return ABJ_404_Solution_ExactInteger::readOr($result['query_rows_affected'] ?? null, 0, 0) > 0;
+        return ABJ404_Solution_ExactInteger::readOr($result['query_rows_affected'] ?? null, 0, 0) > 0;
     }
 
     /**
@@ -219,7 +224,7 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
      * @return string
      */
     private function queryHash(string $query): string {
-        $source = ABJ_404_Solution_DatabaseQueryDiagnostics::sourceTag($query);
+        $source = ABJ404_Solution_DatabaseQueryDiagnostics::sourceTag($query);
         return $source !== null ? 'src:' . $source : hash('sha256', trim($query));
     }
 
@@ -228,12 +233,12 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
      * table exists. Older notices recover their identity from error_string.
      *
      * @param string $recoveredTable
-     * @param ABJ_404_Solution_DatabaseErrorTableInspector $tableInspector
+     * @param ABJ404_Solution_DatabaseErrorTableInspector $tableInspector
      * @return void
      */
     public function clearRecoveredMissingTableNotice(
         string $recoveredTable,
-        ABJ_404_Solution_DatabaseErrorTableInspector $tableInspector
+        ABJ404_Solution_DatabaseErrorTableInspector $tableInspector
     ): void {
         $notice = $this->noticeState->getRuntimeFlag('abj404_plugin_db_notice');
         if (!is_array($notice) || ($notice['type'] ?? null) !== 'missing_table' || $recoveredTable === '') {
@@ -248,4 +253,8 @@ class ABJ_404_Solution_DatabaseNoticeRecoveryPolicy {
             $this->noticeState->clearPluginDbNoticeIfType('missing_table');
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseNoticeRecoveryPolicy::class);
 }

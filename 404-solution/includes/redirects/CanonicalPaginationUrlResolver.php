@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * Pure policy: it reads the request and the query WordPress already ran, and
  * returns either a canonical URL or a skip reason. It writes nothing, logs
  * nothing, and emits no response. The result carries the diagnostic context
- * to {@see ABJ_404_Solution_CanonicalPaginationRedirect}, which logs or acts
+ * to {@see ABJ404_Solution_CanonicalPaginationRedirect}, which logs or acts
  * on the answer.
  *
  * THE CLASS OF URL
@@ -60,7 +65,7 @@ if (!defined('ABSPATH')) {
  * page itself, so without it `/blog/?page=2` would resolve to
  * `/blog/first-post/`.
  */
-class ABJ_404_Solution_CanonicalPaginationUrlResolver {
+class ABJ404_Solution_CanonicalPaginationUrlResolver {
 
     /**
      * Reserved pagination query vars `redirect_canonical()` removes. See the
@@ -115,7 +120,7 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
                 ' resolved for "' . $requestedURL . '" has no usable permalink.');
         }
 
-        $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+        $userRequest = ABJ404_Solution_UserRequest::getInstance();
         if ($userRequest === null) {
             return $this->skipped();
         }
@@ -134,7 +139,7 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
         }
 
         $remainingQuery = $this->queryWithoutPaginationVars($requestQuery);
-        $canonicalUrl = ABJ_404_Solution_DestinationUrlSuffix::appendQuery($permalink, $remainingQuery);
+        $canonicalUrl = ABJ404_Solution_DestinationUrlSuffix::appendQuery($permalink, $remainingQuery);
 
         if ($this->pathAndQuery($canonicalUrl) === $this->joinPathAndQuery(array(
             'path' => $requestPath,
@@ -391,4 +396,8 @@ class ABJ_404_Solution_CanonicalPaginationUrlResolver {
 
         return implode('&', $kept);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanonicalPaginationUrlResolver::class);
 }

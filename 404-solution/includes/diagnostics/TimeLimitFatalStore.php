@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * MAX_ENTRIES; written only from the shutdown path of such a fatal, so a
  * request that does not die writes nothing. Concurrent fatal and shutdown
  * handlers append to the same option, so every read-modify-write here goes
- * through ABJ_404_Solution_OptionRowCompareAndSwap: a lost race repeats the
+ * through ABJ404_Solution_OptionRowCompareAndSwap: a lost race repeats the
  * append on the fresh value instead of erasing the other request's entry. A second small option records
  * when an administrator last opened the report, which is what decides
  * whether the quiet notice on the plugin screen is still due.
@@ -23,10 +28,10 @@ if (!defined('ABSPATH')) {
  * (front-end requests have none), keeps the EARLIEST entries on purpose, and
  * feeds the support payload; this record is the site owner's, newest-first.
  *
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type CallbackRow from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type CallbackRow from ABJ404_Solution_TimeLimitRecord
  */
-final class ABJ_404_Solution_TimeLimitFatalStore {
+final class ABJ404_Solution_TimeLimitFatalStore {
 
     /** Option holding the records. Non-autoloaded. */
     const OPTION_NAME = 'abj404_time_limit_fatals';
@@ -68,7 +73,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         }
         $value = json_encode(array('until' => $now + self::ARMED_WINDOW_S, 'one_in' => self::ARMED_ONE_IN));
         if (is_string($value)) {
-            update_option(ABJ_404_Solution_RequestTimeRecorder::ARMED_OPTION, $value, true);
+            update_option(ABJ404_Solution_RequestTimeRecorder::ARMED_OPTION, $value, true);
         }
     }
 
@@ -94,7 +99,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
             return $none;
         }
         $all = wp_load_alloptions();
-        $raw = is_array($all) ? ($all[ABJ_404_Solution_RequestTimeRecorder::ARMED_OPTION] ?? null) : null;
+        $raw = is_array($all) ? ($all[ABJ404_Solution_RequestTimeRecorder::ARMED_OPTION] ?? null) : null;
         if (!is_string($raw) || $raw === '') {
             return $none;
         }
@@ -113,7 +118,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if (!function_exists('get_option')) {
             return null;
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_RequestTimeRecorder::ARMED_OPTION, '');
+        $raw = ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_RequestTimeRecorder::ARMED_OPTION, '');
         $until = self::untilOf(is_string($raw) ? $raw : '');
         return $until > $now ? $until : null;
     }
@@ -134,12 +139,12 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if ($now <= 0) {
             return;
         }
-        $stored = ABJ_404_Solution_OptionRowCompareAndSwap::read(ABJ_404_Solution_RequestTimeRecorder::ARMED_OPTION);
+        $stored = ABJ404_Solution_OptionRowCompareAndSwap::read(ABJ404_Solution_RequestTimeRecorder::ARMED_OPTION);
         if ($stored === null || self::untilOf($stored) > $now) {
             return;
         }
-        ABJ_404_Solution_OptionRowCompareAndSwap::deleteIfValueIs(array(
-            'optionName' => ABJ_404_Solution_RequestTimeRecorder::ARMED_OPTION,
+        ABJ404_Solution_OptionRowCompareAndSwap::deleteIfValueIs(array(
+            'optionName' => ABJ404_Solution_RequestTimeRecorder::ARMED_OPTION,
             'expectedValue' => $stored,
         ));
     }
@@ -168,7 +173,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if ($callbacks === array()) {
             return;
         }
-        ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+        ABJ404_Solution_OptionRowCompareAndSwap::update(array(
             'optionName' => self::SLOW_OPTION_NAME,
             'compute' => static function (?string $current) use ($callbacks, $at): ?string {
                 $entries = self::slowCallbacksFromRaw($current ?? '');
@@ -176,7 +181,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
                     $callback['at'] = $at;
                     $entries[] = $callback;
                 }
-                return self::nullIfEmpty(ABJ_404_Solution_Utf8SafeRecord::encode(
+                return self::nullIfEmpty(ABJ404_Solution_Utf8SafeRecord::encode(
                     array_values(array_slice($entries, -self::MAX_SLOW_ENTRIES)), 'time-limit slow callbacks'));
             },
         ));
@@ -191,7 +196,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if (!function_exists('get_option')) {
             return array();
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar(self::SLOW_OPTION_NAME, '');
+        $raw = ABJ404_Solution_OptionShapeRead::scalar(self::SLOW_OPTION_NAME, '');
         return self::slowCallbacksFromRaw(is_string($raw) ? $raw : '');
     }
 
@@ -205,7 +210,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
             return array();
         }
         $entries = array();
-        foreach (ABJ_404_Solution_TimeLimitRecord::callbackList($decoded) as $entry) {
+        foreach (ABJ404_Solution_TimeLimitRecord::callbackList($decoded) as $entry) {
             if ($entry['at'] !== null) {
                 $entries[] = $entry;
             }
@@ -233,13 +238,13 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         // The request path is a client string: cut on a character boundary so
         // one multibyte path cannot make the whole list unencodable.
         $entry = array('v' => self::VERSION, 'at' => $at,
-            'path' => ABJ_404_Solution_Utf8SafeRecord::clip($path, 200), 'breakdown' => $breakdown);
-        ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+            'path' => ABJ404_Solution_Utf8SafeRecord::clip($path, 200), 'breakdown' => $breakdown);
+        ABJ404_Solution_OptionRowCompareAndSwap::update(array(
             'optionName' => self::OPTION_NAME,
             'compute' => static function (?string $current) use ($entry): ?string {
                 $entries = self::entriesFromRaw($current ?? '');
                 $entries[] = $entry;
-                return self::nullIfEmpty(ABJ_404_Solution_Utf8SafeRecord::encode(
+                return self::nullIfEmpty(ABJ404_Solution_Utf8SafeRecord::encode(
                     array_values(array_slice($entries, -self::MAX_ENTRIES)), 'time-limit fatal records'));
             },
         ));
@@ -254,7 +259,7 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if (!function_exists('get_option')) {
             return array();
         }
-        $raw = ABJ_404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
+        $raw = ABJ404_Solution_OptionShapeRead::scalar(self::OPTION_NAME, '');
         return self::entriesFromRaw(is_string($raw) ? $raw : '');
     }
 
@@ -269,9 +274,9 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         }
         $entries = array();
         foreach ($decoded as $entry) {
-            $record = is_array($entry) ? ABJ_404_Solution_TimeLimitRecord::normalize($entry['breakdown'] ?? null) : null;
+            $record = is_array($entry) ? ABJ404_Solution_TimeLimitRecord::normalize($entry['breakdown'] ?? null) : null;
             if ($record !== null && is_int($entry['at'] ?? null)) {
-                $entries[] = array('at' => $entry['at'], 'path' => ABJ_404_Solution_TimeLimitRecord::stringValue($entry['path'] ?? ''),
+                $entries[] = array('at' => $entry['at'], 'path' => ABJ404_Solution_TimeLimitRecord::stringValue($entry['path'] ?? ''),
                     'breakdown' => $record);
             }
         }
@@ -288,8 +293,8 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
         if ($entries === array()) {
             return false;
         }
-        $seen = function_exists('get_option') ? ABJ_404_Solution_OptionShapeRead::scalar(self::SEEN_OPTION_NAME, 0) : 0;
-        return $entries[count($entries) - 1]['at'] > ABJ_404_Solution_ExactInteger::readOr($seen, 0, 0);
+        $seen = function_exists('get_option') ? ABJ404_Solution_OptionShapeRead::scalar(self::SEEN_OPTION_NAME, 0) : 0;
+        return $entries[count($entries) - 1]['at'] > ABJ404_Solution_ExactInteger::readOr($seen, 0, 0);
     }
 
     /**
@@ -303,4 +308,8 @@ final class ABJ_404_Solution_TimeLimitFatalStore {
             update_option(self::SEEN_OPTION_NAME, $at, false);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitFatalStore::class);
 }

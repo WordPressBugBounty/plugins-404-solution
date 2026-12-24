@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/FeedbackTransportLog.php';
 
 /**
@@ -14,7 +19,7 @@ require_once __DIR__ . '/FeedbackTransportLog.php';
  * curated safe summaries, and strips any server response fields that are not
  * part of the documented browser contract.
  */
-class ABJ_404_Solution_FeedbackDsrClient {
+class ABJ404_Solution_FeedbackDsrClient {
 
     const HTTP_TIMEOUT = 10;
 
@@ -70,10 +75,10 @@ class ABJ_404_Solution_FeedbackDsrClient {
         }
 
         try {
-            $policy = ABJ_404_Solution_FeedbackEndpointPolicy::class;
+            $policy = ABJ404_Solution_FeedbackEndpointPolicy::class;
             $endpoint = $policy::relatedUrl($policy::reportUrl(), $path);
         } catch (Throwable $failure) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'abj404_dsr: could not resolve the diagnostic data endpoint (dsr_endpoint_unavailable)'
             );
             return self::failure('dsr_endpoint_unavailable', 500);
@@ -178,7 +183,12 @@ class ABJ_404_Solution_FeedbackDsrClient {
      * @return array{ok: false, status: int, message: string}
      */
     private static function failure(string $reason, int $status): array {
-        return array('ok' => false, 'status' => $status, 'message' => self::safeFailureMessage($reason, $status));
+        $message = self::safeFailureMessage($reason, $status);
+        // Proxies can replace the JSON body of a 502 or 504 response.
+        if ($status === 502 || $status === 504) {
+            $status = 503;
+        }
+        return array('ok' => false, 'status' => $status, 'message' => $message);
     }
 
     private static function safeFailureMessage(string $reason, int $status): string {
@@ -229,4 +239,8 @@ class ABJ_404_Solution_FeedbackDsrClient {
         return 'wp_error:' . ($safeCode !== '' ? $safeCode : 'unknown');
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackDsrClient::class);
 }

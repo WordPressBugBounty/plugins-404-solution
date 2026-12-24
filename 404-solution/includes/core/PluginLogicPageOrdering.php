@@ -5,39 +5,44 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Page ordering, hierarchy helpers, redirect destination building, and notification helpers.
  * Standalone class extracted from PluginLogicTrait_PageOrdering.
  *
  * @phpstan-type PageObject object{id: int, post_parent: int, depth: int, post_type: string, post_title: string}
  */
-class ABJ_404_Solution_PluginLogicPageOrdering {
+class ABJ404_Solution_PluginLogicPageOrdering {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_StatsRepositoryInterface */
+    /** @var ABJ404_Solution_StatsRepositoryInterface */
     private $statsRepo;
 
-    /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @var ABJ404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
     /**
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepo
-     * @param ABJ_404_Solution_StatsRepositoryInterface $statsRepo
-     * @param ABJ_404_Solution_PluginLogicUrlNormalization $urlNormalization
-     * @param ABJ_404_Solution_NotFoundResponseService $notFoundResponse
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepo
+     * @param ABJ404_Solution_StatsRepositoryInterface $statsRepo
+     * @param ABJ404_Solution_PluginLogicUrlNormalization $urlNormalization
+     * @param ABJ404_Solution_NotFoundResponseService $notFoundResponse
      */
     function __construct($f, $logger, $contentRepo, $statsRepo, $urlNormalization, $notFoundResponse) {
         $this->f = $f;
@@ -60,7 +65,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
     public function buildFinalRedirectDestination($location, $requestedURL = '', $isCustom404 = false, ?string $queryMode = null) {
         $location = $this->urlNormalization->maybeTranslateRedirectUrl($location, $requestedURL);
 
-        $finalDestination = ABJ_404_Solution_DestinationUrlSuffix::appendRequestSuffix(
+        $finalDestination = ABJ404_Solution_DestinationUrlSuffix::appendRequestSuffix(
             (string)$location,
             $this->notFoundResponse->getCommentPartAndQueryPartOfRequest(),
             $queryMode
@@ -329,7 +334,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
      */
     function emailCaptured404Notification() {
 
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         $frequency = isset($options['admin_notification_frequency']) && is_string($options['admin_notification_frequency'])
             ? $options['admin_notification_frequency']
@@ -340,9 +345,9 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
         }
 
         if ($frequency !== 'instant') {
-            $emailDigest = new ABJ_404_Solution_EmailDigest(
-                ABJ_404_Solution_ServiceLocator::get('logs_repository'),
-                ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
+            $emailDigest = new ABJ404_Solution_EmailDigest(
+                ABJ404_Solution_ServiceLocator::get('logs_repository'),
+                ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
                 $this->logger
             );
             return $emailDigest->sendDigest();
@@ -357,7 +362,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
         $generalSettings = admin_url() . "options-general.php?page=" . ABJ404_PP . '&subpage=abj404_options';
         $to = is_string($options['admin_notification_email']) ? $options['admin_notification_email'] : '';
         $subject = '404 Solution: Captured 404 Notification';
-        $bodyTemplate = ABJ_404_Solution_FileSystemService::readFileContents(
+        $bodyTemplate = ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/emailCapturedNotificationBody.html',
             false
         );
@@ -365,7 +370,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
             '{captured_count}' => esc_html((string)$captured404Count),
             '{captured_url}' => esc_url($captured404URLSettings),
             '{settings_url}' => esc_url($generalSettings),
-            '{sent_at}' => esc_html(date('Y/m/d h:i:s T', ABJ_404_Solution_ServiceLocator::clock()->now())),
+            '{sent_at}' => esc_html(date('Y/m/d h:i:s T', ABJ404_Solution_ServiceLocator::clock()->now())),
             '{php_version}' => esc_html(PHP_VERSION),
             '{plugin_version}' => esc_html(ABJ404_VERSION),
         ));
@@ -385,7 +390,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
      * @return boolean
      */
     function shouldNotifyAboutCaptured404s($captured404Count) {
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
 
         if (isset($options['admin_notification']) && $options['admin_notification'] != '0') {
             if ($captured404Count >= $options['admin_notification']) {
@@ -411,7 +416,7 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
         $id = $meta[0];
         $type = isset($meta[1]) ? $meta[1] : '';
 
-        $typeInt = ABJ_404_Solution_ExactInteger::readOr($type, 0, -1);
+        $typeInt = ABJ404_Solution_ExactInteger::readOr($type, 0, -1);
 
         if ($idAndType == ABJ404_TYPE_404_DISPLAYED . '|' . ABJ404_TYPE_404_DISPLAYED) {
             return __('(Default 404 Page)', '404-solution');
@@ -452,4 +457,8 @@ class ABJ_404_Solution_PluginLogicPageOrdering {
         return '';
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicPageOrdering::class);
 }

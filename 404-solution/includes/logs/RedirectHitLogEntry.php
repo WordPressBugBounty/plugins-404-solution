@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parameter object describing a single redirect / 404 hit to be logged,
- * passed to {@see ABJ_404_Solution_LogWriteInterface::logRedirectHit()}.
+ * passed to {@see ABJ404_Solution_LogWriteInterface::logRedirectHit()}.
  *
  * Replaces a 5-positional-parameter method signature (criterion 220
  * Interface Size) across the interface, its implementations, and the
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * the writer; use {@see self::create()} at call sites.
  */
 // allow-no-test-found: pure parameter-object DTO (typed public fields; create() factory only forwards to the constructor, no behavior); fields consumed by LogWriteInterface::logRedirectHit(), exercised in FrontendRedirect404PipelineEndToEndTest and LogQueueTest.
-class ABJ_404_Solution_RedirectHitLogEntry {
+class ABJ404_Solution_RedirectHitLogEntry {
 
     /** @var string */
     public string $requestedUrl;
@@ -59,4 +64,8 @@ class ABJ_404_Solution_RedirectHitLogEntry {
             ?string $requestedUrlDetail = null, ?array $pipelineTrace = null): self {
         return new self($requestedUrl, $action, $matchReason, $requestedUrlDetail, $pipelineTrace);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectHitLogEntry::class);
 }

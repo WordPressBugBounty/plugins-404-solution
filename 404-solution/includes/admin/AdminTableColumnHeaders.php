@@ -4,32 +4,37 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders shared admin list-table column header rows.
  */
-class ABJ_404_Solution_AdminTableColumnHeaders {
+class ABJ404_Solution_AdminTableColumnHeaders {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
-    /** @var ABJ_404_Solution_ViewReadServiceInterface|null Sort-key backfill readiness, for the captured-tab pending-sort headers. */
+    /** @var ABJ404_Solution_ViewReadServiceInterface|null Sort-key backfill readiness, for the captured-tab pending-sort headers. */
     private $viewReadService;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_PluginLogic $pluginLogic
-     * @param ABJ_404_Solution_View_Shared $shared
-     * @param ABJ_404_Solution_ViewReadServiceInterface|null $viewReadService Optional;
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_PluginLogic $pluginLogic
+     * @param ABJ404_Solution_View_Shared $shared
+     * @param ABJ404_Solution_ViewReadServiceInterface|null $viewReadService Optional;
      *   when supplied, the URL / Destination headers on the captured tab are
      *   rendered non-sortable with a progress tooltip while their narrow sort-key
      *   backfill is still running (the post-upgrade window). Null in contexts that
      *   never reach that state (e.g. the logs table).
      */
-    public function __construct(ABJ_404_Solution_Functions $functions,
-            ABJ_404_Solution_PluginLogic $pluginLogic, ABJ_404_Solution_View_Shared $shared,
+    public function __construct(ABJ404_Solution_Functions $functions,
+            ABJ404_Solution_PluginLogic $pluginLogic, ABJ404_Solution_View_Shared $shared,
             $viewReadService = null) {
         $this->f = $functions;
         $this->logic = $pluginLogic;
@@ -105,8 +110,8 @@ class ABJ_404_Solution_AdminTableColumnHeaders {
         if ($pendingTooltip !== '') {
             $sortState['isSortable'] = false;
             $column['title_attr'] = $pendingTooltip;
-            $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-            if (!$reader instanceof ABJ_404_Solution_AdminTableReadRepository || !$reader->isDegraded()) {
+            $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+            if (!$reader instanceof ABJ404_Solution_AdminTableReadRepository || !$reader->isDegraded()) {
                 // The lazy drain only owns URL/Destination preparation. A
                 // general degraded read queues maintenance independently.
                 $column['pending_sort_orderby'] = (string)$orderby;
@@ -220,7 +225,11 @@ class ABJ_404_Solution_AdminTableColumnHeaders {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminTableColumnHeaders::class);
 }

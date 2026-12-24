@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Accumulates the outcome of one redirect-import run.
  *
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * how to describe itself as, the checkpoint persisted by ImportProgressStore,
  * so the checkpoint keys live next to the counters they are built from.
  */
-class ABJ_404_Solution_ImportRunState {
+class ABJ404_Solution_ImportRunState {
 
     /** @var int */
     private $processed = 0;
@@ -31,14 +36,14 @@ class ABJ_404_Solution_ImportRunState {
     /** @var int Data rows already handled by an earlier, interrupted upload of the same file. */
     private $resumeFrom = 0;
 
-    /** @var ABJ_404_Solution_ImportIssueSummary */
+    /** @var ABJ404_Solution_ImportIssueSummary */
     private $issueSummary;
 
     /** @var string|null Why the run stopped early, or null while it may continue. */
     private $abortMessage = null;
 
     private function __construct() {
-        $this->issueSummary = new ABJ_404_Solution_ImportIssueSummary();
+        $this->issueSummary = new ABJ404_Solution_ImportIssueSummary();
     }
 
     /**
@@ -58,22 +63,22 @@ class ABJ_404_Solution_ImportRunState {
      */
     public static function fromProgress(array $progress): self {
         $state = new self();
-        $state->resumeFrom = ABJ_404_Solution_ImportProgressStore::progressInt($progress, 'rows_processed', 0);
-        $state->processed = ABJ_404_Solution_ImportProgressStore::progressInt($progress, 'processed_count', $state->resumeFrom);
-        $state->valid = ABJ_404_Solution_ImportProgressStore::progressInt($progress, 'valid_count', 0);
-        $state->invalid = ABJ_404_Solution_ImportProgressStore::progressInt($progress, 'invalid_count', 0);
-        $state->overwritten = ABJ_404_Solution_ImportProgressStore::progressInt($progress, 'overwritten_count', 0);
+        $state->resumeFrom = ABJ404_Solution_ImportProgressStore::progressInt($progress, 'rows_processed', 0);
+        $state->processed = ABJ404_Solution_ImportProgressStore::progressInt($progress, 'processed_count', $state->resumeFrom);
+        $state->valid = ABJ404_Solution_ImportProgressStore::progressInt($progress, 'valid_count', 0);
+        $state->invalid = ABJ404_Solution_ImportProgressStore::progressInt($progress, 'invalid_count', 0);
+        $state->overwritten = ABJ404_Solution_ImportProgressStore::progressInt($progress, 'overwritten_count', 0);
         /** @var array<int, string> $persistedIssues */
         $persistedIssues = array();
         if (isset($progress['issues']) && is_array($progress['issues'])) {
             $persistedIssues = $progress['issues'];
         }
-        $persistedOmitted = max(0, ABJ_404_Solution_ImportProgressStore::progressInt(
+        $persistedOmitted = max(0, ABJ404_Solution_ImportProgressStore::progressInt(
             $progress,
             'issues_omitted',
             0
         ));
-        $state->issueSummary = new ABJ_404_Solution_ImportIssueSummary(
+        $state->issueSummary = new ABJ404_Solution_ImportIssueSummary(
             $persistedIssues,
             $persistedOmitted
         );
@@ -105,8 +110,8 @@ class ABJ_404_Solution_ImportRunState {
         return $this->overwritten;
     }
 
-    /** @return ABJ_404_Solution_ImportIssueSummary */
-    public function issueSummary(): ABJ_404_Solution_ImportIssueSummary {
+    /** @return ABJ404_Solution_ImportIssueSummary */
+    public function issueSummary(): ABJ404_Solution_ImportIssueSummary {
         return $this->issueSummary;
     }
 
@@ -176,4 +181,8 @@ class ABJ_404_Solution_ImportRunState {
             'issues_omitted'    => $this->issueSummary->omittedCount(),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportRunState::class);
 }

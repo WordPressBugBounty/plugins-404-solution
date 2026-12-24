@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The support-payload section for the per-failing-session diagnostics (Bruno
  * timeout gap-hunt iteration 5, Opus gap 4).
  *
- * ABJ_404_Solution_FailingSessionEvidence owns the domain question -- which
+ * ABJ404_Solution_FailingSessionEvidence owns the domain question -- which
  * sessions the condemned requests belong to, and each one's detach A/B verdict
  * and encoded-size basis. This class owns the SUPPORT-PAYLOAD job around it:
  * gathering the inputs that question needs (the condemned-request index built
@@ -20,14 +25,14 @@ if (!defined('ABSPATH')) {
  * attribution.
  *
  * The failing-request index is rebuilt here rather than shared with the two
- * journal excerpts' own index (ABJ_404_Solution_SupportEvidenceExcerpt::
+ * journal excerpts' own index (ABJ404_Solution_SupportEvidenceExcerpt::
  * collectChannels): both are derived deterministically from the same
  * supportCollectionSource() paths and the same failureIndex() pass plus the
  * same client outcomes, so they agree by construction, and a support request
  * is a one-shot admin action where a second bounded journal pass is cheap
  * next to the certainty of a single source of the attribution rule.
  */
-final class ABJ_404_Solution_FailingSessionSupportSection {
+final class ABJ404_Solution_FailingSessionSupportSection {
 
     /**
      * Hard cap on the rendered block. A bounded number of failing sessions,
@@ -36,7 +41,7 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
      * site put failures into, and render() sheds the per-session id lists to
      * fit rather than being cut mid-record. Reclaimed from the checkpoint
      * excerpt budget so the section sum stays inside the report contract -- see
-     * ABJ_404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
+     * ABJ404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES and
      * SupportExcerptBudgetContractTest.
      */
     const MAX_FAILING_SESSION_DIAG_BYTES = 4096;
@@ -54,9 +59,9 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
      */
     public static function compose(array $clientAttempts, string $clickSessionId): string {
         foreach (array(
-            ABJ_404_Solution_FailingSessionEvidence::class,
-            ABJ_404_Solution_AjaxTraceJournalReader::class,
-            ABJ_404_Solution_DiagnosticJournalExcerpt::class,
+            ABJ404_Solution_FailingSessionEvidence::class,
+            ABJ404_Solution_AjaxTraceJournalReader::class,
+            ABJ404_Solution_DiagnosticJournalExcerpt::class,
         ) as $requiredClass) {
             if (!class_exists($requiredClass)) {
                 return 'Failing-session diagnostics unavailable: ' . $requiredClass
@@ -67,7 +72,7 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
             $clientFailingIds = self::clientFailingIds($clientAttempts);
             $failingIds = self::failingRequestIndex(self::diagnosticSources(), $clientFailingIds);
             return self::render(
-                ABJ_404_Solution_FailingSessionEvidence::forSupport(
+                ABJ404_Solution_FailingSessionEvidence::forSupport(
                     $failingIds, $clientFailingIds, $clickSessionId));
         } catch (Throwable $e) {
             return 'Failing-session diagnostics could not be computed: ' . substr($e->getMessage(), 0, 200);
@@ -83,11 +88,11 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
      */
     private static function diagnosticSources(): array {
         $sources = array();
-        if (class_exists('ABJ_404_Solution_AjaxTraceJournalReader')) {
-            $sources[] = ABJ_404_Solution_AjaxTraceJournalReader::supportCollectionSource();
+        if (class_exists('ABJ404_Solution_AjaxTraceJournalReader')) {
+            $sources[] = ABJ404_Solution_AjaxTraceJournalReader::supportCollectionSource();
         }
-        if (class_exists('ABJ_404_Solution_CheckpointJournalReader')) {
-            $sources[] = ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource();
+        if (class_exists('ABJ404_Solution_CheckpointJournalReader')) {
+            $sources[] = ABJ404_Solution_CheckpointJournalReader::supportCollectionSource();
         }
         return $sources;
     }
@@ -124,18 +129,18 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
      */
     private static function failingRequestIndex(array $sources, array $clientFailingIds): array {
         $failingIds = array();
-        if (class_exists('ABJ_404_Solution_DiagnosticJournalExcerpt')) {
+        if (class_exists('ABJ404_Solution_DiagnosticJournalExcerpt')) {
             foreach ($sources as $source) {
-                $failingIds += ABJ_404_Solution_DiagnosticJournalExcerpt::failureIndex($source['paths']);
+                $failingIds += ABJ404_Solution_DiagnosticJournalExcerpt::failureIndex($source['paths']);
             }
         }
         foreach ($clientFailingIds as $id => $present) {
             $failingIds[$id] = true;
         }
         // The ledgers condemn ids neither journal names; see
-        // ABJ_404_Solution_SupportEvidenceExcerpt::collectChannels().
-        if (class_exists('ABJ_404_Solution_StrandedRequestLedger')) {
-            $failingIds += ABJ_404_Solution_StrandedRequestLedger::condemnedRequestIds();
+        // ABJ404_Solution_SupportEvidenceExcerpt::collectChannels().
+        if (class_exists('ABJ404_Solution_StrandedRequestLedger')) {
+            $failingIds += ABJ404_Solution_StrandedRequestLedger::condemnedRequestIds();
         }
         return $failingIds;
     }
@@ -148,7 +153,7 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
      * counts alone, rather than being cut at a byte offset. A record cut
      * mid-JSON is unreadable by machine and misleading to a human.
      *
-     * @param array<string, mixed> $record ABJ_404_Solution_FailingSessionEvidence::forSupport().
+     * @param array<string, mixed> $record ABJ404_Solution_FailingSessionEvidence::forSupport().
      */
     private static function render(array $record): string {
         $header = 'Failing-session diagnostics -- ' . self::summary($record) . " (JSON):\n";
@@ -218,4 +223,8 @@ final class ABJ_404_Solution_FailingSessionSupportSection {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (int)$value : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FailingSessionSupportSection::class);
 }

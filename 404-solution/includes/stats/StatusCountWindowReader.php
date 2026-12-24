@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Read a complete status aggregate in adaptive primary-key windows. */
-final class ABJ_404_Solution_StatusCountWindowReader {
+final class ABJ404_Solution_StatusCountWindowReader {
     private const INITIAL_ROWS = 1000;
     private const MAX_ROWS = 5000;
     private const TARGET_SECONDS = 0.5;
 
-    private ABJ_404_Solution_DatabaseQueryInterface $dbCore;
+    private ABJ404_Solution_DatabaseQueryInterface $dbCore;
 
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -24,8 +29,8 @@ final class ABJ_404_Solution_StatusCountWindowReader {
      * @return array<string,mixed>
      */
     public function read(string $sql, ?float $deadline): array {
-        $clock = ABJ_404_Solution_ServiceLocator::clock();
-        $safetyNet = ABJ_404_Solution_StatementTimeout::safetyNet();
+        $clock = ABJ404_Solution_ServiceLocator::clock();
+        $safetyNet = ABJ404_Solution_StatementTimeout::safetyNet();
         $deadline = $deadline ?? $clock->nowFloat() + $safetyNet->seconds();
         $cursor = 0;
         $limit = self::INITIAL_ROWS;
@@ -76,8 +81,8 @@ final class ABJ_404_Solution_StatusCountWindowReader {
         $rows = $result['rows'] ?? null;
         $row = is_array($rows) ? ($rows[0] ?? null) : null;
         if (!is_array($row)) { return null; }
-        $count = ABJ_404_Solution_ExactInteger::read($row['window_rows'] ?? null, 0);
-        $lastId = $count === 0 ? $cursor : ABJ_404_Solution_ExactInteger::read($row['window_last_id'] ?? null, 1);
+        $count = ABJ404_Solution_ExactInteger::read($row['window_rows'] ?? null, 0);
+        $lastId = $count === 0 ? $cursor : ABJ404_Solution_ExactInteger::read($row['window_last_id'] ?? null, 1);
         if ($count === null || $count > $limit || $lastId === null || ($count > 0 && $lastId <= $cursor)) {
             return null;
         }
@@ -85,7 +90,7 @@ final class ABJ_404_Solution_StatusCountWindowReader {
         if ($row === array()) { return null; }
         $counts = array();
         foreach ($row as $bucket => $value) {
-            $total = ABJ_404_Solution_ExactInteger::read($value ?? 0, 0);
+            $total = ABJ404_Solution_ExactInteger::read($value ?? 0, 0);
             if (!is_string($bucket) || $total === null) { return null; }
             $counts[$bucket] = $total;
         }
@@ -96,4 +101,8 @@ final class ABJ_404_Solution_StatusCountWindowReader {
     private function failure(string $reason): array {
         return array('query_succeeded' => false, 'rows' => array(), 'last_error' => $reason);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StatusCountWindowReader::class);
 }

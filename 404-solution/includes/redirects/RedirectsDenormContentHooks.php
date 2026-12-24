@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormMaintenanceIntegrationTest
 
 /**
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * dest_for_view + published_status (the resolved destination label and publish
  * state) go stale. This class subscribes to the relevant core hooks, extracts
  * the changed object id, and asks
- * {@see ABJ_404_Solution_RedirectsDenormMaintenanceService} to recompute the
+ * {@see ABJ404_Solution_RedirectsDenormMaintenanceService} to recompute the
  * affected redirect rows via a final_dest reverse lookup.
  *
  * Hook subscriptions:
@@ -31,13 +36,13 @@ if (!defined('ABSPATH')) {
  * Diagnostic logging lives in the maintenance service (the layer that issues
  * the SQL); this controller holds no logger of its own.
  */
-class ABJ_404_Solution_RedirectsDenormContentHooks {
+class ABJ404_Solution_RedirectsDenormContentHooks {
 
-    /** @var ABJ_404_Solution_RedirectsDenormMaintenanceService|null */
+    /** @var ABJ404_Solution_RedirectsDenormMaintenanceService|null */
     private $maintenance;
 
     /**
-     * Saves (by ABJ_404_Solution_PostRef::saveKey()) whose denorm recompute
+     * Saves (by ABJ404_Solution_PostRef::saveKey()) whose denorm recompute
      * completed outside a caller transaction in this request. WordPress fires save_post 2-4 times
      * per save; this prevents the final_dest reverse lookup + denorm UPDATE
      * from running that many times for one save (canonical d1a315e6
@@ -59,7 +64,7 @@ class ABJ_404_Solution_RedirectsDenormContentHooks {
     }
 
     /**
-     * @param ABJ_404_Solution_RedirectsDenormMaintenanceService|null $maintenance
+     * @param ABJ404_Solution_RedirectsDenormMaintenanceService|null $maintenance
      */
     public function __construct($maintenance = null) {
         $this->maintenance = $maintenance;
@@ -73,18 +78,18 @@ class ABJ_404_Solution_RedirectsDenormContentHooks {
      */
     public static function init(): void {
         $me = new self();
-        add_action('save_post', array($me, 'onSavePost'), 10, 2);
-        add_action('transition_post_status', array($me, 'onTransitionPostStatus'), 10, 3);
-        add_action('deleted_post', array($me, 'onDeletedPost'), 10, 1);
-        add_action('edited_term', array($me, 'onEditedTerm'), 10, 1);
+        ABJ404_Solution_GuardedHooks::addAction('save_post', array($me, 'onSavePost'), 10, 2);
+        ABJ404_Solution_GuardedHooks::addAction('transition_post_status', array($me, 'onTransitionPostStatus'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('deleted_post', array($me, 'onDeletedPost'), 10, 1);
+        ABJ404_Solution_GuardedHooks::addAction('edited_term', array($me, 'onEditedTerm'), 10, 1);
     }
 
-    /** @return ABJ_404_Solution_RedirectsDenormMaintenanceService */
+    /** @return ABJ404_Solution_RedirectsDenormMaintenanceService */
     private function maintenance() {
         if ($this->maintenance === null) {
-            $this->maintenance = new ABJ_404_Solution_RedirectsDenormMaintenanceService(
-                ABJ_404_Solution_ServiceLocator::get('db_core'),
-                ABJ_404_Solution_ServiceLocator::get('logging')
+            $this->maintenance = new ABJ404_Solution_RedirectsDenormMaintenanceService(
+                ABJ404_Solution_ServiceLocator::get('db_core'),
+                ABJ404_Solution_ServiceLocator::get('logging')
             );
         }
         return $this->maintenance;
@@ -111,7 +116,7 @@ class ABJ_404_Solution_RedirectsDenormContentHooks {
             return;
         }
         // Request-level dedup of WordPress's repeated fires of one save.
-        $saveKey = ABJ_404_Solution_PostRef::saveKey($id, $post);
+        $saveKey = ABJ404_Solution_PostRef::saveKey($id, $post);
         if (isset(self::$processedPosts[$saveKey])) {
             return;
         }
@@ -215,4 +220,8 @@ class ABJ_404_Solution_RedirectsDenormContentHooks {
             }
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsDenormContentHooks::class);
 }

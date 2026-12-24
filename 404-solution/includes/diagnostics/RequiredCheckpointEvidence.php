@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Selects checkpoint records that must survive bounded support ranking.
  *
@@ -16,10 +21,10 @@ if (!defined('ABSPATH')) {
  * ahead of the ranked failing-request groups. Each reserved record therefore
  * carries a tier saying what is lost if it has to be dropped, and the reader
  * drops from the least valuable tier up (see
- * ABJ_404_Solution_RequiredCheckpointEvidenceBudget). The tiers are declared here
+ * ABJ404_Solution_RequiredCheckpointEvidenceBudget). The tiers are declared here
  * because this class owns what each record means.
  */
-final class ABJ_404_Solution_RequiredCheckpointEvidence {
+final class ABJ404_Solution_RequiredCheckpointEvidence {
 
     /**
      * Dropped last: corrupt samples and the newest unmatched intent. The
@@ -81,8 +86,8 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
      * @return array<int, array{tier: int, lines: array<int, string>}>
      */
     public static function selectUnits(array $lines): array {
-        if (class_exists('ABJ_404_Solution_ActiveOperationBreadcrumbState')) {
-            $lines = ABJ_404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($lines);
+        if (class_exists('ABJ404_Solution_ActiveOperationBreadcrumbState')) {
+            $lines = ABJ404_Solution_ActiveOperationBreadcrumbState::compactSupportLines($lines);
         }
         $operationState = array();
         foreach (array_reverse($lines) as $line) {
@@ -96,10 +101,10 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
             }
         }
         $units = array();
-        foreach (ABJ_404_Solution_MalformedCheckpointEvidence::select($lines) as $line) {
+        foreach (ABJ404_Solution_MalformedCheckpointEvidence::select($lines) as $line) {
             $units[] = self::unit(self::TIER_PROTECTED, array($line));
         }
-        foreach (ABJ_404_Solution_RequiredCheckpointIdentityEvidence::select($lines) as $line) {
+        foreach (ABJ404_Solution_RequiredCheckpointIdentityEvidence::select($lines) as $line) {
             $units[] = self::unit(self::TIER_IDENTITY, array($line));
         }
         foreach ($operationState as $latest) {
@@ -118,7 +123,7 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
         foreach (self::unmatchedQueryLines($lines) as $line) {
             $units[] = self::unit(self::TIER_UNRESOLVED, array($line));
         }
-        $unmatchedIntents = ABJ_404_Solution_CheckpointIntentCorrelation::unmatchedIntentLines($lines);
+        $unmatchedIntents = ABJ404_Solution_CheckpointIntentCorrelation::unmatchedIntentLines($lines);
         $newestIntent = array_key_last($unmatchedIntents);
         foreach ($unmatchedIntents as $index => $line) {
             $tier = $index === $newestIntent ? self::TIER_PROTECTED : self::TIER_OLDER_INTENT;
@@ -200,11 +205,11 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
                     'boundary_count' => 0,
                 );
             }
-            if (in_array($event, ABJ_404_Solution_DiagnosticEvidencePriority::TERMINAL_EVENTS, true)) {
+            if (in_array($event, ABJ404_Solution_DiagnosticEvidencePriority::TERMINAL_EVENTS, true)) {
                 $requests[$requestId]['terminal'] = true;
             }
             if (($record['envelope'] ?? '')
-                    === ABJ_404_Solution_CheckpointRecordFactory::ENVELOPE_FULL) {
+                    === ABJ404_Solution_CheckpointRecordFactory::ENVELOPE_FULL) {
                 $requests[$requestId]['boundary'] = $line;
                 $requests[$requestId]['boundary_count']++;
             }
@@ -270,7 +275,7 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
     private static function operationEvidenceUnits(array $lines): array {
         $startEvents = array();
         $endToStart = array();
-        foreach (ABJ_404_Solution_DecisiveRecordManifest::reservedOperationPairs() as $pair) {
+        foreach (ABJ404_Solution_DecisiveRecordManifest::reservedOperationPairs() as $pair) {
             $startEvents[$pair['start']] = true;
             $endToStart[$pair['end']] = $pair['start'];
         }
@@ -455,8 +460,8 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
      * }>
      */
     private static function activeBoundaryManifest(): array {
-        return class_exists('ABJ_404_Solution_ActiveOperationBoundaryManifest')
-            ? ABJ_404_Solution_ActiveOperationBoundaryManifest::boundaries()
+        return class_exists('ABJ404_Solution_ActiveOperationBoundaryManifest')
+            ? ABJ404_Solution_ActiveOperationBoundaryManifest::boundaries()
             : array();
     }
 
@@ -473,4 +478,8 @@ final class ABJ_404_Solution_RequiredCheckpointEvidence {
         }
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequiredCheckpointEvidence::class);
 }

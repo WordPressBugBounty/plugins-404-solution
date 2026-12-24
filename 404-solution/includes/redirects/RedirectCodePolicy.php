@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The one owner of which HTTP codes a redirect rule may carry.
  *
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * Rows that no person authored are not governed here: a captured 404 or an ignored URL carries no meaningful code,
  * and an automatic redirect takes the default-redirect setting, which only accepts the location codes.
  */
-final class ABJ_404_Solution_RedirectCodePolicy {
+final class ABJ404_Solution_RedirectCodePolicy {
 
     /** Codes that answer with a Location header. */
     private const LOCATION_CODES = array(301, 302, 307, 308);
@@ -63,7 +68,7 @@ final class ABJ_404_Solution_RedirectCodePolicy {
             return null;
         }
         $text = trim((string)$value);
-        $code = ABJ_404_Solution_ExactInteger::read($text, 0);
+        $code = ABJ404_Solution_ExactInteger::read($text, 0);
         if ($code === null || (string)$code !== $text) {
             return null;
         }
@@ -115,4 +120,8 @@ final class ABJ_404_Solution_RedirectCodePolicy {
         }
         return self::refusal($code);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectCodePolicy::class);
 }

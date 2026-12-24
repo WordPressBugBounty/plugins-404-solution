@@ -4,15 +4,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies notification and email digest settings from the settings form payload.
  */
-class ABJ_404_Solution_SettingsNotificationPolicy {
+class ABJ404_Solution_SettingsNotificationPolicy {
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @param ABJ_404_Solution_Logging $logger */
+    /** @param ABJ404_Solution_Logging $logger */
     public function __construct($logger) {
         $this->logger = $logger;
     }
@@ -27,9 +32,8 @@ class ABJ_404_Solution_SettingsNotificationPolicy {
 
         $message .= $this->applyAdminNotificationThreshold($options, $postData);
         if (isset($postData['admin_notification_email'])) {
-            $options['admin_notification_email'] = trim(
-                wp_kses_post(is_string($postData['admin_notification_email']) ? $postData['admin_notification_email'] : '')
-            );
+            $email = $postData['admin_notification_email'];
+            $options['admin_notification_email'] = wp_strip_all_tags(is_string($email) ? $email : '');
         }
         $message .= $this->applyNotificationFrequency($options, $postData);
         $message .= $this->applyDigestLimit($options, $postData);
@@ -52,7 +56,7 @@ class ABJ_404_Solution_SettingsNotificationPolicy {
         if (is_string($rawAdminNotification)) {
             $rawAdminNotification = trim($rawAdminNotification);
         }
-        $adminNotification = ABJ_404_Solution_ExactInteger::read($rawAdminNotification, 0);
+        $adminNotification = ABJ404_Solution_ExactInteger::read($rawAdminNotification, 0);
         if ($adminNotification !== null) {
             $options['admin_notification'] = $adminNotification;
             return "";
@@ -103,9 +107,9 @@ class ABJ_404_Solution_SettingsNotificationPolicy {
             return;
         }
 
-        $emailDigest = new ABJ_404_Solution_EmailDigest(
-            ABJ_404_Solution_ServiceLocator::get('logs_repository'),
-            ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
+        $emailDigest = new ABJ404_Solution_EmailDigest(
+            ABJ404_Solution_ServiceLocator::get('logs_repository'),
+            ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__),
             $this->logger
         );
         $emailDigest->scheduleNextDigest();
@@ -127,4 +131,8 @@ class ABJ_404_Solution_SettingsNotificationPolicy {
 
         return __('Error: Digest limit must be a number greater than or equal to 1', '404-solution') . ".<BR/>";
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsNotificationPolicy::class);
 }

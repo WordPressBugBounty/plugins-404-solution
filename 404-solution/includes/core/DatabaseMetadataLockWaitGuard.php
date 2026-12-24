@@ -4,8 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/PhpErrorLogFallback.php';
 require_once __DIR__ . '/DatabaseDriverCall.php';
+require_once __DIR__ . '/../database/DatabaseEngineProfile.php';
 
 /**
  * Bounds one metadata-lock-sensitive operation without changing the session's
@@ -23,19 +29,25 @@ require_once __DIR__ . '/DatabaseDriverCall.php';
  * num_rows, so the restore runs inside DatabaseDriverCall::preservingResult():
  * callers read the guarded operation's own outcome, never the bookkeeping
  * statement's.
+ *
+ * An engine without lock_wait_timeout (MySQL before 5.5.3, MariaDB before 5.5) has no metadata-lock wait to
+ * bound, and on it the statement has always waited the way that engine waits. The guard then runs the
+ * operation as it is: refusing to run it would refuse the user's work on every server WordPress 5.0 accepts.
+ * The engine profile says so from the version banner; a server whose banner promised the variable and then
+ * refused it as unknown is treated the same way, from its own answer.
  */
-final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
+final class ABJ404_Solution_DatabaseMetadataLockWaitGuard {
 
     private const MAX_WAIT_SECONDS = 5;
 
     /** @var int Distinguishes nested guarded operations on one connection. */
     private static $nextSavedVariableId = 1;
 
-    /** @var ABJ_404_Solution_Logging|(callable(): (ABJ_404_Solution_Logging|null))|null */
+    /** @var ABJ404_Solution_Logging|(callable(): (ABJ404_Solution_Logging|null))|null */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_Logging|(callable(): (ABJ_404_Solution_Logging|null))|null $logger
+     * @param ABJ404_Solution_Logging|(callable(): (ABJ404_Solution_Logging|null))|null $logger
      */
     public function __construct($logger = null) {
         $this->logger = $logger;
@@ -58,6 +70,10 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
             return array('status' => 'setup_failed', 'value' => null, 'error' => $error, 'cause' => null);
         }
 
+        if (!ABJ404_Solution_DatabaseEngineProfile::forConnection($wpdb)->hasMetadataLockTimeout()) {
+            return $this->runUnbounded($wpdb, $operation);
+        }
+
         $savedVariable = '@abj404_saved_lock_wait_timeout_' . self::$nextSavedVariableId++;
         // One round trip saves the session's own value and lowers it. LEAST keeps
         // an existing stricter host policy rather than widening it to the plugin
@@ -75,12 +91,17 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
             . '@@SESSION.lock_wait_timeout = CAST(LEAST(@@SESSION.lock_wait_timeout, '
             . self::MAX_WAIT_SECONDS . ') AS UNSIGNED)'
         );
+        if (!$setup['success'] && stripos($setup['error'], "unknown system variable 'lock_wait_timeout'") !== false) {
+            // The banner promised lock_wait_timeout and the server says it has none: nothing was set, so there
+            // is nothing to restore; run as the engine runs it.
+            return $this->runUnbounded($wpdb, $operation);
+        }
         if (!$setup['success']) {
             $this->clearSavedVariable($wpdb, $savedVariable, $description);
             $this->warnSetupFailure($description, $setup['error']);
             // The clear above is a statement of its own: leave wpdb reporting the
             // refused setup, which is what the caller is about to read.
-            ABJ_404_Solution_DatabaseDriverCall::setLastError($wpdb, $setup['error']);
+            ABJ404_Solution_DatabaseDriverCall::setLastError($wpdb, $setup['error']);
             return array('status' => 'setup_failed', 'value' => null, 'error' => $setup['error'], 'cause' => $setup['cause'] ?? null);
         }
         // The handle the bound was applied to. A reconnect inside the operation
@@ -95,11 +116,23 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
             throw $exception;
         }
 
-        ABJ_404_Solution_DatabaseDriverCall::preservingResult($wpdb,
+        ABJ404_Solution_DatabaseDriverCall::preservingResult($wpdb,
             function () use ($wpdb, $savedVariable, $description, $boundHandle): void {
                 $this->restoreSessionTimeout($wpdb, $savedVariable, $description, $boundHandle);
             });
         return array('status' => 'completed', 'value' => $value, 'error' => $operationError, 'cause' => null);
+    }
+
+    /**
+     * Run the operation with no bound, on an engine that has no metadata-lock timeout to set.
+     *
+     * @param object $wpdb
+     * @param callable(): mixed $operation
+     * @return array{status: 'completed', value: mixed, error: string, cause: null}
+     */
+    private function runUnbounded($wpdb, callable $operation): array {
+        $value = $operation();
+        return array('status' => 'completed', 'value' => $value, 'error' => $this->lastError($wpdb), 'cause' => null);
     }
 
     /**
@@ -112,14 +145,14 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
      * @return array{success: bool, error: string, cause?:Throwable|null}
      */
     private function runSessionStatement($wpdb, string $sql): array {
-        $printerScope = ABJ_404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, true);
+        $printerScope = ABJ404_Solution_DatabaseDriverCall::suppressPrinter($wpdb, true);
         try {
             // DAO-bypass-approved: session-variable bookkeeping that must run on the wrapped statement's own connection; queryAndGetResults() runs inside this guard and its reconnect retry would bound a different session.
-            $response = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, $sql);
+            $response = ABJ404_Solution_DatabaseDriverCall::query($wpdb, $sql);
         } catch (Throwable $t) {
             return array('success' => false, 'error' => $t->getMessage(), 'cause' => $t);
         } finally {
-            ABJ_404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printerScope);
+            ABJ404_Solution_DatabaseDriverCall::restorePrinter($wpdb, $printerScope);
         }
         $error = $this->lastError($wpdb);
         // wpdb::query() returns false for a refused statement and records why in last_error.
@@ -216,4 +249,8 @@ final class ABJ_404_Solution_DatabaseMetadataLockWaitGuard {
             $logger->warn($message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseMetadataLockWaitGuard::class);
 }

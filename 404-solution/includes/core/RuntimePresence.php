@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Whether this plugin's files are still on disk for shutdown-time work, and the
  * retirement of its WordPress shutdown callbacks once they are not.
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * stay inert unless this says the runtime is present, and nothing here
  * constructs a collaborator that would autoload a deleted file.
  */
-final class ABJ_404_Solution_RuntimePresence {
+final class ABJ404_Solution_RuntimePresence {
 
     /**
      * Register the retirement of this plugin's shutdown callbacks. It runs at
@@ -23,7 +28,7 @@ final class ABJ_404_Solution_RuntimePresence {
      * @return void
      */
     public static function register(): void {
-        add_action('shutdown', array(__CLASS__, 'retireShutdownCallbacksWithoutRuntime'), PHP_INT_MIN, 0);
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', array(__CLASS__, 'retireShutdownCallbacksWithoutRuntime'), PHP_INT_MIN, 0);
     }
 
     /**
@@ -77,7 +82,8 @@ final class ABJ_404_Solution_RuntimePresence {
             foreach ($entries as $entry) {
                 // WordPress builds every entry as array('function' => ..., 'accepted_args' => ...);
                 // a shape it does not produce is not ours to retire.
-                $callback = is_array($entry) ? ($entry['function'] ?? null) : null;
+                // WordPress keys the entry by the plugin's own callable, so that is what removes it.
+                $callback = is_array($entry) ? ABJ404_Solution_GuardedCallback::unwrap($entry['function'] ?? null) : null;
                 if (is_callable($callback) && self::isDefinedUnder($callback, $pluginRoot)) {
                     remove_action('shutdown', $callback, $priority);
                 }
@@ -98,4 +104,8 @@ final class ABJ_404_Solution_RuntimePresence {
         $file = (new ReflectionFunction(Closure::fromCallable($callback)))->getFileName();
         return is_string($file) && strncmp($file, $directory, strlen($directory)) === 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RuntimePresence::class);
 }

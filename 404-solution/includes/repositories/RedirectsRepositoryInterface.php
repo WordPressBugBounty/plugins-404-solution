@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Public contract for redirect CRUD, conditions, regex matching, and cleanup operations.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * need redirect lookups, mutations, scheduled cleanup, or condition management
  * program against this interface.
  */
-interface ABJ_404_Solution_RedirectsRepositoryInterface {
+interface ABJ404_Solution_RedirectsRepositoryInterface {
 
     /** Shared error returned when a stored-row mutation finds no row. */
     public const ROW_NOT_FOUND = 'Source redirect not found.';
@@ -35,11 +40,12 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
     /**
      * Fetch manual and regex redirects that are eligible for server-format
      * export, as stored. Where each one points is decided by
-     * ABJ_404_Solution_RedirectExportDestination, not here.
+     * ABJ404_Solution_RedirectExportDestination, not here.
      *
-     * @return array<int, array{source: string, code: int, type: int, final_dest: string, cached_url: string, is_regex: bool}>
+     * @return array<int, array{source: string, code: int, type: int, final_dest: string, cached_url: string, is_regex: bool}>|WP_Error
+     *     The rows (an empty array when there are none), or WP_Error when the read could not run.
      */
-    public function getExportableRedirectRows(): array;
+    public function getExportableRedirectRows();
 
     /**
      * Store a redirect for future use.
@@ -48,12 +54,12 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
      * criterion 220 Interface Size). The previous 8-positional signature
      * (fromURL, status, type, final_dest, code, disabled, engine, score) had
      * two transposable URL strings and five overlapping numeric fields; all
-     * those fields are now bundled into {@see ABJ_404_Solution_RedirectSpec}.
+     * those fields are now bundled into {@see ABJ404_Solution_RedirectSpec}.
      *
-     * @param ABJ_404_Solution_RedirectSpec $spec
+     * @param ABJ404_Solution_RedirectSpec $spec
      * @return int
      */
-    public function setupRedirect(ABJ_404_Solution_RedirectSpec $spec);
+    public function setupRedirect(ABJ404_Solution_RedirectSpec $spec);
 
     /**
      * Store a redirect only when no row already has its normalized source URL.
@@ -61,7 +67,7 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
      *
      * @return int New row id, or 0 when the source already exists/write fails.
      */
-    public function setupRedirectIfSourceAbsent(ABJ_404_Solution_RedirectSpec $spec): int;
+    public function setupRedirectIfSourceAbsent(ABJ404_Solution_RedirectSpec $spec): int;
 
     /**
      * Group already fenced import rows under one ownership scope.
@@ -142,19 +148,19 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
 
     /**
      * Mutate an existing redirect row. Inputs flow through
-     * {@see ABJ_404_Solution_RedirectUpdate}, a typed parameter object that
+     * {@see ABJ404_Solution_RedirectUpdate}, a typed parameter object that
      * replaced an eight-argument positional signature so $fromUrl and
      * $destination (both arbitrary strings) cannot be silently swapped.
      *
      * @return string Error message on validation failure, empty string on success.
      */
-    public function updateRedirect(ABJ_404_Solution_RedirectUpdate $update): string;
+    public function updateRedirect(ABJ404_Solution_RedirectUpdate $update): string;
 
     /**
      * Build and persist an update from the row read under the graph lock.
      *
      * @param int $id
-     * @param callable(array<string, mixed>): (ABJ_404_Solution_RedirectUpdate|non-empty-string) $buildUpdate
+     * @param callable(array<string, mixed>): (ABJ404_Solution_RedirectUpdate|non-empty-string) $buildUpdate
      * @return string Empty on success; ROW_NOT_FOUND when absent; otherwise an error.
      */
     public function updateRedirectFromStoredRow(int $id, callable $buildUpdate): string;
@@ -215,4 +221,8 @@ interface ABJ_404_Solution_RedirectsRepositoryInterface {
      * @return string
      */
     public static function hitsCanonicalUrlSqlExpression(string $columnExpr): string;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsRepositoryInterface::class);
 }

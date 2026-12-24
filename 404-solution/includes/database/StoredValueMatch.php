@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The SQL predicate for "this column still holds exactly this value": the
  * guard of every compare-and-swap, guarded delete and fenced write the plugin
@@ -34,10 +39,7 @@ if (!defined('ABSPATH')) {
  * path keeps a plain `column = value` (or `column IN (...)`) prefilter that the
  * index serves, and adds this predicate as the exact refinement.
  */
-final class ABJ_404_Solution_StoredValueMatch {
-
-    /** The charset both sides are converted to before the byte compare. */
-    private const COMMON_CHARSET = 'utf8mb4';
+final class ABJ404_Solution_StoredValueMatch {
 
     /**
      * The predicate "the column holds exactly this value".
@@ -99,7 +101,7 @@ final class ABJ_404_Solution_StoredValueMatch {
      * @return string
      */
     private static function bytes(string $sql): string {
-        return 'BINARY CONVERT(' . $sql . ' USING ' . self::COMMON_CHARSET . ')';
+        return 'BINARY CONVERT(' . $sql . ' USING ' . ABJ404_Solution_DatabaseEngineProfile::comparisonCharset() . ')';
     }
 
     /**
@@ -109,6 +111,10 @@ final class ABJ_404_Solution_StoredValueMatch {
      * @return string
      */
     private static function foldedBytes(string $sql): string {
-        return 'BINARY LOWER(CONVERT(' . $sql . ' USING ' . self::COMMON_CHARSET . '))';
+        return 'BINARY LOWER(CONVERT(' . $sql . ' USING ' . ABJ404_Solution_DatabaseEngineProfile::comparisonCharset() . '))';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StoredValueMatch::class);
 }

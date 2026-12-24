@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a request is from a plugin admin AFTER the primary check has
  * already failed or thrown.
@@ -19,9 +24,9 @@ if (!defined('ABSPATH')) {
  * rungs of the ladder: most stop after re-asking the policy, while the
  * pagination endpoint also consults the WP user.
  *
- * @see ABJ_404_Solution_AjaxAdminEndpointSupport
+ * @see ABJ404_Solution_AjaxAdminEndpointSupport
  */
-class ABJ_404_Solution_AdminStatusFallbackResolver {
+class ABJ404_Solution_AdminStatusFallbackResolver {
 
     /**
      * @param bool $isPluginAdmin Current best-known admin status (e.g. from before the throw).
@@ -48,7 +53,7 @@ class ABJ_404_Solution_AdminStatusFallbackResolver {
      * @return bool
      */
     private static function askPolicyAgain(bool $isPluginAdmin): bool {
-        $adminAccessPolicy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
+        $adminAccessPolicy = ABJ404_Solution_ServiceLocator::get('admin_access_policy');
         if (!is_object($adminAccessPolicy) || !method_exists($adminAccessPolicy, 'isPluginAdmin')) {
             return $isPluginAdmin;
         }
@@ -59,7 +64,7 @@ class ABJ_404_Solution_AdminStatusFallbackResolver {
             // not: this runs only after something upstream already threw, so
             // swallowing it turns an admin-access outage into "the page shows
             // less" with nothing linking the two.
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if (is_object($logger) && method_exists($logger, 'warnCaught')) {
                 $logger->warnCaught('Admin-status re-check threw; failing closed to non-admin.', $e);
             }
@@ -74,11 +79,15 @@ class ABJ_404_Solution_AdminStatusFallbackResolver {
      */
     private static function askWordPress(): bool {
         if (function_exists('wp_get_current_user')) {
-            $user = ABJ_404_Solution_UserRef::fromWpUser(wp_get_current_user());
+            $user = ABJ404_Solution_UserRef::fromWpUser(wp_get_current_user());
             if ($user !== null && $user->isAdministrator()) {
                 return true;
             }
         }
         return function_exists('is_super_admin') && is_super_admin();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminStatusFallbackResolver::class);
 }

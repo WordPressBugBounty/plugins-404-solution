@@ -16,8 +16,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through DatabaseInfrastructureErrorTaxonomy facade by tests/ErrorClassifierTest.php and tests/StagedBuildHostQuirksTest.php
-class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
+class ABJ404_Solution_DatabaseSchemaErrorTaxonomy {
 
     /**
      * Failures of the STATEMENT rather than of the host: the server answered,
@@ -59,26 +64,30 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
     );
 
     /**
-     * The engines' two ways of saying that an index cannot hold its columns
+     * The engines' three ways of saying that an index cannot hold its columns
      * once a statement widens them (a latin1 to utf8mb4 conversion, a MyISAM
      * to InnoDB move): ER_INDEX_COLUMN_TOO_LONG 1709 ("Index column size too
      * large. The maximum column size is 767 bytes.") for a full-column key,
-     * and ER_TOO_LONG_KEY 1071 ("Specified key was too long; max key length is
-     * 767 bytes") for a key or prefix past the row format's limit. Public so a
-     * caller passes the same list as queryAndGetResults' ignore_errors.
+     * ER_TOO_LONG_KEY 1071 ("Specified key was too long; max key length is
+     * 767 bytes") for a key or prefix past the row format's limit, and 3886
+     * ("Could not change column ... The resulting size of index 'name' would
+     * exceed the max key length of 767 bytes"), which MySQL 8.0 and newer use
+     * for a unique index or a primary key. Public so a caller passes the same
+     * list as queryAndGetResults' ignore_errors.
      *
      * @var array<int, string>
      */
     public const INDEX_TOO_LARGE_TO_WIDEN_MARKERS = array(
         'Index column size too large',
         'Specified key was too long',
+        'would exceed the max key length',
     );
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct($functions) {
         $this->f = $functions;
@@ -113,7 +122,7 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
      * unless its caller confirms the strict identifier and plugin ownership.
      *
      * @param string $errorMessage
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      * @return array{table:string, temporary:bool}|null
      */
     public static function corruptionTableFromError(string $errorMessage, $functions): ?array {
@@ -168,7 +177,7 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
      * "Index for table '...MYI' is corrupt; try to repair it" (MariaDB).
      *
      * @param string $errorMessage The wpdb->last_error string.
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      * @return string
      */
     private static function rawTableNameFromRepairableError(string $errorMessage, $functions): string {
@@ -283,7 +292,7 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
      * five ERROR lines. Closing the gap is not available; classifying its
      * outcome correctly is.
      *
-     * NOT part of {@see ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy::isInfrastructureSqlError()}:
+     * NOT part of {@see ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy::isInfrastructureSqlError()}:
      * that union arms write-block cooldowns, notice state and repair passes for
      * a host in trouble, and a host that answered "already done" is not in
      * trouble. The only thing this class changes is which channel the answer is
@@ -319,6 +328,10 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
      * components ask it without a DAO classifier.
      */
     public static function isIndexTooLargeToWidenError(string $errorText): bool {
+        // 3886 names the index. Dropping secondary indexes makes no room for a too-wide primary key.
+        if (stripos($errorText, "size of index 'PRIMARY'") !== false) {
+            return false;
+        }
         foreach (self::INDEX_TOO_LARGE_TO_WIDEN_MARKERS as $marker) {
             if (stripos($errorText, $marker) !== false) {
                 return true;
@@ -337,4 +350,8 @@ class ABJ_404_Solution_DatabaseSchemaErrorTaxonomy {
             $this->f->strpos($lower, 'unknown collation') !== false ||
             $this->f->strpos($lower, 'collation') !== false && $this->f->strpos($lower, 'not valid') !== false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseSchemaErrorTaxonomy::class);
 }

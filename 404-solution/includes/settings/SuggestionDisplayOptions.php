@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Typed value object for the suggestion-display slice of the `abj404_settings`
  * WordPress option.
@@ -35,7 +40,7 @@ if (!defined('ABSPATH')) {
  * Defaults match `PluginLogicDefaults::defaults()` so a missing key
  * is treated identically to the documented default.
  */
-final class ABJ_404_Solution_SuggestionDisplayOptions {
+final class ABJ404_Solution_SuggestionDisplayOptions {
 
     /** @var string */
     private $suggestCats;
@@ -135,11 +140,11 @@ final class ABJ_404_Solution_SuggestionDisplayOptions {
     }
 
     /**
-     * The kinds of content a suggestions match looks at for the 404 page, as the identity a cached or
-     * published candidate list is checked against (the automatic redirect matches under its own scope).
+     * 4.4.3 callers ask the options for the scope. The answer lives in SuggestionPageScope, which new callers use.
+     * Delete with 4.4.3 update support.
      */
-    public function matchScope(): ABJ_404_Solution_SpellingMatchScope {
-        return ABJ_404_Solution_SpellingMatchScope::fromFlags($this->suggestCats, $this->suggestTags);
+    public function matchScope(): ABJ404_Solution_SpellingMatchScope {
+        return ABJ404_Solution_SuggestionPageScope::of($this);
     }
 
     public function shouldSuggestCategories(): bool {
@@ -233,7 +238,7 @@ final class ABJ_404_Solution_SuggestionDisplayOptions {
         if (!isset($options[$key])) {
             return $default;
         }
-        return ABJ_404_Solution_ExactInteger::readOr($options[$key], 0, $default);
+        return ABJ404_Solution_ExactInteger::readOr($options[$key], 0, $default);
     }
 
     /**
@@ -246,4 +251,8 @@ final class ABJ_404_Solution_SuggestionDisplayOptions {
         $i = self::coerceNonNegativeInt($options, $key, $default);
         return $i < 1 ? $default : $i;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SuggestionDisplayOptions::class);
 }

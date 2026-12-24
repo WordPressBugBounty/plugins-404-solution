@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Adds the visitor's request suffix (a comment-page path segment and a query string) to a redirect destination or a suggestion
  * link, the way a web server's query-append rewrite does.
  *
- * It is a class of its own, not a part of ABJ_404_Solution_QueryStringHelper, because a request that is running while the plugin
+ * It is a class of its own, not a part of ABJ404_Solution_QueryStringHelper, because a request that is running while the plugin
  * updates may already hold the previous release's helper, which has neither member (PluginUpdateReleasedQueryStringHelperTest).
  * This class did not exist in that release, so the classmap the released autoloader re-reads on a miss resolves it from the
- * files the update left. Delete with 4.4.2 update support: move both members back onto ABJ_404_Solution_QueryStringHelper.
+ * files the update left. Delete with 4.4.2 update support: move both members back onto ABJ404_Solution_QueryStringHelper.
  */
-final class ABJ_404_Solution_DestinationUrlSuffix {
+final class ABJ404_Solution_DestinationUrlSuffix {
 
     /**
      * Add a query string to a URL the way a web server's query-append rewrite does: the
@@ -53,7 +58,7 @@ final class ABJ_404_Solution_DestinationUrlSuffix {
      * {@see appendQuery()}.
      *
      * @param string $url The destination or link.
-     * @param string $suffix {@see ABJ_404_Solution_NotFoundResponseService::getCommentPartAndQueryPartOfRequest()}:
+     * @param string $suffix {@see ABJ404_Solution_NotFoundResponseService::getCommentPartAndQueryPartOfRequest()}:
      *        an optional comment-page path suffix followed by an optional "?query".
      * @param string|null $queryMode A redirect's stored query mode; "ignore" drops the visitor's query.
      * @return string
@@ -70,4 +75,8 @@ final class ABJ_404_Solution_DestinationUrlSuffix {
         }
         return self::appendQuery($url, $query);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DestinationUrlSuffix::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Records what happens to the PHP process AFTER an AJAX response is logically
  * complete.
@@ -22,17 +27,17 @@ if (!defined('ABSPATH')) {
  * armed with register_shutdown_function() run BELOW WordPress and survive a
  * WordPress shutdown that never fires, while callbacks on the WordPress
  * 'shutdown' action can bracket the other plugins' hooks that a PHP-level
- * sentinel cannot see. ABJ_404_Solution_ShutdownTeardownBracket splits the time
+ * sentinel cannot see. ABJ404_Solution_ShutdownTeardownBracket splits the time
  * between them.
  *
- * ABJ_404_Solution_AjaxRequestTrace owns the request's own lifecycle and hands
+ * ABJ404_Solution_AjaxRequestTrace owns the request's own lifecycle and hands
  * over a snapshot of it per call; this class owns the post-response record, the
  * bracket, and the once-per-rotation environment inventory. It never calls back
  * into the trace, so the trace can change how it journals stages without this
  * changing at all -- which is the point, because the post-response window is
  * where the remaining fixes are going.
  */
-final class ABJ_404_Solution_AjaxTeardownRecorder {
+final class ABJ404_Solution_AjaxTeardownRecorder {
 
     /** Teardown sentinel armed with register_shutdown_function(): runs BELOW WordPress. */
     const MECHANISM_SHUTDOWN_FUNCTION = 'php_shutdown_function';
@@ -54,13 +59,13 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
      */
     private static $inventoryCapturedForRotation = array();
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
     /** @var string */
     private $directory;
-    /** @var ABJ_404_Solution_AjaxTraceJournal */
+    /** @var ABJ404_Solution_AjaxTraceJournal */
     private $journal;
-    /** @var ABJ_404_Solution_ShutdownTeardownBracket Splits shutdown time into WordPress-action vs below-WordPress. */
+    /** @var ABJ404_Solution_ShutdownTeardownBracket Splits shutdown time into WordPress-action vs below-WordPress. */
     private $bracket;
     /**
      * True once this recorder has been retired by the test harness. Checked by
@@ -71,12 +76,12 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
      */
     private $disarmed = false;
 
-    public function __construct(ABJ_404_Solution_Clock $clock, string $directory,
-            ABJ_404_Solution_AjaxTraceJournal $journal) {
+    public function __construct(ABJ404_Solution_Clock $clock, string $directory,
+            ABJ404_Solution_AjaxTraceJournal $journal) {
         $this->clock = $clock;
         $this->directory = $directory;
         $this->journal = $journal;
-        $this->bracket = new ABJ_404_Solution_ShutdownTeardownBracket();
+        $this->bracket = new ABJ404_Solution_ShutdownTeardownBracket();
     }
 
     /** Open the WordPress-shutdown-action bracket. */
@@ -91,7 +96,7 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
 
     /**
      * Retire this recorder: every sentinel that still fires writes nothing.
-     * See ABJ_404_Solution_AjaxRequestTrace::disarmTeardownSentinelsForTests().
+     * See ABJ404_Solution_AjaxRequestTrace::disarmTeardownSentinelsForTests().
      */
     public function disarm(): void {
         $this->disarmed = true;
@@ -122,7 +127,7 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
             return false;
         }
         try {
-            $fatal = ABJ_404_Solution_SharedCapture::fatal();
+            $fatal = ABJ404_Solution_SharedCapture::fatal();
             $now = $this->clock->nowFloat();
             $responseEmittedAt = $lifecycle['response_emitted_at'] ?? null;
             $record = array_merge(array(
@@ -160,7 +165,7 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
 
     /**
      * Capture the shutdown-time environment
-     * (ABJ_404_Solution_ShutdownEnvironmentInventory) once per journal
+     * (ABJ404_Solution_ShutdownEnvironmentInventory) once per journal
      * generation rather than on every request: the roster and extension list
      * are static within a deploy, so per-request capture would only bloat the
      * journal. A marker file records the generation last inventoried, and a
@@ -180,12 +185,12 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
             return;
         }
         $markerPath = $this->directory . self::SHUTDOWN_INVENTORY_MARKER;
-        $markerExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $markerExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($markerPath) { return is_file($markerPath); }
         );
         $existingMarker = false;
         if ($markerExists['result']) {
-            $markerRead = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $markerRead = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($markerPath) { return file_get_contents($markerPath); }
             );
             $existingMarker = $markerRead['result'];
@@ -202,8 +207,8 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
         $this->journal->append(array_merge($envelope, array(
             'event' => 'shutdown_hook_inventory',
             'rotation_key' => $generationKey,
-        ), ABJ_404_Solution_ShutdownEnvironmentInventory::capture()));
-        $markerWrite = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        ), ABJ404_Solution_ShutdownEnvironmentInventory::capture()));
+        $markerWrite = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($markerPath, $generationKey) { return file_put_contents($markerPath, $generationKey, LOCK_EX); }
         );
         if ($markerWrite['warning'] !== null) {
@@ -234,22 +239,22 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
      * the key is stable for the rest of the generation.
      */
     private function journalGenerationKey(): string {
-        $rotatedPath = $this->directory . ABJ_404_Solution_AjaxTraceJournal::ROTATED_FILE;
-        $journalPath = $this->directory . ABJ_404_Solution_AjaxTraceJournal::JOURNAL_FILE;
-        $rotatedExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $rotatedPath = $this->directory . ABJ404_Solution_AjaxTraceJournal::ROTATED_FILE;
+        $journalPath = $this->directory . ABJ404_Solution_AjaxTraceJournal::JOURNAL_FILE;
+        $rotatedExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($rotatedPath) { return is_file($rotatedPath); }
         );
         $rotationMtime = false;
         if ($rotatedExists['result']) {
-            $rotationMtimeResult = ABJ_404_Solution_HostFilesystemCall::filemtime($rotatedPath);
+            $rotationMtimeResult = ABJ404_Solution_HostFilesystemCall::filemtime($rotatedPath);
             $rotationMtime = $rotationMtimeResult['result'];
         }
-        $journalExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $journalExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($journalPath) { return is_file($journalPath); }
         );
         $liveInode = false;
         if ($journalExists['result']) {
-            $liveInodeResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $liveInodeResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($journalPath) { return fileinode($journalPath); }
             );
             $liveInode = $liveInodeResult['result'];
@@ -271,4 +276,8 @@ final class ABJ_404_Solution_AjaxTeardownRecorder {
     public static function resetInventoryMemoForTests(): void {
         self::$inventoryCapturedForRotation = array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxTeardownRecorder::class);
 }

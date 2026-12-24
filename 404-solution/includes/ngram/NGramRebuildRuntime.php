@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The platform services an n-gram rebuild tick runs against.
  *
@@ -15,41 +20,41 @@ if (!defined('ABSPATH')) {
  * re-deriving the same cron-scheduler default.
  *
  * That default lives here now. Callers used to write
- * `$x instanceof ABJ_404_Solution_CronScheduler ? $x : null` on the way in and
+ * `$x instanceof ABJ404_Solution_CronScheduler ? $x : null` on the way in and
  * the receiving constructor wrote the mirror-image check on the way out, so the
  * same decision was spelled twice per call site and could drift. Passing a null
  * scheduler here means "use the shipped one"; tests pass their own.
  *
- * @see ABJ_404_Solution_NGramCacheRebuildBatchRunner
- * @see ABJ_404_Solution_NGramRescheduleFailureReport
+ * @see ABJ404_Solution_NGramCacheRebuildBatchRunner
+ * @see ABJ404_Solution_NGramRescheduleFailureReport
  */
-class ABJ_404_Solution_NGramRebuildRuntime {
+class ABJ404_Solution_NGramRebuildRuntime {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_CronScheduler */
+    /** @var ABJ404_Solution_CronScheduler */
     private $cronScheduler;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_CronScheduler|null $cronScheduler Null resolves to
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_CronScheduler|null $cronScheduler Null resolves to
      *        the shipped scheduler; tests pass one to pin scheduling.
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_Logging $logger,
-        ?ABJ_404_Solution_CronScheduler $cronScheduler = null
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_Logging $logger,
+        ?ABJ404_Solution_CronScheduler $cronScheduler = null
     ) {
         $this->dbCore = $dbCore;
         $this->logger = $logger;
-        $this->cronScheduler = $cronScheduler instanceof ABJ_404_Solution_CronScheduler
+        $this->cronScheduler = $cronScheduler instanceof ABJ404_Solution_CronScheduler
             ? $cronScheduler
-            : ABJ_404_Solution_ServiceLocator::cronScheduler();
+            : ABJ404_Solution_ServiceLocator::cronScheduler();
     }
 
     /**
@@ -57,22 +62,26 @@ class ABJ_404_Solution_NGramRebuildRuntime {
      * nullable: the constructor resolves every one of these, so a consumer
      * never has to ask whether it got a real collaborator. The older bundles in
      * this codebase expose nullable public fields and make each consumer repeat
-     * a `?? ABJ_404_Solution_ServiceLocator::get(...)` fallback, which is the duplication this exists to
+     * a `?? ABJ404_Solution_ServiceLocator::get(...)` fallback, which is the duplication this exists to
      * remove.
      *
-     * @return ABJ_404_Solution_DatabaseCore
+     * @return ABJ404_Solution_DatabaseCore
      */
-    public function dbCore(): ABJ_404_Solution_DatabaseCore {
+    public function dbCore(): ABJ404_Solution_DatabaseCore {
         return $this->dbCore;
     }
 
-    /** @return ABJ_404_Solution_Logging */
-    public function logger(): ABJ_404_Solution_Logging {
+    /** @return ABJ404_Solution_Logging */
+    public function logger(): ABJ404_Solution_Logging {
         return $this->logger;
     }
 
-    /** @return ABJ_404_Solution_CronScheduler */
-    public function cronScheduler(): ABJ_404_Solution_CronScheduler {
+    /** @return ABJ404_Solution_CronScheduler */
+    public function cronScheduler(): ABJ404_Solution_CronScheduler {
         return $this->cronScheduler;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildRuntime::class);
 }

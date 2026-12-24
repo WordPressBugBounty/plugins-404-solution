@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Whether WordPress core's own canonical redirect was still going to run, taken
  * on the front end at the moment it would have.
@@ -40,17 +45,17 @@ if (!defined('ABSPATH')) {
  *
  * Reading WordPress's hook registry at all -- dispatch order, wrapped-callback
  * identity, and which plugin owns a callback -- belongs to
- * ABJ_404_Solution_HookCallbackRoster, which knows nothing about
+ * ABJ404_Solution_HookCallbackRoster, which knows nothing about
  * canonicalization and would answer the same questions about any other hook.
  * What lives here is the FINDING: which callbacks matter, what counts as
  * suppression, when a reading is worth writing, and the record format.
  * Rendering that record into a support payload, inside a byte budget, belongs to
- * ABJ_404_Solution_CanonicalSuppressionSupportSection.
+ * ABJ404_Solution_CanonicalSuppressionSupportSection.
  */
-final class ABJ_404_Solution_CanonicalRedirectHookCensus {
+final class ABJ404_Solution_CanonicalRedirectHookCensus {
 
     /** The option holding the latest reading. Non-autoloaded; read on demand. */
-    const OPTION_NAME = ABJ_404_Solution_CanonicalHookCensusStore::OPTION_NAME;
+    const OPTION_NAME = ABJ404_Solution_CanonicalHookCensusStore::OPTION_NAME;
 
     /** The record format. Additive changes only; a reader tolerates unknown keys. */
     const RECORD_VERSION = 1;
@@ -79,7 +84,7 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
     const REFRESH_AFTER_SECONDS = 86400;
 
     /** The database-arbitrated mutex used only while a stale reading refreshes. */
-    const REFRESH_LOCK_OPTION_NAME = 'abj404_canonical_hook_census_lock';
+    const REFRESH_LEASE_NAME = 'canonical-hook-census';
 
     /** A crashed refresher cannot suppress diagnostics indefinitely. */
     const REFRESH_LOCK_SECONDS = 60;
@@ -124,7 +129,7 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
     /**
      * Test seam: forget that this request already took the reading, so a test
      * can simulate a second front-end request in one PHP process. Same seam
-     * ABJ_404_Solution_SameSiteRequestCensus exposes for the same reason.
+     * ABJ404_Solution_SameSiteRequestCensus exposes for the same reason.
      *
      * @return void
      */
@@ -148,11 +153,11 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
         }
         self::$attemptedThisRequest = true;
         try {
-            $entries = ABJ_404_Solution_HookCallbackRoster::forHook(self::HOOK_NAME);
+            $entries = ABJ404_Solution_HookCallbackRoster::forHook(self::HOOK_NAME);
             if ($entries === null) {
                 return;
             }
-            $fingerprint = ABJ_404_Solution_HookCallbackRoster::fingerprint($entries);
+            $fingerprint = ABJ404_Solution_HookCallbackRoster::fingerprint($entries);
             $stored = self::read();
             $now = self::now();
             $unchanged = isset($stored['fingerprint']) && $stored['fingerprint'] === $fingerprint;
@@ -165,11 +170,11 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
             // observed the same stale record from each repeating the reflection
             // census and UPDATE; the fresh fast path above remains lock-free,
             // and testConcurrentRefreshLockPreventsASecondCensusWrite pins it.
-            $lock = new ABJ_404_Solution_ExclusiveOptionRow();
-            $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue(
-                (string)($now + self::REFRESH_LOCK_SECONDS)
-            );
-            if (!self::claimRefreshLock($lock, $claimValue, $now)) {
+            // The second record is what 4.4.3 takes for a census. Delete with 4.4.3 update support.
+            $lease = ABJ404_Solution_SharedLocks::lease(self::REFRESH_LEASE_NAME, self::REFRESH_LOCK_SECONDS,
+                ABJ404_Solution_ReleasedLockRecord::expiringAt('abj404_canonical_hook_census_lock',
+                    self::REFRESH_LOCK_SECONDS));
+            if ($lease === null) {
                 return;
             }
             try {
@@ -188,10 +193,7 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
                 }
                 self::write(self::census($entries, $fingerprint, $now, $stored));
             } finally {
-                $lock->releaseIfValueIs(array(
-                    'optionName' => self::REFRESH_LOCK_OPTION_NAME,
-                    'value' => $claimValue,
-                ));
+                ABJ404_Solution_SharedLocks::release($lease);
             }
         } catch (Throwable $e) {
             abj404_logPhpFallback('canonical-hook-census',
@@ -220,12 +222,12 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
      * @return array<string, mixed>
      */
     private static function census(array $entries, string $fingerprint, int $now, array $previous): array {
-        $corePriority = ABJ_404_Solution_HookCallbackRoster::priorityOf($entries, self::CORE_CANONICAL_CALLBACK);
-        $pluginPriority = ABJ_404_Solution_HookCallbackRoster::priorityOf($entries, self::PLUGIN_LISTENER_CALLBACK);
+        $corePriority = ABJ404_Solution_HookCallbackRoster::priorityOf($entries, self::CORE_CANONICAL_CALLBACK);
+        $pluginPriority = ABJ404_Solution_HookCallbackRoster::priorityOf($entries, self::PLUGIN_LISTENER_CALLBACK);
         // The SECOND way canonicalization stops. A plugin can leave the hook
         // attached and return false from the `redirect_canonical` filter, which
         // a hook-attachment reading alone would report as a healthy site.
-        $filterEntries = ABJ_404_Solution_HookCallbackRoster::forHook(self::CORE_CANONICAL_CALLBACK);
+        $filterEntries = ABJ404_Solution_HookCallbackRoster::forHook(self::CORE_CANONICAL_CALLBACK);
         if ($filterEntries === null) {
             $failure = new UnexpectedValueException(
                 'The WordPress hook registry became unreadable while inspecting '
@@ -257,7 +259,7 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
             'plugin_listener_priority' => $pluginPriority,
             'callback_count' => count($entries),
             'suppression' => $suppression,
-            'canonical_filter' => ABJ_404_Solution_HookCallbackRoster::describeEntriesWithOrigins(
+            'canonical_filter' => ABJ404_Solution_HookCallbackRoster::describeEntriesWithOrigins(
                 $filterEntries,
                 self::MAX_CALLBACKS
             ),
@@ -268,7 +270,7 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
         // the same list names nobody and would spend the payload's bytes saying
         // so on every healthy install.
         if ($corePriority === null) {
-            $record['callbacks'] = ABJ_404_Solution_HookCallbackRoster::describeEntriesWithOrigins(
+            $record['callbacks'] = ABJ404_Solution_HookCallbackRoster::describeEntriesWithOrigins(
                 $entries,
                 self::MAX_CALLBACKS
             );
@@ -288,37 +290,9 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
         self::store()->write($record);
     }
 
-    /**
-     * Acquire the stale-reading refresh mutex, recovering a claim left behind
-     * by a request that terminated before its finally block ran.
-     */
-    private static function claimRefreshLock(
-        ABJ_404_Solution_ExclusiveOptionRow $lock,
-        string $claimValue,
-        int $now
-    ): bool {
-        $claim = array('optionName' => self::REFRESH_LOCK_OPTION_NAME, 'value' => $claimValue);
-        if ($lock->claim($claim)) {
-            return true;
-        }
-
-        $holder = $lock->valueOf(self::REFRESH_LOCK_OPTION_NAME);
-        $separator = strpos($holder, ':');
-        $expiresAt = (int)($separator === false ? $holder : substr($holder, 0, $separator));
-        if ($holder === '' || $expiresAt > $now) {
-            return false;
-        }
-
-        $lock->releaseIfValueIs(array(
-            'optionName' => self::REFRESH_LOCK_OPTION_NAME,
-            'value' => $holder,
-        ));
-        return $lock->claim($claim);
-    }
-
     /** Persistence adapter for the census record. */
-    private static function store(): ABJ_404_Solution_CanonicalHookCensusStore {
-        return new ABJ_404_Solution_CanonicalHookCensusStore();
+    private static function store(): ABJ404_Solution_CanonicalHookCensusStore {
+        return new ABJ404_Solution_CanonicalHookCensusStore();
     }
 
     /**
@@ -336,9 +310,13 @@ final class ABJ_404_Solution_CanonicalRedirectHookCensus {
 
     /** Epoch seconds, or 0 when no clock is reachable (a boot-order edge). */
     private static function now(): int {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return (int)ABJ_404_Solution_ServiceLocator::clock()->now();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return (int)ABJ404_Solution_ServiceLocator::clock()->now();
         }
         return function_exists('abj404_now') ? abj404_now() : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanonicalRedirectHookCensus::class);
 }

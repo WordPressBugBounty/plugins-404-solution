@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -21,12 +26,12 @@ if (!defined('ABSPATH')) {
  * thin delegator on the parent class so existing callers and test mocks keep
  * working.
  */
-class ABJ_404_Solution_TrashLinkActionHandler {
+class ABJ404_Solution_TrashLinkActionHandler {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -58,7 +63,7 @@ class ABJ_404_Solution_TrashLinkActionHandler {
             return __('Error: Bad trash operation specified.', '404-solution');
         }
 
-        $id = ABJ_404_Solution_ExactInteger::read($query->line('id'), 1);
+        $id = ABJ404_Solution_ExactInteger::read($query->line('id'), 1);
         if ($id === null) { return __('Error:', '404-solution') . ' Invalid redirect ID.'; }
         $subpage = $query->line('subpage') ?? '';
         $filter = $query->int('filter') ?? 0;
@@ -67,7 +72,7 @@ class ABJ_404_Solution_TrashLinkActionHandler {
             $message = $capturedRestore
                 ? $this->restoreCapturedRedirect($id)
                 : $this->parent->getRedirectsRepo()->moveRedirectsToTrash($id, $trash);
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return __('Error:', '404-solution') . ' ' . esc_html($e->getMessage());
         }
         if ($message == "") {
@@ -93,4 +98,8 @@ class ABJ_404_Solution_TrashLinkActionHandler {
         $message = $repository->restoreRedirect(array('id' => $id, 'status' => ABJ404_STATUS_CAPTURED));
         return is_string($message) ? $message : 'Atomic redirect restore returned an invalid response (' . gettype($message) . ').';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TrashLinkActionHandler::class);
 }

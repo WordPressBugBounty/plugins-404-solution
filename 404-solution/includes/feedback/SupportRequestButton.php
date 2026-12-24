@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * HTML mount point for the reusable "Send debug log to developer" button.
  *
@@ -24,7 +29,7 @@ if (!defined('ABSPATH')) {
  *      Drift is caught at the server side (400 response) but the lint in
  *      tests/SupportRequestButtonRenderTest enforces the matching set.
  */
-final class ABJ_404_Solution_SupportRequestButton {
+final class ABJ404_Solution_SupportRequestButton {
 
     /**
      * Render an empty mount-point div for the support-request button. The
@@ -134,8 +139,8 @@ final class ABJ_404_Solution_SupportRequestButton {
      * @return array{result:mixed,warning:?string}
      */
     private static function captureFilesystemOperation(callable $operation): array {
-        if (class_exists('ABJ_404_Solution_FileSystemService', false)) {
-            return ABJ_404_Solution_FileSystemService::captureFilesystemWarnings($operation);
+        if (class_exists('ABJ404_Solution_FileSystemService', false)) {
+            return ABJ404_Solution_FileSystemService::captureFilesystemWarnings($operation);
         }
         $warning = null;
         set_error_handler(static function ($severity, $message) use (&$warning): bool {
@@ -188,4 +193,8 @@ final class ABJ_404_Solution_SupportRequestButton {
         }
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SupportRequestButton::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * A database statement was stopped by the engine at its time limit.
  *
@@ -18,9 +23,9 @@ if (!defined('ABSPATH')) {
  *
  * The message is the engine's own text. Lock-wait timeouts and deadlocks are
  * different events (the statement was refused, not out of time) and are not
- * raised through this type; see {@see ABJ_404_Solution_DatabaseQueryContentionException}.
+ * raised through this type; see {@see ABJ404_Solution_DatabaseQueryContentionException}.
  */
-final class ABJ_404_Solution_DatabaseQueryTimeoutException extends RuntimeException {
+final class ABJ404_Solution_DatabaseQueryTimeoutException extends RuntimeException {
 
     /** Exception code of a statement that ran out of time (the HTTP "request timeout" status). */
     public const CODE = 408;
@@ -57,4 +62,8 @@ final class ABJ_404_Solution_DatabaseQueryTimeoutException extends RuntimeExcept
         $engineText = trim(is_scalar($result['last_error'] ?? null) ? (string)$result['last_error'] : '');
         throw new self(\esc_html($engineText !== '' ? $engineText : $operation . ' timed out.'));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseQueryTimeoutException::class);
 }

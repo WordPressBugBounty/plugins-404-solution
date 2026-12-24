@@ -4,31 +4,36 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Data access for conditional redirect rows.
  *
  * Keeps conditions-table existence checks, row validation, and persistence
  * isolated from redirect row lookup and write orchestration.
  */
-class ABJ_404_Solution_RedirectConditionsRepository {
+class ABJ404_Solution_RedirectConditionsRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_TableReadinessGate */
+    /** @var ABJ404_Solution_TableReadinessGate */
     private $readiness;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging|null $logging
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logging = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $logging = null) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->readiness = new ABJ_404_Solution_TableReadinessGate(
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->readiness = new ABJ404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
         );
@@ -210,8 +215,8 @@ class ABJ_404_Solution_RedirectConditionsRepository {
 
         // Conditions decide who this redirect answers, so the cached response
         // for its source is stale.
-        $lookup = new ABJ_404_Solution_RedirectLookupRepository($this->dbCore, ABJ_404_Solution_ServiceLocator::get('functions'));
-        ABJ_404_Solution_RedirectPageCachePurge::queueRead($lookup->readRedirectsByIDs(array($redirectId)));
+        $lookup = new ABJ404_Solution_RedirectLookupRepository($this->dbCore, ABJ404_Solution_ServiceLocator::get('functions'));
+        ABJ404_Solution_RedirectPageCachePurge::queueRead($lookup->readRedirectsByIDs(array($redirectId)));
 
         return '';
     }
@@ -233,7 +238,7 @@ class ABJ_404_Solution_RedirectConditionsRepository {
      * bulk delete (or an old plugin version) can orphan every row of a large table at once; one DELETE over all of
      * them would hold its locks until it finished and could be killed half way by a host's statement limit. It
      * repeats until a statement removes fewer rows than its limit, which proves the table is clean. The pace (batch
-     * size, shrinking after a slow statement, the time and statement budget) is ABJ_404_Solution_BoundedWriteSweep's;
+     * size, shrinking after a slow statement, the time and statement budget) is ABJ404_Solution_BoundedWriteSweep's;
      * a sweep that ends on its budget is success, because what it left is removed by the next sweep, which every
      * redirect deletion, the daily maintenance and the upgrade each run.
      *
@@ -247,7 +252,7 @@ class ABJ_404_Solution_RedirectConditionsRepository {
             return '';
         }
 
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore);
         $drained = $sweep->drain(
             'DELETE FROM {wp_abj404_redirect_conditions} WHERE NOT EXISTS (SELECT 1 FROM {wp_abj404_redirects} r WHERE r.id = {wp_abj404_redirect_conditions}.redirect_id) ORDER BY id LIMIT %d',
             array(),
@@ -322,4 +327,8 @@ class ABJ_404_Solution_RedirectConditionsRepository {
         ];
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectConditionsRepository::class);
 }

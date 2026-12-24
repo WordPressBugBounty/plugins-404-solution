@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Accumulates one request's shutdown-sentinel observations and computes the
  * attribution fields that split shutdown time into "spent inside a WordPress
@@ -20,14 +25,14 @@ if (!defined('ABSPATH')) {
  * destructor, a PHP extension's request-shutdown handler, or a session write.
  * PHP exposes no API to enumerate registered shutdown functions, so none of
  * those can be named directly -- this bracket, plus
- * ABJ_404_Solution_ShutdownEnvironmentInventory, is what a reader gets instead
+ * ABJ404_Solution_ShutdownEnvironmentInventory, is what a reader gets instead
  * of a hole.
  *
  * One instance per request; the trace owns it and feeds it the sentinel
  * timings. It is a value object (no I/O), which is why the bracket math is
  * testable without a journal.
  */
-final class ABJ_404_Solution_ShutdownTeardownBracket {
+final class ABJ404_Solution_ShutdownTeardownBracket {
 
     /** @var float|null When the WordPress 'shutdown' action opened (the PHP_INT_MIN callback). */
     private $wpActionStartedAt = null;
@@ -87,4 +92,8 @@ final class ABJ_404_Solution_ShutdownTeardownBracket {
         }
         return $attribution;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShutdownTeardownBracket::class);
 }

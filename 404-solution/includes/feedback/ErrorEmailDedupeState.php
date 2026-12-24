@@ -5,12 +5,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Persistence layer for the "last sent error line" dedupe pointer used by
- * ABJ_404_Solution_Logging::emailErrorLogIfNecessary().
+ * ABJ404_Solution_Logging::emailErrorLogIfNecessary().
  *
  * The durable scalar lives in abj404_settings and is reached only through
- * ABJ_404_Solution_LoggingStateStore. Its raw accessors avoid the settings
+ * ABJ404_Solution_LoggingStateStore. Its raw accessors avoid the settings
  * normalize-and-log pipeline. Request-local high-water marks prevent repeated
  * sends while a PHP request is still running.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * the current pointer, decides whether a candidate error-line is already
  * recorded, and writes the pointer forward.
  */
-class ABJ_404_Solution_ErrorEmailDedupeState {
+class ABJ404_Solution_ErrorEmailDedupeState {
 
     /** @var int Latest error-log line emailed during this PHP request. */
     private static $lastSentErrorLineThisRequest = 0;
@@ -32,17 +37,21 @@ class ABJ_404_Solution_ErrorEmailDedupeState {
      * storage key; reads/writes only via its raw accessors so the dedupe
      * pointer never passes through the settings normalize pipeline.
      *
-     * @var ABJ_404_Solution_LoggingStateStore
+     * @var ABJ404_Solution_LoggingStateStore
      */
     private $loggingStateStore;
 
-    /** @param ABJ_404_Solution_LoggingStateStore $loggingStateStore */
+    /** @param ABJ404_Solution_LoggingStateStore $loggingStateStore */
     public function __construct($loggingStateStore) {
         $this->loggingStateStore = $loggingStateStore;
     }
 
-    /** @return int Durable last-sent line number, or -1 when no record exists. */
-    public function readSentLine(): int {
+    /**
+     * @param string|null $releasedSentinelPath Upgrade-only: 4.4.2's LoggingFeedbackDispatcher, still in memory during
+     *     an update, passes its sentinel file. The pointer lives in the state store. Delete with 4.4.2 update support.
+     * @return int Durable last-sent line number, or -1 when no record exists.
+     */
+    public function readSentLine(?string $releasedSentinelPath = null): int {
         return $this->loggingStateStore->getLastSentLine();
     }
 
@@ -124,4 +133,8 @@ class ABJ_404_Solution_ErrorEmailDedupeState {
         self::$lastSentErrorSignatureThisRequest = '';
         self::$lastSentDebugFilePathThisRequest = '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ErrorEmailDedupeState::class);
 }

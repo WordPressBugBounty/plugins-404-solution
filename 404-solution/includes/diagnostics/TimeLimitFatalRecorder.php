@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,14 +19,14 @@ if (!defined('ABSPATH')) {
  *
  * Persistence only: it is handed a finished breakdown. Whether a fatal is
  * ours and what its breakdown says come from
- * ABJ_404_Solution_TimeLimitFatalReporter::breakdownFor(); how the email and
- * the error page word it is ABJ_404_Solution_TimeLimitRecoveryEmail and the
+ * ABJ404_Solution_TimeLimitFatalReporter::breakdownFor(); how the email and
+ * the error page word it is ABJ404_Solution_TimeLimitRecoveryEmail and the
  * reporter's filters. Runs from this plugin's fatal handler and from the
  * shutdown step of a timed request, never on a healthy request.
  *
- * @phpstan-import-type Record from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Record from ABJ404_Solution_TimeLimitRecord
  */
-final class ABJ_404_Solution_TimeLimitFatalRecorder {
+final class ABJ404_Solution_TimeLimitFatalRecorder {
 
     /** @var callable|null Test seam for the error-log writer. */
     private static $errorLogWriter = null;
@@ -34,17 +39,17 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
      * @return void
      */
     public static function record(array $breakdown): void {
-        self::writeErrorLog(ABJ_404_Solution_TimeLimitReportRenderer::logLine($breakdown));
+        self::writeErrorLog(ABJ404_Solution_TimeLimitReportRenderer::logLine($breakdown));
         try {
             $uri = RequestInput::server()->literal('REQUEST_URI') ?? '';
             $path = parse_url($uri, PHP_URL_PATH);
-            $now = ABJ_404_Solution_ServiceLocator::clock()->now();
-            ABJ_404_Solution_TimeLimitFatalStore::record($breakdown, is_string($path) ? $path : '', $now);
+            $now = ABJ404_Solution_ServiceLocator::clock()->now();
+            ABJ404_Solution_TimeLimitFatalStore::record($breakdown, is_string($path) ? $path : '', $now);
             // A request that was not timed callback by callback cannot name
             // the slow callback: time callbacks on a sample of the next
             // requests so the admin screen (and the next email) can.
-            if (($breakdown['mode'] ?? '') !== ABJ_404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK) {
-                ABJ_404_Solution_TimeLimitFatalStore::arm($now);
+            if (($breakdown['mode'] ?? '') !== ABJ404_Solution_TimeLimitBreakdown::MODE_PER_CALLBACK) {
+                ABJ404_Solution_TimeLimitFatalStore::arm($now);
             }
         } catch (Throwable $e) {
             abj404_logPhpFallback('fatal-handler-fallback',
@@ -57,17 +62,17 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
      * per-callback timing: hook the shutdown step that keeps its slow
      * callbacks. Normal requests never reach this, so they register nothing.
      *
-     * @param string $reason one of ABJ_404_Solution_RequestTimeRecorder::REASON_*.
+     * @param string $reason one of ABJ404_Solution_RequestTimeRecorder::REASON_*.
      * @return void
      */
     public static function onDetailedTiming(string $reason): void {
         // Only the armed window's sampled requests store what they find: an
         // escalated request is merely slow, and a request that does not die
         // writes nothing outside the window an incident opened.
-        if ($reason === ABJ_404_Solution_RequestTimeRecorder::REASON_SAMPLED && function_exists('add_action')) {
-            self::lifecycle()->traceBoundary(ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+        if ($reason === ABJ404_Solution_RequestTimeRecorder::REASON_SAMPLED && function_exists('add_action')) {
+            self::lifecycle()->traceBoundary(ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
                 'shutdown', static function (): void {
-                    add_action('shutdown', array(self::class, 'recordSlowCallbacksAtShutdown'), PHP_INT_MAX, 0);
+                    ABJ404_Solution_GuardedHooks::addAction('shutdown', array(self::class, 'recordSlowCallbacksAtShutdown'), PHP_INT_MAX, 0);
                 });
         }
     }
@@ -80,12 +85,12 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
      * @return void
      */
     public static function recordSlowCallbacksAtShutdown(): void {
-        if (ABJ_404_Solution_TimeLimitEvidence::parseFatal(ABJ_404_Solution_SharedCapture::fatal()) !== null) {
+        if (ABJ404_Solution_TimeLimitEvidence::parseFatal(ABJ404_Solution_SharedCapture::fatal()) !== null) {
             return;
         }
         try {
-            $slow = ABJ_404_Solution_TimeLimitEvidence::slowCallbacks(ABJ_404_Solution_CodeOwnerResolver::forCurrentSite());
-            ABJ_404_Solution_TimeLimitFatalStore::recordSlowCallbacks($slow, ABJ_404_Solution_ServiceLocator::clock()->now());
+            $slow = ABJ404_Solution_TimeLimitEvidence::slowCallbacks(ABJ404_Solution_CodeOwnerResolver::forCurrentSite());
+            ABJ404_Solution_TimeLimitFatalStore::recordSlowCallbacks($slow, ABJ404_Solution_ServiceLocator::clock()->now());
         } catch (Throwable $e) {
             abj404_logPhpFallback('fatal-handler-fallback',
                 'slow-callback record failed (' . get_class($e) . ' ' . $e->getCode() . '): ' . $e->getMessage());
@@ -118,10 +123,10 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
      * (DecisiveRecordManifestTest) requires every hook mutation in this
      * directory to run inside traceBoundary().
      *
-     * @return ABJ_404_Solution_HookInstrumentationLifecycleTracer
+     * @return ABJ404_Solution_HookInstrumentationLifecycleTracer
      */
-    private static function lifecycle(): ABJ_404_Solution_HookInstrumentationLifecycleTracer {
-        return new ABJ_404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_fatal_recorder');
+    private static function lifecycle(): ABJ404_Solution_HookInstrumentationLifecycleTracer {
+        return new ABJ404_Solution_HookInstrumentationLifecycleTracer('', 'time_limit_fatal_recorder');
     }
 
     /**
@@ -135,4 +140,8 @@ final class ABJ_404_Solution_TimeLimitFatalRecorder {
         }
         PhpRuntime::writeErrorLog($line);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitFatalRecorder::class);
 }

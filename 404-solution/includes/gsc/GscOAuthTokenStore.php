@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once __DIR__ . '/GscConfig.php';
@@ -12,10 +17,21 @@ require_once __DIR__ . '/GscConfig.php';
  * Owns Google Search Console settings, OAuth URLs, token persistence, refresh,
  * revocation, and OAuth error state.
  */
-class ABJ_404_Solution_GscOAuthTokenStore {
+class ABJ404_Solution_GscOAuthTokenStore {
+
+    /** @var ABJ404_Solution_Logging */
+    private $logger;
+
+    /** @var bool */
+    private $renewalPaused = false;
+
+    /** @param ABJ404_Solution_Logging $logger */
+    public function __construct($logger) {
+        $this->logger = $logger;
+    }
     /** @return array{client_id: string, client_secret: string, site_url: string} */
     public function getSettings(): array {
-        $raw = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_GscConfig::OPTION_KEY, array());
+        $raw = ABJ404_Solution_OptionShapeRead::arrayValue(ABJ404_Solution_GscConfig::OPTION_KEY, array());
         if (!is_array($raw)) {
             $raw = array();
         }
@@ -40,7 +56,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         $clientId     = $post->line('gsc_client_id') ?? '';
         $clientSecret = $post->line('gsc_client_secret') ?? '';
 
-        update_option(ABJ_404_Solution_GscConfig::OPTION_KEY, array(
+        update_option(ABJ404_Solution_GscConfig::OPTION_KEY, array(
             'client_id'     => $clientId,
             'client_secret' => $clientSecret,
             'site_url'      => $siteUrl ?? home_url('/'),
@@ -85,15 +101,30 @@ class ABJ_404_Solution_GscOAuthTokenStore {
 
     public function isAuthorized(): bool {
         $token = $this->getStoredToken();
-        if ($token === false || $this->payloadString($token, 'access_token') === '') {
+        if ($token === false || !$this->isOpenGrant($token)) {
             return false;
         }
-        $expiresAt = $this->payloadInt($token, 'expires_at', 0);
-        if ($expiresAt > 0 && $expiresAt < ABJ_404_Solution_ServiceLocator::clock()->now()) {
+        if ($this->hasExpired($token)) {
             return $this->refreshToken();
         }
         return true;
     }
+
+    /**
+     * Whether the record holds an access token Google has not refused.
+     * @param array<string, mixed> $token
+     */
+    private function isOpenGrant(array $token): bool {
+        return $this->payloadString($token, 'access_token') !== ''
+            && !in_array($this->payloadInt($token, 'http_refusal', 0), ABJ404_Solution_GscHttpPolicy::REFUSAL_HTTP_CODES, true);
+    }
+
+    /** @param array<string, mixed> $token */
+    private function hasExpired(array $token): bool {
+        $expiresAt = $this->payloadInt($token, 'expires_at', 0);
+        return $expiresAt > 0 && $expiresAt < ABJ404_Solution_ServiceLocator::clock()->now();
+    }
+
     public function buildAuthUrl(): string {
         if ($this->isCentralizedMode()) {
             $nonce = wp_create_nonce('abj404_gsc_oauth');
@@ -101,9 +132,11 @@ class ABJ_404_Solution_GscOAuthTokenStore {
                 'site_callback_url' => $this->getCallbackUrl(),
                 'nonce'             => $nonce,
                 'callback_signing_secret' => $this->createCentralizedCallbackSecret($nonce),
-                'scope'             => ABJ_404_Solution_GscConfig::SCOPE,
+                // Tell the Worker this plugin redeems its tokens at /redeem, so no token travels in a URL.
+                'token_delivery'    => 'redeem',
+                'scope'             => ABJ404_Solution_GscConfig::SCOPE,
             );
-            return ABJ_404_Solution_GscConfig::CENTRALIZED_AUTH_URL . '/authorize?' . http_build_query($params);
+            return ABJ404_Solution_GscConfig::CENTRALIZED_AUTH_URL . '/authorize?' . http_build_query($params);
         }
 
         $s = $this->getSettings();
@@ -111,22 +144,22 @@ class ABJ_404_Solution_GscOAuthTokenStore {
             'client_id'     => $s['client_id'],
             'redirect_uri'  => $this->getCallbackUrl(),
             'response_type' => 'code',
-            'scope'         => ABJ_404_Solution_GscConfig::SCOPE,
+            'scope'         => ABJ404_Solution_GscConfig::SCOPE,
             'access_type'   => 'offline',
             'prompt'        => 'consent',
             'state'         => wp_create_nonce('abj404_gsc_oauth'),
         );
-        return ABJ_404_Solution_GscConfig::OAUTH_AUTH_URL . '?' . http_build_query($params);
+        return ABJ404_Solution_GscConfig::OAUTH_AUTH_URL . '?' . http_build_query($params);
     }
     private function createCentralizedCallbackSecret(string $nonce): string {
         $secret = function_exists('wp_generate_password')
             ? wp_generate_password(64, false, false)
             : bin2hex(random_bytes(32));
 
-        set_transient( // allow-cache-empty: OAuth callback signing secret is generated non-empty; storage is required for Worker HMAC verification.
-            ABJ_404_Solution_GscConfig::centralizedCallbackSecretTransientKey($nonce),
+        ABJ404_Solution_ExpiringKeyStore::set(
+            ABJ404_Solution_GscConfig::centralizedCallbackSecretTransientKey($nonce),
             $secret,
-            ABJ_404_Solution_GscConfig::CENTRALIZED_CALLBACK_SECRET_TTL
+            ABJ404_Solution_GscConfig::CENTRALIZED_CALLBACK_SECRET_TTL
         );
 
         return $secret;
@@ -140,10 +173,10 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         $token = array(
             'access_token'  => $accessToken,
             'token_type'    => 'Bearer',
-            'expires_at'    => $expiresIn > 0 ? (ABJ_404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60) : 0,
+            'expires_at'    => $expiresIn > 0 ? (ABJ404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60) : 0,
             'refresh_token' => $refreshToken,
         );
-        update_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
+        update_option(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
         $this->clearLastOAuthError();
     }
 
@@ -152,7 +185,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
             return 'Code exchange is not used in centralized mode.';
         }
         $s = $this->getSettings();
-        $response = wp_remote_post(ABJ_404_Solution_GscConfig::OAUTH_TOKEN_URL, array(
+        $response = ABJ404_Solution_GscHttpPolicy::postTokenRequest(ABJ404_Solution_GscConfig::OAUTH_TOKEN_URL, array(
             'body' => array(
                 'code'          => $code,
                 'client_id'     => $s['client_id'],
@@ -160,11 +193,14 @@ class ABJ_404_Solution_GscOAuthTokenStore {
                 'redirect_uri'  => $this->getCallbackUrl(),
                 'grant_type'    => 'authorization_code',
             ),
-            'timeout' => 15,
         ));
 
         if (is_wp_error($response)) {
             return $response->get_error_message();
+        }
+        $httpCode = (int) wp_remote_retrieve_response_code($response);
+        if (in_array($httpCode, ABJ404_Solution_GscHttpPolicy::REFUSAL_HTTP_CODES, true)) {
+            return 'HTTP ' . $httpCode;
         }
 
         $body = $this->decodeJsonObject(wp_remote_retrieve_body($response));
@@ -179,7 +215,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
             'expires_at'    => $this->expiresAtFromBody($body),
             'refresh_token' => $this->payloadString($body, 'refresh_token'),
         );
-        update_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
+        update_option(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
         $this->clearLastOAuthError();
         return '';
     }
@@ -195,82 +231,146 @@ class ABJ_404_Solution_GscOAuthTokenStore {
         }
 
         $s = $this->getSettings();
-        $response = wp_remote_post(ABJ_404_Solution_GscConfig::OAUTH_TOKEN_URL, array(
+        $response = ABJ404_Solution_GscHttpPolicy::postTokenRequest(ABJ404_Solution_GscConfig::OAUTH_TOKEN_URL, array(
             'body' => array(
                 'refresh_token' => $this->payloadString($token, 'refresh_token'),
                 'client_id'     => $s['client_id'],
                 'client_secret' => $s['client_secret'],
                 'grant_type'    => 'refresh_token',
             ),
-            'timeout' => 15,
         ));
-
-        if (is_wp_error($response)) {
-            return false;
-        }
-
-        $body = $this->decodeJsonObject(wp_remote_retrieve_body($response));
-        if ($body === false || $this->payloadString($body, 'access_token') === '') {
-            return false;
-        }
-
-        $token['access_token'] = $this->payloadString($body, 'access_token');
-        $token['expires_at']   = $this->expiresAtFromBody($body);
-        update_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
-        return true;
+        return $this->finishRefresh($token, $response, true);
     }
 
     /** @param array<string, mixed> $token Current stored token array. */
     private function refreshTokenViaCentralized(array $token): bool {
-        $response = wp_remote_post(ABJ_404_Solution_GscConfig::CENTRALIZED_AUTH_URL . '/refresh', array(
+        $response = ABJ404_Solution_GscHttpPolicy::postTokenRequest(ABJ404_Solution_GscConfig::CENTRALIZED_AUTH_URL . '/refresh', array(
             'headers' => array('Content-Type' => 'application/json'),
             'body'    => (string)wp_json_encode(array(
                 'refresh_token' => $this->payloadString($token, 'refresh_token'),
             )),
-            'timeout' => 15,
         ));
+        return $this->finishRefresh($token, $response, false);
+    }
 
-        if (is_wp_error($response)) {
-            return false;
+    /**
+     * @param array<string, mixed> $token
+     * @param array<string, mixed>|WP_Error $response
+     * @param bool $customerOwned Whether the request went directly to Google.
+     */
+    private function finishRefresh(array $token, $response, bool $customerOwned): bool {
+        $accessToken = $this->payloadString($token, 'access_token');
+        $httpCode = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+        $body = is_wp_error($response) ? false : $this->decodeJsonObject(wp_remote_retrieve_body($response));
+        $refused = in_array($httpCode, ABJ404_Solution_GscHttpPolicy::REFUSAL_HTTP_CODES, true);
+        // The Worker answers 503 only while the developer has paused it.
+        $this->renewalPaused = !$customerOwned && $httpCode === 503;
+
+        if (!$refused && $body !== false && $this->payloadString($body, 'access_token') !== '') {
+            $this->updateTokenStillHolding($accessToken, array(
+                'access_token'     => $this->payloadString($body, 'access_token'),
+                'expires_at'       => $this->expiresAtFromBody($body),
+                'renewal_failure'  => '',
+                'renewal_rejected' => '',
+            ));
+        } else {
+            $failure = ABJ404_Solution_GscRenewalFailure::fromResponse($response, $body === false ? array() : $body);
+            $this->logger->warn('GSC access renewal failed: ' . $failure->loggedDetail);
+            if ($refused && $customerOwned) {
+                $this->recordHttpRefusal($httpCode, $accessToken);
+            } else {
+                // A centralized 403 or 429 comes from the Worker edge. Later requests may refresh again.
+                $field = $failure->grantRejected ? 'renewal_rejected' : 'renewal_failure';
+                $this->updateTokenStillHolding($accessToken, array($field => $failure->shownDetail));
+            }
         }
+        // Another request may have renewed, reconnected, disconnected or halted while Google answered.
+        $stored = $this->getStoredToken();
+        return $stored !== false && $this->isOpenGrant($stored) && !$this->hasExpired($stored);
+    }
 
-        $body = $this->decodeJsonObject(wp_remote_retrieve_body($response));
-        if ($body === false || $this->payloadString($body, 'access_token') === '') {
-            return false;
+    /**
+     * The underlying error of a renewal that Google has not ruled on, so the
+     * grant still stands; '' when there is none.
+     */
+    public function getUnansweredRenewalError(): string {
+        $token = $this->getStoredToken();
+        if ($token === false || !$this->isOpenGrant($token)
+            || $this->payloadString($token, 'renewal_rejected') !== '') {
+            return '';
         }
+        return $this->payloadString($token, 'renewal_failure');
+    }
 
-        $token['access_token'] = $this->payloadString($body, 'access_token');
-        $token['expires_at']   = $this->expiresAtFromBody($body);
-        update_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, $token, false);
-        return true;
+    /** Whether this request's renewal found the sign-in service paused by its operator. */
+    public function isRenewalPaused(): bool {
+        return $this->renewalPaused;
+    }
+
+    /** Halt the connection that received the refusal until a new grant replaces it. */
+    public function recordHttpRefusal(int $httpCode, string $accessToken): void {
+        $this->updateTokenStillHolding($accessToken, array('http_refusal' => $httpCode));
+    }
+
+    /**
+     * Change the stored token only while its row still holds the access token this
+     * request used. An admin may reconnect or disconnect while a request waits on
+     * Google, and get_option() keeps showing this request the older copy, so the
+     * row itself decides and the write is conditional on the bytes read from it.
+     *
+     * @param array<string, int|string> $changes Fields to set on the stored record.
+     */
+    private function updateTokenStillHolding(string $accessToken, array $changes): void {
+        ABJ404_Solution_OptionRowCompareAndSwap::update(array(
+            'optionName' => ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY,
+            'compute' => function (?string $row) use ($accessToken, $changes): ?string {
+                $token = $row === null ? null : maybe_unserialize($row);
+                if (!is_array($token)
+                    || $this->payloadString($this->normalizeStringKeyedArray($token), 'access_token') !== $accessToken) {
+                    return null;
+                }
+                return serialize(array_merge($token, $changes));
+            },
+        ));
+        // A declined write also leaves this request's cached copy out of date.
+        ABJ404_Solution_OptionCacheInvalidator::site(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY);
     }
 
     public function revokeAuthorization(): void {
-        delete_option(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY);
-        delete_option(ABJ_404_Solution_GscConfig::OPTION_KEY);
-        delete_transient(ABJ_404_Solution_GscConfig::TRANSIENT_KEY);
-        delete_transient(ABJ_404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
+        delete_option(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY);
+        delete_option(ABJ404_Solution_GscConfig::OPTION_KEY);
+        delete_transient(ABJ404_Solution_GscConfig::TRANSIENT_KEY);
+        delete_transient(ABJ404_Solution_GscConfig::FETCH_PROGRESS_TRANSIENT);
         $this->clearLastOAuthError();
     }
 
     public function setLastOAuthError(string $message): void {
-        update_option(ABJ_404_Solution_GscConfig::ERROR_OPTION_KEY, $message, false);
+        update_option(ABJ404_Solution_GscConfig::ERROR_OPTION_KEY, $message, false);
     }
 
+    /** Why the admin has to authorize again, or '' when nothing asks for it. */
     public function getLastOAuthError(): string {
-        $v = ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_GscConfig::ERROR_OPTION_KEY, '');
-        return is_string($v) ? $v : '';
+        $token = $this->getStoredToken();
+        $httpCode = $token === false ? 0 : $this->payloadInt($token, 'http_refusal', 0);
+        if (in_array($httpCode, ABJ404_Solution_GscHttpPolicy::REFUSAL_HTTP_CODES, true)) {
+            return 'HTTP ' . $httpCode;
+        }
+        $v = ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_GscConfig::ERROR_OPTION_KEY, '');
+        if (is_string($v) && $v !== '') {
+            return $v;
+        }
+        return $token === false ? '' : $this->payloadString($token, 'renewal_rejected');
     }
 
     public function clearLastOAuthError(): void {
-        delete_option(ABJ_404_Solution_GscConfig::ERROR_OPTION_KEY);
+        delete_option(ABJ404_Solution_GscConfig::ERROR_OPTION_KEY);
     }
 
     public function getState(): string {
         if (!$this->isConfigured()) {
             return 'not_configured';
         }
-        if ($this->isAuthorized()) {
+        if ($this->isAuthorized() || $this->getUnansweredRenewalError() !== '') {
             return 'connected';
         }
         if ($this->getLastOAuthError() !== '') {
@@ -281,7 +381,7 @@ class ABJ_404_Solution_GscOAuthTokenStore {
 
     /** @return array<string, mixed>|false */
     private function getStoredToken() {
-        $token = ABJ_404_Solution_OptionShapeRead::arrayValue(ABJ_404_Solution_GscConfig::TOKEN_OPTION_KEY, false);
+        $token = ABJ404_Solution_OptionShapeRead::arrayValue(ABJ404_Solution_GscConfig::TOKEN_OPTION_KEY, false);
         if (!is_array($token)) {
             return false;
         }
@@ -320,12 +420,16 @@ class ABJ_404_Solution_GscOAuthTokenStore {
     /** @param array<string, mixed> $payload */
     private function payloadInt(array $payload, string $key, int $default): int {
         $value = $payload[$key] ?? null;
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, $default);
+        return ABJ404_Solution_ExactInteger::readOr($value, 0, $default);
     }
 
     /** @param array<string, mixed> $body */
     private function expiresAtFromBody(array $body): int {
         $expiresIn = $this->payloadInt($body, 'expires_in', 0);
-        return $expiresIn > 0 ? ABJ_404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60 : 0;
+        return $expiresIn > 0 ? ABJ404_Solution_ServiceLocator::clock()->now() + $expiresIn - 60 : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_GscOAuthTokenStore::class);
 }

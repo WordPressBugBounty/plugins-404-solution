@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
 /** @internal */
 final class Http
@@ -51,17 +51,24 @@ final class Http
      *
      * A cURL error with no request bytes sent means the connection was never made: refused (CURLE_COULDNT_CONNECT, 7),
      * no such host (6), a connect timeout or a TLS handshake failure. A timeout after the request was sent
-     * (CURLE_OPERATION_TIMEDOUT, 28, with bytes sent) means the receiver got it and is still answering.
+     * (CURLE_OPERATION_TIMEDOUT, 28) means the receiver got it and is still answering. libcurl 8.7 reports no request
+     * bytes for a transfer it gave up on, so a timeout also counts as sent once the pre-transfer time is set, which
+     * happens only after the connection and any TLS handshake are complete.
      *
      * @param resource|\CurlHandle $handle
      */
     private static function unsentCurlRequest($handle): ?\WP_Error
     {
+        // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_errno,WordPress.WP.AlternativeFunctions.curl_curl_getinfo,WordPress.WP.AlternativeFunctions.curl_curl_error -- reads WordPress's own cURL handle inside http_api_curl, because Requests returns before checking it for a non-blocking post and offers no other way to learn whether any request bytes went out
         $code = \curl_errno($handle);
-        if ($code === 0 || \curl_getinfo($handle, CURLINFO_REQUEST_SIZE) > 0) {
+        $requestBytes = \curl_getinfo($handle, CURLINFO_REQUEST_SIZE);
+        $pretransfer = \curl_getinfo($handle, CURLINFO_PRETRANSFER_TIME);
+        $message = \curl_error($handle);
+        // phpcs:enable WordPress.WP.AlternativeFunctions.curl_curl_errno,WordPress.WP.AlternativeFunctions.curl_curl_getinfo,WordPress.WP.AlternativeFunctions.curl_curl_error
+        if ($code === 0 || $requestBytes > 0 || ($code === CURLE_OPERATION_TIMEDOUT && $pretransfer > 0)) {
             return null;
         }
         // The same code and message shape WordPress gives a cURL failure on a blocking request.
-        return new \WP_Error('http_request_failed', sprintf('cURL error %d: %s', $code, \curl_error($handle)));
+        return new \WP_Error('http_request_failed', sprintf('cURL error %d: %s', $code, $message));
     }
 }

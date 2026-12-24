@@ -4,80 +4,85 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds frontend pipeline collaborators while preserving legacy test doubles.
  */
-class ABJ_404_Solution_FrontendPipelineDependencies {
+class ABJ404_Solution_FrontendPipelineDependencies {
 
     /** @var mixed */
     private $logsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logging;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
-    /** @var ABJ_404_Solution_RequestIgnoreNormalizer */
+    /** @var ABJ404_Solution_RequestIgnoreNormalizer */
     private $requestIgnoreNormalizer;
 
-    /** @var ABJ_404_Solution_PreviousRequestCookieTracker */
+    /** @var ABJ404_Solution_PreviousRequestCookieTracker */
     private $previousRequestCookieTracker;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTrace */
+    /** @var ABJ404_Solution_FrontendPipelineTrace */
     private $trace;
 
-    /** @var ABJ_404_Solution_RedirectExclusionPolicy */
+    /** @var ABJ404_Solution_RedirectExclusionPolicy */
     private $exclusionPolicy;
 
-    /** @var ABJ_404_Solution_MatchingEngineOrchestrator */
+    /** @var ABJ404_Solution_MatchingEngineOrchestrator */
     private $matchingEngineOrchestrator;
 
-    /** @var ABJ_404_Solution_RedirectCandidateEvaluator */
+    /** @var ABJ404_Solution_RedirectCandidateEvaluator */
     private $candidateEvaluator;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTelemetry */
+    /** @var ABJ404_Solution_FrontendPipelineTelemetry */
     private $telemetry;
 
-    /** @var ABJ_404_Solution_WordPressGuessFallback */
+    /** @var ABJ404_Solution_WordPressGuessFallback */
     private $wpGuessFallback;
 
-    /** @var ABJ_404_Solution_RedirectDispatcher */
+    /** @var ABJ404_Solution_RedirectDispatcher */
     private $dispatcher;
 
-    /** @var ABJ_404_Solution_FrontendDbVersionRecovery */
+    /** @var ABJ404_Solution_FrontendDbVersionRecovery */
     private $dbVersionRecovery;
 
-    /** @var ABJ_404_Solution_FrontendHitRecorder */
+    /** @var ABJ404_Solution_FrontendHitRecorder */
     private $hitRecorder;
 
-    /** @var ABJ_404_Solution_FrontendRuntimeOptions */
+    /** @var ABJ404_Solution_FrontendRuntimeOptions */
     private $runtimeOptions;
 
-    /** @var ABJ_404_Solution_ExistingRedirectLookup */
+    /** @var ABJ404_Solution_ExistingRedirectLookup */
     private $existingRedirectLookup;
 
-    /** @var ABJ_404_Solution_AutoRedirectHandler */
+    /** @var ABJ404_Solution_AutoRedirectHandler */
     private $autoRedirectHandler;
 
-    /** @var ABJ_404_Solution_CanonicalPaginationRedirect */
+    /** @var ABJ404_Solution_CanonicalPaginationRedirect */
     private $canonicalPaginationRedirect;
 
     /**
-     * @param ABJ_404_Solution_PluginLogic $pluginLogic
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_Logging $logging
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_SpellChecker $spellChecker
+     * @param ABJ404_Solution_PluginLogic $pluginLogic
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_Logging $logging
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_SpellChecker $spellChecker
      * @param array<int, mixed> $matchingEngines
      * @param mixed|null $logsRepository
-     * @param ABJ_404_Solution_NotFoundResponseService|null $notFoundResponse
-     * @param ABJ_404_Solution_RequestIgnoreNormalizer|null $requestIgnoreNormalizer
-     * @param ABJ_404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
-     * @param ABJ_404_Solution_FrontendPipelineOverrides|null $overrides The collaborators added after the ten above,
+     * @param ABJ404_Solution_NotFoundResponseService|null $notFoundResponse
+     * @param ABJ404_Solution_RequestIgnoreNormalizer|null $requestIgnoreNormalizer
+     * @param ABJ404_Solution_PreviousRequestCookieTracker|null $previousRequestCookieTracker
+     * @param ABJ404_Solution_FrontendPipelineOverrides|null $overrides The collaborators added after the ten above,
      *     named one by one; null (or none()) is the site's own for each. The ten above stay positional and in this
      *     order because a request that runs while the plugin updates can still hold the previous release's
      *     connector, which builds this class with exactly those ten.
@@ -93,19 +98,19 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
         $notFoundResponse,
         $requestIgnoreNormalizer,
         $previousRequestCookieTracker,
-        ?ABJ_404_Solution_FrontendPipelineOverrides $overrides = null
+        ?ABJ404_Solution_FrontendPipelineOverrides $overrides = null
     ) {
-        $overrides = $overrides ?? ABJ_404_Solution_FrontendPipelineOverrides::none();
+        $overrides = $overrides ?? ABJ404_Solution_FrontendPipelineOverrides::none();
         $this->logging = $logging;
         $this->functions = $functions;
 
-        $adapters = new ABJ_404_Solution_FrontendLegacyAdapters();
+        $adapters = new ABJ404_Solution_FrontendLegacyAdapters();
         $this->notFoundResponse = $adapters->resolveNotFoundResponse($notFoundResponse);
-        $normalizerLogsRepo = ($logsRepository instanceof ABJ_404_Solution_LogWriteInterface) ? $logsRepository : null;
+        $normalizerLogsRepo = ($logsRepository instanceof ABJ404_Solution_LogWriteInterface) ? $logsRepository : null;
         $this->requestIgnoreNormalizer = $adapters->resolveRequestIgnoreNormalizer(
             $requestIgnoreNormalizer,
-            new ABJ_404_Solution_RequestIgnoreNormalizerDependencies(
-                ABJ_404_Solution_ServiceLocator::get('options_repository'),
+            new ABJ404_Solution_RequestIgnoreNormalizerDependencies(
+                ABJ404_Solution_ServiceLocator::get('options_repository'),
                 $functions,
                 $logging,
                 $redirectsRepository,
@@ -116,129 +121,133 @@ class ABJ_404_Solution_FrontendPipelineDependencies {
         $this->previousRequestCookieTracker = $adapters->resolvePreviousRequestCookieTracker($previousRequestCookieTracker, $logging);
         $this->logsRepository = $adapters->resolveLogsRepository($logsRepository, $redirectsRepository);
 
-        $this->trace = $overrides->trace() ?? new ABJ_404_Solution_FrontendPipelineTrace();
-        $this->exclusionPolicy = new ABJ_404_Solution_RedirectExclusionPolicy();
-        $this->matchingEngineOrchestrator = new ABJ_404_Solution_MatchingEngineOrchestrator(
+        $this->trace = $overrides->trace() ?? new ABJ404_Solution_FrontendPipelineTrace();
+        $this->exclusionPolicy = new ABJ404_Solution_RedirectExclusionPolicy();
+        $this->matchingEngineOrchestrator = new ABJ404_Solution_MatchingEngineOrchestrator(
             $matchingEngines,
             $logging,
             $this->exclusionPolicy
         );
-        $this->candidateEvaluator = new ABJ_404_Solution_RedirectCandidateEvaluator($redirectsRepository, $overrides->deadDestinationChecker());
-        $this->telemetry = new ABJ_404_Solution_FrontendPipelineTelemetry($logging, $functions);
-        $this->hitRecorder = new ABJ_404_Solution_FrontendHitRecorder($this->logsRepository);
-        $this->runtimeOptions = new ABJ_404_Solution_FrontendRuntimeOptions();
-        $this->wpGuessFallback = new ABJ_404_Solution_WordPressGuessFallback(
+        $this->candidateEvaluator = new ABJ404_Solution_RedirectCandidateEvaluator($redirectsRepository, $overrides->deadDestinationChecker());
+        $this->telemetry = new ABJ404_Solution_FrontendPipelineTelemetry($logging, $functions);
+        $this->hitRecorder = new ABJ404_Solution_FrontendHitRecorder($this->logsRepository);
+        $this->runtimeOptions = new ABJ404_Solution_FrontendRuntimeOptions();
+        $this->wpGuessFallback = new ABJ404_Solution_WordPressGuessFallback(
             $pluginLogic->urlNormalization(),
             $redirectsRepository,
             $this->notFoundResponse,
             $this->exclusionPolicy,
             $this->logsRepository
         );
-        $this->dispatcher = new ABJ_404_Solution_RedirectDispatcher(
+        $this->dispatcher = new ABJ404_Solution_RedirectDispatcher(
             $pluginLogic,
             $redirectsRepository,
             $logging,
             $functions,
-            new ABJ_404_Solution_RegexRedirectLookup($spellChecker, $this->candidateEvaluator),
+            new ABJ404_Solution_RegexRedirectLookup($spellChecker, $this->candidateEvaluator),
             $this->notFoundResponse,
             $this->previousRequestCookieTracker,
             $this->telemetry,
             $this->logsRepository
         );
-        $this->existingRedirectLookup = new ABJ_404_Solution_ExistingRedirectLookup(
+        $this->existingRedirectLookup = new ABJ404_Solution_ExistingRedirectLookup(
             $redirectsRepository,
             $this->candidateEvaluator,
             $this->dispatcher,
             $this->telemetry
         );
-        $this->autoRedirectHandler = new ABJ_404_Solution_AutoRedirectHandler(
+        $this->autoRedirectHandler = new ABJ404_Solution_AutoRedirectHandler(
             $redirectsRepository,
             $this->matchingEngineOrchestrator,
             $this->notFoundResponse,
             $this->hitRecorder
         );
-        $this->canonicalPaginationRedirect = new ABJ_404_Solution_CanonicalPaginationRedirect(
+        $this->canonicalPaginationRedirect = new ABJ404_Solution_CanonicalPaginationRedirect(
             $redirectsRepository,
             $logging,
             $this->hitRecorder,
             $this->notFoundResponse,
             $overrides->canonicalUrlResolver()
         );
-        $this->dbVersionRecovery = new ABJ_404_Solution_FrontendDbVersionRecovery($pluginLogic, $logging);
+        $this->dbVersionRecovery = new ABJ404_Solution_FrontendDbVersionRecovery($pluginLogic, $logging);
     }
 
-    /** @return ABJ_404_Solution_Logging */
-    function logging(): ABJ_404_Solution_Logging {
+    /** @return ABJ404_Solution_Logging */
+    function logging(): ABJ404_Solution_Logging {
         return $this->logging;
     }
 
-    /** @return ABJ_404_Solution_Functions */
-    function functions(): ABJ_404_Solution_Functions {
+    /** @return ABJ404_Solution_Functions */
+    function functions(): ABJ404_Solution_Functions {
         return $this->functions;
     }
 
-    /** @return ABJ_404_Solution_NotFoundResponseService */
-    function notFoundResponse(): ABJ_404_Solution_NotFoundResponseService {
+    /** @return ABJ404_Solution_NotFoundResponseService */
+    function notFoundResponse(): ABJ404_Solution_NotFoundResponseService {
         return $this->notFoundResponse;
     }
 
-    /** @return ABJ_404_Solution_RequestIgnoreNormalizer */
-    function requestIgnoreNormalizer(): ABJ_404_Solution_RequestIgnoreNormalizer {
+    /** @return ABJ404_Solution_RequestIgnoreNormalizer */
+    function requestIgnoreNormalizer(): ABJ404_Solution_RequestIgnoreNormalizer {
         return $this->requestIgnoreNormalizer;
     }
 
-    /** @return ABJ_404_Solution_FrontendPipelineTrace */
-    function trace(): ABJ_404_Solution_FrontendPipelineTrace {
+    /** @return ABJ404_Solution_FrontendPipelineTrace */
+    function trace(): ABJ404_Solution_FrontendPipelineTrace {
         return $this->trace;
     }
 
-    /** @return ABJ_404_Solution_MatchingEngineOrchestrator */
-    function matchingEngineOrchestrator(): ABJ_404_Solution_MatchingEngineOrchestrator {
+    /** @return ABJ404_Solution_MatchingEngineOrchestrator */
+    function matchingEngineOrchestrator(): ABJ404_Solution_MatchingEngineOrchestrator {
         return $this->matchingEngineOrchestrator;
     }
 
-    /** @return ABJ_404_Solution_FrontendPipelineTelemetry */
-    function telemetry(): ABJ_404_Solution_FrontendPipelineTelemetry {
+    /** @return ABJ404_Solution_FrontendPipelineTelemetry */
+    function telemetry(): ABJ404_Solution_FrontendPipelineTelemetry {
         return $this->telemetry;
     }
 
-    /** @return ABJ_404_Solution_WordPressGuessFallback */
-    function wpGuessFallback(): ABJ_404_Solution_WordPressGuessFallback {
+    /** @return ABJ404_Solution_WordPressGuessFallback */
+    function wpGuessFallback(): ABJ404_Solution_WordPressGuessFallback {
         return $this->wpGuessFallback;
     }
 
-    /** @return ABJ_404_Solution_RedirectDispatcher */
-    function dispatcher(): ABJ_404_Solution_RedirectDispatcher {
+    /** @return ABJ404_Solution_RedirectDispatcher */
+    function dispatcher(): ABJ404_Solution_RedirectDispatcher {
         return $this->dispatcher;
     }
 
-    /** @return ABJ_404_Solution_FrontendDbVersionRecovery */
-    function dbVersionRecovery(): ABJ_404_Solution_FrontendDbVersionRecovery {
+    /** @return ABJ404_Solution_FrontendDbVersionRecovery */
+    function dbVersionRecovery(): ABJ404_Solution_FrontendDbVersionRecovery {
         return $this->dbVersionRecovery;
     }
 
-    /** @return ABJ_404_Solution_FrontendHitRecorder */
-    function hitRecorder(): ABJ_404_Solution_FrontendHitRecorder {
+    /** @return ABJ404_Solution_FrontendHitRecorder */
+    function hitRecorder(): ABJ404_Solution_FrontendHitRecorder {
         return $this->hitRecorder;
     }
 
-    /** @return ABJ_404_Solution_FrontendRuntimeOptions */
-    function runtimeOptions(): ABJ_404_Solution_FrontendRuntimeOptions {
+    /** @return ABJ404_Solution_FrontendRuntimeOptions */
+    function runtimeOptions(): ABJ404_Solution_FrontendRuntimeOptions {
         return $this->runtimeOptions;
     }
 
-    /** @return ABJ_404_Solution_ExistingRedirectLookup */
-    function existingRedirectLookup(): ABJ_404_Solution_ExistingRedirectLookup {
+    /** @return ABJ404_Solution_ExistingRedirectLookup */
+    function existingRedirectLookup(): ABJ404_Solution_ExistingRedirectLookup {
         return $this->existingRedirectLookup;
     }
 
-    /** @return ABJ_404_Solution_AutoRedirectHandler */
-    function autoRedirectHandler(): ABJ_404_Solution_AutoRedirectHandler {
+    /** @return ABJ404_Solution_AutoRedirectHandler */
+    function autoRedirectHandler(): ABJ404_Solution_AutoRedirectHandler {
         return $this->autoRedirectHandler;
     }
 
-    /** @return ABJ_404_Solution_CanonicalPaginationRedirect */
-    function canonicalPaginationRedirect(): ABJ_404_Solution_CanonicalPaginationRedirect {
+    /** @return ABJ404_Solution_CanonicalPaginationRedirect */
+    function canonicalPaginationRedirect(): ABJ404_Solution_CanonicalPaginationRedirect {
         return $this->canonicalPaginationRedirect;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendPipelineDependencies::class);
 }

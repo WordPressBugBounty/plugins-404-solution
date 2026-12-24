@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Parameter object for the destination-warning resolution facade,
- * {@see ABJ_404_Solution_View_RedirectsTable::resolveDestinationWarnings()}.
+ * {@see ABJ404_Solution_View_RedirectsTable::resolveDestinationWarnings()}.
  *
  * Replaces a 6-positional-parameter facade signature (criterion 220
  * Interface Size). Plain data carrier read directly by the consumer.
  * $rowType is untyped to mirror the policy's existing mixed parameter.
  */
 // allow-no-test-found: pure parameter-object DTO (typed public fields, constructor-only assignment, no behavior); fields consumed by View_RedirectsTable::resolveDestinationWarnings().
-class ABJ_404_Solution_RedirectDestinationWarningContext {
+class ABJ404_Solution_RedirectDestinationWarningContext {
 
     /** @var array<string, mixed> */
     public array $row;
@@ -50,4 +55,8 @@ class ABJ_404_Solution_RedirectDestinationWarningContext {
         $this->destinationIsMissing = $destinationIsMissing;
         $this->deadDestIds = $deadDestIds;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDestinationWarningContext::class);
 }

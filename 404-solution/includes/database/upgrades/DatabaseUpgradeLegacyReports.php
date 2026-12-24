@@ -7,8 +7,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** @phpstan-type AdoptionState array{version: int, complete: bool, option_cursor: string, envelopes: array<string, mixed>} */
-final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
+final class ABJ404_Solution_DatabaseUpgradeLegacyReports {
 
     /** Non-autoloaded upgrade receipt and temporary backups, scoped to one site. */
     public const OPTION = 'abj404_legacy_report_adoption';
@@ -17,7 +22,7 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
 
     /** Whether discovery and transfer completed for this site's legacy queue. */
     public static function isComplete(): bool {
-        $state = ABJ_404_Solution_OptionShapeRead::arrayValue(self::OPTION);
+        $state = ABJ404_Solution_OptionShapeRead::arrayValue(self::OPTION);
         return is_array($state) && ($state['complete'] ?? null) === true;
     }
 
@@ -33,22 +38,22 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         if (!is_array($next) || !is_array($previous)) {
             return $next;
         }
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT;
-        foreach ($previous as $when => $hooks) {
-            $events = is_array($hooks) ? ($hooks[$hook] ?? null) : null;
+        $hook = ABJ404_Solution_WordPressRequestHooks::QUEUED_REPORT_HOOK;
+        foreach ($previous as $when => $oldHooks) {
+            $events = is_array($oldHooks) ? ($oldHooks[$hook] ?? null) : null;
             if (!is_array($events)) {
                 continue;
             }
-            $newHooks = $next[$when] ?? null;
-            $newHooks = is_array($newHooks) ? $newHooks : [];
-            $remaining = $newHooks[$hook] ?? null;
+            $hooks = $next[$when] ?? null;
+            $hooks = is_array($hooks) ? $hooks : [];
+            $remaining = $hooks[$hook] ?? null;
             $remaining = is_array($remaining) ? $remaining : [];
             foreach (array_diff_key($events, $remaining) as $key => $event) {
-                $uuid = self::eventId($event);
+                $uuid = ABJ404_Solution_WordPressRequestHooks::legacyQueuedReportId($event);
                 if ($uuid !== null && !self::preserve($uuid)) {
                     $remaining[$key] = $event;
-                    $newHooks[$hook] = $remaining;
-                    $next[$when] = $newHooks;
+                    $hooks[$hook] = $remaining;
+                    $next[$when] = $hooks;
                 }
             }
         }
@@ -119,21 +124,20 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         try {
             // Do not restore a stale copy after another request has deleted
             // the source and released its package adoption hold.
-            $lock = new ABJ_404_Solution_SiteResourceLock('initialization');
-            if (!$lock->acquire()) {
-                return false;
-            }
-            try {
-                $envelope = self::readTransient($uuid);
-                if ($envelope !== false) {
-                    self::backup($uuid, $envelope);
+            return ABJ404_Solution_SiteResourceLockHold::run(new ABJ404_Solution_SiteResourceLock('initialization'),
+                static function () use ($uuid): bool {
+                    $envelope = self::readTransient($uuid);
+                    if ($envelope !== false) {
+                        self::backup($uuid, $envelope);
+                    }
+                    return true;
+                },
+                static function (): bool {
+                    return false;
                 }
-                return true;
-            } finally {
-                $lock->release();
-            }
+            );
         } catch (Throwable $failure) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn',
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
                 'abj404_transport: legacy cron locator retained (' . get_class($failure) . ' code ' . $failure->getCode() . ').');
             return false;
         }
@@ -153,13 +157,13 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
      * @return array<string, true>
      */
     private static function cronIds(array $backups, int $limit): array {
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT;
+        $hook = ABJ404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT;
         $ids = [];
         $crons = _get_cron_array();
         foreach (is_array($crons) ? $crons : [] as $hooks) {
             $events = is_array($hooks) ? ($hooks[$hook] ?? null) : null;
             foreach (is_array($events) ? $events : [] as $event) {
-                $uuid = self::eventId($event);
+                $uuid = ABJ404_Solution_WordPressRequestHooks::legacyQueuedReportId($event);
                 if ($uuid !== null && !array_key_exists($uuid, $backups)) {
                     $ids[$uuid] = true;
                     if (count($ids) >= $limit) {
@@ -174,7 +178,7 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
     /** @return array{ids: array<string, true>, cursor: string, exhausted: bool} */
     private static function optionPage(string $after, int $limit): array {
         $prefix = '_transient_' . self::PREFIX;
-        $db = ABJ_404_Solution_ServiceLocator::get('db_core');
+        $db = ABJ404_Solution_ServiceLocator::get('db_core');
         $result = $db->queryAndGetResults(
             'SELECT option_name FROM {wp_options} WHERE option_name LIKE %s AND option_name > %s '
             . 'ORDER BY option_name LIMIT %d',
@@ -194,24 +198,13 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
             $last = $name;
             if (strpos($name, $prefix) === 0) {
                 $uuid = substr($name, strlen($prefix));
-                if (self::isUuid($uuid)) {
+                if (ABJ404_Solution_WordPressRequestHooks::isLegacyQueuedReportId($uuid)) {
                     $ids[$uuid] = true;
                 }
             }
         }
         $exhausted = count($rows) < $limit;
         return ['ids' => $ids, 'cursor' => $exhausted ? '' : $last, 'exhausted' => $exhausted];
-    }
-
-    /** @param mixed $event Native cron event metadata. */
-    private static function eventId($event): ?string {
-        $args = is_array($event) ? ($event['args'] ?? null) : null;
-        $uuid = is_array($args) && count($args) === 1 ? ($args[0] ?? null) : null;
-        return is_string($uuid) && self::isUuid($uuid) ? $uuid : null;
-    }
-
-    private static function isUuid(string $uuid): bool {
-        return preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i', $uuid) === 1;
     }
 
     /** @return mixed The transient, or false when it expired or does not exist. */
@@ -223,7 +216,7 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         }
         // An object-cache configuration change can hide live database transients.
         $expires = get_option('_transient_timeout_' . $key, 0);
-        return ABJ_404_Solution_ExactInteger::readOr($expires, 0, 0) > ABJ_404_Solution_ServiceLocator::clock()->now()
+        return ABJ404_Solution_ExactInteger::readOr($expires, 0, 0) > ABJ404_Solution_ServiceLocator::clock()->now()
             ? get_option('_transient_' . $key, false) : false;
     }
 
@@ -237,14 +230,14 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         if (self::readTransient($uuid) !== false || get_option('_transient_' . $key, false) !== false) {
             return false;
         }
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT;
+        $hook = ABJ404_Solution_CronScheduler::HOOK_SEND_QUEUED_REPORT;
         wp_clear_scheduled_hook($hook, [$uuid]);
         return wp_next_scheduled($hook, [$uuid]) === false;
     }
 
     /** @return AdoptionState */
     private static function read(): array {
-        $row = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION);
+        $row = ABJ404_Solution_OptionRowCompareAndSwap::readResult(self::OPTION);
         if ($row['status'] === 'failed') {
             throw self::storageFailure('legacy_backup_read_failed');
         }
@@ -253,13 +246,13 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
 
     /** @param callable(AdoptionState): AdoptionState $change */
     private static function update(callable $change): void {
-        $result = ABJ_404_Solution_OptionRowCompareAndSwap::update([
+        $result = ABJ404_Solution_OptionRowCompareAndSwap::update([
             'optionName' => self::OPTION,
             'compute' => static fn(?string $raw): string => serialize($change(self::decode($raw))),
         ]);
         if (!in_array($result, [
-            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
-            ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
+            ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED,
+            ABJ404_Solution_OptionRowCompareAndSwap::RESULT_UNCHANGED,
         ], true)) {
             throw self::storageFailure('legacy_backup_write_' . sanitize_key($result));
         }
@@ -277,7 +270,7 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         }
         $envelopes = [];
         foreach ($state['envelopes'] as $uuid => $envelope) {
-            if (!is_string($uuid) || !self::isUuid($uuid)) {
+            if (!is_string($uuid) || !ABJ404_Solution_WordPressRequestHooks::isLegacyQueuedReportId($uuid)) {
                 throw self::storageFailure('legacy_backup_invalid_uuid');
             }
             $envelopes[$uuid] = $envelope;
@@ -289,9 +282,13 @@ final class ABJ_404_Solution_DatabaseUpgradeLegacyReports {
         return ['version' => 1, 'complete' => $state['complete'], 'option_cursor' => $cursor, 'envelopes' => $envelopes];
     }
 
-    private static function storageFailure(string $code): ABJ_404_Solution_FeedbackReportError {
-        return new ABJ_404_Solution_FeedbackReportError(
+    private static function storageFailure(string $code): ABJ404_Solution_FeedbackReportError {
+        return new ABJ404_Solution_FeedbackReportError(
             $code, 'The legacy report source could not be moved safely.', 'Check the site options and cron storage.'
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeLegacyReports::class);
 }

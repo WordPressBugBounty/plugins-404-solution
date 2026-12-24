@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * How many bytes this site's admin-table response encodes, measured by
  * building one right now.
  *
  * The third member of the response-size family, and the only one that does not
- * read a journal. ABJ_404_Solution_EncodedTableResponseSize says how many bytes
+ * read a journal. ABJ404_Solution_EncodedTableResponseSize says how many bytes
  * the server RECORDED encoding for a session's last table response;
- * ABJ_404_Solution_DeliveredTableResponseSize says how many the browser
+ * ABJ404_Solution_DeliveredTableResponseSize says how many the browser
  * reported receiving. Both are recoveries of a number some earlier request
  * left behind. This one produces the number itself, from the same builder the
  * table endpoint uses, so a site that recorded nothing still has a real size.
@@ -28,8 +33,8 @@ if (!defined('ABSPATH')) {
  * probes fell back to the client's default and `sizeOrDeliveryCausal` was left
  * UNTESTED on the one report it was built to answer. The recorded number was
  * not lost, mis-keyed or rotated away: it was never written.
- * ABJ_404_Solution_AjaxResponseEmitter scopes its post-encode size record to
- * ABJ_404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId(), and that
+ * ABJ404_Solution_AjaxResponseEmitter scopes its post-encode size record to
+ * ABJ404_Solution_AjaxDiagnosticRequestPolicy::diagnosticRequestId(), and that
  * returns '' for `ajaxUpdatePaginationLinks` unless `debug_mode` is on -- which
  * is the 4.3.3 performance gate working as designed, and which the ladder's own
  * self-arming cannot undo retroactively for a request that has already failed.
@@ -59,7 +64,7 @@ if (!defined('ABSPATH')) {
  * own stage record showing where it stopped -- which is a decisive finding, not
  * a cost.
  */
-final class ABJ_404_Solution_MeasuredTableResponseSize {
+final class ABJ404_Solution_MeasuredTableResponseSize {
 
     /** A real table build ran and its encoded size is the number returned. */
     const SOURCE_MEASURED = 'measured_table_build';
@@ -94,7 +99,7 @@ final class ABJ_404_Solution_MeasuredTableResponseSize {
      *
      * Runs OUTSIDE any caller-opened stage on purpose. The builder opens its
      * own stage (`table_redirects` / `table_captured` / `table_logs`) and
-     * ABJ_404_Solution_AjaxRequestTrace stages are flat, so wrapping this in
+     * ABJ404_Solution_AjaxRequestTrace stages are flat, so wrapping this in
      * another stage would only mark the caller's stage `superseded`. Left
      * unwrapped, the ladder's own trace gains a real table-build stage that is
      * directly comparable, stage for stage, against the failing request's --
@@ -104,17 +109,17 @@ final class ABJ_404_Solution_MeasuredTableResponseSize {
      * @return array{bytes: int|null, source: string}
      */
     public static function forSubpage(string $subpage, array &$context): array {
-        if (!ABJ_404_Solution_AdminTableResponseParts::rendersTablePart($subpage)) {
+        if (!ABJ404_Solution_AdminTableResponseParts::rendersTablePart($subpage)) {
             return self::noSize(self::SOURCE_SUBPAGE_UNSUPPORTED);
         }
         try {
-            $view = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('view') : null;
-            $viewReadService = class_exists('ABJ_404_Solution_ServiceLocator')
-                ? ABJ_404_Solution_ServiceLocator::optional('view_read_service') : null;
+            $view = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('view') : null;
+            $viewReadService = class_exists('ABJ404_Solution_ServiceLocator')
+                ? ABJ404_Solution_ServiceLocator::optional('view_read_service') : null;
             if (!is_object($view) || !is_object($viewReadService)) {
                 return self::noSize(self::SOURCE_SERVICES_UNAVAILABLE);
             }
-            $tableResponse = ABJ_404_Solution_AdminTableResponseParts::build(
+            $tableResponse = ABJ404_Solution_AdminTableResponseParts::build(
                 array(
                     'part' => 'table',
                     'subpage' => $subpage,
@@ -132,7 +137,7 @@ final class ABJ_404_Solution_MeasuredTableResponseSize {
             // sites this measurement exists to explain. An error envelope is
             // the one strategy that is NOT a table, so its bytes are not the
             // number being asked for.
-            $encoded = ABJ_404_Solution_JsonResponseEncoder::encode($tableResponse);
+            $encoded = ABJ404_Solution_JsonResponseEncoder::encode($tableResponse);
             if (!$encoded->carriesPayload() || strlen($encoded->json()) === 0) {
                 return self::noSize(self::SOURCE_ENCODE_FAILED);
             }
@@ -154,4 +159,8 @@ final class ABJ_404_Solution_MeasuredTableResponseSize {
     private static function noSize(string $reason): array {
         return array('bytes' => null, 'source' => $reason);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MeasuredTableResponseSize::class);
 }

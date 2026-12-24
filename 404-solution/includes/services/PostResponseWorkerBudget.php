@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PcntlSignals;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PcntlSignals;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * worker. On hosts with pcntl, SIGALRM is the only in-process mechanism that can
  * interrupt foreign code which neither cooperates with a deadline nor returns.
  */
-final class ABJ_404_Solution_PostResponseWorkerBudget {
+final class ABJ404_Solution_PostResponseWorkerBudget {
 
     public const BUDGET_SECONDS = 2;
 
@@ -74,7 +79,7 @@ final class ABJ_404_Solution_PostResponseWorkerBudget {
             // request-time raw shutdown callbacks. A normal request reaches
             // this last and cancels the process-global alarm before LSAPI
             // reuses the worker; a stuck earlier callback never reaches it.
-            register_shutdown_function(array(__CLASS__, 'complete'));
+            ABJ404_Solution_GuardedHooks::registerShutdownFunction(array(__CLASS__, 'complete'));
             PcntlSignals::alarm($budgetSeconds);
             self::record($requestId, 'post_response_worker_budget_armed', array(
                 'budget_seconds' => $budgetSeconds,
@@ -131,11 +136,11 @@ final class ABJ_404_Solution_PostResponseWorkerBudget {
 
     /** @param array<string,mixed> $fields */
     private static function record(string $requestId, string $event, array $fields): void {
-        if (class_exists('ABJ_404_Solution_AjaxCheckpointLogger', false)) {
+        if (class_exists('ABJ404_Solution_AjaxCheckpointLogger', false)) {
             // The completion sentinel runs at the very end of PHP shutdown;
             // use the lightweight writer so it does not invoke full-envelope
             // samplers whose dependencies may already have torn down.
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($requestId, $event, $fields);
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($requestId, $event, $fields);
         }
     }
 
@@ -144,4 +149,8 @@ final class ABJ_404_Solution_PostResponseWorkerBudget {
             '[404 Solution] ' . $context . ': ' . get_class($error)
             . ' code=' . $error->getCode() . ' message=' . $error->getMessage());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PostResponseWorkerBudget::class);
 }

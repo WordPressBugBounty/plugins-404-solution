@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by DropStagedViewTablesUpgradeTest
 
 /**
@@ -45,7 +50,7 @@ if (!defined('ABSPATH')) {
  *     permanent plugin table, so a future maintenance edit cannot widen its
  *     blast radius onto user data.
  */
-class ABJ_404_Solution_DatabaseUpgradeDropStagedViewTables extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeDropStagedViewTables extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /**
      * Bare suffixes of the transient staged-build tables to drop. Resolved to
@@ -106,7 +111,7 @@ class ABJ_404_Solution_DatabaseUpgradeDropStagedViewTables extends ABJ_404_Solut
             }
             // @utf8-audit: opt-out - $tableName is doTableNameReplacements() of a fixed internal placeholder (lowercase prefix + literal suffix); system-controlled, cannot contain invalid UTF-8.
             // DAO-bypass-approved: idempotent DROP TABLE IF EXISTS on a deprecated transient table guarded by a SHOW TABLES existence probe; routing through queryAndGetResults would surface a benign infrastructure warning on a write-blocked host even though the table is inert residue.
-            $result = ABJ_404_Solution_DatabaseDriverCall::query($wpdb, 'DROP TABLE IF EXISTS `' . esc_sql($tableName) . '`');
+            $result = ABJ404_Solution_DatabaseDriverCall::query($wpdb, 'DROP TABLE IF EXISTS `' . esc_sql($tableName) . '`');
             if ($result === false) {
                 // A write failed despite the write-block probe passing (e.g. a
                 // lock timeout). Inert residue, hosting-side cause: warn (not
@@ -146,7 +151,11 @@ class ABJ_404_Solution_DatabaseUpgradeDropStagedViewTables extends ABJ_404_Solut
         }
         // @utf8-audit: opt-out - $tableName is a fully-qualified, lowercase-prefixed plugin table name from doTableNameReplacements(); system-controlled, cannot contain invalid UTF-8.
         // DAO-bypass-approved: schema existence probe (SHOW TABLES); see method docblock.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($tableName) . "'");
+        $found = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($tableName) . "'");
         return $found === $tableName;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeDropStagedViewTables::class);
 }

@@ -4,7 +4,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComponent {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_View_RedirectConditions extends ABJ404_Solution_ViewComponent {
 
     /**
      * Render the Conditions section on the Edit Redirect page.
@@ -17,30 +22,31 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
      * @return void
      */
     public function echoRedirectConditionsSection(): void {
-        $redirectId = $this->shared->viewRequestedRedirectId();
+        $redirectId = ABJ404_Solution_EditScreenRequest::redirectId();
 
         $existingConditions = ($redirectId > 0) ? $this->redirectsRepository->getRedirectConditions($redirectId) : [];
 
         $openTpl = $this->loadTemplate('redirectConditionsSectionOpen.html');
-        ABJ_404_Solution_AdminOutput::emit(strtr($openTpl, [
+        $section = strtr($openTpl, [
             '{section_label}' => esc_html__('Conditions (optional)', '404-solution'),
             '{section_help}'  => esc_html__('This redirect only fires when all conditions are met. Leave empty to always redirect.', '404-solution'),
             '{initial_index}' => (string)max(1, count($existingConditions)),
-        ]));
+        ]);
 
         foreach ($existingConditions as $i => $cond) {
-            $this->echoConditionRow($i, $cond);
+            $section .= $this->renderConditionRow($i, $cond);
         }
 
         $closeTpl = $this->loadTemplate('redirectConditionsSectionClose.html');
-        ABJ_404_Solution_AdminOutput::emit(strtr($closeTpl, [
+        $section .= strtr($closeTpl, [
             '{add_label}' => esc_html__('+ Add Condition', '404-solution'),
-        ]));
+        ]);
 
-        // Hidden template row (display:none) cloned by JS.
-        ABJ_404_Solution_AdminOutput::emit($this->loadTemplate('redirectConditionsRowTemplateOpen.html'));
-        $this->echoConditionRow('__IDX__', []);
-        ABJ_404_Solution_AdminOutput::emit($this->loadTemplate('redirectConditionsRowTemplateClose.html'));
+        // The sanitizer balances tags in each input. Keep both sets of rows inside their parents.
+        $section .= $this->loadTemplate('redirectConditionsRowTemplateOpen.html')
+            . $this->renderConditionRow('__IDX__', [])
+            . $this->loadTemplate('redirectConditionsRowTemplateClose.html');
+        ABJ404_Solution_AdminOutput::emit($section);
     }
 
     /**
@@ -51,6 +57,14 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
      * @return void
      */
     public function echoConditionRow($index, array $cond): void {
+        ABJ404_Solution_AdminOutput::emit($this->renderConditionRow($index, $cond));
+    }
+
+    /**
+     * @param int|string $index
+     * @param array<string, mixed> $cond
+     */
+    private function renderConditionRow($index, array $cond): string {
         $logic    = isset($cond['logic'])          && is_string($cond['logic'])          ? $cond['logic']          : 'AND';
         $type     = isset($cond['condition_type']) && is_string($cond['condition_type']) ? $cond['condition_type'] : '';
         $operator = isset($cond['operator'])       && is_string($cond['operator'])       ? $cond['operator']       : 'equals';
@@ -82,7 +96,7 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
         ], $operator);
 
         $rowTpl = $this->loadTemplate('redirectConditionRow.html');
-        ABJ_404_Solution_AdminOutput::emit(strtr($rowTpl, [
+        return strtr($rowTpl, [
             '{index}'            => esc_attr((string)$index),
             '{name_prefix}'      => esc_attr($namePrefix),
             '{logic_aria}'       => esc_attr__('Logic', '404-solution'),
@@ -98,7 +112,7 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
             '{sort_order}'       => esc_attr((string)$sortOrder),
             '{remove_aria}'      => esc_attr__('Remove condition', '404-solution'),
             '{remove_label}'     => esc_html__('Remove', '404-solution'),
-        ]));
+        ]);
     }
 
     /**
@@ -128,8 +142,12 @@ class ABJ_404_Solution_View_RedirectConditions extends ABJ_404_Solution_ViewComp
      * @return string Template contents.
      */
     private function loadTemplate(string $filename): string {
-        return ABJ_404_Solution_FileSystemService::readFileContents(
+        return ABJ404_Solution_FileSystemService::readFileContents(
             dirname(__DIR__) . '/html/' . $filename
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_RedirectConditions::class);
 }

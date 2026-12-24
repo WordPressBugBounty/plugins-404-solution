@@ -4,21 +4,26 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads the intersection of two live table column sets for schema-tolerant
  * data copying. Uncertain or empty metadata never authorizes a copy.
  */
-final class ABJ_404_Solution_DatabaseColumnIntersection {
+final class ABJ404_Solution_DatabaseColumnIntersection {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
     /**
      * Bind the database connection used for live column metadata.
      *
-     * @param ABJ_404_Solution_DatabaseQueryInterface $dbCore
+     * @param ABJ404_Solution_DatabaseQueryInterface $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseQueryInterface $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseQueryInterface $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -95,4 +100,8 @@ final class ABJ_404_Solution_DatabaseColumnIntersection {
 			&& (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseColumnIntersection::class);
 }

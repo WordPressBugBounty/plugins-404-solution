@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The version stamp on the stored `abj404_settings` row: `DB_VERSION` (the
  * plugin release that last upgraded the row) and `DB_SCHEMA_REVISION` (the
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * Not to be confused with SchemaHighWaterMark, a separate option that only ever
  * rises and exists to protect a newer build's schema from an older build.
  */
-final class ABJ_404_Solution_SettingsVersionStamp {
+final class ABJ404_Solution_SettingsVersionStamp {
 
     /**
      * Whether the stored stamp lags the running code and the upgrade must run.
@@ -34,10 +39,7 @@ final class ABJ_404_Solution_SettingsVersionStamp {
      * @return bool True when the upgrade must run.
      */
     public static function isStale(array $options): bool {
-        return !array_key_exists('DB_VERSION', $options)
-            || $options['DB_VERSION'] != ABJ404_VERSION
-            || ABJ_404_Solution_ExactInteger::readOr($options['DB_SCHEMA_REVISION'] ?? null, 0, 0)
-                < ABJ_404_Solution_DatabaseUpgradesEtc::SCHEMA_REVISION;
+        return ABJ404_Solution_DatabaseSchemaRevision::isSettingsStampStale($options);
     }
 
     /**
@@ -49,7 +51,11 @@ final class ABJ_404_Solution_SettingsVersionStamp {
      */
     public static function stamp(array $options): array {
         $options['DB_VERSION'] = ABJ404_VERSION;
-        $options['DB_SCHEMA_REVISION'] = ABJ_404_Solution_DatabaseUpgradesEtc::SCHEMA_REVISION;
+        $options['DB_SCHEMA_REVISION'] = ABJ404_Solution_DatabaseSchemaRevision::CURRENT;
         return $options;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsVersionStamp::class);
 }

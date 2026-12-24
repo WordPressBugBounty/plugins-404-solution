@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Assigns the bounded detach A/B diagnostic for one request workload.
  *
@@ -13,11 +18,11 @@ if (!defined('ABSPATH')) {
  * result. Every decision includes its normalized scope and build channel so
  * journal readers never infer state from silence.
  *
- * This class is policy only. ABJ_404_Solution_DetachAbScope owns what a
+ * This class is policy only. ABJ404_Solution_DetachAbScope owns what a
  * workload scope IS and how its keys are derived, and
- * ABJ_404_Solution_DetachAbAttemptCounter owns where the slot number is stored.
+ * ABJ404_Solution_DetachAbAttemptCounter owns where the slot number is stored.
  */
-final class ABJ_404_Solution_DetachAbExperiment {
+final class ABJ404_Solution_DetachAbExperiment {
 
     /** Number of counterbalanced ON/OFF pairs collected per workload scope. */
     const MAX_PAIRS = 3;
@@ -40,8 +45,8 @@ final class ABJ_404_Solution_DetachAbExperiment {
      * the detach on every request can turn it off without another build.
      */
     public static function isEnabled(): bool {
-        $preRelease = ABJ_404_Solution_PluginReleaseChannel::isPreRelease();
-        return (bool)ABJ_404_Solution_ResponseControlFilterTracer::traceDispatch(
+        $preRelease = ABJ404_Solution_PluginReleaseChannel::isPreRelease();
+        return (bool)ABJ404_Solution_ResponseControlFilterTracer::traceDispatch(
             'abj404_should_run_detach_ab_diagnostic',
             static function () use ($preRelease) {
                 return apply_filters(
@@ -63,7 +68,7 @@ final class ABJ_404_Solution_DetachAbExperiment {
      */
     public static function modeForAttempt(int $attemptIndex, string $assignmentSeed = ''): string {
         if ($attemptIndex < 0 || $attemptIndex >= self::MAX_ATTEMPTS) {
-            return ABJ_404_Solution_DetachAbAttempt::MODE_DEFAULT;
+            return ABJ404_Solution_DetachAbAttempt::MODE_DEFAULT;
         }
         $pairOrdinal = intdiv($attemptIndex, 2);
         $position = $attemptIndex % 2;
@@ -73,8 +78,8 @@ final class ABJ_404_Solution_DetachAbExperiment {
             $onFirst = !$onFirst;
         }
         return $onFirst
-            ? ABJ_404_Solution_DetachAbAttempt::MODE_ON
-            : ABJ_404_Solution_DetachAbAttempt::MODE_OFF;
+            ? ABJ404_Solution_DetachAbAttempt::MODE_ON
+            : ABJ404_Solution_DetachAbAttempt::MODE_OFF;
     }
 
     /**
@@ -91,13 +96,13 @@ final class ABJ_404_Solution_DetachAbExperiment {
      * Hash a browser session for joins without journaling its raw value.
      *
      * The name the diagnostics classes reach for. The formula itself belongs to
-     * ABJ_404_Solution_DetachAbScope, which is what a hashed session identifies;
+     * ABJ404_Solution_DetachAbScope, which is what a hashed session identifies;
      * defining it there and forwarding from here keeps the dependency running
      * one way (policy depends on the scope, never the reverse) while leaving the
      * fourteen production callers that only want the hash where they are.
      */
     public static function sessionKey(string $sessionId): string {
-        return ABJ_404_Solution_DetachAbScope::sessionKeyFor($sessionId);
+        return ABJ404_Solution_DetachAbScope::sessionKeyFor($sessionId);
     }
 
     /**
@@ -121,16 +126,16 @@ final class ABJ_404_Solution_DetachAbExperiment {
      *
      * @return array<string, mixed>
      */
-    public static function assignNextAttempt(ABJ_404_Solution_DetachAbScope $scope): array {
-        return ABJ_404_Solution_DetachAbResolutionTracer::traceResolution(
+    public static function assignNextAttempt(ABJ404_Solution_DetachAbScope $scope): array {
+        return ABJ404_Solution_DetachAbResolutionTracer::traceResolution(
             $scope,
             static function () use ($scope): array {
-                $buildChannel = ABJ_404_Solution_PluginReleaseChannel::currentChannel();
+                $buildChannel = ABJ404_Solution_PluginReleaseChannel::currentChannel();
                 if (!self::isEnabled()) {
                     return self::inertDecision(false, $buildChannel, $scope);
                 }
-                $attemptIndex = ABJ_404_Solution_DetachAbAttemptCounter::reserveNextSlot($scope);
-                if ($attemptIndex === ABJ_404_Solution_DetachAbAttemptCounter::NO_SLOT) {
+                $attemptIndex = ABJ404_Solution_DetachAbAttemptCounter::reserveNextSlot($scope);
+                if ($attemptIndex === ABJ404_Solution_DetachAbAttemptCounter::NO_SLOT) {
                     return self::inertDecision(true, $buildChannel, $scope);
                 }
                 $assignmentSeed = $scope->assignmentSeed();
@@ -157,20 +162,24 @@ final class ABJ_404_Solution_DetachAbExperiment {
     private static function inertDecision(
         bool $diagnosticEnabled,
         string $buildChannel,
-        ABJ_404_Solution_DetachAbScope $scope
+        ABJ404_Solution_DetachAbScope $scope
     ): array {
         return array(
-            'mode' => ABJ_404_Solution_DetachAbAttempt::MODE_INERT,
-            'attempt_index' => ABJ_404_Solution_DetachAbAttemptCounter::NO_SLOT,
+            'mode' => ABJ404_Solution_DetachAbAttempt::MODE_INERT,
+            'attempt_index' => ABJ404_Solution_DetachAbAttemptCounter::NO_SLOT,
             'diagnostic_enabled' => $diagnosticEnabled,
             'build_channel' => $buildChannel,
             'session_key' => $scope->sessionKey(),
             'part' => $scope->part(),
             'payload_key' => $scope->payloadKey(),
-            'ordinal' => ABJ_404_Solution_DetachAbAttemptCounter::NO_SLOT,
+            'ordinal' => ABJ404_Solution_DetachAbAttemptCounter::NO_SLOT,
             'pair_ordinal' => -1,
             'pair_position' => -1,
             'assignment_seed' => '',
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbExperiment::class);
 }

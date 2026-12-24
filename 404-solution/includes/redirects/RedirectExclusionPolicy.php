@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a match result should be excluded from redirect suggestions.
  *
@@ -18,18 +23,18 @@ if (!defined('ABSPATH')) {
  *
  * Stateless. Constructor takes nothing.
  */
-class ABJ_404_Solution_RedirectExclusionPolicy {
+class ABJ404_Solution_RedirectExclusionPolicy {
 
     /**
-     * @param ABJ_404_Solution_MatchResult $result
+     * @param ABJ404_Solution_MatchResult $result
      * @param array<string, mixed> $options
      * @return bool
      */
-    function isExcluded(ABJ_404_Solution_MatchResult $result, array $options): bool {
+    function isExcluded(ABJ404_Solution_MatchResult $result, array $options): bool {
         $type = $result->getType();
         $id = $result->getId();
 
-        $typeInt = ABJ_404_Solution_ExactInteger::readOr($type, 0, 0);
+        $typeInt = ABJ404_Solution_ExactInteger::readOr($type, 0, 0);
         $typePost = (int)ABJ404_TYPE_POST;
         $typeCat = (int)ABJ404_TYPE_CAT;
         $typeTag = (int)ABJ404_TYPE_TAG;
@@ -93,4 +98,8 @@ class ABJ_404_Solution_RedirectExclusionPolicy {
         }
         return null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectExclusionPolicy::class);
 }

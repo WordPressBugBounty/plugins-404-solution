@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Read-side queries over the log tables and rollup: row population from the
  * hits rollup, distinct recent URL extraction, exact / fuzzy URL lookup,
  * paged list reads, and daily activity trends for the dashboard.
  */
-interface ABJ_404_Solution_LogReadQueryInterface {
+interface ABJ404_Solution_LogReadQueryInterface {
 
     /**
      * Default size of the recency window scanned to find distinct logged URLs.
-     * Mirrored as ABJ_404_Solution_LogsReadQueries::DEFAULT_RECENT_LOG_WINDOW so
+     * Mirrored as ABJ404_Solution_LogsReadQueries::DEFAULT_RECENT_LOG_WINDOW so
      * interface defaults do not depend on the implementation being loaded.
      */
     const DEFAULT_DISTINCT_RECENT_LOG_WINDOW = 5000;
@@ -46,7 +51,7 @@ interface ABJ_404_Solution_LogReadQueryInterface {
      * @param string $specificURL
      * @param array<string, mixed> $tableOptions Internal timeout options.
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the read is unavailable.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the read is unavailable.
      */
     public function getLogsIDandURL($specificURL = '', array $tableOptions = array());
 
@@ -55,7 +60,7 @@ interface ABJ_404_Solution_LogReadQueryInterface {
      * @param string|int $limitResults
      * @param array<string, mixed> $tableOptions Internal timeout options.
      * @return array<int, array<string, mixed>>
-     * @throws ABJ_404_Solution_ViewQueryFailureException When the read is unavailable.
+     * @throws ABJ404_Solution_ViewQueryFailureException When the read is unavailable.
      */
     public function getLogsIDandURLLike($specificURL, $limitResults, array $tableOptions = array());
 
@@ -73,4 +78,8 @@ interface ABJ_404_Solution_LogReadQueryInterface {
      * @return array<int, array<string, mixed>>
      */
     public function getDailyActivityTrend(int $days = 30): array;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogReadQueryInterface::class);
 }

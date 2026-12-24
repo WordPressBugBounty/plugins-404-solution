@@ -4,22 +4,27 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_DatabaseConnectionManager {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_DatabaseConnectionManager {
 
     /** @var int Hard stop for result sets abandoned on the shared connection. */
     private const MAX_PENDING_RESULT_SETS = 64;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $core;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $core
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $core
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $core, $logger) {
+    public function __construct(ABJ404_Solution_DatabaseCore $core, $logger) {
         $this->core = $core;
         $this->logger = $logger;
     }
@@ -67,7 +72,7 @@ class ABJ_404_Solution_DatabaseConnectionManager {
      * @return bool True if connection is active, false otherwise
      */
     public function ensureConnection(
-        ?ABJ_404_Solution_DatabaseQueryPreflightTracer $preflight = null
+        ?ABJ404_Solution_DatabaseQueryPreflightTracer $preflight = null
     ) {
         global $wpdb;
 
@@ -80,7 +85,7 @@ class ABJ_404_Solution_DatabaseConnectionManager {
             $isConnected = $preflight === null
                 ? $initialCheck()
                 : $preflight->trace(
-                    ABJ_404_Solution_DatabaseQueryPreflightTracer::CONNECTION_CHECK,
+                    ABJ404_Solution_DatabaseQueryPreflightTracer::CONNECTION_CHECK,
                     $initialCheck,
                     array('fields' => array('check_attempt' => 'initial'))
                 );
@@ -99,7 +104,7 @@ class ABJ_404_Solution_DatabaseConnectionManager {
                         $reconnect();
                     } else {
                         $preflight->trace(
-                            ABJ_404_Solution_DatabaseQueryPreflightTracer::CONNECTION_RECONNECT,
+                            ABJ404_Solution_DatabaseQueryPreflightTracer::CONNECTION_RECONNECT,
                             $reconnect
                         );
                     }
@@ -109,7 +114,7 @@ class ABJ_404_Solution_DatabaseConnectionManager {
                 $reconnected = $preflight === null
                     ? $recheck()
                     : $preflight->trace(
-                        ABJ_404_Solution_DatabaseQueryPreflightTracer::CONNECTION_CHECK,
+                        ABJ404_Solution_DatabaseQueryPreflightTracer::CONNECTION_CHECK,
                         $recheck,
                         array('fields' => array('check_attempt' => 'post_reconnect'))
                     );
@@ -274,4 +279,8 @@ class ABJ_404_Solution_DatabaseConnectionManager {
 
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseConnectionManager::class);
 }

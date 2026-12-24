@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
  * This is DATA, not logic. It is the single source of truth shared by three
  * consumers, which is what keeps them from drifting apart:
  *
- *   - ABJ_404_Solution_WPUtils::registerScriptTranslations() reads it at
+ *   - ABJ404_Solution_WPUtils::registerScriptTranslations() reads it at
  *     admin_enqueue_scripts time and registers every handle that the current
  *     screen actually enqueued (wp_set_script_translations() is a no-op for a
  *     handle that was never registered, so one call covers every screen).

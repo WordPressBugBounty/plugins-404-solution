@@ -1,17 +1,11 @@
 <?php
-/** Validate the optional capture section and bind its existing runtime sinks. */
+/** Validate the optional capture section. */
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledCapture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Outbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
 
 /** Validated capture options. Treat the fields as read-only after construction. */
 final class CaptureSection
@@ -47,18 +41,6 @@ final class CaptureSection
         $this->includeMessage = $section['includeMessage'];
         $this->phpErrorPolicy = $section['phpErrorPolicy'];
         $this->failureFrame = $section['failureFrame'];
-    }
-
-    /**
-     * Build the capture job with the runtime's log and outbox, or keep the disabled job.
-     *
-     * @return DisabledCapture|ErrorCapture
-     */
-    public static function job(RuntimeConfig $config, Log $log, Outbox $outbox): Job
-    {
-        $section = $config->section('capture');
-        return $section === null ? new DisabledCapture()
-            : new ErrorCapture(self::fromArray($section), $config, $log, $outbox, new SystemClock());
     }
 
     /** Validate settings without running any plugin callable. */

@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Raised when a manual or regex redirect would close a redirect cycle, or when
  * admission cannot establish that it would not.
  */
-class ABJ_404_Solution_RedirectCycleException extends RuntimeException {
+class ABJ404_Solution_RedirectCycleException extends RuntimeException {
 
     /** @var array<int, string> */
     private $path;
@@ -21,6 +26,7 @@ class ABJ_404_Solution_RedirectCycleException extends RuntimeException {
         $this->path = array_values($path);
         parent::__construct($message !== '' ? $message :
             sprintf(
+                /* translators: %s: The sequence of redirect addresses that forms the loop. */
                 __('Redirect loop: %s. Choose a destination outside this loop.', '404-solution'),
                 implode(' -> ', $this->path)
             )
@@ -38,6 +44,7 @@ class ABJ_404_Solution_RedirectCycleException extends RuntimeException {
      */
     public static function unverifiable(array $path, string $reason): self {
         return new self($path, sprintf(
+            /* translators: %s: The reason the loop check could not run. */
             __('Redirect not saved: the redirect loop check could not run (%s).', '404-solution'),
             $reason
         ) . ' [ABJ404_LOOP_CHECK_UNAVAILABLE] ' . __(
@@ -52,3 +59,6 @@ class ABJ_404_Solution_RedirectCycleException extends RuntimeException {
     }
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectCycleException::class);
+}

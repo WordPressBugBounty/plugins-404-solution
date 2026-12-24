@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Fixed-vocabulary heartbeat failure totals and their privacy-safe wire shape.
  *
@@ -17,7 +22,7 @@ if (!defined('ABSPATH')) {
  * @phpstan-type HeartbeatWireAction array{action: 'ajaxUpdatePaginationLinks'|'ajaxRefreshHealthBar'|'other', client_timeouts: int, stranded_by_phase: HeartbeatPhaseCounts, max_age_ms: int}
  * @phpstan-type HeartbeatWirePayload array{schema_version: 1, window_started_at: int, window_ended_at: int, total_events: int, actions: array{0: HeartbeatWireAction, 1: HeartbeatWireAction, 2: HeartbeatWireAction}}
  */
-final class ABJ_404_Solution_HeartbeatFailureCounts {
+final class ABJ404_Solution_HeartbeatFailureCounts {
 
     private const MAX_WIRE_INTEGER = 2147483647;
     private const ACTIONS = array('ajaxUpdatePaginationLinks', 'ajaxRefreshHealthBar', 'other');
@@ -42,7 +47,7 @@ final class ABJ_404_Solution_HeartbeatFailureCounts {
         if ($kind === 'client_timeout') {
             return array('kind' => $kind, 'action' => $action, 'phase' => '', 'age_ms' => 0);
         }
-        $ageMs = ABJ_404_Solution_ExactInteger::read($event['age_ms'] ?? null, 0);
+        $ageMs = ABJ404_Solution_ExactInteger::read($event['age_ms'] ?? null, 0);
         $phase = $event['phase'] ?? null;
         if ($ageMs === null || !is_string($phase)) {
             return null;
@@ -135,14 +140,14 @@ final class ABJ_404_Solution_HeartbeatFailureCounts {
             $stored = isset($storedActions[$action]) && is_array($storedActions[$action])
                 ? $storedActions[$action] : array();
             $normalized['actions'][$action]['client_timeouts'] = min(self::MAX_WIRE_INTEGER,
-                ABJ_404_Solution_ExactInteger::readOr($stored['client_timeouts'] ?? null, 0, 0));
+                ABJ404_Solution_ExactInteger::readOr($stored['client_timeouts'] ?? null, 0, 0));
             $normalized['actions'][$action]['max_age_ms'] = min(self::MAX_WIRE_INTEGER,
-                ABJ_404_Solution_ExactInteger::readOr($stored['max_age_ms'] ?? null, 0, 0));
+                ABJ404_Solution_ExactInteger::readOr($stored['max_age_ms'] ?? null, 0, 0));
             $storedPhases = isset($stored['stranded_by_phase']) && is_array($stored['stranded_by_phase'])
                 ? $stored['stranded_by_phase'] : array();
             foreach (self::PHASES as $phase) {
                 $normalized['actions'][$action]['stranded_by_phase'][$phase] = min(self::MAX_WIRE_INTEGER,
-                    ABJ_404_Solution_ExactInteger::readOr($storedPhases[$phase] ?? null, 0, 0));
+                    ABJ404_Solution_ExactInteger::readOr($storedPhases[$phase] ?? null, 0, 0));
             }
         }
         return $normalized;
@@ -262,4 +267,8 @@ final class ABJ_404_Solution_HeartbeatFailureCounts {
     private static function addCounts(int $left, int $right): int {
         return $right > self::MAX_WIRE_INTEGER - $left ? self::MAX_WIRE_INTEGER : $left + $right;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HeartbeatFailureCounts::class);
 }

@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Polymorphic mbstring/preg string-operation adapter.
  *
@@ -12,17 +17,17 @@ if (!defined('ABSPATH')) {
  * needs across hosts with and without the PHP mbstring extension. Two
  * concrete implementations live alongside this base class:
  *
- *   - ABJ_404_Solution_MbStringAdapterMb   - uses mb_* (mbstring extension)
- *   - ABJ_404_Solution_MbStringAdapterPreg - uses native string / preg_* fallbacks
+ *   - ABJ404_Solution_MbStringAdapterMb   - uses mb_* (mbstring extension)
+ *   - ABJ404_Solution_MbStringAdapterPreg - uses native string / preg_* fallbacks
  *
  * Choose Mb when the mbstring extension is loaded; otherwise Preg.
  *
  * Regex primitives (regexMatch, regexMatchi, regexReplace) and the
- * urlLooksLikeRegex URL classifier live on ABJ_404_Solution_RegexHelper
+ * urlLooksLikeRegex URL classifier live on ABJ404_Solution_RegexHelper
  * (sibling extraction, task i826). This adapter now covers only the
  * byte-vs-multibyte string primitives.
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 / M230 (parent task i802, this task i825). Functions previously
  * encoded these primitives as abstract methods on the utility base class,
  * with FunctionsMBString and FunctionsPreg implementing them via
@@ -33,7 +38,7 @@ if (!defined('ABSPATH')) {
  * depend on only what they actually need without inheriting the rest of
  * Functions and without re-entering the container.
  */
-abstract class ABJ_404_Solution_MbStringAdapter {
+abstract class ABJ404_Solution_MbStringAdapter {
 
     /**
      * Get the codepoint value of a single character.
@@ -88,4 +93,8 @@ abstract class ABJ_404_Solution_MbStringAdapter {
      * @return string
      */
     abstract public function sanitizeInvalidUTF8(?string $string): string;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_MbStringAdapter::class);
 }

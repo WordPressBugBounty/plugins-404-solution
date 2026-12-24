@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by MultisiteNGramRaceConditionTest via the create-tables upgrade flow
 
 /**
@@ -17,24 +22,24 @@ if (!defined('ABSPATH')) {
  * has its own multisite-awareness (network-aware initialization flag), its
  * own admin-notice UX, and is reached only after the tables already exist.
  *
- * Collaborator of ABJ_404_Solution_DatabaseUpgradeBootstrap, which constructs
+ * Collaborator of ABJ404_Solution_DatabaseUpgradeBootstrap, which constructs
  * it with the upgrade coordinator (to reach the N-gram upgrade delegate) and
  * the plugin logger.
  */
-class ABJ_404_Solution_DatabaseUpgradeNGramCacheInitializer {
+class ABJ404_Solution_DatabaseUpgradeNGramCacheInitializer {
 
-    /** @var ABJ_404_Solution_DatabaseUpgradeCoordinator */
+    /** @var ABJ404_Solution_DatabaseUpgradeCoordinator */
     private $coordinator;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct(ABJ_404_Solution_DatabaseUpgradeCoordinator $coordinator,
-            ABJ_404_Solution_Logging $logger) {
+    public function __construct(ABJ404_Solution_DatabaseUpgradeCoordinator $coordinator,
+            ABJ404_Solution_Logging $logger) {
         $this->coordinator = $coordinator;
         $this->logger = $logger;
     }
@@ -60,11 +65,16 @@ class ABJ_404_Solution_DatabaseUpgradeNGramCacheInitializer {
             // Show admin notice that build is scheduled
             if ($updatingToNewVersion && function_exists('add_settings_error')) {
                 $context = is_multisite() && $this->coordinator->nGramUpgrade()->isNetworkActivated() ? ' across all sites in the network' : '';
-                $message = sprintf(
-                    __('404 Solution: N-gram spell check cache is being built in the background%s to optimize performance. This may take a few minutes on large sites.', '404-solution'),
-                    $context
+                add_settings_error(
+                    'abj404_settings',
+                    'ngram_cache_scheduled',
+                    sprintf(
+                        /* translators: %s: Whether the cache build covers all sites in the network. */
+                        __('404 Solution: N-gram spell check cache is being built in the background%s to optimize performance. This may take a few minutes on large sites.', '404-solution'),
+                        $context
+                    ),
+                    'updated'
                 );
-                add_settings_error('abj404_settings', 'ngram_cache_scheduled', $message, 'updated');
             }
 
             $this->logger->infoMessage("N-gram cache rebuild scheduled via WP-Cron.");
@@ -72,4 +82,8 @@ class ABJ_404_Solution_DatabaseUpgradeNGramCacheInitializer {
             $this->logger->debugMessage("N-gram cache already initialized. Skipping rebuild.");
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeNGramCacheInitializer::class);
 }

@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Normalizes queued log entries into the scalar storage shape accepted by
  * logsv2 INSERTs, and serializes frontend pipeline traces for storage.
  */
-class ABJ_404_Solution_LogsEntrySanitizer {
+class ABJ404_Solution_LogsEntrySanitizer {
 
     /**
      * Normalize a log entry into the strict shape expected by INSERT IGNORE.
@@ -27,8 +32,8 @@ class ABJ_404_Solution_LogsEntrySanitizer {
         }
 
         $sanitized = array();
-        $tsVal = $entry['timestamp'] ?? ABJ_404_Solution_ServiceLocator::clock()->now();
-        $sanitized['timestamp'] = absint(is_scalar($tsVal) ? $tsVal : ABJ_404_Solution_ServiceLocator::clock()->now());
+        $tsVal = $entry['timestamp'] ?? ABJ404_Solution_ServiceLocator::clock()->now();
+        $sanitized['timestamp'] = absint(is_scalar($tsVal) ? $tsVal : ABJ404_Solution_ServiceLocator::clock()->now());
         $sanitized['user_ip'] = $this->normalizeStorageString($entry['user_ip'], 512);
         $sanitized['referrer'] = $this->normalizeStorageString($entry['referrer'], 512);
         $sanitized['dest_url'] = $this->normalizeStorageString($entry['dest_url'], 512);
@@ -101,4 +106,8 @@ class ABJ_404_Solution_LogsEntrySanitizer {
         }
         return base64_encode($compressed);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsEntrySanitizer::class);
 }

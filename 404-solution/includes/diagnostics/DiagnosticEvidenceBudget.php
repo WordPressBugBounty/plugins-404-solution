@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which line indexes survive a hard byte ceiling, given an already
  * priority-ordered list of request groups.
  *
- * ABJ_404_Solution_DiagnosticEvidencePriority decides WHO is prioritized and
+ * ABJ404_Solution_DiagnosticEvidencePriority decides WHO is prioritized and
  * in what order; this class decides, mechanically, how many of each
  * prioritized group's bytes actually fit. A request with no terminal event is
  * granted its full record run before any reserve is split across the rest,
@@ -19,7 +24,7 @@ if (!defined('ABSPATH')) {
  * not fully fit, because a terminal event anchors its tail as "where it
  * stopped" and its middle is comparatively spendable.
  */
-final class ABJ_404_Solution_DiagnosticEvidenceBudget {
+final class ABJ404_Solution_DiagnosticEvidenceBudget {
 
     /**
      * Grant budget in priority order. Each prioritized request still to come
@@ -27,14 +32,14 @@ final class ABJ_404_Solution_DiagnosticEvidenceBudget {
      * reserved but can never consume a later failure's guarantee.
      *
      * @param array<int, string> $lines
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array<int, string> $ordered
      * @return array{lines: array<int, string>, requests: int, records: int, bytes: int,
      *     includedIds: array<string, bool>, elided: int}
      */
     public static function allocate(array $lines, array $groups, array $ordered,
             int $prioritizedCount, int $budgetBytes): array {
-        $grant = new ABJ_404_Solution_DiagnosticEvidenceGrant($lines, $budgetBytes);
+        $grant = new ABJ404_Solution_DiagnosticEvidenceGrant($lines, $budgetBytes);
         $notes = array();
         $elided = 0;
 
@@ -127,10 +132,10 @@ final class ABJ_404_Solution_DiagnosticEvidenceBudget {
      * and its last unclosed step) before anything else is granted, so a tiny
      * share still keeps where the request stopped.
      *
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array<int, string> $prioritizedIds
      */
-    private static function reserveAnchors(ABJ_404_Solution_DiagnosticEvidenceGrant $grant,
+    private static function reserveAnchors(ABJ404_Solution_DiagnosticEvidenceGrant $grant,
             array $groups, array $prioritizedIds): void {
         foreach ($prioritizedIds as $id) {
             foreach ($groups[$id]->anchorIndexes() as $anchor) {
@@ -152,7 +157,7 @@ final class ABJ_404_Solution_DiagnosticEvidenceBudget {
      * @param array<int, int> $indexes Not-yet-granted line indexes of one request.
      * @return array{indexes: array<int, int>, bytes: int, elided: int}
      */
-    private static function pickWithinAllowance(ABJ_404_Solution_DiagnosticEvidenceGrant $grant,
+    private static function pickWithinAllowance(ABJ404_Solution_DiagnosticEvidenceGrant $grant,
             array $indexes, int $allowance, string $requestId): array {
         $total = 0;
         foreach ($indexes as $index) {
@@ -212,10 +217,14 @@ final class ABJ_404_Solution_DiagnosticEvidenceBudget {
     private static function elisionNote(string $requestId, int $elided): string {
         $note = json_encode(array(
             'abj404_excerpt_note' => 'records elided to fit the support budget',
-            'request_id' => $requestId === ABJ_404_Solution_DiagnosticEvidencePriority::UNJOINABLE_KEY
+            'request_id' => $requestId === ABJ404_Solution_DiagnosticEvidencePriority::UNJOINABLE_KEY
                 ? '' : $requestId,
             'elided_records' => $elided,
         ), JSON_UNESCAPED_SLASHES);
         return is_string($note) ? $note : '{"abj404_excerpt_note":"records elided"}';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticEvidenceBudget::class);
 }

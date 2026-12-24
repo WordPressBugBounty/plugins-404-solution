@@ -398,8 +398,11 @@ msgstr "作成日時"
 msgid "Credits"
 msgstr "クレジット"
 
-msgid "Current approximate log disk usage"
-msgstr "現在の概算ログディスク使用量"
+msgid "Current approximate log table size"
+msgstr "現在のログテーブルの概算サイズ"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "クリーンアップで解放された領域はデータベースが再利用し、オペレーティングシステムには返却されません。"
 
 msgid "Custom"
 msgstr "カスタム"
@@ -723,8 +726,8 @@ msgstr "デバッグファイルの削除に問題があります。（%s）"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "ディスク使用量がこの制限に達すると、最新のログレコードを保持し、最も古いものを削除します。"
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "ログテーブルがこのサイズに達すると、最新のログレコードを保持し、最も古いものを削除します。"
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -784,8 +787,8 @@ msgstr "手動リダイレクトの削除期間"
 msgid "Manually created"
 msgstr "手動で作成されました"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "最大ログディスク使用量（MB）"
+msgid "Maximum log table size (MB)"
+msgstr "ログテーブルの最大サイズ（MB）"
 
 msgid "Maximum number of suggestions to display"
 msgstr "表示する提案の最大数"
@@ -1695,6 +1698,27 @@ msgstr "N-gramキャッシュの再構築をスケジュールできませんで
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "フィードバックなしで無効化"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "無効化しています..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "最後に保存した選択内容で無効化する"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress で無効化を確認できませんでした。プラグインページを再読み込みして、プラグインの状態を確認してください。"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "ご意見をお寄せいただき、ありがとうございます。"
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "ご意見を送信できませんでした（{code}）。"
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3966,8 +3990,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "エラー：自動リダイレクトの有効期限の日数は0以上の数値である必要があります"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "エラー：ログの最大ディスク使用量は0より大きい数値である必要があります"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "エラー：ログテーブルの最大サイズは0より大きい数値である必要があります"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4122,17 +4146,17 @@ msgstr "自分のデータをダウンロード"
 msgid "Delete my data"
 msgstr "自分のデータを削除"
 
-msgid "Nothing currently stored."
-msgstr "現在保存されているものはありません。"
+msgid "No diagnostic reports remain in the active database."
+msgstr "稼働中のデータベースに診断レポートは残っていません。"
 
 msgid "Delete your diagnostic data?"
 msgstr "診断データを削除しますか？"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "この操作は、このサイトがこれまでに送信したすべての診断レポートを完全に削除します。この操作は元に戻せません。リダイレクトと設定には影響しません。削除されるのは診断とテレメトリーの履歴のみです。"
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "この操作により、開発者の稼働中のデータベースからサイトの診断レポートが削除されます。プラグインから削除を取り消すことはできません。サーバーにはサイトの登録時に使用したURLが残ります。削除されたレポートは、毎晩作成されるバックアップに最長5週間残ることがあります。"
 
-msgid "Yes, delete permanently"
-msgstr "はい、完全に削除します"
+msgid "Delete reports"
+msgstr "レポートを削除"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "診断用識別子はまだ登録されていません。"
@@ -4140,11 +4164,11 @@ msgstr "診断用識別子はまだ登録されていません。"
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "続行する前に診断データの削除を確認してください。"
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "このサイトでは診断レポートが一度も有効になっていないため、開発者のサーバーにはダウンロードまたは削除できるデータは何も保存されていません。"
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "ここで診断レポートをダウンロードまたは削除するには、サイトの登録トークンが必要です。"
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "このサイトの診断レポートは%sです。このサイト用に開発者のサーバーに保存されているすべてのデータをダウンロードするか、完全に削除できます。"
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "このサイトの診断レポートの送信は%sです。保存済みのレポートはダウンロードまたは削除できます。"
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "チェックすると、テキストは正規表現として扱われます。不正な正規表現や処理に時間がかかりすぎる正規表現は、サイトが正常に動作しなくなる原因になることに注意してください。ここで試す前に、必ず別の場所で慎重にテストしてください。自分が何をしているのか分からない場合は、このオプションを使用しないでください（プラグインの動作に必須ではありません）。"
@@ -4790,8 +4814,53 @@ msgstr "データベースが次のエラーを報告したため、パージを
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "選択したリダイレクトの残りは、一度のリクエストで移動するには数が多すぎるため、そのまま残っています。続行するには、もう一度パージを実行してください。"
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "フォームの検証に失敗しました。ページを再読み込みして、フォームをもう一度送信してください。"
+
 msgid "The link you followed has expired. Please try again."
 msgstr "アクセスしたリンクの有効期限が切れています。もう一度お試しください。"
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "このリストを変更できるのは WordPress の管理者のみです。"
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "%1$d 件のリダイレクトを正常にインポートしました。スキップした行: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d 件のリダイレクトを正常にインポートしました。"
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "このリクエストの実行中に 404 Solution が更新されました。ページを再読み込みして、もう一度お試しください。"
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution は、リンク切れの診断やリダイレクトの設定に役立つよう、404 アクセスとリダイレクトを記録します。"
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "ログには、リクエストされた URL、リファラー、タイムスタンプ、訪問者の IP アドレスに関するデータが含まれる場合があります。既定では、プラグインはログとは別に保管する秘密鍵で生成した IP アドレスの仮名を記録します。プラグインの設定で、IP アドレス全体の記録を有効にできます。"
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "個人データは、WordPress の「ツール > 個人データのエクスポート / 個人データの消去」からエクスポートまたは消去できます。"
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "レポートサーバーが保存されていた認証情報を拒否したため、このサイトの診断用 ID を再作成する必要がありました。"
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "レポート送信が回復しました。以前のセルフサービスのプライバシー履歴については、手動のプライバシーリクエストが必要になる場合があります。"
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "最も賢い 404 プラグイン。単にホームページへリダイレクトするのではなく、インテリジェントなマッチングとスペルチェックで、訪問者が実際に探していたページを見つけます"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "Search Console へのアクセスを更新できませんでした。404 Solution が自動的に再試行します。(%s)"

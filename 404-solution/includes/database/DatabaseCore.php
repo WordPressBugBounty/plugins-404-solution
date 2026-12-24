@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DatabaseCoreInterface.php';
 require_once __DIR__ . '/DatabaseQueryInterface.php';
 require_once __DIR__ . '/DatabaseRuntimeState.php';
@@ -64,62 +69,62 @@ require_once __DIR__ . '/DatabaseQueryServices.php';
  * delegate section was removed in i812; see design-audit-2026-06-02.md
  * M202.
  */
-class ABJ_404_Solution_DatabaseCore implements
-    ABJ_404_Solution_DatabaseCoreInterface,
-    ABJ_404_Solution_DatabaseQueryInterface {
+class ABJ404_Solution_DatabaseCore implements
+    ABJ404_Solution_DatabaseCoreInterface,
+    ABJ404_Solution_DatabaseQueryInterface {
 
     /** @var int Cooldown when DB query quota is exceeded. */
     const DB_QUOTA_COOLDOWN_SECONDS = 900;
     /** @var int Cooldown when DB is read-only or storage is full. */
     const DB_WRITE_BLOCK_COOLDOWN_SECONDS = 900;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Clock|null */
+    /** @var ABJ404_Solution_Clock|null */
     private $clock = null;
 
-    /** @var ABJ_404_Solution_DatabaseConnectionManager */
+    /** @var ABJ404_Solution_DatabaseConnectionManager */
     private $connectionManager;
 
-    /** @var ABJ_404_Solution_DatabaseTableNameResolver */
+    /** @var ABJ404_Solution_DatabaseTableNameResolver */
     private $tableNameResolver;
 
-    /** @var ABJ_404_Solution_DatabaseNoticeStateHolder */
+    /** @var ABJ404_Solution_DatabaseNoticeStateHolder */
     private $noticeState;
 
-    /** @var ABJ_404_Solution_DatabaseRecoveryServices */
+    /** @var ABJ404_Solution_DatabaseRecoveryServices */
     private $recoveryServices;
 
-    /** @var ABJ_404_Solution_DatabaseQueryServices */
+    /** @var ABJ404_Solution_DatabaseQueryServices */
     private $queryServices;
 
     /**
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_Logging|null $logging
      */
     public function __construct($functions = null, $logging = null) {
-        $this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->connectionManager = new ABJ_404_Solution_DatabaseConnectionManager($this, $this->logger);
-        $this->queryServices = new ABJ_404_Solution_DatabaseQueryServices($this, $this->logger);
-        $this->tableNameResolver = new ABJ_404_Solution_DatabaseTableNameResolver(
+        $this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->connectionManager = new ABJ404_Solution_DatabaseConnectionManager($this, $this->logger);
+        $this->queryServices = new ABJ404_Solution_DatabaseQueryServices($this, $this->logger);
+        $this->tableNameResolver = new ABJ404_Solution_DatabaseTableNameResolver(
             $this->f,
             function (string $query, array $options): array {
                 return $this->queryAndGetResults($query, $options);
             },
             $this->logger
         );
-        $this->noticeState = new ABJ_404_Solution_DatabaseNoticeStateHolder(
+        $this->noticeState = new ABJ404_Solution_DatabaseNoticeStateHolder(
             function (): bool {
                 // Deferred lookup: recoveryServices is assigned below.
                 return $this->recoveryServices->errorClassifier()->isQuotaCooldownActive();
             }
         );
-        $this->recoveryServices = new ABJ_404_Solution_DatabaseRecoveryServices(
+        $this->recoveryServices = new ABJ404_Solution_DatabaseRecoveryServices(
             $this,
             $this->f,
             $this->logger,
@@ -138,83 +143,83 @@ class ABJ_404_Solution_DatabaseCore implements
     // wrappers).
     // =========================================================================
 
-    /** @return ABJ_404_Solution_DatabaseConnectionManager */
-    public function connectionManager(): ABJ_404_Solution_DatabaseConnectionManager {
+    /** @return ABJ404_Solution_DatabaseConnectionManager */
+    public function connectionManager(): ABJ404_Solution_DatabaseConnectionManager {
         return $this->connectionManager;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryServices */
-    public function queryServices(): ABJ_404_Solution_DatabaseQueryServices {
+    /** @return ABJ404_Solution_DatabaseQueryServices */
+    public function queryServices(): ABJ404_Solution_DatabaseQueryServices {
         return $this->queryServices;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryTimeoutManager */
-    public function queryTimeoutManager(): ABJ_404_Solution_DatabaseQueryTimeoutManager {
+    /** @return ABJ404_Solution_DatabaseQueryTimeoutManager */
+    public function queryTimeoutManager(): ABJ404_Solution_DatabaseQueryTimeoutManager {
         return $this->queryServices->queryTimeoutManager();
     }
 
-    /** @return ABJ_404_Solution_DatabaseRecoveryServices */
-    public function recoveryServices(): ABJ_404_Solution_DatabaseRecoveryServices {
+    /** @return ABJ404_Solution_DatabaseRecoveryServices */
+    public function recoveryServices(): ABJ404_Solution_DatabaseRecoveryServices {
         return $this->recoveryServices;
     }
 
-    /** @return ABJ_404_Solution_DatabaseErrorClassifier */
-    public function errorClassifier(): ABJ_404_Solution_DatabaseErrorClassifier {
+    /** @return ABJ404_Solution_DatabaseErrorClassifier */
+    public function errorClassifier(): ABJ404_Solution_DatabaseErrorClassifier {
         return $this->recoveryServices->errorClassifier();
     }
 
-    /** @return ABJ_404_Solution_DatabaseRepairPolicy */
-    public function repairPolicy(): ABJ_404_Solution_DatabaseRepairPolicy {
+    /** @return ABJ404_Solution_DatabaseRepairPolicy */
+    public function repairPolicy(): ABJ404_Solution_DatabaseRepairPolicy {
         return $this->recoveryServices->repairPolicy();
     }
 
-    /** @return ABJ_404_Solution_DatabaseSqlErrorReporter */
-    public function sqlErrorReporter(): ABJ_404_Solution_DatabaseSqlErrorReporter {
+    /** @return ABJ404_Solution_DatabaseSqlErrorReporter */
+    public function sqlErrorReporter(): ABJ404_Solution_DatabaseSqlErrorReporter {
         return $this->recoveryServices->sqlErrorReporter();
     }
 
-    /** @return ABJ_404_Solution_DatabaseTableNameResolver */
-    public function tableNameResolver(): ABJ_404_Solution_DatabaseTableNameResolver {
+    /** @return ABJ404_Solution_DatabaseTableNameResolver */
+    public function tableNameResolver(): ABJ404_Solution_DatabaseTableNameResolver {
         return $this->tableNameResolver;
     }
 
-    /** @return ABJ_404_Solution_DatabaseNoticeStateHolder */
-    public function noticeState(): ABJ_404_Solution_DatabaseNoticeStateHolder {
+    /** @return ABJ404_Solution_DatabaseNoticeStateHolder */
+    public function noticeState(): ABJ404_Solution_DatabaseNoticeStateHolder {
         return $this->noticeState;
     }
 
-    /** @return ABJ_404_Solution_DatabaseCollationHelper */
-    public function collationHelper(): ABJ_404_Solution_DatabaseCollationHelper {
+    /** @return ABJ404_Solution_DatabaseCollationHelper */
+    public function collationHelper(): ABJ404_Solution_DatabaseCollationHelper {
         return $this->recoveryServices->collationHelper();
     }
 
-    /** @return ABJ_404_Solution_DatabaseTableRepairer */
-    public function tableRepairer(): ABJ_404_Solution_DatabaseTableRepairer {
+    /** @return ABJ404_Solution_DatabaseTableRepairer */
+    public function tableRepairer(): ABJ404_Solution_DatabaseTableRepairer {
         return $this->recoveryServices->tableRepairer();
     }
 
-    /** @return ABJ_404_Solution_DatabaseWpdbResultHarvester */
-    public function resultHarvester(): ABJ_404_Solution_DatabaseWpdbResultHarvester {
+    /** @return ABJ404_Solution_DatabaseWpdbResultHarvester */
+    public function resultHarvester(): ABJ404_Solution_DatabaseWpdbResultHarvester {
         return $this->queryServices->resultHarvester();
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryDiagnostics */
-    public function queryDiagnostics(): ABJ_404_Solution_DatabaseQueryDiagnostics {
+    /** @return ABJ404_Solution_DatabaseQueryDiagnostics */
+    public function queryDiagnostics(): ABJ404_Solution_DatabaseQueryDiagnostics {
         return $this->queryServices->queryDiagnostics();
     }
 
-    /** @return ABJ_404_Solution_DatabaseTransactionExecutor */
-    public function transactionExecutor(): ABJ_404_Solution_DatabaseTransactionExecutor {
+    /** @return ABJ404_Solution_DatabaseTransactionExecutor */
+    public function transactionExecutor(): ABJ404_Solution_DatabaseTransactionExecutor {
         return $this->queryServices->transactionExecutor();
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryRecoveryPolicy */
-    public function queryRecoveryPolicy(): ABJ_404_Solution_DatabaseQueryRecoveryPolicy {
+    /** @return ABJ404_Solution_DatabaseQueryRecoveryPolicy */
+    public function queryRecoveryPolicy(): ABJ404_Solution_DatabaseQueryRecoveryPolicy {
         return $this->queryServices->queryRecoveryPolicy();
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryExecutor */
-    public function queryExecutor(): ABJ_404_Solution_DatabaseQueryExecutor {
+    /** @return ABJ404_Solution_DatabaseQueryExecutor */
+    public function queryExecutor(): ABJ404_Solution_DatabaseQueryExecutor {
         return $this->queryServices->queryExecutor();
     }
 
@@ -269,18 +274,18 @@ class ABJ_404_Solution_DatabaseCore implements
      * service container (the standard test-injection seam per
      * clock_injection_pattern.md), then a fresh SystemClock.
      *
-     * @return ABJ_404_Solution_Clock
+     * @return ABJ404_Solution_Clock
      */
-    public function clock(): ABJ_404_Solution_Clock {
+    public function clock(): ABJ404_Solution_Clock {
         if ($this->clock !== null) { return $this->clock; }
-        if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-            $resolved = ABJ_404_Solution_ServiceContainer::safeGet('clock');
-            if ($resolved instanceof ABJ_404_Solution_Clock) {
+        if (class_exists('ABJ404_Solution_ServiceContainer')) {
+            $resolved = ABJ404_Solution_ServiceContainer::safeGet('clock');
+            if ($resolved instanceof ABJ404_Solution_Clock) {
                 $this->clock = $resolved;
                 return $this->clock;
             }
         }
-        $this->clock = new ABJ_404_Solution_SystemClock();
+        $this->clock = new ABJ404_Solution_SystemClock();
         return $this->clock;
     }
 
@@ -292,11 +297,15 @@ class ABJ_404_Solution_DatabaseCore implements
      * @return void
      */
     public static function setSetStatementWrapperUnsupported(bool $value): void {
-        ABJ_404_Solution_DatabaseRuntimeState::setSetStatementWrapperUnsupported($value);
+        ABJ404_Solution_DatabaseRuntimeState::setSetStatementWrapperUnsupported($value);
     }
 
     /** @return bool */
     public static function isSetStatementWrapperUnsupported(): bool {
-        return ABJ_404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported();
+        return ABJ404_Solution_DatabaseRuntimeState::isSetStatementWrapperUnsupported();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseCore::class);
 }

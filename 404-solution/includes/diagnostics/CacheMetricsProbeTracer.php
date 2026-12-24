@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through the real AJAX table render entry point in tests/AjaxRowProgressAttributionTest.php
 /**
  * Durably brackets third-party object-cache metrics inspection.
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * and supports nested decorators without invoking their magic pass-through.
  *
  */
-final class ABJ_404_Solution_CacheMetricsProbeTracer {
+final class ABJ404_Solution_CacheMetricsProbeTracer {
 
     /** @var string */
     private $requestId;
@@ -128,7 +133,7 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
     /** @param array<string, mixed> $fields */
     private function writeStart(array $fields): string {
         try {
-            return ABJ_404_Solution_DurableOperationRecorder::recordStart(
+            return ABJ404_Solution_DurableOperationRecorder::recordStart(
                 $this->requestId,
                 'cache_metrics_probe_start',
                 $fields
@@ -142,7 +147,7 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
     /** @param array<string, mixed> $fields */
     private function writeEnd(string $checkpointId, array $fields): void {
         try {
-            ABJ_404_Solution_DurableOperationRecorder::recordEnd(
+            ABJ404_Solution_DurableOperationRecorder::recordEnd(
                 $this->requestId,
                 'cache_metrics_probe_end',
                 $checkpointId,
@@ -163,7 +168,7 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
 
     private static function unwrapCache(object $cache): object {
         $seen = array();
-        while ($cache instanceof ABJ_404_Solution_InstrumentedObjectCache) {
+        while ($cache instanceof ABJ404_Solution_InstrumentedObjectCache) {
             $id = spl_object_id($cache);
             if (isset($seen[$id])) {
                 break;
@@ -208,8 +213,8 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
      * @return array{src: string, calls: int|null, reads: null, writes: null, hits: int|null, misses: int|null, ms: null}
      */
     private static function snapshotFromCounters(object $cache): array {
-        $hits = ABJ_404_Solution_ExactInteger::read($cache->cache_hits ?? null, 0);
-        $misses = ABJ_404_Solution_ExactInteger::read($cache->cache_misses ?? null, 0);
+        $hits = ABJ404_Solution_ExactInteger::read($cache->cache_hits ?? null, 0);
+        $misses = ABJ404_Solution_ExactInteger::read($cache->cache_misses ?? null, 0);
         if ($hits === null && $misses === null) {
             return self::emptySnapshot('none');
         }
@@ -319,11 +324,11 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -341,4 +346,8 @@ final class ABJ_404_Solution_CacheMetricsProbeTracer {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('cache-metrics-probe', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CacheMetricsProbeTracer::class);
 }

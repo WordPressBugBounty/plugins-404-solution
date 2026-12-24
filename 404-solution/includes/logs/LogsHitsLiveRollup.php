@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/LogsHitsCanonicalUrlJoinHelper.php';
 require_once __DIR__ . '/LogsHitsLogRange.php';
 require_once __DIR__ . '/LogsHitsRebuildBudget.php';
@@ -36,18 +41,18 @@ require_once __DIR__ . '/LogsReadResult.php';
  * The tail runs under the rebuild lease its coordinator holds; the per-redirect seed takes
  * that same lease itself ({@see self::seedMissingRowsForRedirects()}).
  *
- * @phpstan-import-type State from ABJ_404_Solution_LogsHitsRebuildProgress
- * @phpstan-import-type QueryOptions from ABJ_404_Solution_DatabaseQueryInterface
+ * @phpstan-import-type State from ABJ404_Solution_LogsHitsRebuildProgress
+ * @phpstan-import-type QueryOptions from ABJ404_Solution_DatabaseQueryInterface
  */
-final class ABJ_404_Solution_LogsHitsLiveRollup {
+final class ABJ404_Solution_LogsHitsLiveRollup {
 
     private const FAILED_HITS_SUM = "SUM(CASE WHEN %s.dest_url = '' OR %s.dest_url IS NULL THEN 1 ELSE 0 END)";
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
-    /** @var ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper */
+    /** @var ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper */
     private $joinHelper;
-    /** @var ABJ_404_Solution_LogsHitsTableMetadata */
+    /** @var ABJ404_Solution_LogsHitsTableMetadata */
     private $metadata;
     /** @var callable(string,QueryOptions):array<string,mixed> */
     private $run;
@@ -59,8 +64,8 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
      *        returns its result, throwing when the statement fails or times out.
      * @param callable():QueryOptions $admission Fresh query options for each metadata probe.
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper $joinHelper, ABJ_404_Solution_LogsHitsTableMetadata $metadata,
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper $joinHelper, ABJ404_Solution_LogsHitsTableMetadata $metadata,
         callable $run, callable $admission) {
         $this->dbCore = $dbCore;
         $this->joinHelper = $joinHelper;
@@ -73,9 +78,9 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
      * A live rollup for work outside a budgeted rebuild slice (planning, adoption checks, the
      * per-redirect seed): statements run directly and a failed one throws.
      *
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Logging $logger
      */
-    public static function forDirectUse(ABJ_404_Solution_DatabaseCore $dbCore, $logger): self {
+    public static function forDirectUse(ABJ404_Solution_DatabaseCore $dbCore, $logger): self {
         $run = static function (string $sql, array $options = array()) use ($dbCore): array {
             $result = $dbCore->queryAndGetResults($sql, $options);
             $error = is_string($result['last_error'] ?? null) ? $result['last_error'] : '';
@@ -85,8 +90,8 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
             }
             return $result;
         };
-        return new self($dbCore, new ABJ_404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore),
-            new ABJ_404_Solution_LogsHitsTableMetadata($dbCore, $logger), $run, static function (): array { return array(); });
+        return new self($dbCore, new ABJ404_Solution_LogsHitsCanonicalUrlJoinHelper($dbCore),
+            new ABJ404_Solution_LogsHitsTableMetadata($dbCore, $logger), $run, static function (): array { return array(); });
     }
 
     /** Whether the published table can be advanced in place rather than rebuilt. */
@@ -97,40 +102,47 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
             return false;
         }
         $error = '';
-        $columns = ABJ_404_Solution_RedirectsSchemaProbe::columnSet($this->dbCore,
+        $columns = ABJ404_Solution_RedirectsSchemaProbe::columnSet($this->dbCore,
             $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}'), $this->admission, $error);
         return $error === '' && isset($columns['logshits'], $columns['last_used']);
     }
 
     /**
-     * Fold the next bounded range of new log rows into the live table, then copy the changed rows'
-     * counts onto their redirects. The cursor moves only after all three statements succeed.
+     * Fold one batch of URL keys from the current log window. Advance the log cursor only after
+     * all of its keys have been folded, missing rows inserted, and redirect counts copied.
      *
      * @param State $state
      * @return State
      */
-    public function foldUnit(array $state, ABJ_404_Solution_LogsHitsRebuildBudget $budget): array {
-        $started = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+    public function foldUnit(array $state, ABJ404_Solution_LogsHitsRebuildBudget $budget): array {
         $start = $state['next_log_id'];
-        $lastId = ABJ_404_Solution_LogsHitsLogRange::lastIdOfNextRows($this->run, 'LogsHitsLiveRollup#tailBoundary',
-            $start, $state['max_log_id'], $state['chunk_size']);
+        $lastId = ABJ404_Solution_LogsHitsLogRange::lastIdOfNextRows($this->run, 'LogsHitsLiveRollup#tailBoundary',
+            $start, $state['max_log_id'], ABJ404_Solution_LogsHitsRebuildBudget::INITIAL_LOG_CHUNK_SIZE);
         if ($lastId === 0) {
+            // Retention can empty the window between slices after a batch committed.
+            $this->copyCountsToRedirects($start);
             $state['phase'] = 'tail_stamp';
             return $state;
         }
         $end = $lastId + 1;
-        // allow-unbounded-select: bounded keyset: the primary-key range [start, end) that lastIdOfNextRows sized to at most chunk_size log rows
+        $limit = min($state['chunk_size'], ABJ404_Solution_LogsHitsFoldPolicy::MAX_KEYS);
+        $started = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
+        $folded = $this->foldNewRows($start, $end, $limit);
+        $state['chunk_size'] = min(ABJ404_Solution_LogsHitsFoldPolicy::MAX_KEYS, $budget->nextLogChunkSize($limit,
+            max(0.0, ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $started)));
+        if ($folded === $limit) {
+            // A full batch may leave more keys. Its own last_logid values exclude it from the next batch.
+            return $state;
+        }
+        // allow-unbounded-select: lastIdOfNextRows bounds [start, end) to one primary-key read window.
         $newUrls = 'SELECT DISTINCT l.canonical_url AS u FROM {wp_abj404_logsv2} l FORCE INDEX (PRIMARY) WHERE l.id >= ' . $start . ' AND l.id < ' . $end
             . ' AND EXISTS (SELECT 1 FROM {wp_abj404_redirects} WHERE {wp_abj404_redirects}.canonical_url = '
             . $this->coerce('l.canonical_url', '{wp_abj404_redirects}') . ')';
         $this->insertMissingRows($newUrls, 'k.u', $lastId, '#tailInsertMissing');
-        $this->foldNewRows($start, $end);
         $this->copyCountsToRedirects($start);
         $state['next_log_id'] = $end;
         if ($end > $state['max_log_id']) {
             $state['phase'] = 'tail_stamp';
-        } else {
-            $state['chunk_size'] = $budget->nextLogChunkSize($state['chunk_size'], max(0.0, ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $started));
         }
         return $state;
     }
@@ -143,10 +155,10 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
      * @return State
      */
     public function stampUnit(array $state): array {
-        $stamp = ABJ_404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
+        $stamp = ABJ404_Solution_LogsHitsTableStamp::decode($this->metadata->tableComment());
         if ($stamp !== null && $stamp['version'] === 2 && $stamp['full_pass_epoch'] !== null) {
             ($this->run)('/* abj404:src=LogsHitsLiveRollup#tailStamp */ ALTER TABLE {wp_abj404_logs_hits} COMMENT %s',
-                array('query_params' => array(ABJ_404_Solution_LogsHitsTableStamp::encode(
+                array('query_params' => array(ABJ404_Solution_LogsHitsTableStamp::encode(
                     $state['elapsed_time'], $state['max_log_id'], $stamp['full_pass_epoch'], $state['generation']))));
         }
         $state['phase'] = 'complete';
@@ -174,7 +186,7 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
             return false;
         }
         // allow-unbounded-select: MAX(id) aggregate; returns a single row
-        $maxId = (new ABJ_404_Solution_LogsReadResult(($this->run)('SELECT MAX(id) FROM {wp_abj404_logsv2}', array()),
+        $maxId = (new ABJ404_Solution_LogsReadResult(($this->run)('SELECT MAX(id) FROM {wp_abj404_logsv2}', array()),
             'seed MAX(id)'))->integerAggregate(true);
         if ($maxId === 0) {
             return true;
@@ -182,7 +194,7 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
         // The newest id is read before the lease is taken, so an empty log table costs no lease write. A tail unit
         // that runs in between and folds logs of one of these URLs inserts its row first (the redirect already
         // exists), and the insert below then finds that row and skips the URL.
-        $lease = new ABJ_404_Solution_LogsHitsRebuildLock($this->dbCore);
+        $lease = new ABJ404_Solution_LogsHitsRebuildLock($this->dbCore);
         if (!$lease->acquire()) {
             return false;
         }
@@ -212,28 +224,34 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
             . ' WHERE existing.requested_url IS NULL GROUP BY ' . $rollupKey, array());
     }
 
-    /** Add the range's log rows to the rows that already exist, once: a row past the range end is skipped. */
-    private function foldNewRows(int $start, int $end): void {
+    /** Add this window's hits to one batch of existing URL keys and return the actual change count. */
+    private function foldNewRows(int $start, int $end, int $limit): int {
         $newest = $end - 1;
-        ($this->run)('/* abj404:src=LogsHitsLiveRollup#tailFold */ UPDATE {wp_abj404_logs_hits} h INNER JOIN ('
+        // The grouped, limited batch drives indexed lookups of the live rows on MySQL and MariaDB.
+        $result = ($this->run)('/* abj404:src=LogsHitsLiveRollup#tailFold */ UPDATE ('
             . 'SELECT k.requested_url AS requested_url, MIN(l.id) AS first_id, MAX(l.timestamp) AS newest, COUNT(*) AS hits, '
-            . sprintf(self::FAILED_HITS_SUM, 'l', 'l') . ' AS failed FROM {wp_abj404_logsv2} l FORCE INDEX (PRIMARY) INNER JOIN {wp_abj404_logs_hits} k '
+            . sprintf(self::FAILED_HITS_SUM, 'l', 'l') . ' AS failed FROM {wp_abj404_logsv2} l FORCE INDEX (PRIMARY) '
+            . 'STRAIGHT_JOIN {wp_abj404_logs_hits} k FORCE INDEX (requested_url) '
             . 'ON k.requested_url = ' . $this->coerce('l.canonical_url', '{wp_abj404_logs_hits}')
             . ' WHERE l.id >= ' . $start . ' AND l.id < ' . $end . ' AND l.id > k.last_logid AND k.last_logid < ' . $newest
-            . ' GROUP BY k.requested_url) d ON d.requested_url = h.requested_url '
+            . ' GROUP BY k.requested_url ORDER BY NULL LIMIT ' . $limit . ') d '
+            . 'STRAIGHT_JOIN {wp_abj404_logs_hits} h FORCE INDEX (requested_url) ON h.requested_url = d.requested_url '
             . 'SET h.logshits = h.logshits + d.hits, h.failed_hits = h.failed_hits + d.failed, '
             . 'h.last_used = GREATEST(COALESCE(h.last_used, 0), d.newest), h.logsid = COALESCE(h.logsid, d.first_id), '
             . 'h.last_logid = ' . $newest . ' WHERE h.last_logid < ' . $newest, array());
+        $folded = $result['query_rows_affected'] ?? null;
+        if (!is_int($folded) || $folded < 0 || $folded > $limit) {
+            throw new UnexpectedValueException('The logs-hits tail fold returned an invalid affected-row count.');
+        }
+        return $folded;
     }
 
     /**
      * Copy the counts of every row this pass has advanced onto the redirects that share its URL, one batch of
      * redirects per statement.
      *
-     * A unit of up to 100,000 log rows can advance the rollup rows of thousands of URLs, and one UPDATE over all of
-     * their redirects holds its locks and its undo log until it ends and is cut off half way by the slice's statement
-     * timeout. So the copy first reads the keys of the next batch of redirects that have an advanced rollup row, then
-     * writes exactly those. Each statement sets the redirect to the rollup row's own totals, never adds to them, so a
+     * A single rollup URL can match many redirects. The copy reads the next batch of redirect keys with an
+     * advanced rollup row and writes exactly those. Each statement sets the redirect to the rollup row's totals, so a
      * copy that stopped part way (the slice ran out of time, or a statement lost a lock wait) is replayed from its
      * first batch when the unit is retried, and the redirects it had already reached are written the same values
      * again. The unit's cursor moves only after the whole copy succeeded ({@see self::foldUnit()}), and `$this->run`
@@ -251,7 +269,7 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
                 . ' SET r.logshits = h.logshits, r.last_used = h.last_used WHERE h.last_logid >= ' . $start
                 . ' AND r.id IN (' . implode(',', $redirectIds) . ')', array());
             $after = $redirectIds[count($redirectIds) - 1];
-        } while (count($redirectIds) >= ABJ_404_Solution_BoundedWriteSweep::BATCH_SIZE);
+        } while (count($redirectIds) >= ABJ404_Solution_BoundedWriteSweep::BATCH_SIZE);
     }
 
     /**
@@ -264,9 +282,9 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
         $result = ($this->run)('/* abj404:src=LogsHitsLiveRollup#tailRedirectBatch */ SELECT r.id AS id FROM {wp_abj404_logs_hits} h '
             . 'INNER JOIN {wp_abj404_redirects} r ON r.canonical_url = ' . $this->coerce('h.requested_url', '{wp_abj404_redirects}')
             . ' WHERE h.last_logid >= %d AND r.id > %d ORDER BY r.id ASC LIMIT %d',
-            array('query_params' => array($start, $after, ABJ_404_Solution_BoundedWriteSweep::BATCH_SIZE)));
+            array('query_params' => array($start, $after, ABJ404_Solution_BoundedWriteSweep::BATCH_SIZE)));
         $ids = array();
-        foreach ((new ABJ_404_Solution_LogsReadResult($result, 'logs-hits redirect copy batch'))->rows() as $row) {
+        foreach ((new ABJ404_Solution_LogsReadResult($result, 'logs-hits redirect copy batch'))->rows() as $row) {
             $id = isset($row['id']) && is_scalar($row['id']) ? (int)$row['id'] : 0;
             if ($id <= $after) {
                 throw new UnexpectedValueException('The logs-hits redirect copy batch returned a key that is not past the previous batch.');
@@ -285,4 +303,8 @@ final class ABJ_404_Solution_LogsHitsLiveRollup {
         return $this->dbCore->collationHelper()->coerceExpressionToColumnCollation($expression,
             array('table' => $this->dbCore->doTableNameReplacements($targetTableToken), 'column' => $column), $this->admission);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsLiveRollup::class);
 }

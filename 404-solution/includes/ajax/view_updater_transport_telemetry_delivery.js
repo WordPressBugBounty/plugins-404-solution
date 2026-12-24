@@ -192,7 +192,7 @@
 
     /**
      * The ledger id shape the server accepts for a request id
-     * (ABJ_404_Solution_AjaxRequestLedger::ID_PATTERN, declared identically in
+     * (ABJ404_Solution_AjaxRequestLedger::ID_PATTERN, declared identically in
      * contracts/schemas/ajax-update-pagination.schema.json). Anything outside
      * it is degraded server-side to the unknown-id sentinel, which is the one
      * outcome that would make a carrier's records unjoinable.
@@ -241,7 +241,7 @@
     /** Build the authenticated carrier envelope shared by telemetry beacons. */
     function beaconForm(record, nonce) {
         var form = new global.FormData();
-        form.append('action', 'ajaxUpdatePaginationLinks');
+        form.append('action', 'abj404_update_pagination_links');
         form.append('clientReportOnly', '1');
         form.append('requestId', beaconCarrierId(record));
         var reportedAttemptId = String(record.id || '');

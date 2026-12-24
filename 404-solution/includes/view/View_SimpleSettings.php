@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Presents the Simple Mode options page.
  */
-class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_SimpleSettings extends ABJ404_Solution_ViewComponent {
 
     /**
      * Echo the Simple Mode options page.
@@ -37,7 +42,7 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
         $selectedNotifyWeekly  = ($notifyFrequency === 'weekly')  ? 'selected' : '';
         $selectedNotifyNever   = ($notifyFrequency === 'never')   ? 'selected' : '';
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsSimple.html");
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/adminOptionsSimple.html");
         $html = $this->f->str_replace('{behaviorTiles}', $behaviorTilesHtml, $html);
         $html = $this->f->str_replace('{selectedAutoRedirects}', $selectedAutoRedirects, $html);
         $html = $this->f->str_replace('{selectedCapture404}', $selectedCapture404, $html);
@@ -111,7 +116,7 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
         $html = $this->f->str_replace('{Temporary 307 (preserve method)}', __('Temporary 307 (preserve method)', '404-solution'), $html);
         $html = $this->f->str_replace('{Permanent 308 (preserve method)}', __('Permanent 308 (preserve method)', '404-solution'), $html);
 
-        ABJ_404_Solution_AdminOutput::emit($html);
+        ABJ404_Solution_AdminOutput::emit($html);
     }
 
     /**
@@ -132,6 +137,10 @@ class ABJ_404_Solution_View_SimpleSettings extends ABJ_404_Solution_ViewComponen
      *   stored value is missing, blank, or not a number.
      */
     private function getMinimumMatchScoreForDisplay($options) {
-        return ABJ_404_Solution_MinimumAutoRedirectScore::forDisplay($options);
+        return ABJ404_Solution_MinimumAutoRedirectScore::forDisplay($options);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_SimpleSettings::class);
 }

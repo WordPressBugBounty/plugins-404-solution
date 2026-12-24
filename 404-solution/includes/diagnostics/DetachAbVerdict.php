@@ -5,18 +5,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which conclusion a counterbalanced detach A/B experiment actually supports
  * (Bruno timeout cause matrix, gap G9 / c434).
  *
  * Its input is the request ledger's own per-attempt journal -- the real table
  * endpoint's workload-matched 'on'/'off' attempts, as recorded by
- * ABJ_404_Solution_DetachAbExperiment::assignNextAttempt() and
- * ABJ_404_Solution_AjaxAdminEndpointSupport::checkpointedFlushAndFinish() --
- * and its consumer is ABJ_404_Solution_DetachAbEvidence, which assembles the
+ * ABJ404_Solution_DetachAbExperiment::assignNextAttempt() and
+ * ABJ404_Solution_AjaxAdminEndpointSupport::checkpointedFlushAndFinish() --
+ * and its consumer is ABJ404_Solution_DetachAbEvidence, which assembles the
  * record this verdict travels in. Neither of those is the canary ladder.
  *
- * It lived on ABJ_404_Solution_AjaxCanaryLadder while that class was the only
+ * It lived on ABJ404_Solution_AjaxCanaryLadder while that class was the only
  * home for the matrix's pure rules, but the two verdicts were always
  * deliberately disjoint: the ladder reads the BROWSER's per-step
  * observations, this reads the SERVER's per-attempt outcomes, and keeping
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
  * Pure and side-effect free, so the comparison logic is directly testable;
  * the caller journals the result.
  */
-final class ABJ_404_Solution_DetachAbVerdict {
+final class ABJ404_Solution_DetachAbVerdict {
 
     /** Detaching is what fixes it: every counterbalanced pair says so. */
     const VERDICT_DETACH_CAUSAL = 'detachCausal';
@@ -48,8 +53,8 @@ final class ABJ_404_Solution_DetachAbVerdict {
     /**
      * The decisive-measurement rule for the detach A/B experiment (Bruno
      * timeout cause matrix, gap G9 / c434;
-     * ABJ_404_Solution_DetachAbExperiment::assignNextAttempt() picks the
-     * mode, ABJ_404_Solution_AjaxAdminEndpointSupport::checkpointedFlushAndFinish()
+     * ABJ404_Solution_DetachAbExperiment::assignNextAttempt() picks the
+     * mode, ABJ404_Solution_AjaxAdminEndpointSupport::checkpointedFlushAndFinish()
      * records it per request ID). Kept as its own pure function rather than
      * folded into interpretResults(): two independent verdicts computed from
      * disjoint inputs -- the ladder's canary observations vs. the
@@ -66,10 +71,10 @@ final class ABJ_404_Solution_DetachAbVerdict {
      * observed -- is honestly inconclusive rather than forced into one of
      * the three clean verdicts.
      *
-     * @param array<int, ABJ_404_Solution_DetachAbAttempt> $attempts
+     * @param array<int, ABJ404_Solution_DetachAbAttempt> $attempts
      *   Chronological per-request outcomes for the real table endpoint's own
      *   workload-matched A/B attempts, already parsed at the journal boundary
-     *   by ABJ_404_Solution_DetachAbAttempt::fromJournalRecord(). This rule
+     *   by ABJ404_Solution_DetachAbAttempt::fromJournalRecord(). This rule
      *   re-inspects nothing: the mode is MODE_ON or MODE_OFF by construction,
      *   and an attempt either has pair coordinates or does not.
      * @return array<string, mixed>
@@ -154,7 +159,7 @@ final class ABJ_404_Solution_DetachAbVerdict {
      * without scope fields, duplicated positions, and malformed mode pairs
      * remain visible in raw attempt accounting but cannot decide causality.
      *
-     * @param array<int, ABJ_404_Solution_DetachAbAttempt> $attempts
+     * @param array<int, ABJ404_Solution_DetachAbAttempt> $attempts
      * @return array<int, array{on_ok: bool, off_ok: bool, on_first: bool}>
      */
     private static function matchedDetachAbPairs(array $attempts): array {
@@ -178,7 +183,7 @@ final class ABJ_404_Solution_DetachAbVerdict {
                     || $positions[0]->mode() === $positions[1]->mode()) {
                 continue;
             }
-            $onFirst = $positions[0]->mode() === ABJ_404_Solution_DetachAbAttempt::MODE_ON;
+            $onFirst = $positions[0]->mode() === ABJ404_Solution_DetachAbAttempt::MODE_ON;
             $on = $onFirst ? $positions[0] : $positions[1];
             $off = $onFirst ? $positions[1] : $positions[0];
             $pairs[] = array(
@@ -197,7 +202,7 @@ final class ABJ_404_Solution_DetachAbVerdict {
      * self-contained tally, not logic that needs to be inlined at the call
      * site.
      *
-     * @param array<int, ABJ_404_Solution_DetachAbAttempt> $attempts
+     * @param array<int, ABJ404_Solution_DetachAbAttempt> $attempts
      * @return array{on: int, onOk: int, off: int, offOk: int}
      */
     private static function tallyDetachAbAttempts(array $attempts): array {
@@ -208,7 +213,7 @@ final class ABJ_404_Solution_DetachAbVerdict {
             // protocol: rename a mode and the tally silently starts counting
             // into a field nothing reads, with every total reading zero.
             $completed = $attempt->completed() === true;
-            if ($attempt->mode() === ABJ_404_Solution_DetachAbAttempt::MODE_ON) {
+            if ($attempt->mode() === ABJ404_Solution_DetachAbAttempt::MODE_ON) {
                 $tally['on']++;
                 $tally['onOk'] += $completed ? 1 : 0;
                 continue;
@@ -218,4 +223,8 @@ final class ABJ_404_Solution_DetachAbVerdict {
         }
         return $tally;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbVerdict::class);
 }

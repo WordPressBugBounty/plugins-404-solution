@@ -1,11 +1,16 @@
 <?php
 // allow-no-test-found: covered through Ajax_GetPaginationLinks by tests/ClientTransportBeaconTest.php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -19,14 +24,14 @@ if (!defined('ABSPATH')) {
  * load source, which is why this branch terminates the request itself.
  *
  * Lives beside the endpoint handlers rather than with
- * ABJ_404_Solution_ClientTransportReport, which owns reading and journaling
+ * ABJ404_Solution_ClientTransportReport, which owns reading and journaling
  * the report itself. Emitting an HTTP response is presentation work: the
  * recorder that observes a failed request must not be reaching for the
  * response emitter, or a defect in the endpoint surface can take the evidence
  * channel down with it. The split is enforced by the Diagnostics layer in
  * deptrac.yaml, which is forbidden from depending on Presentation.
  */
-final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
+final class ABJ404_Solution_AjaxClientReportBeaconResponder {
 
     /**
      * Journal the beacon and answer it. Returns true when this request was
@@ -43,7 +48,7 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         if ($post === null) {
             return self::answerReleasedCaller($requestId);
         }
-        if (ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientReportOnly', '0') !== '1') {
+        if (ABJ404_Solution_AjaxRequestFields::field($post, 'clientReportOnly', '0') !== '1') {
             return false;
         }
         self::markFrameReportOnly();
@@ -53,32 +58,32 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         // trimmable payload, and this has to survive a payload that arrives
         // truncated or unreadable. A beacon fires only after the final attempt
         // of a request failed, so naming an attempt here is itself a verdict --
-        // see ABJ_404_Solution_DiagnosticClientVerdict::condemnedRequestId().
+        // see ABJ404_Solution_DiagnosticClientVerdict::condemnedRequestId().
         $reportedAttemptId = self::reportedAttemptId($post);
         // A beacon fires only after the final attempt of a request failed, so
         // the attempt it names is condemned by the browser's own verdict.
         // Promote its timeline into the durable ledger while it is named.
         if ($reportedAttemptId !== '') {
-            ABJ_404_Solution_RequestTimelinePromoter::promoteNamed(array(
+            ABJ404_Solution_RequestTimelinePromoter::promoteNamed(array(
                 'request_id' => $reportedAttemptId,
-                'reason' => ABJ_404_Solution_StrandedRequestLedger::REASON_CLIENT_REPORTED,
+                'reason' => ABJ404_Solution_StrandedRequestLedger::REASON_CLIENT_REPORTED,
             ));
         }
-        $rawThresholdMs = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientThresholdMs', '0');
-        $thresholdMs = ABJ_404_Solution_ExactInteger::readOr($rawThresholdMs, 0, 0);
+        $rawThresholdMs = ABJ404_Solution_AjaxRequestFields::field($post, 'clientThresholdMs', '0');
+        $thresholdMs = ABJ404_Solution_ExactInteger::readOr($rawThresholdMs, 0, 0);
         // A beacon reporting a parse failure is the one client verdict that
         // can arrive with debug_mode off (this branch always runs), so it is
         // the arming point for the bounded trace window: the NEXT requests of
         // that action get a durable stage trace even on a site that never
         // turned the debug setting on. Support report 521 needed exactly this
         // and had nothing.
-        $parseFailureAction = ABJ_404_Solution_ClientTransportReport::parseFailureActionInReport(
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'clientReport'));
+        $parseFailureAction = ABJ404_Solution_ClientTransportReport::parseFailureActionInReport(
+            ABJ404_Solution_AjaxRequestFields::field($post, 'clientReport'));
         $armedAction = $parseFailureAction !== ''
-                && ABJ_404_Solution_AjaxDiagnosticRequestPolicy::armTraceForClientParseFailure(
+                && ABJ404_Solution_AjaxDiagnosticRequestPolicy::armTraceForClientParseFailure(
                     $parseFailureAction)
             ? $parseFailureAction : '';
-        ABJ_404_Solution_AjaxCheckpointLogger::record($requestId, 'client_report_only_branch', array(
+        ABJ404_Solution_AjaxCheckpointLogger::record($requestId, 'client_report_only_branch', array(
             'reported_attempt_id' => $reportedAttemptId,
             'client_threshold_ms' => $thresholdMs === 20000 ? $thresholdMs : 0,
             'client_parse_failure_armed' => $armedAction,
@@ -86,10 +91,10 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         if ($thresholdMs === 20000) {
             self::recordThresholdCrossing($reportedAttemptId, $thresholdMs, $requestId);
         }
-        ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('complete');
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
+        ABJ404_Solution_AjaxStageDiagnostics::finishRequest('complete');
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
             array(
                 'clientReportReceived' => true,
                 'clientThresholdRecorded' => $thresholdMs === 20000,
@@ -128,10 +133,10 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
             return false;
         }
         self::markFrameReportOnly();
-        ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('complete');
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
+        ABJ404_Solution_AjaxStageDiagnostics::finishRequest('complete');
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit(
             array(
                 'clientReportReceived' => false,
                 'clientThresholdRecorded' => false,
@@ -149,11 +154,11 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
      * flag, and this responder is loaded after the files were swapped: the tag is diagnostic only, so a released frame is left
      * untagged and the beacon is still answered. The check asks the class in memory rather than trapping the missing method.
      *
-     * Delete with 4.4.2 update support: call ABJ_404_Solution_RequestFailureFrame::markReportOnly() directly.
+     * Delete with 4.4.2 update support: call ABJ404_Solution_RequestFailureFrame::markReportOnly() directly.
      */
     private static function markFrameReportOnly(): void {
-        if ((new ReflectionClass('ABJ_404_Solution_RequestFailureFrame'))->hasMethod('markReportOnly')) {
-            ABJ_404_Solution_RequestFailureFrame::markReportOnly();
+        if (method_exists(ABJ404_Solution_RequestFailureFrame::class, 'markReportOnly')) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            ABJ404_Solution_RequestFailureFrame::markReportOnly();
         }
     }
 
@@ -161,8 +166,8 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
         if ($reportedAttemptId === '') {
             return;
         }
-        $active = ABJ_404_Solution_ActiveOperationBreadcrumbs::activeForRequest(
-            ABJ_404_Solution_AjaxCheckpointLogger::resolveDirectoryPath(),
+        $active = ABJ404_Solution_ActiveOperationBreadcrumbs::activeForRequest(
+            ABJ404_Solution_AjaxCheckpointLogger::resolveDirectoryPath(),
             $reportedAttemptId
         );
         $operation = $active === array() ? array() : $active[count($active) - 1];
@@ -187,7 +192,7 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
                 $fields[$destination] = $operation[$source];
             }
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::record(
+        ABJ404_Solution_AjaxCheckpointLogger::record(
             $reportedAttemptId,
             'client_budget_threshold_crossed',
             $fields
@@ -209,10 +214,14 @@ final class ABJ_404_Solution_AjaxClientReportBeaconResponder {
      * @param RequestSource $post The verified POST source of this request.
      */
     private static function reportedAttemptId(RequestSource $post): string {
-        $raw = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'reportedAttemptId');
+        $raw = ABJ404_Solution_AjaxRequestFields::field($post, 'reportedAttemptId');
         if ($raw === '') {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($raw);
+        return ABJ404_Solution_AjaxRequestLedger::normalizeId($raw);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxClientReportBeaconResponder::class);
 }

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through the real AJAX table render entry point in tests/AjaxRowProgressAttributionTest.php
 /**
  * Request-scoped durable attribution for external work inside table rows.
@@ -23,8 +28,8 @@ if (!defined('ABSPATH')) {
  * prefixes. Values and callback arguments are never inspected.
  *
  */
-final class ABJ_404_Solution_RowRenderOperationTracer
-    implements ABJ_404_Solution_CacheOperationTraceSink {
+final class ABJ404_Solution_RowRenderOperationTracer
+    implements ABJ404_Solution_CacheOperationTraceSink {
 
     /** Eight complete operations, with start and end records for each. */
     const MAX_OPERATION_RECORDS = 16;
@@ -47,11 +52,11 @@ final class ABJ_404_Solution_RowRenderOperationTracer
     private $unavailableHookRecorded = false;
     /** @var object|null */
     private $originalCache;
-    /** @var ABJ_404_Solution_InstrumentedObjectCache|null */
+    /** @var ABJ404_Solution_InstrumentedObjectCache|null */
     private $cacheProxy;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{mode: string, record: array<string, mixed>}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{mode: string, record: array<string, mixed>}|null> */
     private $hookInstrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     public static function begin(string $requestId): self {
@@ -62,11 +67,11 @@ final class ABJ_404_Solution_RowRenderOperationTracer
 
     private function __construct(string $requestId) {
         $this->requestId = $requestId;
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'row_render'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -99,10 +104,10 @@ final class ABJ_404_Solution_RowRenderOperationTracer
                     // registration leaves a durable, reserved boundary rather
                     // than an unattributable hang.
                     $this->lifecycleTracer->traceBoundary(
-                        ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+                        ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
                         'all',
                         function (): void {
-                            add_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
+                            ABJ404_Solution_GuardedHooks::addFilter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN, 1);
                         }
                     );
                     $hookBoundary = 'ready';
@@ -114,9 +119,9 @@ final class ABJ_404_Solution_RowRenderOperationTracer
 
         $cacheBoundary = 'unavailable';
         $cache = $GLOBALS['wp_object_cache'] ?? null;
-        if (is_object($cache) && !$cache instanceof ABJ_404_Solution_InstrumentedObjectCache) {
+        if (is_object($cache) && !$cache instanceof ABJ404_Solution_InstrumentedObjectCache) {
             $this->originalCache = $cache;
-            $this->cacheProxy = new ABJ_404_Solution_InstrumentedObjectCache($cache, $this);
+            $this->cacheProxy = new ABJ404_Solution_InstrumentedObjectCache($cache, $this);
             $cacheBoundary = 'ready';
         }
 
@@ -160,8 +165,8 @@ final class ABJ_404_Solution_RowRenderOperationTracer
     public function prepareHookCallbacks($hookName) {
         if (!$this->rowActive || $this->suspended || $this->recording || $this->cappedRecorded
                 || $this->lifecycleTracer->isRecording()
-                || (class_exists('ABJ_404_Solution_AjaxCheckpointLogger')
-                    && ABJ_404_Solution_AjaxCheckpointLogger::isRecording())
+                || (class_exists('ABJ404_Solution_AjaxCheckpointLogger')
+                    && ABJ404_Solution_AjaxCheckpointLogger::isRecording())
                 || !is_string($hookName) || $hookName === 'all') {
             return $hookName;
         }
@@ -219,10 +224,10 @@ final class ABJ_404_Solution_RowRenderOperationTracer
     ): ?array {
         return $this->beginOperation(array(
             'kind' => 'hook',
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($actualHook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($actualHook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
         ));
     }
 
@@ -233,8 +238,8 @@ final class ABJ_404_Solution_RowRenderOperationTracer
     private function beginOperation(array $fields): ?array {
         if (!$this->rowActive || $this->suspended || $this->recording
                 || $this->lifecycleTracer->isRecording()
-                || (class_exists('ABJ_404_Solution_AjaxCheckpointLogger')
-                    && ABJ_404_Solution_AjaxCheckpointLogger::isRecording())) {
+                || (class_exists('ABJ404_Solution_AjaxCheckpointLogger')
+                    && ABJ404_Solution_AjaxCheckpointLogger::isRecording())) {
             return null;
         }
         $operationId = substr(hash(
@@ -244,7 +249,7 @@ final class ABJ_404_Solution_RowRenderOperationTracer
         $record = array_merge(array('operation_id' => $operationId), $fields);
         if ($this->recordCount + 2 > self::MAX_OPERATION_RECORDS) {
             $this->recordCappedOnce();
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId, 'row_operation', 'active', $record);
             return array('mode' => 'active', 'record' => $record);
         }
@@ -258,7 +263,7 @@ final class ABJ_404_Solution_RowRenderOperationTracer
             return;
         }
         if ($token['mode'] === 'active') {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $this->requestId,
                 'row_operation',
                 'complete',
@@ -277,7 +282,7 @@ final class ABJ_404_Solution_RowRenderOperationTracer
         $this->write('row_operation_unavailable', array(
             'kind' => 'hook',
             'reason' => 'hook_callback_entry_unavailable',
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($hookName),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($hookName),
             'callbacks_unavailable' => $count,
         ), false);
     }
@@ -300,7 +305,7 @@ final class ABJ_404_Solution_RowRenderOperationTracer
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($this->requestId, $event, $fields);
             if ($countsTowardBudget) {
                 $this->recordCount++;
             }
@@ -318,7 +323,7 @@ final class ABJ_404_Solution_RowRenderOperationTracer
                 // `all` registry before the traversal restore lifecycle begins,
                 // so bracket the atomic removal on its own boundary phase.
                 $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
                     'all',
                     function (): void {
                         remove_filter('all', array($this, 'prepareHookCallbacks'), PHP_INT_MIN);
@@ -349,4 +354,8 @@ final class ABJ_404_Solution_RowRenderOperationTracer
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('row-render-operation', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RowRenderOperationTracer::class);
 }

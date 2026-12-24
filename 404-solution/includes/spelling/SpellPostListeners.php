@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * WordPress post save/delete listeners and permalink/N-gram cache
  * invalidation for the spell-checking subsystem.
@@ -11,29 +16,29 @@ if (!defined('ABSPATH')) {
  * Extracted from SpellCheckerTrait_PostListeners as a standalone class
  * with explicit dependency injection.
  */
-class ABJ_404_Solution_SpellPostListeners {
+class ABJ404_Solution_SpellPostListeners {
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_PermalinkCache */
+	/** @var ABJ404_Solution_PermalinkCache */
 	private $permalinkCache;
 
-	/** @var ABJ_404_Solution_NGramFilter */
+	/** @var ABJ404_Solution_NGramFilter */
 	private $ngramFilter;
 
-	/** @var ABJ_404_Solution_PublishedPostsProvider|null */
-	private ?ABJ_404_Solution_PublishedPostsProvider $publishedPostsProvider = null;
+	/** @var ABJ404_Solution_PublishedPostsProvider|null */
+	private ?ABJ404_Solution_PublishedPostsProvider $publishedPostsProvider = null;
 
 	/**
 	 * Saves already handled in this request, keyed by
-	 * ABJ_404_Solution_PostRef::saveKey().
+	 * ABJ404_Solution_PostRef::saveKey().
 	 *
 	 * @var array<string, bool>
 	 */
@@ -56,11 +61,11 @@ class ABJ_404_Solution_SpellPostListeners {
 	}
 
 	/**
-	 * @param ABJ_404_Solution_Functions $functions
-	 * @param ABJ_404_Solution_Logging $logger
-	 * @param ABJ_404_Solution_ContentRepository $contentRepository
-	 * @param ABJ_404_Solution_PermalinkCache $permalinkCache
-	 * @param ABJ_404_Solution_NGramFilter $ngramFilter
+	 * @param ABJ404_Solution_Functions $functions
+	 * @param ABJ404_Solution_Logging $logger
+	 * @param ABJ404_Solution_ContentRepository $contentRepository
+	 * @param ABJ404_Solution_PermalinkCache $permalinkCache
+	 * @param ABJ404_Solution_NGramFilter $ngramFilter
 	 */
 	public function __construct($functions, $logger, $contentRepository, $permalinkCache, $ngramFilter) {
 		$this->f = $functions;
@@ -70,8 +75,8 @@ class ABJ_404_Solution_SpellPostListeners {
 		$this->ngramFilter = $ngramFilter;
 	}
 
-	/** @return ABJ_404_Solution_PublishedPostsProvider|null */
-	public function getPublishedPostsProvider(): ?ABJ_404_Solution_PublishedPostsProvider {
+	/** @return ABJ404_Solution_PublishedPostsProvider|null */
+	public function getPublishedPostsProvider(): ?ABJ404_Solution_PublishedPostsProvider {
 		return $this->publishedPostsProvider;
 	}
 
@@ -87,7 +92,7 @@ class ABJ_404_Solution_SpellPostListeners {
 		// Skip only WordPress's repeated fires of one save; a later save in
 		// this request (an importer publishing the draft it just inserted, a
 		// slug rewrite) is handled.
-		$saveKey = ABJ_404_Solution_PostRef::saveKey($post_id, $post);
+		$saveKey = ABJ404_Solution_PostRef::saveKey($post_id, $post);
 		if (isset(self::$processedSavePostIds[$saveKey])) {
 			return;
 		}
@@ -164,7 +169,7 @@ class ABJ_404_Solution_SpellPostListeners {
 	 * @param string $saveOrDelete
 	 */
 	function savePostHandler($post_id, $post, $update, $saveOrDelete): void {
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		if (!is_object($post) || !isset($post->post_type) || !isset($post->post_status) || !isset($post->post_name)) {
 			$this->logger->debugMessage(__CLASS__ . "/" . __FUNCTION__ .
 				": Invalid post object for ID: " . $post_id . " (skipped).");
@@ -366,14 +371,18 @@ class ABJ_404_Solution_SpellPostListeners {
 			// Building per-collaborator from the injected repository keeps the
 			// dependency the caller chose authoritative and the scan state clean.
 			$this->publishedPostsProvider =
-				new ABJ_404_Solution_PublishedPostsProvider($this->contentRepository);
+				new ABJ404_Solution_PublishedPostsProvider($this->contentRepository);
 		}
 		// Automatic matching has a request deadline. The rebuild's full-table
 		// writes run before its own deadline checks, so only unbudgeted callers
 		// may refresh the permalink cache here.
-		if (ABJ_404_Solution_MatchingTimeBudget::current() === null) {
+		if (ABJ404_Solution_MatchingTimeBudget::current() === null) {
 			$this->permalinkCache->updatePermalinkCache(1);
 		}
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellPostListeners::class);
 }

@@ -4,7 +4,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once __DIR__ . '/../database/OptionRowCompareAndSwap.php';
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
 
 /**
  * Storage for the set of PHP requests this site currently has in flight.
@@ -20,29 +23,27 @@ require_once __DIR__ . '/../database/OptionRowCompareAndSwap.php';
  *
  * This class owns the row's names and the statements that write, read and
  * remove it; the layout of its stored value belongs to
- * ABJ_404_Solution_SameSiteRequestRowCodec. What counts as "old", which requests are allowed to register, and what a
- * reading reports belong to ABJ_404_Solution_SameSiteRequestCensus. The same
+ * ABJ404_Solution_SameSiteRequestRowCodec. What counts as "old", which requests are allowed to register, and what a
+ * reading reports belong to ABJ404_Solution_SameSiteRequestCensus. The same
  * split this subsystem already uses for
- * ABJ_404_Solution_AjaxCheckpointLogger and its journal writer.
+ * ABJ404_Solution_AjaxCheckpointLogger and its journal writer.
  *
  * Handing an abandoned row to the stranded-request ledger before it is
  * deleted is one transaction across two stores, and belongs to
- * ABJ_404_Solution_SameSiteCensusHandoff.
+ * ABJ404_Solution_SameSiteCensusHandoff.
  *
- * @phpstan-import-type Row from ABJ_404_Solution_SameSiteRequestRowCodec
- * @phpstan-import-type Entry from ABJ_404_Solution_SameSiteRequestRowCodec
+ * @phpstan-import-type Row from ABJ404_Solution_SameSiteRequestRowCodec
+ * @phpstan-import-type Entry from ABJ404_Solution_SameSiteRequestRowCodec
  */
-final class ABJ_404_Solution_SameSiteRequestRegistry {
+final class ABJ404_Solution_SameSiteRequestRegistry {
 
     /**
-     * Option-name prefix for one in-flight request. Alphanumeric on purpose:
-     * it is used as a LIKE prefix, and `_` is a single-character wildcard in
-     * LIKE, so an underscore here would silently widen the match to rows this
-     * class never wrote.
+     * Released option-name prefix. Kept for older callers, the daily adoption
+     * pass and uninstall cleanup.
      */
     const OPTION_PREFIX = 'abj404inflight';
 
-    /** Rows handed off for durable ledger recording, but not yet deleted. */
+    /** Released option-name prefix for pending handoffs. */
     const PENDING_PREFIX = 'abj404reaping';
 
     /**
@@ -56,11 +57,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
     const MAX_REMOVED_PER_CALL = 50;
 
     /**
-     * Option-name prefix for a retired request: a finished instrumented
-     * request renamed out of the in-flight namespace so a retry or beacon
-     * arriving later can still find its timeline. Alphanumeric for the same
-     * LIKE reason as OPTION_PREFIX, and disjoint from it so a reading of
-     * live requests never counts a retired one.
+     * Released option-name prefix for retired requests.
      */
     const RETIRED_PREFIX = 'abj404reqdone';
 
@@ -80,7 +77,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      *
      * @param Row $row the request's identity. `phase` is the segment it is in
      *   at registration: the caller names it (which segments exist, and what
-     *   they mean, belongs to ABJ_404_Solution_SameSiteRequestCensus) and it is
+     *   they mean, belongs to ABJ404_Solution_SameSiteRequestCensus) and it is
      *   written with the row rather than by a follow-up update so registration
      *   still costs one query. `timeline` is the request's encoded phase
      *   timeline, carried on this write rather than as an extra statement.
@@ -99,15 +96,16 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
         $identity = $pid !== null ? dechex($pid)
             : ($processToken !== '' ? $processToken : 'unavailable');
         $identity = substr((string)preg_replace('/[^A-Za-z0-9-]/', '', $identity), 0, 32);
-        $optionName = self::OPTION_PREFIX . $identity
+        $optionName = ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT . $identity
             . preg_replace('/[^a-f0-9]/', '', uniqid('', true));
+        $payload = ABJ404_Solution_SameSiteRequestRowCodec::encode($row);
         $result = $dbCore->queryAndGetResults(
-            "INSERT IGNORE INTO {wp_options} (option_name, option_value, autoload) "
-            . "VALUES (%s, %s, 'no')",
-            array('query_params' => array($optionName,
-                ABJ_404_Solution_SameSiteRequestRowCodec::encode($row)))
+            'INSERT IGNORE INTO {wp_abj404_view_cache} (cache_key, payload, payload_bytes, expires_at) '
+            . 'VALUES (%s, %s, %d, ' . ABJ404_Solution_ExpiringKeyStore::CENSUS_EXPIRY . ')',
+            array('query_params' => array($optionName, $payload, strlen($payload)))
         );
-        if (!empty($result['last_error'])) {
+        if (!self::querySucceeded($result)
+                || ABJ404_Solution_ExactInteger::read($result['rows_affected'] ?? null, 0) !== 1) {
             // queryAndGetResults already logged it (CLAUDE.md: it is the
             // centralized error handler). A registry that cannot register is a
             // missing diagnostic, never a reason to affect the request.
@@ -138,17 +136,18 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      */
     public static function advance(string $optionName, array $row): bool {
         $dbCore = self::dbCore();
-        if ($dbCore === null || $optionName === '') {
+        if ($dbCore === null || strpos($optionName, ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT) !== 0) {
             return false;
         }
+        $payload = ABJ404_Solution_SameSiteRequestRowCodec::encode($row);
         $result = $dbCore->queryAndGetResults(
-            "UPDATE {wp_options} SET option_value = %s WHERE option_name = %s",
-            array('query_params' => array(ABJ_404_Solution_SameSiteRequestRowCodec::encode($row), $optionName))
+            'UPDATE {wp_abj404_view_cache} SET payload = %s, payload_bytes = %d WHERE cache_key = %s',
+            array('query_params' => array($payload, strlen($payload), $optionName))
         );
         // queryAndGetResults is the centralized error handler (CLAUDE.md #11).
         // A phase that cannot be recorded is a coarser reading, never a reason
         // to affect the request being measured.
-        return empty($result['last_error']);
+        return self::querySucceeded($result);
     }
 
     /**
@@ -168,7 +167,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      *   rows this codec cannot read still advances the walk; '' when no row was read.
      */
     public static function readAll(string $afterOptionName = ''): array {
-        return self::readNamespace(self::OPTION_PREFIX, $afterOptionName);
+        return self::readNamespace(ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT, $afterOptionName);
     }
 
     /**
@@ -180,7 +179,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      * @return array{status: string, reason: string, entries: array<int, Entry>, truncated: bool, last_option_name: string}
      */
     public static function readPending(string $afterOptionName = ''): array {
-        return self::readNamespace(self::PENDING_PREFIX, $afterOptionName);
+        return self::readNamespace(ABJ404_Solution_ExpiringKeyStore::CENSUS_PENDING, $afterOptionName);
     }
 
     /**
@@ -195,15 +194,11 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
         if ($dbCore === null) {
             return self::unreadable('dao_unavailable');
         }
-        $limit = " ORDER BY option_name LIMIT " . (self::MAX_ENTRIES_READ + 1);
-        $result = $afterOptionName === ''
-            ? $dbCore->queryAndGetResults(
-                "SELECT option_name, option_value FROM {wp_options} WHERE option_name LIKE %s" . $limit,
-                array('query_params' => array($prefix . '%')))
-            : $dbCore->queryAndGetResults(
-                "SELECT option_name, option_value FROM {wp_options} WHERE option_name LIKE %s "
-                . "AND option_name > %s" . $limit,
-                array('query_params' => array($prefix . '%', $afterOptionName)));
+        $result = $dbCore->queryAndGetResults(
+            'SELECT cache_key AS option_name, payload AS option_value FROM {wp_abj404_view_cache} '
+            . 'WHERE cache_key LIKE %s AND cache_key > %s ORDER BY cache_key LIMIT ' . (self::MAX_ENTRIES_READ + 1),
+            array('query_params' => array($prefix . '%', $afterOptionName))
+        );
         if (!self::querySucceeded($result) || !array_key_exists('rows', $result)
                 || !is_array($result['rows'])) {
             return self::unreadable('read_failed');
@@ -215,7 +210,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
         }
         $entries = array();
         foreach ($rows as $row) {
-            $entry = ABJ_404_Solution_SameSiteRequestRowCodec::decodeRow($row);
+            $entry = ABJ404_Solution_SameSiteRequestRowCodec::decodeRow($row);
             if ($entry !== null) {
                 $entries[] = $entry;
             }
@@ -248,7 +243,9 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      * @return int how many rows the delete claimed.
      */
     public static function remove(array $optionNames): int {
-        $optionNames = array_values($optionNames);
+        $optionNames = array_values(array_filter($optionNames, static function (string $name): bool {
+            return strpos($name, ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT) === 0;
+        }));
         $dbCore = self::dbCore();
         if ($dbCore === null || $optionNames === array()) {
             return 0;
@@ -256,16 +253,16 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
         $optionNames = array_slice($optionNames, 0, self::MAX_REMOVED_PER_CALL);
         $placeholders = implode(', ', array_fill(0, count($optionNames), '%s'));
         $result = $dbCore->queryAndGetResults(
-            "DELETE FROM {wp_options} WHERE option_name IN (" . $placeholders . ")",
+            'DELETE FROM {wp_abj404_view_cache} WHERE cache_key IN (' . $placeholders . ')',
             array('query_params' => $optionNames)
         );
-        if (!empty($result['last_error'])) {
+        if (!self::querySucceeded($result)) {
             return 0;
         }
-        return ABJ_404_Solution_ExactInteger::readOr(
+        return ABJ404_Solution_ExactInteger::readOr(
             $result['rows_affected'] ?? null,
             0,
-            count($optionNames)
+            0
         );
     }
 
@@ -283,7 +280,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
 
     /**
      * Retire one owned row: rename it into the retired namespace and rewrite
-     * its value, in one UPDATE by primary key. The single-writer property is
+     * its value, in one UPDATE by unique key. The single-writer property is
      * what makes this safe, exactly as for advance(): the row belongs to the
      * retiring request alone.
      *
@@ -302,15 +299,17 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      */
     public static function retire(string $optionName, array $row, string $requestId): bool {
         $dbCore = self::dbCore();
-        if ($dbCore === null || $optionName === '' || $requestId === '') {
+        if ($dbCore === null || $requestId === ''
+                || strpos($optionName, ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT) !== 0) {
             return false;
         }
+        $payload = ABJ404_Solution_SameSiteRequestRowCodec::encode($row);
         $result = $dbCore->queryAndGetResults(
-            "UPDATE {wp_options} SET option_name = %s, option_value = %s WHERE option_name = %s",
+            'UPDATE {wp_abj404_view_cache} SET cache_key = %s, payload = %s, payload_bytes = %d WHERE cache_key = %s',
             array('query_params' => array(
-                self::retiredNameFor($row['started_at_ms'], $requestId), ABJ_404_Solution_SameSiteRequestRowCodec::encode($row), $optionName))
+                self::retiredNameFor($row['started_at_ms'], $requestId), $payload, strlen($payload), $optionName))
         );
-        return empty($result['last_error']);
+        return self::querySucceeded($result);
     }
 
     /**
@@ -327,16 +326,16 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
             return 0;
         }
         $result = $dbCore->queryAndGetResults(
-            "DELETE FROM {wp_options} WHERE option_name >= %s AND option_name < %s "
-            . "LIMIT " . self::MAX_PRUNED_PER_CALL,
+            'DELETE FROM {wp_abj404_view_cache} WHERE cache_key >= %s AND cache_key < %s '
+            . 'LIMIT ' . self::MAX_PRUNED_PER_CALL,
             array('query_params' => array(
-                self::RETIRED_PREFIX,
+                ABJ404_Solution_ExpiringKeyStore::CENSUS_RETIRED,
                 self::retiredNameFor($cutoffMs, '')))
         );
-        if (!empty($result['last_error'])) {
+        if (!self::querySucceeded($result)) {
             return 0;
         }
-        return ABJ_404_Solution_ExactInteger::readOr(
+        return ABJ404_Solution_ExactInteger::readOr(
             $result['rows_affected'] ?? null,
             0,
             0
@@ -349,7 +348,8 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
      * request id. With an empty id it is the range bound for a cutoff.
      */
     private static function retiredNameFor(int $startedAtMs, string $requestId): string {
-        return self::RETIRED_PREFIX . sprintf('%013d', $startedAtMs) . $requestId;
+        return ABJ404_Solution_ExpiringKeyStore::CENSUS_RETIRED . sprintf('%013d', $startedAtMs)
+            . ($requestId === '' ? '' : md5($requestId));
     }
 
     /**
@@ -373,8 +373,8 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
             return $missing;
         }
         $retired = $dbCore->queryAndGetResults(
-            "SELECT option_value FROM {wp_options} WHERE option_name LIKE %s LIMIT 1",
-            array('query_params' => array(self::RETIRED_PREFIX . '%' . $requestId))
+            'SELECT payload AS option_value FROM {wp_abj404_view_cache} WHERE cache_key LIKE %s LIMIT 1',
+            array('query_params' => array(ABJ404_Solution_ExpiringKeyStore::CENSUS_RETIRED . '%' . md5($requestId)))
         );
         $value = self::firstOptionValue($retired);
         if ($value !== null) {
@@ -394,7 +394,7 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
             if (strpos($entry['timeline'], $needle) === false) {
                 continue;
             }
-            return array('state' => 'in_flight', 'value' => ABJ_404_Solution_SameSiteRequestRowCodec::encode($entry));
+            return array('state' => 'in_flight', 'value' => ABJ404_Solution_SameSiteRequestRowCodec::encode($entry));
         }
         return $missing;
     }
@@ -441,20 +441,24 @@ final class ABJ_404_Solution_SameSiteRequestRegistry {
 
     /**
      * Read straight from the container rather than through
-     * ABJ_404_Solution_Ajax_ServiceResolver, which is a two-line pass-through
+     * ABJ404_Solution_Ajax_ServiceResolver, which is a two-line pass-through
      * to this same call that exists to serve the AJAX endpoint adapters. The
      * census runs on every in-scope request, not only AJAX ones, so borrowing
      * the endpoint layer's accessor was both an indirection with nothing in it
      * and a dependency pointing the wrong way: instrumentation must not need
      * the presentation surface to be loaded in order to read a service.
      *
-     * @return ABJ_404_Solution_DatabaseQueryInterface|null
+     * @return ABJ404_Solution_DatabaseQueryInterface|null
      */
     private static function dbCore() {
-        if (!class_exists('ABJ_404_Solution_ServiceContainer')) {
+        if (!class_exists('ABJ404_Solution_ServiceContainer')) {
             return null;
         }
-        $dbCore = ABJ_404_Solution_ServiceContainer::safeGet('db_core');
-        return ($dbCore instanceof ABJ_404_Solution_DatabaseQueryInterface) ? $dbCore : null;
+        $dbCore = ABJ404_Solution_ServiceContainer::safeGet('db_core');
+        return ($dbCore instanceof ABJ404_Solution_DatabaseQueryInterface) ? $dbCore : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SameSiteRequestRegistry::class);
 }

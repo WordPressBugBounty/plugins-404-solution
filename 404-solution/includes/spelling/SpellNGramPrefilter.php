@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies N-gram cache health gates before expensive spell-candidate scans.
  */
-class ABJ_404_Solution_SpellNGramPrefilter {
+class ABJ404_Solution_SpellNGramPrefilter {
 
 	const NGRAM_PREFILTER_THRESHOLD = 0.3;
 	const NGRAM_PREFILTER_MAX_CANDIDATES = 500;
@@ -17,15 +22,15 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 	const NGRAM_MIN_COVERAGE_RATIO = 0.8;
 	const NGRAM_SECONDARY_MIN_CANDIDATES = 50;
 
-	/** @var ABJ_404_Solution_NGramFilter */
+	/** @var ABJ404_Solution_NGramFilter */
 	private $ngramFilter;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
 	/**
-	 * @param ABJ_404_Solution_NGramFilter $ngramFilter
-	 * @param ABJ_404_Solution_Logging $logger
+	 * @param ABJ404_Solution_NGramFilter $ngramFilter
+	 * @param ABJ404_Solution_Logging $logger
 	 */
 	public function __construct($ngramFilter, $logger) {
 		$this->ngramFilter = $ngramFilter;
@@ -36,7 +41,7 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 	 * @param string $rowType
 	 * @param array<int, array<string, mixed>>|null $rows
 	 * @param string $requestedURLCleaned
-	 * @param ABJ_404_Solution_PublishedPostsProvider|null $publishedPostsProvider
+	 * @param ABJ404_Solution_PublishedPostsProvider|null $publishedPostsProvider
 	 * @param bool $skipNgramGate4
 	 * @return string 'applied' if prefilter was used, 'early_return' if no matches exist,
 	 *         'budget_exhausted' if the request time budget tripped, 'skipped' otherwise
@@ -45,7 +50,7 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 		string $rowType,
 		?array $rows,
 		string $requestedURLCleaned,
-		?ABJ_404_Solution_PublishedPostsProvider $publishedPostsProvider,
+		?ABJ404_Solution_PublishedPostsProvider $publishedPostsProvider,
 		bool $skipNgramGate4
 	): string {
 		if ($rowType != 'pages' || $rows !== null) {
@@ -90,7 +95,7 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 			self::NGRAM_PREFILTER_MAX_CANDIDATES
 		);
 
-		$prefilterBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$prefilterBudget = ABJ404_Solution_MatchingTimeBudget::current();
 		if ($similarPages === [] && $prefilterBudget !== null && $prefilterBudget->isExhausted()) {
 			$this->logger->debugMessage("N-gram prefilter: time budget exhausted, skipping Levenshtein fallback");
 			return 'budget_exhausted';
@@ -144,7 +149,7 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 			self::NGRAM_SECONDARY_THRESHOLD,
 			min($beforeNGramCount, self::NGRAM_SECONDARY_MAX_CANDIDATES)
 		);
-		$secondaryBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$secondaryBudget = ABJ404_Solution_MatchingTimeBudget::current();
 		if ($secondaryBudget !== null && $secondaryBudget->isExhausted()) {
 			$this->logger->debugMessage("N-gram filter (secondary): time budget exhausted, returning no candidates");
 			return [];
@@ -200,4 +205,8 @@ class ABJ_404_Solution_SpellNGramPrefilter {
 		}
 		return $normalized;
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellNGramPrefilter::class);
 }

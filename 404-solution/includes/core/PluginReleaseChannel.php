@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which release channel the running build belongs to: a deliberately
  * published pre-release (`4.3.3-beta.2`, `4.4.0-rc.1`) or an ordinary stable
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * ordinary installs a wp.org release reaches, can arm itself from a fact the
  * build already carries instead of from a switch somebody has to remember to
  * flip. That memory is not hypothetical: the detach A/B experiment
- * (ABJ_404_Solution_DetachAbExperiment::isEnabled(), Bruno
+ * (ABJ404_Solution_DetachAbExperiment::isEnabled(), Bruno
  * timeout cause matrix gap G9) shipped completely inert because its filter
  * defaulted false and nothing in the codebase or the packaging steps ever set
  * it true. A gate whose only "on" path is a manual step is a gate that ships
@@ -37,7 +42,7 @@ if (!defined('ABSPATH')) {
  * diagnostic record can say WHICH of "stable build" or "unparseable version"
  * kept an experiment inert, instead of leaving a reader to infer it.
  */
-final class ABJ_404_Solution_PluginReleaseChannel {
+final class ABJ404_Solution_PluginReleaseChannel {
 
     /** An ordinary published release: `4.3.2`, `4.3.2+20260722`. */
     const CHANNEL_STABLE = 'stable';
@@ -96,4 +101,8 @@ final class ABJ_404_Solution_PluginReleaseChannel {
     public static function isPreRelease(): bool {
         return self::currentChannel() === self::CHANNEL_PRERELEASE;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginReleaseChannel::class);
 }

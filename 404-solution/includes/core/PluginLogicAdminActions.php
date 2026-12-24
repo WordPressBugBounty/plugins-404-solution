@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -37,72 +42,72 @@ if (!defined('ABSPATH')) {
  *
  * Standalone class extracted from PluginLogicTrait_AdminActions.
  */
-class ABJ_404_Solution_PluginLogicAdminActions {
+class ABJ404_Solution_PluginLogicAdminActions {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewRead;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepo;
 
-    /** @var ABJ_404_Solution_DatabaseCoreInterface */
+    /** @var ABJ404_Solution_DatabaseCoreInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbQuery;
 
-    /** @var ABJ_404_Solution_DataAccess */
+    /** @var ABJ404_Solution_DataAccess */
     private $dao;
 
-    /** @var ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @var ABJ404_Solution_PluginLogicUrlNormalization */
     private $urlNormalization;
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $pluginLogic;
 
-    /** @var ABJ_404_Solution_AdminActionsDependencies */
+    /** @var ABJ404_Solution_AdminActionsDependencies */
     private $deps;
 
-    /** @var ABJ_404_Solution_RedirectFormResolver|null lazy. */
+    /** @var ABJ404_Solution_RedirectFormResolver|null lazy. */
     private $formResolver;
 
-    /** @var ABJ_404_Solution_TrashLinkActionHandler|null lazy. */
+    /** @var ABJ404_Solution_TrashLinkActionHandler|null lazy. */
     private $trashLinkHandler;
 
-    /** @var ABJ_404_Solution_EditRedirectHandler|null lazy. */
+    /** @var ABJ404_Solution_EditRedirectHandler|null lazy. */
     private $editRedirectHandler;
 
-    /** @var ABJ_404_Solution_AddRedirectHandler|null lazy. */
+    /** @var ABJ404_Solution_AddRedirectHandler|null lazy. */
     private $addRedirectHandler;
 
-    /** @var ABJ_404_Solution_BulkActionHandler|null lazy. */
+    /** @var ABJ404_Solution_BulkActionHandler|null lazy. */
     private $bulkActionHandler;
 
-    /** @var ABJ_404_Solution_DeleteRedirectActionHandler|null lazy. */
+    /** @var ABJ404_Solution_DeleteRedirectActionHandler|null lazy. */
     private $deleteRedirectHandler;
 
-    /** @var ABJ_404_Solution_StatusLinkActionHandler|null lazy. */
+    /** @var ABJ404_Solution_StatusLinkActionHandler|null lazy. */
     private $statusLinkHandler;
 
-    /** @var ABJ_404_Solution_TrashEmptier|null lazy. */
+    /** @var ABJ404_Solution_TrashEmptier|null lazy. */
     private $trashEmptier;
 
-    /** @var ABJ_404_Solution_LegacyImportActionHandler|null lazy. */
+    /** @var ABJ404_Solution_LegacyImportActionHandler|null lazy. */
     private $legacyImportActionHandler;
 
-    /** @var ABJ_404_Solution_PerPageOptionUpdater|null lazy. */
+    /** @var ABJ404_Solution_PerPageOptionUpdater|null lazy. */
     private $perPageOptionUpdater;
 
-    /** @var ABJ_404_Solution_AdminActionRegistry|null lazy. */
+    /** @var ABJ404_Solution_AdminActionRegistry|null lazy. */
     private $actionRegistry;
 
     /**
@@ -111,9 +116,9 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      * criterion 220 Interface Size). Internal field layout is unchanged; only
      * the constructor interface narrows.
      *
-     * @param ABJ_404_Solution_AdminActionsDependencies $deps
+     * @param ABJ404_Solution_AdminActionsDependencies $deps
      */
-    function __construct(ABJ_404_Solution_AdminActionsDependencies $deps) {
+    function __construct(ABJ404_Solution_AdminActionsDependencies $deps) {
         $this->f = $deps->getFunctions();
         $this->logger = $deps->getLogger();
         $this->redirectsRepo = $deps->getRedirectsRepo();
@@ -128,63 +133,63 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /**
-     * Accessors used by ABJ_404_Solution_AdminActionHandlerInterface implementations
+     * Accessors used by ABJ404_Solution_AdminActionHandlerInterface implementations
      * under includes/admin/actions/. The dispatcher passes $this to each handler
      * (constructor injection) so handlers can reach shared collaborators without
      * each handler getting its own 10-argument constructor.
      *
-     * @return ABJ_404_Solution_Functions
+     * @return ABJ404_Solution_Functions
      */
     public function getFunctions() {
         return $this->f;
     }
 
-    /** @return ABJ_404_Solution_Logging */
+    /** @return ABJ404_Solution_Logging */
     public function getLogger() {
         return $this->logger;
     }
 
-    /** @return ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @return ABJ404_Solution_RedirectsRepositoryInterface */
     public function getRedirectsRepo() {
         return $this->redirectsRepo;
     }
 
-    /** @return ABJ_404_Solution_ContentRepositoryInterface */
+    /** @return ABJ404_Solution_ContentRepositoryInterface */
     public function getContentRepo() {
         return $this->contentRepo;
     }
 
-    /** @return ABJ_404_Solution_ViewReadServiceInterface */
+    /** @return ABJ404_Solution_ViewReadServiceInterface */
     public function getViewRead() {
         return $this->viewRead;
     }
 
-    /** @return ABJ_404_Solution_DatabaseCoreInterface */
+    /** @return ABJ404_Solution_DatabaseCoreInterface */
     public function getDbCore() {
         return $this->dbCore;
     }
 
-    /** @return ABJ_404_Solution_DatabaseQueryInterface */
+    /** @return ABJ404_Solution_DatabaseQueryInterface */
     public function getDbQuery() {
         return $this->dbQuery;
     }
 
-    /** @return ABJ_404_Solution_DataAccess */
+    /** @return ABJ404_Solution_DataAccess */
     public function getDao() {
         return $this->dao;
     }
 
-    /** @return ABJ_404_Solution_PluginLogicUrlNormalization */
+    /** @return ABJ404_Solution_PluginLogicUrlNormalization */
     public function getUrlNormalization() {
         return $this->urlNormalization;
     }
 
-    /** @return ABJ_404_Solution_PluginLogic */
+    /** @return ABJ404_Solution_PluginLogic */
     public function getPluginLogic() {
         return $this->pluginLogic;
     }
 
-    /** @return ABJ_404_Solution_AdminActionsDependencies */
+    /** @return ABJ404_Solution_AdminActionsDependencies */
     public function getDependencies() {
         return $this->deps;
     }
@@ -193,11 +198,11 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      * Shared by Add and Edit redirect handlers. Lazy so construction stays
      * cheap when admin actions never fire on this request.
      *
-     * @return ABJ_404_Solution_RedirectFormResolver
+     * @return ABJ404_Solution_RedirectFormResolver
      */
-    public function redirectFormResolver(): ABJ_404_Solution_RedirectFormResolver {
+    public function redirectFormResolver(): ABJ404_Solution_RedirectFormResolver {
         if ($this->formResolver === null) {
-            $this->formResolver = new ABJ_404_Solution_RedirectFormResolver(
+            $this->formResolver = new ABJ404_Solution_RedirectFormResolver(
                 $this->f, $this->logger, $this->urlNormalization
             );
         }
@@ -215,30 +220,33 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      * @return bool
      */
     public function verifyLinkNonce($action, $queryArg = '_wpnonce') {
-        return ABJ_404_Solution_AdminActionNonce::verifiedLinkPost((string)$action, (string)$queryArg) !== null;
+        return ABJ404_Solution_AdminActionNonce::verifiedLinkPost((string)$action, (string)$queryArg) !== null;
     }
 
     /** Do the passed in action and return the associated message.
      *
      * Dispatches to a handler in includes/admin/actions/ via the registry above.
-     * Nonce verification + is_admin() guard are centralized here so they cannot
-     * be forgotten when a new action is added. Unknown actions are a no-op that
-     * returns the pre-populated display-this-message (preserving pre-refactor
-     * behavior of the original 12-branch if/else chain).
+     * Guard admin access and verify each handler's declared nonce. Add Redirect verifies
+     * its own form so it can show a recovery notice on failure. Unknown actions return
+     * the pre-populated display-this-message.
      *
      * @param string $action
      * @param string $sub
      * @return string
      */
     function handlePluginAction($action, &$sub) {
-        $message = ABJ_404_Solution_AdminActionNonce::postedMessage();
+        $message = ABJ404_Solution_AdminActionNonce::postedMessage();
 
         $handler = $this->adminActionRegistry()->resolve((string)$action);
         if ($handler === null) {
             return $message;
         }
 
-        $post = ABJ_404_Solution_AdminActionNonce::verifiedHandlerPost($handler);
+        if ($handler instanceof ABJ404_Solution_AddRedirectHandler) {
+            return is_admin() ? $handler->handle((string)$action, $sub) : $message;
+        }
+
+        $post = ABJ404_Solution_AdminActionNonce::verifiedHandlerPost($handler);
         if ($post === null || !is_admin()) {
             $this->logger->debugMessage("Unexpected result. How did we get here? is_admin: " .
                     is_admin() . ", Action: " . $action . ", Sub: " . $sub);
@@ -250,17 +258,18 @@ class ABJ_404_Solution_PluginLogicAdminActions {
 
     /**
      * The settings save's debug-file deletion, run directly: the AJAX gate already verified the nonce and the
-     * capability of the request that asks for it.
+     * capability of the request that asks for it. Only a 4.4.3 settings save calls it; delete with 4.4.3 update support.
      *
      * @return string Human-readable result message.
      */
     public function deleteDebugFile(): string {
-        return (new ABJ_404_Solution_UpdateOptionsHandler($this))->deleteDebugFile();
+        // abj404-update-window-unreachable: only a 4.4.3 settings save calls this method, and that request holds a 4.4.3 UpdateOptionsHandler, which has deleteDebugFile()
+        return (new ABJ404_Solution_UpdateOptionsHandler($this))->deleteDebugFile();
     }
 
     /**
      * Backward-compatible facade for the trash link action. The real
-     * implementation lives in ABJ_404_Solution_TrashLinkActionHandler.
+     * implementation lives in ABJ404_Solution_TrashLinkActionHandler.
      *
      * The legacy misspelling (hanldeTrashAction) is preserved as an alias
      * so existing call sites (View.php) and test stubs do not break; new
@@ -270,7 +279,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      */
     function handleTrashAction() {
         if ($this->trashLinkHandler === null) {
-            $this->trashLinkHandler = new ABJ_404_Solution_TrashLinkActionHandler($this);
+            $this->trashLinkHandler = new ABJ404_Solution_TrashLinkActionHandler($this);
         }
         return $this->trashLinkHandler->handle();
     }
@@ -298,7 +307,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     /** @return void */
     function updatePerPageOption(int $rows): void {
         if ($this->perPageOptionUpdater === null) {
-            $this->perPageOptionUpdater = new ABJ_404_Solution_PerPageOptionUpdater();
+            $this->perPageOptionUpdater = new ABJ404_Solution_PerPageOptionUpdater();
         }
         $this->perPageOptionUpdater->update($rows);
     }
@@ -315,7 +324,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      */
     function handleDeleteAction() {
         if ($this->deleteRedirectHandler === null) {
-            $this->deleteRedirectHandler = new ABJ_404_Solution_DeleteRedirectActionHandler($this);
+            $this->deleteRedirectHandler = new ABJ404_Solution_DeleteRedirectActionHandler($this);
         }
         return $this->deleteRedirectHandler->handle();
     }
@@ -331,7 +340,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /** Edit redirect data.
-     * Facade: real implementation lives in ABJ_404_Solution_EditRedirectHandler.
+     * Facade: real implementation lives in ABJ404_Solution_EditRedirectHandler.
      *
      * @param string $sub
      * @param string $action
@@ -339,7 +348,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      */
     function handleActionEdit(&$sub, &$action) {
         if ($this->editRedirectHandler === null) {
-            $this->editRedirectHandler = new ABJ_404_Solution_EditRedirectHandler(
+            $this->editRedirectHandler = new ABJ404_Solution_EditRedirectHandler(
                 $this, $this->redirectFormResolver()
             );
         }
@@ -347,7 +356,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /**
-     * Facade: real implementation lives in ABJ_404_Solution_BulkActionHandler.
+     * Facade: real implementation lives in ABJ404_Solution_BulkActionHandler.
      *
      * @param string $action
      * @param array<int, int> $ids
@@ -355,31 +364,31 @@ class ABJ_404_Solution_PluginLogicAdminActions {
      */
     function doBulkAction(string $action, array $ids): string {
         if ($this->bulkActionHandler === null) {
-            $this->bulkActionHandler = new ABJ_404_Solution_BulkActionHandler($this);
+            $this->bulkActionHandler = new ABJ404_Solution_BulkActionHandler($this);
         }
         return $this->bulkActionHandler->doBulkAction($action, $ids);
     }
 
     /**
      * @param string $sub
-     * @return array{deleted: int, complete: bool, error: string} See ABJ_404_Solution_TrashEmptier::emptyTrash().
+     * @return array{deleted: int, complete: bool, error: string} See ABJ404_Solution_TrashEmptier::emptyTrash().
      */
     function doEmptyTrash(string $sub): array {
         if ($this->trashEmptier === null) {
-            $this->trashEmptier = new ABJ_404_Solution_TrashEmptier($this->dbQuery, $this->viewRead, $this->logger, $this->redirectsRepo);
+            $this->trashEmptier = new ABJ404_Solution_TrashEmptier($this->dbQuery, $this->viewRead, $this->logger, $this->redirectsRepo);
         }
         return $this->trashEmptier->emptyTrash($sub);
     }
 
     /**
-     * Facade: real implementation lives in ABJ_404_Solution_EditRedirectHandler.
+     * Facade: real implementation lives in ABJ404_Solution_EditRedirectHandler.
      *
      * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string
      */
     function updateRedirectData(RequestSource $post) {
         if ($this->editRedirectHandler === null) {
-            $this->editRedirectHandler = new ABJ_404_Solution_EditRedirectHandler(
+            $this->editRedirectHandler = new ABJ404_Solution_EditRedirectHandler(
                 $this, $this->redirectFormResolver()
             );
         }
@@ -387,7 +396,7 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /**
-     * Facade: real implementation lives in ABJ_404_Solution_RedirectFormResolver.
+     * Facade: real implementation lives in ABJ404_Solution_RedirectFormResolver.
      *
      * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return array<string, mixed>
@@ -397,14 +406,14 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /**
-     * Facade: real implementation lives in ABJ_404_Solution_AddRedirectHandler.
+     * Facade: real implementation lives in ABJ404_Solution_AddRedirectHandler.
      *
      * @param RequestSource $post The POST source of the request whose nonce verified.
      * @return string
      */
     function addAdminRedirect(RequestSource $post) {
         if ($this->addRedirectHandler === null) {
-            $this->addRedirectHandler = new ABJ_404_Solution_AddRedirectHandler(
+            $this->addRedirectHandler = new ABJ404_Solution_AddRedirectHandler(
                 $this, $this->redirectFormResolver()
             );
         }
@@ -419,34 +428,40 @@ class ABJ_404_Solution_PluginLogicAdminActions {
     }
 
     /**
+     * Optional because 4.4.2's import handler passes nothing; the legacy handler then verifies the request itself.
+     *
      * @return string Human-readable result message.
      */
-    public function handleActionImportFromPlugin(RequestSource $post): string {
+    public function handleActionImportFromPlugin(?RequestSource $post = null): string {
         return $this->legacyImportActionHandler()->handleActionImportFromPlugin($post);
     }
 
-    /** @return ABJ_404_Solution_StatusLinkActionHandler */
-    private function statusLinkActionHandler(): ABJ_404_Solution_StatusLinkActionHandler {
+    /** @return ABJ404_Solution_StatusLinkActionHandler */
+    private function statusLinkActionHandler(): ABJ404_Solution_StatusLinkActionHandler {
         if ($this->statusLinkHandler === null) {
-            $this->statusLinkHandler = new ABJ_404_Solution_StatusLinkActionHandler($this);
+            $this->statusLinkHandler = new ABJ404_Solution_StatusLinkActionHandler($this);
         }
         return $this->statusLinkHandler;
     }
 
-    /** @return ABJ_404_Solution_LegacyImportActionHandler */
-    private function legacyImportActionHandler(): ABJ_404_Solution_LegacyImportActionHandler {
+    /** @return ABJ404_Solution_LegacyImportActionHandler */
+    private function legacyImportActionHandler(): ABJ404_Solution_LegacyImportActionHandler {
         if ($this->legacyImportActionHandler === null) {
-            $this->legacyImportActionHandler = new ABJ_404_Solution_LegacyImportActionHandler($this);
+            $this->legacyImportActionHandler = new ABJ404_Solution_LegacyImportActionHandler($this);
         }
         return $this->legacyImportActionHandler;
     }
 
-    /** @return ABJ_404_Solution_AdminActionRegistry */
-    private function adminActionRegistry(): ABJ_404_Solution_AdminActionRegistry {
+    /** @return ABJ404_Solution_AdminActionRegistry */
+    private function adminActionRegistry(): ABJ404_Solution_AdminActionRegistry {
         if ($this->actionRegistry === null) {
-            $this->actionRegistry = new ABJ_404_Solution_AdminActionRegistry($this);
+            $this->actionRegistry = new ABJ404_Solution_AdminActionRegistry($this);
         }
         return $this->actionRegistry;
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginLogicAdminActions::class);
 }

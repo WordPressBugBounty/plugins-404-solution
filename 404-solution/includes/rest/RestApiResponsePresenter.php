@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Shapes REST API responses for the abj404/v1 namespace.
  */
-final class ABJ_404_Solution_RestApiResponsePresenter {
+final class ABJ404_Solution_RestApiResponsePresenter {
 
     /**
      * @param array<int|string, mixed> $rows
@@ -111,7 +116,7 @@ final class ABJ_404_Solution_RestApiResponsePresenter {
     /**
      * @param string $typed The address as it was sent.
      * @param array{matched: bool, kind: string, ruleId: int, pattern: string, from: string, to: string, code: int, reason: string, status: int} $forecast
-     *     What a visit to the address would get ({@see ABJ_404_Solution_RedirectForecast::forUrl()}).
+     *     What a visit to the address would get ({@see ABJ404_Solution_RedirectForecast::forUrl()}).
      */
     public function testForecast(string $typed, array $forecast): \WP_REST_Response {
         if (!$forecast['matched']) {
@@ -233,4 +238,8 @@ final class ABJ_404_Solution_RestApiResponsePresenter {
             esc_html($errorCode)
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RestApiResponsePresenter::class);
 }

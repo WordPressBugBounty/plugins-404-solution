@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/AdminViewReadCoordinator.php';
 
 /**
@@ -12,126 +17,122 @@ require_once __DIR__ . '/AdminViewReadCoordinator.php';
  * Preserves the public view-read interface while delegating each operation to
  * focused collaborators:
  *
- *   - ABJ_404_Solution_AdminViewReadCoordinator -- row/count reads + snapshots
- *   - ABJ_404_Solution_StatusCountsRepository -- cached aggregate status tallies
- *   - ABJ_404_Solution_RedirectHitCountHistogramRepository -- telemetry buckets
- *   - ABJ_404_Solution_RedirectRowCountRepository -- uncached row totals
- *   - ABJ_404_Solution_RedirectsBulkReader     -- non-paginated redirect reads
- *   - ABJ_404_Solution_LogsMetricsReader       -- logs row count + disk usage
- *   - ABJ_404_Solution_DatabaseMetadataReader  -- engine + post-type metadata
- *   - ABJ_404_Solution_ViewQueryBuilder        -- single-table SQL construction
- *   - ABJ_404_Solution_ViewCacheInvalidator    -- invalidation primitives
- *   - ABJ_404_Solution_ViewDiagnostics         -- failure diagnostics
+ *   - ABJ404_Solution_AdminViewReadCoordinator -- row/count reads + snapshots
+ *   - ABJ404_Solution_StatusCountsRepository -- cached aggregate status tallies
+ *   - ABJ404_Solution_RedirectHitCountHistogramRepository -- telemetry buckets
+ *   - ABJ404_Solution_RedirectRowCountRepository -- uncached row totals
+ *   - ABJ404_Solution_RedirectsBulkReader     -- non-paginated redirect reads
+ *   - ABJ404_Solution_LogsMetricsReader       -- logs row count + table size
+ *   - ABJ404_Solution_DatabaseMetadataReader  -- engine + post-type metadata
+ *   - ABJ404_Solution_ViewQueryBuilder        -- single-table SQL construction
+ *   - ABJ404_Solution_ViewCacheInvalidator    -- invalidation primitives
+ *   - ABJ404_Solution_ViewDiagnostics         -- failure diagnostics
  *
  * @see docs/dataaccess-refactor-plan.md Phase 6.
  */
-class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServiceInterface {
-
-    const CACHE_KEY_REDIRECT_STATUS = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_REDIRECT_STATUS;
-    const CACHE_KEY_CAPTURED_STATUS = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_CAPTURED_STATUS;
-    const CACHE_KEY_HIGH_IMPACT_CAPTURED = ABJ_404_Solution_ViewReadRuntimeState::CACHE_KEY_HIGH_IMPACT_CAPTURED;
-    const STATUS_CACHE_TTL = ABJ_404_Solution_ViewReadRuntimeState::STATUS_CACHE_TTL;
-    const LOGS_COUNT_CACHE_TTL_SECONDS = ABJ_404_Solution_LogsMetricsReader::LOGS_COUNT_CACHE_TTL_SECONDS;
+class ABJ404_Solution_ViewReadService implements ABJ404_Solution_ViewReadServiceInterface {
 
     /** @var bool Per-request "bulk mutation in progress" flag. */
     public static $bulkMutationInProgress = false;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     // --- Collaborators ---
 
-    /** @var ABJ_404_Solution_ViewQueryBuilder */
+    /** @var ABJ404_Solution_ViewQueryBuilder */
     private $queryBuilder;
 
-    /** @var ABJ_404_Solution_ViewDiagnostics */
+    /** @var ABJ404_Solution_ViewDiagnostics */
     private $diagnostics;
 
-    /** @var ABJ_404_Solution_ViewCacheInvalidator */
+    /** @var ABJ404_Solution_ViewCacheInvalidator */
     private $cacheInvalidator;
 
-    /** @var ABJ_404_Solution_RedirectHitCountHistogramRepository */
+    /** @var ABJ404_Solution_RedirectHitCountHistogramRepository */
     private $redirectHitCountHistogram;
 
-    /** @var ABJ_404_Solution_RedirectRowCountRepository */
+    /** @var ABJ404_Solution_RedirectRowCountRepository */
     private $redirectRowCounts;
 
-    /** @var ABJ_404_Solution_StatusCountsRefreshCoordinator */
+    /** @var ABJ404_Solution_StatusCountsRefreshCoordinator */
     private $statusCountsRefreshCoordinator;
 
-    /** @var ABJ_404_Solution_RedirectsBulkReader */
+    /** @var ABJ404_Solution_RedirectsBulkReader */
     private $redirectsBulkReader;
 
-    /** @var ABJ_404_Solution_LogsMetricsReader */
+    /** @var ABJ404_Solution_LogsMetricsReader */
     private $logsMetricsReader;
 
-    /** @var ABJ_404_Solution_DatabaseMetadataReader */
+    /** @var ABJ404_Solution_DatabaseMetadataReader */
     private $dbMetadataReader;
 
-    /** @var ABJ_404_Solution_HitsTableRebuildPolicy */
+    /** @var ABJ404_Solution_HitsTableRebuildPolicy */
     private $hitsTableRebuildPolicy;
 
-    /** @var ABJ_404_Solution_AdminViewReadCoordinator */
+    /** @var ABJ404_Solution_AdminViewReadCoordinator */
     private $adminViewReadCoordinator;
 
-    /** @var ABJ_404_Solution_RedirectsViewLiveResolver */
+    /** @var ABJ404_Solution_RedirectsViewLiveResolver */
     private $liveResolver;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_LogsRepository $logsRepo
-     * @param ABJ_404_Solution_RedirectsRepository $redirectsRepo
-     * @param ABJ_404_Solution_Functions|null $f Falls back to ABJ_404_Solution_ServiceLocator::get('functions')
-     * @param ABJ_404_Solution_Logging|null $logger Falls back to ABJ_404_Solution_ServiceLocator::get('logging')
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_LogsRepository $logsRepo
+     * @param ABJ404_Solution_RedirectsRepository $redirectsRepo
+     * @param ABJ404_Solution_Functions|null $f Falls back to ABJ404_Solution_ServiceLocator::get('functions')
+     * @param ABJ404_Solution_Logging|null $logger Falls back to ABJ404_Solution_ServiceLocator::get('logging')
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_LogsRepository $logsRepo,
-        ABJ_404_Solution_RedirectsRepository $redirectsRepo,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_LogsRepository $logsRepo,
+        ABJ404_Solution_RedirectsRepository $redirectsRepo,
         $f = null,
         $logger = null
     ) {
         $this->dbCore = $dbCore;
-        $functions = $f !== null ? $f : ABJ_404_Solution_ServiceLocator::get('functions');
-        $resolvedLogger = $logger !== null ? $logger : ABJ_404_Solution_ServiceLocator::get('logging');
+        $functions = $f !== null ? $f : ABJ404_Solution_ServiceLocator::get('functions');
+        $resolvedLogger = $logger !== null ? $logger : ABJ404_Solution_ServiceLocator::get('logging');
 
-        $this->diagnostics = new ABJ_404_Solution_ViewDiagnostics($dbCore);
-        $this->cacheInvalidator = new ABJ_404_Solution_ViewCacheInvalidator(
-            $dbCore, $redirectsRepo, $this->viewDoneFreshnessOptionName()
+        $this->diagnostics = new ABJ404_Solution_ViewDiagnostics($dbCore);
+        $this->cacheInvalidator = new ABJ404_Solution_ViewCacheInvalidator(
+            $dbCore,
+            $redirectsRepo,
+            $dbCore->tableNameResolver()->getLowercasePrefix() . 'abj404_view_done_built_at'
         );
-        $this->queryBuilder = new ABJ_404_Solution_ViewQueryBuilder($dbCore);
-        $this->liveResolver = new ABJ_404_Solution_RedirectsViewLiveResolver($dbCore, $functions);
+        $this->queryBuilder = new ABJ404_Solution_ViewQueryBuilder($dbCore);
+        $this->liveResolver = new ABJ404_Solution_RedirectsViewLiveResolver($dbCore, $functions);
 
-        $readiness = new ABJ_404_Solution_TableReadinessGate(
+        $readiness = new ABJ404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
         );
-        $statusCounts = new ABJ_404_Solution_StatusCountsRepository(
+        $statusCounts = new ABJ404_Solution_StatusCountsRepository(
             $dbCore,
             $logsRepo,
             $this->queryBuilder,
             $readiness
         );
-        $this->redirectHitCountHistogram = new ABJ_404_Solution_RedirectHitCountHistogramRepository(
+        $this->redirectHitCountHistogram = new ABJ404_Solution_RedirectHitCountHistogramRepository(
             $dbCore,
             $readiness
         );
-        $this->redirectRowCounts = new ABJ_404_Solution_RedirectRowCountRepository(
+        $this->redirectRowCounts = new ABJ404_Solution_RedirectRowCountRepository(
             $dbCore,
             $readiness
         );
-        $this->statusCountsRefreshCoordinator = new ABJ_404_Solution_StatusCountsRefreshCoordinator(
+        $this->statusCountsRefreshCoordinator = new ABJ404_Solution_StatusCountsRefreshCoordinator(
             $statusCounts,
-            new ABJ_404_Solution_StatsRefreshLock($dbCore),
+            new ABJ404_Solution_StatsRefreshLock($dbCore),
             static function(string $message) use ($resolvedLogger): void {
                 $resolvedLogger->warn($message);
             }
         );
-        $this->redirectsBulkReader = new ABJ_404_Solution_RedirectsBulkReader($dbCore, $this->queryBuilder, $functions);
-        $this->logsMetricsReader = new ABJ_404_Solution_LogsMetricsReader($dbCore, $logsRepo, $functions, $resolvedLogger);
-        $this->dbMetadataReader = new ABJ_404_Solution_DatabaseMetadataReader($dbCore);
-        $this->hitsTableRebuildPolicy = new ABJ_404_Solution_HitsTableRebuildPolicy($dbCore, $logsRepo, $resolvedLogger);
-        $this->adminViewReadCoordinator = new ABJ_404_Solution_AdminViewReadCoordinator(
+        $this->redirectsBulkReader = new ABJ404_Solution_RedirectsBulkReader($dbCore, $this->queryBuilder, $functions);
+        $this->logsMetricsReader = new ABJ404_Solution_LogsMetricsReader($dbCore, $logsRepo, $functions, $resolvedLogger);
+        $this->dbMetadataReader = new ABJ404_Solution_DatabaseMetadataReader($dbCore);
+        $this->hitsTableRebuildPolicy = new ABJ404_Solution_HitsTableRebuildPolicy($dbCore, $logsRepo, $resolvedLogger);
+        $this->adminViewReadCoordinator = new ABJ404_Solution_AdminViewReadCoordinator(
             $dbCore,
             $this->queryBuilder,
             $this->diagnostics,
@@ -139,11 +140,6 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
             $this->liveResolver,
             $resolvedLogger
         );
-    }
-
-    /** @return string */
-    private function viewDoneFreshnessOptionName(): string {
-        return $this->dbCore->tableNameResolver()->getLowercasePrefix() . 'abj404_view_done_built_at';
     }
 
     // =========================================================================
@@ -194,21 +190,21 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
      */
     public function isSortReadyForOrderby(string $orderby): bool {
         return $this->sortReadinessStatusForOrderby($orderby)
-            === ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
+            === ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
     }
 
     /**
      * @param string $orderby UI orderby alias (url, final_dest, logshits, ...).
-     * @return string One of ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_*.
+     * @return string One of ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_*.
      */
     public function sortReadinessStatusForOrderby(string $orderby): string {
-        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-        if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
-            return ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING;
+        $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+        if ($reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
+            return ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_BACKFILL_PENDING;
         }
         $column = self::ORDERBY_TO_SORT_KEY[strtolower($orderby)] ?? '';
         if ($column === '') {
-            return ABJ_404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
+            return ABJ404_Solution_ViewReadServiceInterface::SORT_READINESS_READY;
         }
 
         return $this->liveResolver->schemaReadiness()->readinessForColumn($column);
@@ -237,28 +233,20 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
         if ($column === '' || !function_exists('get_option')) {
             return 0;
         }
-        $cursorOption = ABJ_404_Solution_RedirectsDenormColumnSql::sortKeyBackfillCursorOption($column);
-        $cursorRaw = ABJ_404_Solution_OptionShapeRead::scalar($cursorOption);
-        $cursor = ABJ_404_Solution_ExactInteger::readOr($cursorRaw, 0, 0);
-        $maxId = $this->sortKeyMaxId();
-        if ($maxId <= 0 || $cursor <= 0) {
-            return 0;
+        $cursorOption = ABJ404_Solution_RedirectsDenormColumnSql::sortKeyBackfillCursorOption($column);
+        $cursor = ABJ404_Solution_ExactInteger::readOr(ABJ404_Solution_OptionShapeRead::scalar($cursorOption), 0, 0);
+        if ($this->sortKeyMaxIdMemo === null) {
+            $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
+            $result = $this->dbCore->queryAndGetResults('SELECT MAX(id) AS max_id FROM ' . $table);
+            $rows = $result['rows'] ?? null;
+            $firstRow = is_array($rows) ? ($rows[0] ?? null) : null;
+            $maxId = is_array($firstRow) ? ($firstRow['max_id'] ?? 0) : 0;
+            $this->sortKeyMaxIdMemo = ABJ404_Solution_ExactInteger::readOr($maxId, 0, 0);
         }
-        return max(1, min(99, (int) floor(100 * $cursor / $maxId)));
-    }
-
-    /** @return int MAX(id) on the redirects table (O(1) PK probe), memoized per request. */
-    private function sortKeyMaxId(): int {
-        if ($this->sortKeyMaxIdMemo !== null) {
-            return $this->sortKeyMaxIdMemo;
-        }
-        $table = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
-        $result = $this->dbCore->queryAndGetResults('SELECT MAX(id) AS max_id FROM ' . $table);
-        $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
-        $firstRow = is_array($rows[0] ?? null) ? $rows[0] : array();
-        $raw = $firstRow['max_id'] ?? 0;
-        $this->sortKeyMaxIdMemo = ABJ_404_Solution_ExactInteger::readOr($raw, 0, 0);
-        return $this->sortKeyMaxIdMemo;
+        $maxId = $this->sortKeyMaxIdMemo;
+        return ($maxId <= 0 || $cursor <= 0)
+            ? 0
+            : max(1, min(99, (int) floor(100 * $cursor / $maxId)));
     }
 
     /**
@@ -335,9 +323,18 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
         $this->statusCountsRefreshCoordinator->refresh($scope);
     }
 
-    /** Admin views of a cron-stalled site run the queued per-scope refreshes. */
+    /** @return array{complete:bool,progressed:bool} */
+    public function recoverStatusCounts(string $scope, float $deadline): array {
+        // 4.4.x update window: the released coordinator in memory has no bounded slice. Report no
+        // progress, so the work stays pending for a request that runs one version.
+        if (!method_exists($this->statusCountsRefreshCoordinator, 'runRecoverySlice')) {
+            return array('complete' => false, 'progressed' => false);
+        }
+        return $this->statusCountsRefreshCoordinator->runRecoverySlice($scope, $deadline);
+    }
+
+    /** Upgrade-only: a 4.4.x admin view calls this after an update swapped the files. The next request recovers the queued event. */
     public function armStatusCountsAdminContinuations(): void {
-        $this->statusCountsRefreshCoordinator->armAdminContinuations();
     }
 
     /** @return int|null Enqueues a recomputation when the cache is stale. */
@@ -496,4 +493,8 @@ class ABJ_404_Solution_ViewReadService implements ABJ_404_Solution_ViewReadServi
     public function captureViewQueryFailureDiagnostics(string $sub, string $failedQuery, array $tableOptions, array $queryResult): array {
         return $this->diagnostics->captureViewQueryFailureDiagnostics($sub, $failedQuery, $tableOptions, $queryResult);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewReadService::class);
 }

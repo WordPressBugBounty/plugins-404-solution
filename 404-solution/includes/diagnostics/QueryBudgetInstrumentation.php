@@ -1,10 +1,15 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -34,7 +39,7 @@ if (!defined('ABSPATH')) {
  * worker processes can write concurrently without coordination, and so
  * failing E2E runs can attach the file as an artifact for triage.
  */
-class ABJ_404_Solution_QueryBudgetInstrumentation {
+class ABJ404_Solution_QueryBudgetInstrumentation {
 
     /** Default per-request cumulative budget in milliseconds (admin/AJAX). */
     const DEFAULT_REQUEST_BUDGET_MS = 25000;
@@ -92,9 +97,9 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
             return null;
         }
         // allow-silent-error: the operator-chosen log directory may be outside open_basedir; denial leaves instrumentation disabled (null), which is the documented result.
-        $directoryExists = ABJ_404_Solution_HostFilesystemCall::isDir($dir);
+        $directoryExists = ABJ404_Solution_HostFilesystemCall::isDir($dir);
         if (!$directoryExists['result']) {
-            $madeResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $madeResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($dir) { return mkdir($dir, 0755, true); }
             );
             $made = $madeResult['result'];
@@ -102,13 +107,13 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
                 abj404_logPhpFallback('logger-internal', 'Query budget log directory could not be created: '
                     . $dir . ' (' . $madeResult['warning'] . ')');
             }
-            $directoryStillExists = ABJ_404_Solution_HostFilesystemCall::isDir($dir);
+            $directoryStillExists = ABJ404_Solution_HostFilesystemCall::isDir($dir);
             if (!$made && !$directoryStillExists['result']) { // allow-silent-error: same open_basedir denial as the probe above; recorded as logDir() === null.
                 self::$logDir = '';
                 return null;
             }
         }
-        $writableResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $writableResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($dir) { return is_writable($dir); }
         );
         if ($writableResult['warning'] !== null) {
@@ -200,7 +205,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
             'sql' => $sqlInfo,
             'elapsed_ms' => max(0.0, $elapsedMs),
             'timeout_s' => max(0, $timeoutSeconds),
-            'ts' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(),
+            'ts' => ABJ404_Solution_ServiceLocator::clock()->nowFloat(),
         );
         self::$state = $state;
     }
@@ -210,7 +215,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
         self::$state = array(
             'queries' => array(),
             'request_budget_ms' => self::requestBudgetMs(),
-            'started_at' => ABJ_404_Solution_ServiceLocator::clock()->nowFloat(),
+            'started_at' => ABJ404_Solution_ServiceLocator::clock()->nowFloat(),
         );
     }
 
@@ -220,7 +225,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
             return;
         }
         self::$shutdownRegistered = true;
-        register_shutdown_function(array(__CLASS__, 'flushOnShutdown'));
+        ABJ404_Solution_GuardedHooks::registerShutdownFunction(array(__CLASS__, 'flushOnShutdown'));
     }
 
     /**
@@ -245,13 +250,13 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
         if ($path === null) {
             return;
         }
-        $line = ABJ_404_Solution_Utf8SafeRecord::encode($entry, 'query budget violation', JSON_UNESCAPED_SLASHES);
+        $line = ABJ404_Solution_Utf8SafeRecord::encode($entry, 'query budget violation', JSON_UNESCAPED_SLASHES);
         if ($line === '') {
             return;
         }
         // file_put_contents with FILE_APPEND | LOCK_EX is concurrency-safe
         // across Playwright worker processes.
-        $written = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $written = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path, $line) { return file_put_contents($path, $line . "\n", FILE_APPEND | LOCK_EX); }
         );
         if ($written['warning'] !== null) {
@@ -310,7 +315,7 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
         }
 
         return array(
-            'ts' => gmdate('Y-m-d\TH:i:s\Z', ABJ_404_Solution_ServiceLocator::clock()->now()),
+            'ts' => gmdate('Y-m-d\TH:i:s\Z', ABJ404_Solution_ServiceLocator::clock()->now()),
             'uri' => self::currentRequestUri(),
             'request_total_ms' => round($totalMs, 2),
             'request_budget_ms' => $budgetMs,
@@ -368,10 +373,14 @@ class ABJ_404_Solution_QueryBudgetInstrumentation {
  */
 if (!function_exists('abj404_query_budget_record')) {
     function abj404_query_budget_record(string $sqlInfo, float $elapsedMs, int $timeoutSeconds): void {
-        ABJ_404_Solution_QueryBudgetInstrumentation::recordQuery(
+        ABJ404_Solution_QueryBudgetInstrumentation::recordQuery(
             $sqlInfo,
             $elapsedMs,
             $timeoutSeconds
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_QueryBudgetInstrumentation::class);
 }

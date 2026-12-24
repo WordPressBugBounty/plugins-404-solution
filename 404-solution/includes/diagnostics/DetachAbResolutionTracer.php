@@ -4,22 +4,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable attribution for detach A/B resolution after the response flush.
  *
- * The bounded experiment resolves its enablement filter and then reads/writes
- * a transient attempt counter before the connection-detach call. A foreign
- * callback, persistent object cache, or database-backed transient can stop
- * inside any of those boundaries. This tracer lands a two-sink write-ahead
- * start before resolution and before each transient call, then writes a
- * matching end only after the operation returns.
+ * The bounded experiment resolves its enablement filter and then reserves an
+ * attempt before the connection-detach call. This tracer records a two-sink
+ * write-ahead start at both boundaries, then records an end after the
+ * operation returns.
  *
  * Session ids, transient contents, cache endpoints, callback arguments, and
  * exception messages never enter the records. The transient key and error
  * message are one-way fingerprints; cache evidence is limited to selected
  * backend, class, and public capability availability.
  */
-final class ABJ_404_Solution_DetachAbResolutionTracer {
+final class ABJ404_Solution_DetachAbResolutionTracer {
     /** @var int */
     private static $operationSequence = 0;
 
@@ -30,7 +33,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
      * @return array<string, mixed>
      */
     public static function traceResolution(
-        ABJ_404_Solution_DetachAbScope $scope,
+        ABJ404_Solution_DetachAbScope $scope,
         callable $resolution
     ): array {
         $requestId = self::requestId();
@@ -81,7 +84,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
     }
 
     /**
-     * Bracket one get_transient() or set_transient() call.
+     * Bracket an attempt increment or a released caller's transient operation.
      *
      * @template T
      * @param callable(): T $operationCall
@@ -96,7 +99,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
         if ($requestId === '') {
             return $operationCall();
         }
-        $operation = in_array($operation, array('get_transient', 'set_transient'), true)
+        $operation = in_array($operation, array('increment_cache_counter', 'get_transient', 'set_transient'), true)
             ? $operation : 'unknown_transient_operation';
         $fields = array_merge(
             array(
@@ -104,7 +107,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
                 'operation' => $operation,
                 'transient_key' => 'transient#' . substr(hash('sha256', $transientKey), 0, 12),
             ),
-            self::cacheBackendFields()
+            self::cacheBackendFields($operation)
         );
         $checkpointId = self::recordStart(
             $requestId,
@@ -140,14 +143,17 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
     }
 
     private static function requestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
     }
 
     /** @return array<string, string> */
-    private static function cacheBackendFields(): array {
+    private static function cacheBackendFields(string $operation): array {
+        if ($operation === 'increment_cache_counter') {
+            return self::databaseCacheBackendFields();
+        }
         $externalFlag = $GLOBALS['_wp_using_ext_object_cache'] ?? null;
         $backend = $externalFlag === true
             ? 'persistent_object_cache'
@@ -174,10 +180,24 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
         );
     }
 
+    /** @return array<string, string> */
+    private static function databaseCacheBackendFields(): array {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+        return array(
+            'cache_backend' => 'database_cache_table',
+            'cache_backend_class' => is_object($wpdb) ? self::safeClassName(get_class($wpdb)) : 'unavailable',
+            'cache_capabilities' => 'prepare=' . (is_object($wpdb) && is_callable(array($wpdb, 'prepare')) ? '1' : '0')
+                . ',query=' . (is_object($wpdb) && is_callable(array($wpdb, 'query')) ? '1' : '0'),
+        );
+    }
+
     /**
      * @param mixed $result
      */
     private static function resultSummary(string $operation, $result): string {
+        if ($operation === 'increment_cache_counter') {
+            return is_int($result) && $result > 0 ? 'success' : 'failure';
+        }
         if ($operation === 'get_transient') {
             if ($result === false) {
                 return 'miss';
@@ -194,7 +214,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
      * @param array<string, mixed> $result
      */
     private static function counterStatus(
-        ABJ_404_Solution_DetachAbScope $scope,
+        ABJ404_Solution_DetachAbScope $scope,
         array $result
     ): string {
         if (($result['diagnostic_enabled'] ?? false) !== true) {
@@ -205,7 +225,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
         }
         $attemptIndex = $result['attempt_index'] ?? null;
         return !is_int($attemptIndex) || $attemptIndex < 0
-            ? 'transient_api_unavailable'
+            ? 'counter_unavailable'
             : 'attempt_resolved';
     }
 
@@ -228,14 +248,14 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
     /**
      * The journaled mode, narrowed to the vocabulary the ledger can actually
      * assign. The list is not repeated here: a fifth mode added to
-     * ABJ_404_Solution_DetachAbAttempt must not silently start tracing as
+     * ABJ404_Solution_DetachAbAttempt must not silently start tracing as
      * 'unknown'.
      *
      * @param mixed $mode
      */
     private static function safeMode($mode): string {
         return is_string($mode)
-            && in_array($mode, ABJ_404_Solution_DetachAbAttempt::everyMode(), true)
+            && in_array($mode, ABJ404_Solution_DetachAbAttempt::everyMode(), true)
             ? $mode : 'unknown';
     }
 
@@ -272,7 +292,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
         array $fields
     ): string {
         try {
-            return ABJ_404_Solution_DurableOperationRecorder::recordStart(
+            return ABJ404_Solution_DurableOperationRecorder::recordStart(
                 $requestId,
                 $event,
                 $fields
@@ -291,7 +311,7 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
         array $fields
     ): void {
         try {
-            ABJ_404_Solution_DurableOperationRecorder::recordEnd(
+            ABJ404_Solution_DurableOperationRecorder::recordEnd(
                 $requestId,
                 $event,
                 $checkpointId,
@@ -303,11 +323,11 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -325,4 +345,8 @@ final class ABJ_404_Solution_DetachAbResolutionTracer {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('detach-ab-resolution-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DetachAbResolutionTracer::class);
 }

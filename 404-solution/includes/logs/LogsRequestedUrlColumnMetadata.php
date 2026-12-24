@@ -4,16 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves and caches metadata for logsv2.requested_url so log writes can
  * adapt to legacy charsets and engine-specific collation reporting.
  */
-class ABJ_404_Solution_LogsRequestedUrlColumnMetadata {
+class ABJ404_Solution_LogsRequestedUrlColumnMetadata {
+    private const WARNED_CHARSET_MISMATCH_TRANSIENT = 'abj404_warned_logs_charset_mismatch';
 
-    /** @var ABJ_404_Solution_Logging */
+
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @param ABJ_404_Solution_Logging $logger */
+    /** @param ABJ404_Solution_Logging $logger */
     public function __construct($logger) {
         $this->logger = $logger;
     }
@@ -84,7 +91,7 @@ class ABJ_404_Solution_LogsRequestedUrlColumnMetadata {
         // DAO-bypass-approved: metadata probe needs wpdb prepare/get_results against information_schema and reads no plugin data.
         $getCharsetQuery = $wpdb->prepare("SELECT character_set_name as charset_name, collation_name as collation_name \n FROM information_schema.columns \n WHERE lower(table_schema) = lower(%s) \n AND lower(table_name) = lower(%s) \n AND lower(column_name) = lower(%s) ", $dbName, $logTableName, 'requested_url');
         // DAO-bypass-approved: paired information_schema metadata read for requested_url charset/collation probe.
-        $resultArray = ABJ_404_Solution_DatabaseDriverCall::getResults($wpdb, $getCharsetQuery, ARRAY_A);
+        $resultArray = ABJ404_Solution_DatabaseDriverCall::getResults($wpdb, $getCharsetQuery, ARRAY_A);
         if (empty($resultArray)) {
             return null;
         }
@@ -118,15 +125,18 @@ class ABJ_404_Solution_LogsRequestedUrlColumnMetadata {
         if (!function_exists('get_transient') || !function_exists('set_transient')) {
             return;
         }
-        $warnKey = 'abj404_warned_logs_charset_mismatch';
         $warnVal = $logTableName . '|' . strtolower($charset);
-        $already = get_transient($warnKey);
+        $already = get_transient(self::WARNED_CHARSET_MISMATCH_TRANSIENT);
         if ($already === $warnVal) {
             return;
         }
         $ttl = defined('WEEK_IN_SECONDS') ? WEEK_IN_SECONDS : 604800;
         // @cache-write-audit: opt-out - charset warning dedup marker, not query result data.
-        set_transient($warnKey, $warnVal, $ttl);
+        set_transient(self::WARNED_CHARSET_MISMATCH_TRANSIENT, $warnVal, $ttl);
         $this->logger->warn("Logs table column charset is '{$charset}' for {$logTableName}. URL-encoding stored requested URLs to avoid charset issues.");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsRequestedUrlColumnMetadata::class);
 }

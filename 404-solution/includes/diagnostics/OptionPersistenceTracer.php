@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable attribution for table-preference option persistence.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * unmatched. Every decorated callback is restored in a finally path without
  * overwriting callbacks another participant changed while the hook ran.
  */
-final class ABJ_404_Solution_OptionPersistenceTracer {
+final class ABJ404_Solution_OptionPersistenceTracer {
 
     const OPTION_HOOKS = array(
         'all',
@@ -39,9 +44,9 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
     private $scopeDepth = 1;
     /** @var bool */
     private $recording = false;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{fields: array<string, mixed>, started_at: float|null}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{fields: array<string, mixed>, started_at: float|null}|null> */
     private $hookInstrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     public static function begin(): ?self {
@@ -59,11 +64,11 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
 
     private function __construct(string $requestId) {
         $this->requestId = $requestId;
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'option_persistence'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -188,10 +193,10 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
             return null;
         }
         $fields = array(
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($actualHook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($actualHook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
         );
         $fields['operation_id'] = $this->operationId('option_hook_callback', $fields);
         $this->write('option_hook_callback_start', $fields);
@@ -250,7 +255,7 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 $event,
                 $fields
@@ -267,18 +272,18 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
     }
 
     private static function currentRequestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -292,4 +297,8 @@ final class ABJ_404_Solution_OptionPersistenceTracer {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('option-persistence-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OptionPersistenceTracer::class);
 }

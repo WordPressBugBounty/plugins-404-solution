@@ -5,33 +5,38 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* Funtcions supporting Ajax stuff.  */
-class ABJ_404_Solution_Ajax_TrashLink {
+class ABJ404_Solution_Ajax_TrashLink {
 
     /** Handle trash/restore actions via AJAX.
      * @return void
      */
     static function trashAction(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_ajaxTrash', '_wpnonce');
-        if ($post === null || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-trash-link', $post)) {
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce('abj404_ajaxTrash', '_wpnonce');
+        if ($post === null || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-trash-link', $post)) {
             return;
         }
 
-        /** @var ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository */
-        $redirectsRepository = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-        /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-        $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
+        /** @var ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository */
+        $redirectsRepository = ABJ404_Solution_ServiceLocator::get('redirects_repository');
+        /** @var ABJ404_Solution_ViewReadServiceInterface $viewReadService */
+        $viewReadService = ABJ404_Solution_ServiceLocator::get('view_read_service');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
         $abj404view = $GLOBALS['abj404view'] ?? null;
-        if ($abj404view === null && class_exists('ABJ_404_Solution_View')) {
-            $abj404view = ABJ_404_Solution_ServiceLocator::get('view');
+        if ($abj404view === null && class_exists('ABJ404_Solution_View')) {
+            $abj404view = ABJ404_Solution_ServiceLocator::get('view');
         }
 
-        /** @var ABJ_404_Solution_PluginLogic $abj404logic */
+        /** @var ABJ404_Solution_PluginLogic $abj404logic */
 
-        $idToTrash = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'id');
-        $trashAction = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'trash');
-        $subpage = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage');
+        $idToTrash = ABJ404_Solution_AjaxRequestFields::field($post, 'id');
+        $trashAction = ABJ404_Solution_AjaxRequestFields::field($post, 'trash');
+        $subpage = ABJ404_Solution_AjaxRequestFields::field($post, 'subpage');
         
         $data = array();
         $data['resultset'] = $redirectsRepository->moveRedirectsToTrash((int)$idToTrash, (int)$trashAction);
@@ -59,7 +64,7 @@ class ABJ_404_Solution_Ajax_TrashLink {
         if ($data['result'] === 'success') {
             wp_send_json_success($data, 200);
         } else {
-            $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = ABJ404_Solution_ServiceLocator::get('logging');
             if ($logger !== null) {
                 $resultsetForLog = is_scalar($data['resultset'])
                     ? (string)$data['resultset']
@@ -80,4 +85,8 @@ class ABJ_404_Solution_Ajax_TrashLink {
         }
     }
     
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_TrashLink::class);
 }

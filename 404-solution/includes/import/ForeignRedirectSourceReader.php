@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads redirect rows out of other redirect plugins' storage.
  *
@@ -13,9 +18,9 @@ if (!defined('ABSPATH')) {
  * (`['source_url' => string, 'dest_url' => string, 'code' => int, 'is_regex' => bool]`),
  * or counts them without materializing rows. It makes no decision about how
  * those rows become 404 Solution redirects; that business logic lives in
- * {@see ABJ_404_Solution_CrossPluginImporter}. Actual query execution and
+ * {@see ABJ404_Solution_CrossPluginImporter}. Actual query execution and
  * driver-error interpretation is delegated to
- * {@see ABJ_404_Solution_ForeignSourceQueryGateway}; this class owns only
+ * {@see ABJ404_Solution_ForeignSourceQueryGateway}; this class owns only
  * the per-source schema knowledge (table/CPT names, column names, WHERE
  * filters) for each of the five supported sources.
  *
@@ -26,7 +31,7 @@ if (!defined('ABSPATH')) {
  *   - Safe Redirect Manager (redirect_rule CPT)
  *   - Redirection plugin (redirection_items)
  */
-class ABJ_404_Solution_ForeignRedirectSourceReader {
+class ABJ404_Solution_ForeignRedirectSourceReader {
 
     /**
      * Row/post count per page for every paginated foreign-source read (M502,
@@ -37,21 +42,21 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
      */
     public const IMPORT_PAGE_SIZE = 500;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ForeignSourceQueryGateway */
+    /** @var ABJ404_Solution_ForeignSourceQueryGateway */
     private $queryGateway;
 
     /**
      * @param mixed $redirectsRepository Used only to resolve a database query
      *                                   service when one is not supplied directly.
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseQueryInterface|null $dbQuery
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseQueryInterface|null $dbQuery
      */
     public function __construct($redirectsRepository, $logger, $dbQuery = null) {
         $this->logger = $logger;
-        $this->queryGateway = new ABJ_404_Solution_ForeignSourceQueryGateway($redirectsRepository, $logger, $dbQuery);
+        $this->queryGateway = new ABJ404_Solution_ForeignSourceQueryGateway($redirectsRepository, $logger, $dbQuery);
     }
 
     /**
@@ -96,7 +101,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
      * get_posts()) rather than one unbounded read (M502, 2026-07-14: a
      * source table with tens of thousands of rows previously materialized
      * the entire result set in PHP memory before a row was written). The
-     * caller ({@see ABJ_404_Solution_CrossPluginImporter::importFrom()})
+     * caller ({@see ABJ404_Solution_CrossPluginImporter::importFrom()})
      * consumes this row-by-row, so at most one page is ever held in memory.
      *
      * @param string $source One of 'rankmath', 'yoast', 'aioseo',
@@ -185,7 +190,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
      *
      * IMPORT_PAGE_SIZE and $offset are internally-generated integers (never
      * derived from request input), so inlining them into the SQL string is
-     * safe; {@see ABJ_404_Solution_ForeignSourceQueryGateway::queryRows()}
+     * safe; {@see ABJ404_Solution_ForeignSourceQueryGateway::queryRows()}
      * takes a plain SQL string with no placeholder/param support.
      *
      * @param string $baseSql SELECT ... FROM ... [WHERE ...], without ORDER BY/LIMIT/OFFSET
@@ -235,7 +240,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
             }
             $sourceUrl = isset($row['source_url']) && is_string($row['source_url']) ? trim($row['source_url']) : '';
             $destUrl   = isset($row['dest_url'])   && is_string($row['dest_url'])   ? trim($row['dest_url'])   : '';
-            $code = ABJ_404_Solution_ExactInteger::readOr($row['redirect_type'] ?? null, 100, 301);
+            $code = ABJ404_Solution_ExactInteger::readOr($row['redirect_type'] ?? null, 100, 301);
             $isRegex   = !empty($row['regex_flag']) && $row['regex_flag'] != '0';
 
             if ($sourceUrl === '' || $destUrl === '') {
@@ -272,7 +277,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
             }
             $sourceUrl = isset($row['origin']) && is_string($row['origin']) ? trim($row['origin']) : '';
             $destUrl   = isset($row['target']) && is_string($row['target']) ? trim($row['target']) : '';
-            $code = ABJ_404_Solution_ExactInteger::readOr($row['redirect_type'] ?? null, 100, 301);
+            $code = ABJ404_Solution_ExactInteger::readOr($row['redirect_type'] ?? null, 100, 301);
 
             if ($sourceUrl === '' || $destUrl === '') {
                 continue;
@@ -309,7 +314,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
             }
             $sourceUrl = isset($row['source']) && is_string($row['source']) ? trim($row['source']) : '';
             $destUrl   = isset($row['target']) && is_string($row['target']) ? trim($row['target']) : '';
-            $code = ABJ_404_Solution_ExactInteger::readOr($row['type'] ?? null, 100, 301);
+            $code = ABJ404_Solution_ExactInteger::readOr($row['type'] ?? null, 100, 301);
 
             if ($sourceUrl === '' || $destUrl === '') {
                 continue;
@@ -368,7 +373,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
 
                 $from = is_string($from) ? trim($from) : '';
                 $to   = is_string($to)   ? trim($to)   : '';
-                $code = ABJ_404_Solution_ExactInteger::readOr($code, 100, 301);
+                $code = ABJ404_Solution_ExactInteger::readOr($code, 100, 301);
 
                 if ($from === '' || $to === '') {
                     continue;
@@ -411,7 +416,7 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
             }
             $sourceUrl = isset($row['url'])         && is_string($row['url'])         ? trim($row['url'])         : '';
             $destUrl   = isset($row['action_data'])  && is_string($row['action_data'])  ? trim($row['action_data'])  : '';
-            $code = ABJ_404_Solution_ExactInteger::readOr(
+            $code = ABJ404_Solution_ExactInteger::readOr(
                 $row['action_code'] ?? null,
                 100,
                 301
@@ -448,22 +453,15 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
             return 0;
         }
 
-        $sql = "SELECT COUNT(*) AS cnt FROM `{$tableName}`";
-        if ($whereClause !== '') {
-            $sql .= " WHERE {$whereClause}";
-        }
-
+        $sql = "SELECT COUNT(*) AS cnt FROM `{$tableName}`" . ($whereClause === '' ? '' : " WHERE {$whereClause}");
         $rows = $this->queryGateway->queryRows($sql);
-        if (empty($rows) || !is_array($rows[0])) {
-            return 0;
-        }
 
         // Case-insensitive key lookup: information_schema-style result keys
         // vary in case across MySQL/MariaDB drivers/versions (defensive
         // coding rule: case-insensitive metadata access).
-        foreach ($rows[0] as $key => $value) {
+        foreach ($rows[0] ?? array() as $key => $value) {
             if (strcasecmp((string)$key, 'cnt') === 0) {
-                return ABJ_404_Solution_ExactInteger::readOr($value, 0, 0);
+                return ABJ404_Solution_ExactInteger::readOr($value, 0, 0);
             }
         }
         return 0;
@@ -491,6 +489,10 @@ class ABJ_404_Solution_ForeignRedirectSourceReader {
         if (!is_object($counts) || !isset($counts->publish)) {
             return 0;
         }
-        return ABJ_404_Solution_ExactInteger::readOr($counts->publish, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($counts->publish, 0, 0);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ForeignRedirectSourceReader::class);
 }

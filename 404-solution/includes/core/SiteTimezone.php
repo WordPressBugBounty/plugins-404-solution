@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves the WordPress site's configured timezone (Settings > General).
  *
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * never-logs implementation to avoid recursing back into the logger it is
  * formatting a timestamp for (see that class's docblock).
  */
-final class ABJ_404_Solution_SiteTimezone {
+final class ABJ404_Solution_SiteTimezone {
 
     /**
      * @return DateTimeZone
@@ -54,8 +59,8 @@ final class ABJ_404_Solution_SiteTimezone {
             try {
                 return new DateTimeZone($timezoneString);
             } catch (Exception $e) {
-                if (class_exists('ABJ_404_Solution_ServiceLocator')) {
-                    $logging = ABJ_404_Solution_ServiceLocator::optional('logging');
+                if (class_exists('ABJ404_Solution_ServiceLocator')) {
+                    $logging = ABJ404_Solution_ServiceLocator::optional('logging');
                     if ($logging !== null) {
                         $logging->warn('SiteTimezone: invalid timezone_string option "' .
                             $timezoneString . '", falling back to gmt_offset: ' . $e->getMessage());
@@ -69,4 +74,8 @@ final class ABJ_404_Solution_SiteTimezone {
         $minutes = abs(($gmtOffset - (int)$gmtOffset) * 60);
         return new DateTimeZone(sprintf('%+03d:%02d', $hours, $minutes));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SiteTimezone::class);
 }

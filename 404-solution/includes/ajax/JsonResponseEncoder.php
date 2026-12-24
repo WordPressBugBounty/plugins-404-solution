@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Encodes an AJAX response body to JSON, and always produces bytes.
  *
@@ -29,7 +34,7 @@ if (!defined('ABSPATH')) {
  *      represented still arrive.
  *   4. Only if all three fail -- including when step 3 returns bytes that are
  *      not parseable JSON, which it does for a payload nested past the depth
- *      limit -- ABJ_404_Solution_AjaxErrorEnvelope carrying the real
+ *      limit -- ABJ404_Solution_AjaxErrorEnvelope carrying the real
  *      json_last_error_msg(), so the admin screen shows an actionable message
  *      rather than a dead table. That envelope reduces its reason to bounded
  *      printable ASCII before encoding, so it cannot itself hit the failure it
@@ -46,19 +51,19 @@ if (!defined('ABSPATH')) {
  *
  * @since 4.3.5
  */
-final class ABJ_404_Solution_JsonResponseEncoder {
+final class ABJ404_Solution_JsonResponseEncoder {
 
     /**
      * Encode a response payload, degrading rather than failing.
      *
      * @param mixed $payload
-     * @return ABJ_404_Solution_EncodedJsonResponse Never carries a false json().
+     * @return ABJ404_Solution_EncodedJsonResponse Never carries a false json().
      */
-    public static function encode($payload): ABJ_404_Solution_EncodedJsonResponse {
+    public static function encode($payload): ABJ404_Solution_EncodedJsonResponse {
         $json = json_encode($payload);
         if (is_string($json)) {
-            return new ABJ_404_Solution_EncodedJsonResponse(
-                $json, ABJ_404_Solution_EncodedJsonResponse::STRATEGY_DIRECT,
+            return new ABJ404_Solution_EncodedJsonResponse(
+                $json, ABJ404_Solution_EncodedJsonResponse::STRATEGY_DIRECT,
                 JSON_ERROR_NONE, '', $payload);
         }
 
@@ -74,9 +79,9 @@ final class ABJ_404_Solution_JsonResponseEncoder {
             // plugin's floor is 7.4, so this needs no function_exists dance.
             $substituted = self::parseableOrNull(json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE));
             if ($substituted !== null) {
-                return new ABJ_404_Solution_EncodedJsonResponse(
+                return new ABJ404_Solution_EncodedJsonResponse(
                     $substituted,
-                    ABJ_404_Solution_EncodedJsonResponse::STRATEGY_UTF8_SUBSTITUTED,
+                    ABJ404_Solution_EncodedJsonResponse::STRATEGY_UTF8_SUBSTITUTED,
                     $errorCode,
                     $errorMessage
                 );
@@ -86,19 +91,19 @@ final class ABJ_404_Solution_JsonResponseEncoder {
         $partial = self::parseableOrNull(
             json_encode($payload, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         if ($partial !== null) {
-            return new ABJ_404_Solution_EncodedJsonResponse(
+            return new ABJ404_Solution_EncodedJsonResponse(
                 $partial,
-                ABJ_404_Solution_EncodedJsonResponse::STRATEGY_PARTIAL_OUTPUT,
+                ABJ404_Solution_EncodedJsonResponse::STRATEGY_PARTIAL_OUTPUT,
                 $errorCode,
                 $errorMessage
             );
         }
 
-        return new ABJ_404_Solution_EncodedJsonResponse(
-            ABJ_404_Solution_AjaxErrorEnvelope::encodeSafely(
+        return new ABJ404_Solution_EncodedJsonResponse(
+            ABJ404_Solution_AjaxErrorEnvelope::encodeSafely(
                 'The plugin could not encode this response (JSON error '
                     . $errorCode . ': ' . $errorMessage . ').'),
-            ABJ_404_Solution_EncodedJsonResponse::STRATEGY_ERROR_ENVELOPE,
+            ABJ404_Solution_EncodedJsonResponse::STRATEGY_ERROR_ENVELOPE,
             $errorCode,
             $errorMessage
         );
@@ -127,4 +132,8 @@ final class ABJ_404_Solution_JsonResponseEncoder {
         json_decode($candidate);
         return json_last_error() === JSON_ERROR_NONE ? $candidate : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_JsonResponseEncoder::class);
 }

@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Bounded intra-stage progress for a table's row-formatting loop
  * (Bruno timeout cause matrix, cause class F; gap-hunt iteration 1, gap G5).
  *
- * ABJ_404_Solution_AjaxQueryTimeline accounts for the database half of a work
+ * ABJ404_Solution_AjaxQueryTimeline accounts for the database half of a work
  * stage. This accounts for the other half. Once the rows are in memory the
  * stage still runs URL parsing and normalization, destination resolution,
  * locale-dependent formatting, and every foreign callback other plugins have
@@ -35,7 +40,7 @@ if (!defined('ABSPATH')) {
  * is accepted only so the key lookup lives here instead of being repeated at
  * every call site.
  */
-final class ABJ_404_Solution_AjaxRowLoopProgress {
+final class ABJ404_Solution_AjaxRowLoopProgress {
 
     /**
      * Progress records emitted per loop, excluding the start and end pair.
@@ -83,10 +88,10 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
     /** @var array{src: string, calls: int|null, reads: int|null, writes: int|null, hits: int|null, misses: int|null, ms: float|null} */
     private $cacheSnapshot;
 
-    /** @var ABJ_404_Solution_CacheMetricsProbeTracer|null */
+    /** @var ABJ404_Solution_CacheMetricsProbeTracer|null */
     private $cacheMetricsProbe = null;
 
-    /** @var ABJ_404_Solution_RowRenderOperationTracer|null */
+    /** @var ABJ404_Solution_RowRenderOperationTracer|null */
     private $operationTracer = null;
 
     /**
@@ -104,7 +109,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
             return $progress;
         }
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent($progress->requestId, 'row_loop_start', array(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent($progress->requestId, 'row_loop_start', array(
                 'loop' => $progress->label,
                 'rows' => $progress->total,
                 'every' => $progress->interval,
@@ -119,15 +124,15 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
         $this->label = substr($label, 0, 64);
         $this->total = max(0, $totalRows);
         $this->interval = max(1, (int)ceil($this->total / self::MAX_PROGRESS_RECORDS));
-        $this->startedAt = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $this->startedAt = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $this->activityStartedAt = $this->startedAt;
         $this->requestId = self::resolveRequestId();
         if ($this->requestId !== '') {
             $this->hookCounts = self::currentHookCounts();
             $this->cacheMetricsProbe =
-                new ABJ_404_Solution_CacheMetricsProbeTracer($this->requestId);
+                new ABJ404_Solution_CacheMetricsProbeTracer($this->requestId);
             $this->cacheSnapshot = $this->currentCacheSnapshot('initial');
-            $this->operationTracer = ABJ_404_Solution_RowRenderOperationTracer::begin($this->requestId);
+            $this->operationTracer = ABJ404_Solution_RowRenderOperationTracer::begin($this->requestId);
         }
     }
 
@@ -163,7 +168,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
                 'rid' => self::hashedRowKey($row),
                 'ms' => self::elapsedMs($this->startedAt),
             );
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 'row_loop_progress',
                 array_merge($record, $this->activityFields(max(0, $this->index - 1), 'progress'))
@@ -198,7 +203,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
             if ($this->emitted < self::MAX_PROGRESS_RECORDS) {
                 $record = array_merge($record, $this->activityFields($this->index, 'finish'));
             }
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 'row_loop_end',
                 $record
@@ -215,8 +220,8 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
 
     private static function resolveRequestId(): string {
         try {
-            return class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-                ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+            return class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+                ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
                 : '';
         } catch (Throwable $e) {
             self::reportFailure('row loop arming failed: ' . $e->getMessage());
@@ -245,7 +250,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
     }
 
     private static function elapsedMs(float $startedAt): int {
-        return max(0, (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000));
+        return max(0, (int)round((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startedAt) * 1000));
     }
 
     /**
@@ -259,7 +264,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
      * @return array<string, mixed>
      */
     private function activityFields(int $completedRows, string $phase): array {
-        $sampledAt = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $sampledAt = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $currentHooks = self::currentHookCounts();
         $hookDeltas = array();
         foreach ($currentHooks as $hook => $count) {
@@ -312,7 +317,7 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
                 continue;
             }
             foreach ($source as $hook => $count) {
-                $countInt = ABJ_404_Solution_ExactInteger::read($count, 0);
+                $countInt = ABJ404_Solution_ExactInteger::read($count, 0);
                 if ($countInt !== null) {
                     $name = (string)$hook;
                     $counts[$name] = ($counts[$name] ?? 0) + $countInt;
@@ -377,4 +382,8 @@ final class ABJ_404_Solution_AjaxRowLoopProgress {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('ajax-row-loop', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxRowLoopProgress::class);
 }

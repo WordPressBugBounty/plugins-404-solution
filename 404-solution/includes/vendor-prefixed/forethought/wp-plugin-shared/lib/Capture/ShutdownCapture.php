@@ -3,12 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
 
 use Closure;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture\Boot\BootGuard;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** Adapt native PHP lifecycle callbacks to the capture job. */
@@ -65,6 +65,7 @@ final class ShutdownCapture
         WpPhpErrorMessageFilter::register(Closure::fromCallable([$this, 'rememberFatal']));
         \add_action('shutdown', fn () => $this->snapshot(), PHP_INT_MIN, 0);
         $this->reserve = str_repeat('R', $this->section->reserveBytes);
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- the capture's one handler records PHP diagnostics and passes each to the previous handler, and WordPress has no hook for PHP errors
         $this->previousErrorHandler = set_error_handler(fn (...$args) => $this->handleError(...$args));
         $this->previousExceptionHandler = set_exception_handler(fn (Throwable $error) => $this->handleException($error));
         register_shutdown_function(Closure::fromCallable([$this, 'finish']));
@@ -97,6 +98,7 @@ final class ShutdownCapture
                 ($this->diagnose)('CAPTURE_PREVIOUS_ERROR_HANDLER_FAILED', $cause);
             }
         }
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting -- reads the active error_reporting inside the error handler to honor the @ operator as PHP's own handler does, and never changes it
         if ((error_reporting() & $type) === 0) {
             return $result;
         }

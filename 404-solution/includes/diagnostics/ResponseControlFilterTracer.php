@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through the real ajaxUpdatePaginationLinks response entry point in tests/ResponseControlFilterTracerTest.php.
 /**
  * Durable attribution for the response-control filter dispatches on the
@@ -41,14 +46,14 @@ if (!defined('ABSPATH')) {
  * request each dispatch is durably bracketed BEFORE any registry access, then
  * the named filter's callbacks AND the `all` hook's callbacks are wrapped with
  * the shared reference-safe callback-identity machinery
- * (ABJ_404_Solution_HookCallbackInstrumenter). A callback that does not return
+ * (ABJ404_Solution_HookCallbackInstrumenter). A callback that does not return
  * leaves its start unmatched, and the dispatch bracket start is itself reserved,
  * so a worker killed inside a foreign callback still names the boundary it died
  * on through bounded support extraction. Callback arguments, filter values, and
  * source paths never enter these records.
  *
  */
-final class ABJ_404_Solution_ResponseControlFilterTracer {
+final class ABJ404_Solution_ResponseControlFilterTracer {
 
     /** WordPress's global hook plus the named response-control filter. */
     const ALL_HOOK = 'all';
@@ -75,9 +80,9 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
     private $operationSequence = 0;
     /** @var bool */
     private $recording = false;
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array{fields: array<string, mixed>, started_at: float|null}|null> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array{fields: array<string, mixed>, started_at: float|null}|null> */
     private $hookInstrumenter;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     /**
@@ -91,8 +96,8 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
      * @return T
      */
     public static function traceDispatch(string $filterHook, callable $dispatch) {
-        $requestId = class_exists('ABJ_404_Solution_AjaxRequestIdScopes')
-            ? ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
+        $requestId = class_exists('ABJ404_Solution_AjaxRequestIdScopes')
+            ? ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint()
             : '';
         if ($requestId === '') {
             // Not the instrumented endpoint (canary ladder, front-end 404, any
@@ -105,13 +110,13 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
     private function __construct(string $requestId, string $filterHook) {
         $this->requestId = $requestId;
         $this->rawFilterHook = $filterHook;
-        $this->filterHook = ABJ_404_Solution_HookCallbackIdentity::hookName($filterHook);
+        $this->filterHook = ABJ404_Solution_HookCallbackIdentity::hookName($filterHook);
         $this->dispatchOrdinal = ++self::$dispatchSequence;
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'response_control_filter'
         );
-        $this->hookInstrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->hookInstrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             function (
                 string $registeredHook,
                 string $actualHook,
@@ -213,11 +218,11 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
         }
         $fields = array(
             'filter_hook' => $this->filterHook,
-            'registered_hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($registeredHook),
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($actualHook),
+            'registered_hook' => ABJ404_Solution_HookCallbackIdentity::hookName($registeredHook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($actualHook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
-            'priority' => ABJ_404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
+            'priority' => ABJ404_Solution_HookCallbackIdentity::jsonSafePriority($priority),
             'callback_ordinal' => $callbackOrdinal,
         );
         $fields['operation_id'] = $this->operationId('response_control_filter_callback');
@@ -256,7 +261,7 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
         }
         $this->recording = true;
         try {
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 $event,
                 $fields
@@ -269,11 +274,11 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -287,4 +292,8 @@ final class ABJ_404_Solution_ResponseControlFilterTracer {
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('response-control-filter-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ResponseControlFilterTracer::class);
 }

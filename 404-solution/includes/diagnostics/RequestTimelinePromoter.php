@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides which request timelines are worth keeping and promotes them into
- * the durable ledger (ABJ_404_Solution_StrandedRequestLedger).
+ * the durable ledger (ABJ404_Solution_StrandedRequestLedger).
  *
  * A healthy request leaves nothing behind, so promotion is the whole reason a
  * later report can show what an ordinary-looking request did: a finished
@@ -18,11 +23,11 @@ if (!defined('ABSPATH')) {
  * (request id, retry count, client send time) is request-supplied, so this
  * class must only ever be handed a request that already proved nonce and admin
  * access; the census enforces that before it calls in
- * (ABJ_404_Solution_SameSiteRequestCensus::markAuthorized()).
+ * (ABJ404_Solution_SameSiteRequestCensus::markAuthorized()).
  *
  * Never throws: promotion is evidence gathering and must not affect a request.
  */
-final class ABJ_404_Solution_RequestTimelinePromoter {
+final class ABJ404_Solution_RequestTimelinePromoter {
 
     /**
      * Request start to shutdown at or past this, and the finished request's
@@ -59,10 +64,10 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
             if ($requestId === '' || $reason === '') {
                 return;
             }
-            $found = ABJ_404_Solution_SameSiteRequestRegistry::findTimeline($requestId);
-            $timeline = ABJ_404_Solution_RequestPhaseTimeline::decode(
-                ABJ_404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']));
-            ABJ_404_Solution_StrandedRequestLedger::recordTimeline(
+            $found = ABJ404_Solution_SameSiteRequestRegistry::findTimeline($requestId);
+            $timeline = ABJ404_Solution_RequestPhaseTimeline::decode(
+                ABJ404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']));
+            ABJ404_Solution_StrandedRequestLedger::recordTimeline(
                 $timeline === null ? array('v' => 1, 'rid' => $requestId) : $timeline,
                 array('reason' => $reason, 'state' => $found['state'])
             );
@@ -81,7 +86,7 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
      */
     public static function promoteOwnIfNoteworthy(?int $elapsedMs): void {
         try {
-            $timeline = ABJ_404_Solution_RequestPhaseTimeline::toArray();
+            $timeline = ABJ404_Solution_RequestPhaseTimeline::toArray();
             $rid = isset($timeline['rid']) && is_string($timeline['rid']) ? $timeline['rid'] : '';
             if ($rid === '') {
                 return;
@@ -91,16 +96,16 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
                 self::record($timeline, 'failure');
             }
             if ($elapsedMs !== null && $elapsedMs >= self::SLOW_REQUEST_MS) {
-                self::record($timeline, ABJ_404_Solution_StrandedRequestLedger::REASON_SLOW);
+                self::record($timeline, ABJ404_Solution_StrandedRequestLedger::REASON_SLOW);
             }
             $requestStart = $timeline['rt'] ?? null;
             $clientSent = $timeline['cs'] ?? null;
             if (is_int($requestStart) && is_int($clientSent)
                     && ($requestStart - $clientSent) >= self::LATE_START_MS) {
-                self::record($timeline, ABJ_404_Solution_StrandedRequestLedger::REASON_LATE_START);
+                self::record($timeline, ABJ404_Solution_StrandedRequestLedger::REASON_LATE_START);
             }
             if (($timeline['rc'] ?? 0) > 0) {
-                self::record($timeline, ABJ_404_Solution_StrandedRequestLedger::REASON_RETRY);
+                self::record($timeline, ABJ404_Solution_StrandedRequestLedger::REASON_RETRY);
             }
         } catch (Throwable $e) {
             self::reportFailure('request timeline promote own failed: ' . $e->getMessage());
@@ -121,12 +126,12 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
             return;
         }
         $now = $clock();
-        ABJ_404_Solution_StrandedRequestLedger::record(array(array(
+        ABJ404_Solution_StrandedRequestLedger::record(array(array(
             'started_at_ms' => $identity['started_at_ms'],
             'channel' => $identity['channel'], 'action' => $identity['action'],
             'pid' => $identity['pid'], 'phase' => $phase,
             'age_ms' => $now === null ? 0 : max(0, $now - $identity['started_at_ms']),
-            'timeline' => ABJ_404_Solution_RequestPhaseTimeline::encode(),
+            'timeline' => ABJ404_Solution_RequestPhaseTimeline::encode(),
         )));
     }
 
@@ -149,7 +154,7 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
      * @return void
      */
     private static function record(array $timeline, string $reason): void {
-        ABJ_404_Solution_StrandedRequestLedger::recordTimeline($timeline, array('reason' => $reason));
+        ABJ404_Solution_StrandedRequestLedger::recordTimeline($timeline, array('reason' => $reason));
     }
 
     /**
@@ -161,4 +166,8 @@ final class ABJ_404_Solution_RequestTimelinePromoter {
             abj404_logPhpFallback('request-timeline-promoter', $message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestTimelinePromoter::class);
 }

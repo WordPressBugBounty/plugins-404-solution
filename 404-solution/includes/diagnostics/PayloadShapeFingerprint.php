@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The structural shape of a response payload, measured BEFORE anything tries
  * to encode it: maximum nesting depth, element count, and total string bytes.
@@ -23,14 +28,14 @@ if (!defined('ABSPATH')) {
  * outrun the measurement.
  *
  * Pure: no I/O, no globals, no WordPress. It lives here rather than inside
- * ABJ_404_Solution_AjaxResponseEmitter because "how big and how deep is this
+ * ABJ404_Solution_AjaxResponseEmitter because "how big and how deep is this
  * value" has nothing to do with headers, echo, connection detach or exit, and
  * as a private pair inside the emitter it could not be driven with a
  * pathological payload without staging an entire response emission.
  *
  * @since 4.3.5
  */
-final class ABJ_404_Solution_PayloadShapeFingerprint {
+final class ABJ404_Solution_PayloadShapeFingerprint {
 
     /**
      * Maximum recursion depth the walk will descend to.
@@ -89,4 +94,8 @@ final class ABJ_404_Solution_PayloadShapeFingerprint {
             self::walk($child, $currentDepth + 1, $stats);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PayloadShapeFingerprint::class);
 }

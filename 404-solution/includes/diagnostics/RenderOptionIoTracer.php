@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: real-entry coverage is in tests/AjaxPaginationOptionAttributionTest.php
 /**
  * Installs option-cache and raw option-query attribution for render scopes.
@@ -12,8 +17,8 @@ if (!defined('ABSPATH')) {
  * are installed once, restored once, and never replaced by a nested render.
  *
  */
-final class ABJ_404_Solution_RenderOptionIoTracer
-    implements ABJ_404_Solution_DiagnosticInternalHookObserver {
+final class ABJ404_Solution_RenderOptionIoTracer
+    implements ABJ404_Solution_DiagnosticInternalHookObserver {
 
     /** @var self|null */
     private static $active;
@@ -24,7 +29,7 @@ final class ABJ_404_Solution_RenderOptionIoTracer
     private $phases = array();
     /** @var object|null */
     private $originalCache;
-    /** @var ABJ_404_Solution_InstrumentedObjectCache|null */
+    /** @var ABJ404_Solution_InstrumentedObjectCache|null */
     private $cacheProxy;
     /** @var bool */
     private $queryFilterInstalled = false;
@@ -34,9 +39,9 @@ final class ABJ_404_Solution_RenderOptionIoTracer
     private $scopeActive = false;
     /** @var array{mode:string,identity:array<string,mixed>}|null */
     private $pendingQuery;
-    /** @var ABJ_404_Solution_RenderOptionIoOperationJournal */
+    /** @var ABJ404_Solution_RenderOptionIoOperationJournal */
     private $journal;
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycleTracer;
 
     /**
@@ -76,15 +81,15 @@ final class ABJ_404_Solution_RenderOptionIoTracer
         $this->requestId = $requestId;
         $backend = self::backendIdentity($GLOBALS['wp_object_cache'] ?? null);
         $resolvedDirectory =
-            ABJ_404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
+            ABJ404_Solution_AjaxFrequentCheckpointWriter::resolvedDirectoryForRequest(
                 $requestId
             );
-        $this->lifecycleTracer = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycleTracer = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'render_option_io',
             $resolvedDirectory
         );
-        $this->journal = new ABJ_404_Solution_RenderOptionIoOperationJournal(
+        $this->journal = new ABJ404_Solution_RenderOptionIoOperationJournal(
             $requestId,
             function (): string {
                 return $this->currentPhase();
@@ -151,9 +156,9 @@ final class ABJ_404_Solution_RenderOptionIoTracer
         $cacheBoundary = 'unavailable';
         $cache = $GLOBALS['wp_object_cache'] ?? null;
         if (is_object($cache)
-                && !$cache instanceof ABJ_404_Solution_InstrumentedObjectCache) {
+                && !$cache instanceof ABJ404_Solution_InstrumentedObjectCache) {
             $this->originalCache = $cache;
-            $this->cacheProxy = new ABJ_404_Solution_InstrumentedObjectCache(
+            $this->cacheProxy = new ABJ404_Solution_InstrumentedObjectCache(
                 $cache,
                 $this->journal
             );
@@ -165,10 +170,10 @@ final class ABJ_404_Solution_RenderOptionIoTracer
         if (function_exists('add_filter')) {
             try {
                 $this->queryFilterInstalled = $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REGISTRATION,
                     'query',
                     function (): bool {
-                        return (bool)add_filter(
+                        return (bool)ABJ404_Solution_GuardedHooks::addFilter(
                             'query',
                             array($this, 'observeQuery'),
                             PHP_INT_MAX,
@@ -224,7 +229,7 @@ final class ABJ_404_Solution_RenderOptionIoTracer
         if ($this->queryFilterInstalled && function_exists('remove_filter')) {
             try {
                 $this->lifecycleTracer->traceBoundary(
-                    ABJ_404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
+                    ABJ404_Solution_HookInstrumentationLifecycleTracer::PHASE_REMOVAL,
                     'query',
                     function (): bool {
                         return (bool)remove_filter(
@@ -294,4 +299,8 @@ final class ABJ_404_Solution_RenderOptionIoTracer
     private static function reportFailure(string $message): void {
         abj404_logPhpFallback('render-option-io-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RenderOptionIoTracer::class);
 }

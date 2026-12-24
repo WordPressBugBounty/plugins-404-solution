@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -13,35 +18,35 @@ if (!defined('ABSPATH')) {
  * failure response. Registered as a capture-job fatal observer, so it receives
  * the job's own snapshot of the fatal and reads no PHP error state itself.
  */
-class ABJ_404_Solution_FatalErrorProcessor {
+class ABJ404_Solution_FatalErrorProcessor {
 
-    /** @var ABJ_404_Solution_ErrorTypeClassifier */
+    /** @var ABJ404_Solution_ErrorTypeClassifier */
     private $classifier;
 
-    /** @var ABJ_404_Solution_ErrorDiagnosticsReporter */
+    /** @var ABJ404_Solution_ErrorDiagnosticsReporter */
     private $diagnostics;
 
-    /** @var ABJ_404_Solution_AdminFatalErrorResponder */
+    /** @var ABJ404_Solution_AdminFatalErrorResponder */
     private $adminResponder;
 
-    /** @var ABJ_404_Solution_AjaxFatalErrorResponder */
+    /** @var ABJ404_Solution_AjaxFatalErrorResponder */
     private $ajaxResponder;
 
     /** @var callable */
     private $resourceUsageProvider;
 
     /**
-     * @param ABJ_404_Solution_ErrorTypeClassifier|null $classifier
-     * @param ABJ_404_Solution_ErrorDiagnosticsReporter|null $diagnostics
-     * @param ABJ_404_Solution_AdminFatalErrorResponder|null $adminResponder
-     * @param ABJ_404_Solution_AjaxFatalErrorResponder|null $ajaxResponder
+     * @param ABJ404_Solution_ErrorTypeClassifier|null $classifier
+     * @param ABJ404_Solution_ErrorDiagnosticsReporter|null $diagnostics
+     * @param ABJ404_Solution_AdminFatalErrorResponder|null $adminResponder
+     * @param ABJ404_Solution_AjaxFatalErrorResponder|null $ajaxResponder
      * @param callable|null $resourceUsageProvider returns getrusage()-shaped array or null; injectable for tests
      */
     public function __construct($classifier = null, $diagnostics = null, $adminResponder = null, $ajaxResponder = null, $resourceUsageProvider = null) {
-        $this->classifier = $classifier !== null ? $classifier : new ABJ_404_Solution_ErrorTypeClassifier();
-        $this->diagnostics = $diagnostics !== null ? $diagnostics : new ABJ_404_Solution_ErrorDiagnosticsReporter();
-        $this->adminResponder = $adminResponder !== null ? $adminResponder : new ABJ_404_Solution_AdminFatalErrorResponder();
-        $this->ajaxResponder = $ajaxResponder !== null ? $ajaxResponder : new ABJ_404_Solution_AjaxFatalErrorResponder($this->diagnostics);
+        $this->classifier = $classifier !== null ? $classifier : new ABJ404_Solution_ErrorTypeClassifier();
+        $this->diagnostics = $diagnostics !== null ? $diagnostics : new ABJ404_Solution_ErrorDiagnosticsReporter();
+        $this->adminResponder = $adminResponder !== null ? $adminResponder : new ABJ404_Solution_AdminFatalErrorResponder();
+        $this->ajaxResponder = $ajaxResponder !== null ? $ajaxResponder : new ABJ404_Solution_AjaxFatalErrorResponder($this->diagnostics);
         $this->resourceUsageProvider = is_callable($resourceUsageProvider) ? $resourceUsageProvider : array(PhpRuntime::class, 'resourceUsage');
     }
 
@@ -72,10 +77,10 @@ class ABJ_404_Solution_FatalErrorProcessor {
             // breakdown in the PHP error log and on the plugin's admin
             // screen, so the component that spent the time is named where
             // the blame lands (c305). No-op for every other fatal.
-            if (class_exists('ABJ_404_Solution_TimeLimitFatalReporter', false)) {
-                $timeLimitBreakdown = ABJ_404_Solution_TimeLimitFatalReporter::breakdownFor($lasterror);
+            if (class_exists('ABJ404_Solution_TimeLimitFatalReporter', false)) {
+                $timeLimitBreakdown = ABJ404_Solution_TimeLimitFatalReporter::breakdownFor($lasterror);
                 if ($timeLimitBreakdown !== null) {
-                    ABJ_404_Solution_TimeLimitFatalRecorder::record($timeLimitBreakdown);
+                    ABJ404_Solution_TimeLimitFatalRecorder::record($timeLimitBreakdown);
                 }
             }
         }
@@ -142,14 +147,14 @@ class ABJ_404_Solution_FatalErrorProcessor {
             }
 
             $extraInfo = "(none)";
-            $ctxDebugInfo = ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info;
+            $ctxDebugInfo = ABJ404_Solution_ServiceLocator::get('request_context')->debug_info;
             if ($ctxDebugInfo !== '') {
                 $extraInfo = stripcslashes(wp_kses_post((string)json_encode($ctxDebugInfo)));
             }
             $elapsedFragment = '';
-            $anchor = ABJ_404_Solution_MatchingTimeBudget::resolveAnchor();
+            $anchor = ABJ404_Solution_MatchingTimeBudget::resolveAnchor();
             if ($anchor !== null) {
-                $elapsedFragment = ', request_elapsed_s: ' . number_format(ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $anchor, 3, '.', '');
+                $elapsedFragment = ', request_elapsed_s: ' . number_format(ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $anchor, 3, '.', '');
             }
             $resourceFragment = $this->buildResourceFragment($lasterror);
             $contextPrefix = $isPluginScopeFatal
@@ -161,7 +166,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
                 ", \nAdditional info: " . $extraInfo . ", mbstring: " .
                 (extension_loaded('mbstring') ? 'true' : 'false') . $elapsedFragment . $resourceFragment;
 
-            $abj404logging = ABJ_404_Solution_ServiceLocator::get('logging');
+            $abj404logging = ABJ404_Solution_ServiceLocator::get('logging');
             if ($abj404logging != null) {
                 $abj404logging->errorMessage($errmsg);
             } else {
@@ -212,7 +217,7 @@ class ABJ_404_Solution_FatalErrorProcessor {
         $now = self::cpuPair($usage);
         if ($now !== null) {
             $fragment .= ', process_cpu_s: ' . number_format($now[0] + $now[1], 3, '.', '') . ' (user ' . number_format($now[0], 3, '.', '') . ', sys ' . number_format($now[1], 3, '.', '') . ')';
-            $snap = ABJ_404_Solution_BootResourceSnapshot::read();
+            $snap = ABJ404_Solution_BootResourceSnapshot::read();
             $boot = self::cpuPair($snap['usage']);
             if ($boot !== null) {
                 $du = $now[0] - $boot[0];
@@ -225,8 +230,8 @@ class ABJ_404_Solution_FatalErrorProcessor {
                 }
             }
         }
-        $snap = ABJ_404_Solution_BootResourceSnapshot::read();
-        $anchor = ABJ_404_Solution_MatchingTimeBudget::resolveAnchor();
+        $snap = ABJ404_Solution_BootResourceSnapshot::read();
+        $anchor = ABJ404_Solution_MatchingTimeBudget::resolveAnchor();
         if ($snap['wall'] !== null && $anchor !== null) {
             $fragment .= ', plugin_boot_at_s: ' . number_format($snap['wall'] - $anchor, 3, '.', '');
         }
@@ -265,11 +270,11 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * @param array<string,mixed> $lasterror The fatal being processed.
      */
     private static function buildTimelineFragment(array $lasterror): string {
-        if (!class_exists('ABJ_404_Solution_RequestPhaseTimeline', false)
-            || ABJ_404_Solution_RequestPhaseTimeline::encode() === '') {
+        if (!class_exists('ABJ404_Solution_RequestPhaseTimeline', false)
+            || ABJ404_Solution_RequestPhaseTimeline::encode() === '') {
             return '';
         }
-        $timeline = ABJ_404_Solution_RequestPhaseTimeline::toArray();
+        $timeline = ABJ404_Solution_RequestPhaseTimeline::toArray();
         $stamps = $timeline['t'];
         asort($stamps);
         $parts = array();
@@ -291,12 +296,12 @@ class ABJ_404_Solution_FatalErrorProcessor {
      * @return string
      */
     private static function buildTimeBreakdownFragment(array $lasterror): string {
-        if (!class_exists('ABJ_404_Solution_TimeLimitFatalReporter', false)) {
+        if (!class_exists('ABJ404_Solution_TimeLimitFatalReporter', false)) {
             return '';
         }
-        $breakdown = ABJ_404_Solution_TimeLimitFatalReporter::breakdownFor($lasterror);
+        $breakdown = ABJ404_Solution_TimeLimitFatalReporter::breakdownFor($lasterror);
         return $breakdown === null ? ''
-            : ', time_breakdown: ' . ABJ_404_Solution_TimeLimitReportRenderer::logLine($breakdown);
+            : ', time_breakdown: ' . ABJ404_Solution_TimeLimitReportRenderer::logLine($breakdown);
     }
 
     /**
@@ -312,26 +317,31 @@ class ABJ_404_Solution_FatalErrorProcessor {
         return $lasterror;
     }
 
-    /** @return string */
-    private function pluginFolder(): string {
-        $slashPos = strpos(ABJ404_NAME, '/');
-        $pluginFolder = substr(ABJ404_NAME, 0, ($slashPos !== false ? $slashPos : strlen(ABJ404_NAME)));
-        return is_string($pluginFolder) ? $pluginFolder : (string)ABJ404_NAME;
-    }
-
     /**
-     * Whether the fatal occurred in one of this plugin's files. Pure string
-     * containment on the existing plugin-folder marker, so it is safe to call
-     * during an OOM shutdown.
+     * Whether the fatal occurred under this plugin's directory. PHP reports
+     * the resolved file path, so resolve the directory too. Use only native
+     * path and string operations during shutdown.
      *
      * @param array<string,mixed> $lasterror
      * @return bool
      */
     private function isPluginScopeFatal(array $lasterror): bool {
-        $errfile = isset($lasterror['file']) && is_string($lasterror['file']) ? $lasterror['file'] : '';
-        if ($errfile === '') {
+        $errfile = $lasterror['file'] ?? '';
+        if (!is_string($errfile) || $errfile === '') {
             return false;
         }
-        return strpos($errfile, $this->pluginFolder()) !== false;
+
+        $resolvedDir = function_exists('realpath') ? realpath(ABJ404_PATH) : false;
+        $pluginDir = $resolvedDir === false ? ABJ404_PATH : $resolvedDir;
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $errfile = str_replace('\\', '/', $errfile);
+            $pluginDir = str_replace('\\', '/', $pluginDir);
+        }
+
+        return strpos($errfile, rtrim($pluginDir, '/') . '/') === 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FatalErrorProcessor::class);
 }

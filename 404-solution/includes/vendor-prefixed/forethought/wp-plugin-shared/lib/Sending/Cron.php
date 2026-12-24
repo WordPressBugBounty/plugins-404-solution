@@ -3,21 +3,24 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron\EventStore;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron\EventStore;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** @internal Maintain one scheduled drain for the configured hook. */
 final class Cron
 {
     private string $hook;
+    /** @var callable(int, array, ?string): mixed */
+    private $write;
 
-    /** Bind the plugin-owned cron hook. */
-    public function __construct(string $hook)
+    /** Bind the plugin-owned cron hook and the plugin's literal scheduling call for it. */
+    public function __construct(string $hook, callable $write)
     {
         $this->hook = $hook;
+        $this->write = $write;
     }
 
     /** Ensure a pending event by observing WordPress's schedule after a write. */
@@ -26,7 +29,7 @@ final class Cron
         if (EventStore::next($this->hook) !== null) {
             return true;
         }
-        if (EventStore::scheduleSingle($when, $this->hook)) {
+        if (EventStore::scheduleSingle($when, $this->hook, [], $this->write)) {
             return true;
         }
         Diagnostic::write(new PackageError(

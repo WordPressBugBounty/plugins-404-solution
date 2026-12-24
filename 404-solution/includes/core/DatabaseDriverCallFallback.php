@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * KD-565: the calls the current code makes to DatabaseDriverCall methods that release 4.4.2 did not have, for the length of
  * a plugin update.
@@ -24,10 +29,10 @@ if (!defined('ABSPATH')) {
  * version or state of its own.
  *
  * Delete with 4.4.2 update support: delete this file and its classmap entry, and have each caller call
- * ABJ_404_Solution_DatabaseDriverCall directly again.
+ * ABJ404_Solution_DatabaseDriverCall directly again.
  */
 // allow-no-test-found: update-window fallback, covered by tests/PluginUpdateClassmapCompatibilityTest.php through child processes whose DatabaseDriverCall in memory is the frozen 4.4.2 file.
-final class ABJ_404_Solution_DatabaseDriverCallFallback {
+final class ABJ404_Solution_DatabaseDriverCallFallback {
 
     /**
      * Read one scalar on the writer connection the driver call selects, or through the ordinary routing when the driver
@@ -38,12 +43,12 @@ final class ABJ_404_Solution_DatabaseDriverCallFallback {
      * @return mixed The provider's exact scalar value.
      */
     public static function readPrimaryVar($wpdb, string $query) {
-        if (method_exists(ABJ_404_Solution_DatabaseDriverCall::class, 'getPrimaryVar')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
+        if (method_exists(ABJ404_Solution_DatabaseDriverCall::class, 'getPrimaryVar')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
             // DAO-bypass-approved: read the lock on the connection that performs the guarded work, without query recovery retries.
-            return ABJ_404_Solution_DatabaseDriverCall::getPrimaryVar($wpdb, $query);
+            return ABJ404_Solution_DatabaseDriverCall::getPrimaryVar($wpdb, $query);
         }
         // DAO-bypass-approved: the released driver call has no primary routing; read the lock without query recovery retries.
-        return ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, $query);
+        return ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, $query);
     }
 
     /**
@@ -57,9 +62,13 @@ final class ABJ_404_Solution_DatabaseDriverCallFallback {
      * @return T
      */
     public static function preservingResult($wpdb, callable $bookkeeping) {
-        if (method_exists(ABJ_404_Solution_DatabaseDriverCall::class, 'preservingResult')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
-            return ABJ_404_Solution_DatabaseDriverCall::preservingResult($wpdb, $bookkeeping);
+        if (method_exists(ABJ404_Solution_DatabaseDriverCall::class, 'preservingResult')) { // @phpstan-ignore function.alreadyNarrowedType (the class in memory can be 4.4.2's, declared before the swap)
+            return ABJ404_Solution_DatabaseDriverCall::preservingResult($wpdb, $bookkeeping);
         }
         return $bookkeeping();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseDriverCallFallback::class);
 }

@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Cross-plugin redirect importer.
  *
  * Public entry point for the cross-plugin import feature. It detects installed
  * redirect plugins, previews available redirects, and imports them into the
  * 404 Solution redirects table. Reading and normalizing the foreign sources is
- * delegated to {@see ABJ_404_Solution_ForeignRedirectSourceReader} (data
+ * delegated to {@see ABJ404_Solution_ForeignRedirectSourceReader} (data
  * access); this class owns only the business logic of turning a normalized row
  * into a 404 Solution redirect (status/type resolution, RedirectSpec creation).
  *
@@ -21,30 +26,30 @@ if (!defined('ABSPATH')) {
  *   - Safe Redirect Manager (redirect_rule CPT)
  *   - Redirection plugin (redirection_items)
  */
-class ABJ_404_Solution_CrossPluginImporter {
+class ABJ404_Solution_CrossPluginImporter {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_ForeignRedirectSourceReader */
+    /** @var ABJ404_Solution_ForeignRedirectSourceReader */
     private $sourceReader;
 
-    /** @var ABJ_404_Solution_ImportIssueSummary */
+    /** @var ABJ404_Solution_ImportIssueSummary */
     private $issueSummary;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_Logging $logger
-     * @param ABJ_404_Solution_DatabaseQueryInterface|null $dbQuery
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseQueryInterface|null $dbQuery
      */
     public function __construct($redirectsRepository, $logger, $dbQuery = null) {
         $this->redirectsRepository = $redirectsRepository;
         $this->logger = $logger;
-        $this->issueSummary = new ABJ_404_Solution_ImportIssueSummary();
-        $this->sourceReader = new ABJ_404_Solution_ForeignRedirectSourceReader(
+        $this->issueSummary = new ABJ404_Solution_ImportIssueSummary();
+        $this->sourceReader = new ABJ404_Solution_ForeignRedirectSourceReader(
             $redirectsRepository,
             $logger,
             $dbQuery
@@ -64,7 +69,7 @@ class ABJ_404_Solution_CrossPluginImporter {
     /**
      * Return a preview of redirects available from the given source plugin.
      *
-     * Consumes {@see ABJ_404_Solution_ForeignRedirectSourceReader::readSource()}
+     * Consumes {@see ABJ404_Solution_ForeignRedirectSourceReader::readSource()}
      * as a generator and stops as soon as $previewLimit rows are collected,
      * rather than materializing the full source (M502, 2026-07-14) --
      * readSource() only fetches one IMPORT_PAGE_SIZE page of rows per query,
@@ -96,7 +101,7 @@ class ABJ_404_Solution_CrossPluginImporter {
      * which only needs a number to display, not actual rows -- unlike
      * getImportPreview() above, this never reads more than the source
      * plugin's own storage needs to answer "how many" (see
-     * {@see ABJ_404_Solution_ForeignRedirectSourceReader::countSource()}).
+     * {@see ABJ404_Solution_ForeignRedirectSourceReader::countSource()}).
      *
      * @param string $source One of 'rankmath', 'yoast', 'aioseo',
      *                       'safe-redirect-manager', 'redirection'
@@ -110,7 +115,7 @@ class ABJ_404_Solution_CrossPluginImporter {
      * Import all redirects from the given source plugin.
      * Returns the number of redirects successfully imported.
      *
-     * Consumes {@see ABJ_404_Solution_ForeignRedirectSourceReader::readSource()}
+     * Consumes {@see ABJ404_Solution_ForeignRedirectSourceReader::readSource()}
      * row-by-row as a generator rather than requiring a fully materialized
      * array upfront (M502, 2026-07-14): each row is written via
      * setupRedirect() as soon as it is read, so at most one source page is
@@ -135,7 +140,7 @@ class ABJ_404_Solution_CrossPluginImporter {
      */
     public function importRows(iterable $rows, string $source): array {
         $imported = 0;
-        $this->issueSummary = new ABJ_404_Solution_ImportIssueSummary();
+        $this->issueSummary = new ABJ404_Solution_ImportIssueSummary();
         try {
             foreach ($rows as $row) {
                 if (!is_array($row)) {
@@ -149,7 +154,7 @@ class ABJ_404_Solution_CrossPluginImporter {
                     $imported++;
                 }
             }
-        } catch (ABJ_404_Solution_ImportSourceReadException $e) {
+        } catch (ABJ404_Solution_ImportSourceReadException $e) {
             // The source gateway logged the underlying read failure. Preserve
             // completed writes and expose one bounded issue to the caller.
             $this->issueSummary->add($source . ': ' . $e->getMessage());
@@ -181,7 +186,7 @@ class ABJ_404_Solution_CrossPluginImporter {
         $queryMode = null;
         if (!$legacy) {
             try {
-                $queryMode = ABJ_404_Solution_QueryStringHelper::importQueryMode($row, $source === 'redirection');
+                $queryMode = ABJ404_Solution_QueryStringHelper::importQueryMode($row, $source === 'redirection');
             } catch (InvalidArgumentException $e) {
                 $this->recordImportIssue(array('source' => $sourceUrl, 'message' => $e->getMessage()));
                 return null;
@@ -208,7 +213,7 @@ class ABJ_404_Solution_CrossPluginImporter {
             $fields['query_mode'] = $queryMode;
         }
         if ($legacy) {
-            $timestamp = ABJ_404_Solution_ExactInteger::read($row['timestamp'] ?? null, 0);
+            $timestamp = ABJ404_Solution_ExactInteger::read($row['timestamp'] ?? null, 0);
             if ($timestamp !== null) {
                 $fields['timestamp'] = $timestamp;
             }
@@ -225,9 +230,9 @@ class ABJ_404_Solution_CrossPluginImporter {
             ? 'setupRedirectIfSourceAbsent' : 'setupRedirect';
         try {
             $result = $this->redirectsRepository->{$writer}(
-                ABJ_404_Solution_RedirectSpec::fromArray($fields)
+                ABJ404_Solution_RedirectSpec::fromArray($fields)
             );
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             $this->recordImportIssue(array('source' => $sourceUrl, 'message' => $e->getMessage()));
             return false;
         }
@@ -251,7 +256,7 @@ class ABJ_404_Solution_CrossPluginImporter {
 
     /** @param array<string, mixed> $row */
     private function rowInt(array $row, string $key, int $default): int {
-        return ABJ_404_Solution_ExactInteger::readOr($row[$key] ?? null, PHP_INT_MIN, $default);
+        return ABJ404_Solution_ExactInteger::readOr($row[$key] ?? null, PHP_INT_MIN, $default);
     }
 
     /** @param array{source: string, message: string} $issue */
@@ -290,4 +295,8 @@ class ABJ_404_Solution_CrossPluginImporter {
 
         return array('type' => ABJ404_TYPE_EXTERNAL, 'dest' => $destUrl);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CrossPluginImporter::class);
 }

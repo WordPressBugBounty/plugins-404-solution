@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 /** Apply the configured policy to everything the writer can store. */
 final class Redactor
@@ -25,10 +25,15 @@ final class Redactor
      *
      * @param self::DIAGNOSTIC|self::PRIVATE $policy Validated by the log section at runtime boot.
      * @param list<non-empty-string> $secretValues Exact values to remove before pattern matching.
+     * @param bool $redactAllAbsolutePaths Treat ambiguous root-relative text as filesystem paths in reports.
      */
-    public function __construct(bool $redactIps = true, string $policy = self::DIAGNOSTIC, array $secretValues = [])
-    {
-        $this->text = new PiiRedactor();
+    public function __construct(
+        bool $redactIps = true,
+        string $policy = self::DIAGNOSTIC,
+        array $secretValues = [],
+        bool $redactAllAbsolutePaths = false
+    ) {
+        $this->text = new PiiRedactor($redactAllAbsolutePaths);
         $this->redactIps = $redactIps;
         $this->private = $policy === self::PRIVATE;
         $this->marker = $this->private ? SensitiveValueMask::PRIVATE_MARKER : '[REDACTED]';

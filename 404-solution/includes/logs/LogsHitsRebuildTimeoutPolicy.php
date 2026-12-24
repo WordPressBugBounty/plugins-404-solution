@@ -4,26 +4,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/LogsHitsRebuildProgress.php';
 
 /**
  * What the logs-hits rebuild does when one replay-safe unit runs out of time.
  *
  * Direct switches to ranged preaggregation after a statement timeout.
- * Preaggregate and tail_fold shrink the log range, and merge and denormalize
- * shrink the redirect range. Prepare, publish, cleanup and tail_stamp use
+ * Preaggregate shrinks the log range, tail_fold shrinks the rollup key batch,
+ * and merge and denormalize shrink the redirect range. Prepare, publish, cleanup and tail_stamp use
  * individual metadata probes or DDL operations. Those cannot be split without
  * breaking the schema or the publication boundary. A range at its floor also
  * has no smaller supported unit. The checkpoint carries consecutive failures
  * of the same step so a recoverable timeout does not close the health gate.
  *
- * @phpstan-import-type State from ABJ_404_Solution_LogsHitsRebuildProgress
+ * @phpstan-import-type State from ABJ404_Solution_LogsHitsRebuildProgress
  */
-final class ABJ_404_Solution_LogsHitsRebuildTimeoutPolicy {
+final class ABJ404_Solution_LogsHitsRebuildTimeoutPolicy {
 
     /** Consecutive timeouts of one unit that abandon its generation (the third one). */
     public const MAX_TIMEOUTS_PER_UNIT = 3;
-    /** A timed-out unit is never shrunk below this many log rows or redirect ids. */
+    /** Floor for shrinking a timed-out log, rollup-key or redirect batch. */
     public const MIN_UNIT_SIZE = 100;
 
     /**
@@ -71,4 +76,8 @@ final class ABJ_404_Solution_LogsHitsRebuildTimeoutPolicy {
     private static function halved(int $size): int {
         return min($size, max(self::MIN_UNIT_SIZE, intdiv($size, 2)));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRebuildTimeoutPolicy::class);
 }

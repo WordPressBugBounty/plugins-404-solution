@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * ViewTrait_Settings methods.
  */
-class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Settings extends ABJ404_Solution_ViewComponent {
 
     /**
      * Load a settings page template fragment from includes/html/ and trim
@@ -21,7 +26,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
      * @return string Raw template body with the trailing newline removed.
      */
     private function tpl($name) {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -53,21 +58,21 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         $options = $this->optionsPresenter->getOptionsWithDefaults();
 
         // Get the current user's settings mode preference
-        $settingsMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
+        $settingsMode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
 
         // if the current URL does not match the chosen menuLocation then redirect to the correct URL
-        $urlParts = parse_url(ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(RequestInput::server()->literal('REQUEST_URI') ?? ''));
+        $urlParts = parse_url(ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString(RequestInput::server()->literal('REQUEST_URI') ?? ''));
         $currentURL = (is_array($urlParts) && isset($urlParts['path'])) ? $urlParts['path'] : '';
         if (is_array($options) && isset($options['menuLocation']) &&
                 $options['menuLocation'] == 'settingsLevel') {
             if ($this->f->strpos($currentURL, 'options-general.php') !== false) {
                 // the option changed and we're at the wrong URL now, so we redirect to the correct one.
-                ABJ_404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "admin.php?page=" .
+                ABJ404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "admin.php?page=" .
                         ABJ404_PP . '&subpage=abj404_options');
             }
         } else if ($this->f->strpos($currentURL, 'admin.php') !== false) {
             // if the current URL has admin.php then the URLs don't match and we need to reload.
-            ABJ_404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "options-general.php?page=" .
+            ABJ404_Solution_ServiceLocator::get('not_found_response')->forceRedirect(admin_url() . "options-general.php?page=" .
                     ABJ404_PP . '&subpage=abj404_options');
         }
 
@@ -79,29 +84,29 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         // expand/collapse button and the closing tags. Split into two
         // templates around the toggle so we do not have to capture its
         // output buffer (and so View_UI keeps its existing echo-based API).
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsHeaderRowOpen.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsHeaderRowOpen.html', array(
             '{titleOptions}' => esc_html__('Options', '404-solution'),
         )));
         $this->adminChrome->echoInlineModeToggle();
         // Expand/Collapse All button for both Simple and Advanced modes
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsExpandCollapseButton.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsExpandCollapseButton.html', array(
             '{labelExpandAll}' => esc_html__('Expand All', '404-solution'),
         )));
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsHeaderRowClose.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewSettingsHeaderRowClose.html'));
 
         // Main container
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerOpen.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerOpen.html'));
 
         // Form opening: the data-url and nonce are populated at render time.
         // wp_create_nonce() and the action URL match the values the prior
         // inline echo produced, so the rendered output is unchanged.
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsFormOpen.html', array(
-            '{data-url}' => esc_attr('admin-ajax.php?action=updateOptions'),
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsFormOpen.html', array(
+            '{data-url}' => esc_attr('admin-ajax.php?action=abj404_update_options'),
             '{nonce}' => esc_attr(wp_create_nonce('abj404UpdateOptions')),
         )));
 
         // Loading overlay shown while a settings save is in flight.
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsSaveOverlay.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('viewSettingsSaveOverlay.html', array(
             '{labelSaving}' => esc_html__('Saving settings...', '404-solution'),
         )));
 
@@ -113,7 +118,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
 
             // Render each section with card structure and icons
             $contentAutomaticRedirects = $this->settingsSections->getAdminOptionsPageAutoRedirects($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-autooptions",
                 "abj404-autooptions",
                 __('Automatic Redirects', '404-solution'),
@@ -123,7 +128,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             ));
 
             $contentGeneralSettings = $this->settingsSections->getAdminOptionsPageGeneralSettings($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-generaloptions",
                 "abj404-generaloptions",
                 __('General Settings', '404-solution'),
@@ -133,7 +138,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             ));
 
             $contentAdvancedContent = $this->settingsSections->getAdminOptionsPageAdvancedContent($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-advanced-content",
                 "abj404-advanced-content",
                 __('Content & URL Filtering', '404-solution'),
@@ -143,7 +148,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             ));
 
             $contentAdvancedLogging = $this->settingsSections->getAdminOptionsPageAdvancedLogging($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-advanced-logging",
                 "abj404-advanced-logging",
                 __('Logging & Privacy', '404-solution'),
@@ -153,7 +158,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             ));
 
             $diagnosticDataSectionHtml = $this->settingsSections->getAdminOptionsPageDiagnosticData($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-diagnostic-data",
                 "abj404-diagnostic-data",
                 __('Your Diagnostic Data', '404-solution'),
@@ -169,14 +174,14 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             // Lives on the plugin's own Settings page so it does not
             // violate CLAUDE.md Self-Healing §4 (no support buttons
             // on screens outside abj404_solution).
-            $supportButton = class_exists('ABJ_404_Solution_SupportRequestButton')
-                ? ABJ_404_Solution_SupportRequestButton::render('settings_debug')
+            $supportButton = class_exists('ABJ404_Solution_SupportRequestButton')
+                ? ABJ404_Solution_SupportRequestButton::render('settings_debug')
                 : '';
             $supportSectionHtml = $this->fillTpl('viewSettingsSupportSection.html', array(
                 '{supportDescription}' => esc_html__('Having trouble? Send your debug log to the developer. This sends a one-time diagnostic report (URLs, PHP/WP/DB versions, a debug log excerpt, active plugins, site URL) so we can diagnose the issue without asking you to copy-paste anything.', '404-solution'),
                 '{supportButton}' => $supportButton,
             ));
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-support-request-section",
                 "abj404-support-request-section",
                 __('Need help? Contact the developer', '404-solution'),
@@ -186,7 +191,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             ));
 
             $contentAdvancedSystem = $this->settingsSections->getAdminOptionsPageAdvancedSystem($options);
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 "abj404-advanced-system",
                 "abj404-advanced-system",
                 __('Advanced Configuration', '404-solution'),
@@ -197,9 +202,9 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
 
             // Only render suggestions section if the suggestions view is available
             if ($abj404viewSuggestions !== null && is_object($abj404viewSuggestions) && method_exists($abj404viewSuggestions, 'getAdminOptionsPage404Suggestions')) {
-                /** @var ABJ_404_Solution_View_Suggestions $abj404viewSuggestions */
+                /** @var ABJ404_Solution_View_Suggestions $abj404viewSuggestions */
                 $content404PageSuggestions = $abj404viewSuggestions->getAdminOptionsPage404Suggestions($options);
-                $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+                $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                     "abj404-suggestoptions",
                     "abj404-suggestoptions",
                     __('404 Page Suggestions', '404-solution'),
@@ -210,15 +215,15 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
             }
         }
 
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsFormClose.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewSettingsFormClose.html'));
 
         // Engine Profiles and GSC are advanced features — hidden in simple mode
         if ($settingsMode === 'advanced') {
             // Engine Profiles — outside the main form (uses its own AJAX save)
             $epHtml = $this->f->renderTemplate(
-                ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/engineProfilesSection.html')
+                ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/engineProfilesSection.html')
             );
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView('settings-engine-profiles', 'abj404-engineProfiles', __('Engine Profiles', '404-solution'), $epHtml, false, $this->adminChrome->getCardIcon('filter')));
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView('settings-engine-profiles', 'abj404-engineProfiles', __('Engine Profiles', '404-solution'), $epHtml, false, $this->adminChrome->getCardIcon('filter')));
 
             // Google Search Console — deferred via AJAX so the options page shell
             // renders immediately and is not blocked by logs/GSC data fetches.
@@ -226,7 +231,7 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
                 '{gscNonce}' => esc_attr(wp_create_nonce('abj404_gsc_deferred')),
                 '{labelLoadingGsc}' => esc_html__('Loading Google Search Console section...', '404-solution'),
             ));
-            $this->adminChrome->echoOptionsSection(new ABJ_404_Solution_OptionsSectionView(
+            $this->adminChrome->echoOptionsSection(new ABJ404_Solution_OptionsSectionView(
                 'settings-gsc',
                 'abj404-gsc-section',
                 __('Google Search Console', '404-solution'),
@@ -240,7 +245,11 @@ class ABJ_404_Solution_View_Settings extends ABJ_404_Solution_ViewComponent {
         $this->adminChrome->echoStickySaveBar();
 
         // Close abj404-settings-content and abj404-container
-        ABJ_404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerClose.html'));
+        ABJ404_Solution_AdminOutput::emit($this->tpl('viewSettingsContainerClose.html'));
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Settings::class);
 }

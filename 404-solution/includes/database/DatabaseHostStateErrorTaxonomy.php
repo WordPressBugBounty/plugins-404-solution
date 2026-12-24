@@ -17,8 +17,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: covered through DatabaseInfrastructureErrorTaxonomy facade by tests/ErrorClassifierTest.php and tests/StagedBuildHostQuirksTest.php
-class ABJ_404_Solution_DatabaseHostStateErrorTaxonomy {
+class ABJ404_Solution_DatabaseHostStateErrorTaxonomy {
 
     /**
      * Galera conditions where the same query can succeed after cluster state
@@ -49,11 +54,11 @@ class ABJ_404_Solution_DatabaseHostStateErrorTaxonomy {
         'transaction was bf aborted',
     );
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct($functions) {
         $this->f = $functions;
@@ -155,6 +160,11 @@ class ABJ_404_Solution_DatabaseHostStateErrorTaxonomy {
             $this->f->strpos($lower, 'set statement') !== false) {
             return true;
         }
-        return false;
+        // Older MariaDB reads STATEMENT as a system variable and returns error 1193.
+        return $this->f->strpos($lower, "unknown system variable 'statement'") !== false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseHostStateErrorTaxonomy::class);
 }

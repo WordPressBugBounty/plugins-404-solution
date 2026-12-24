@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // Backward-compat: legacy tests/code do `require_once NGramFilter.php`
 // and expect every collaborator class to be available.
 require_once __DIR__ . '/NGramExtractor.php';
@@ -37,15 +42,15 @@ require_once __DIR__ . '/NGramFilterCollaboratorResolver.php';
  * callers that only need a specific collaborator (e.g. ContentRepository
  * invalidating coverage caches) wire to the new services directly.
  */
-class ABJ_404_Solution_NGramFilter {
+class ABJ404_Solution_NGramFilter {
 
     // Constants forwarded from the new collaborators for backward compat
     // with callers (and tests) that reference NGramFilter::CONST_NAME.
-    const COVERAGE_RATIO_CACHE_TTL = ABJ_404_Solution_NGramCoveragePolicy::COVERAGE_RATIO_CACHE_TTL;
-    const COVERAGE_VERSION_TTL = ABJ_404_Solution_NGramCoveragePolicy::COVERAGE_VERSION_TTL;
-    const COVERAGE_VERSION_KEY = ABJ_404_Solution_NGramCoveragePolicy::COVERAGE_VERSION_KEY;
-    const COVERAGE_RATIO_KEY = ABJ_404_Solution_NGramCoveragePolicy::COVERAGE_RATIO_KEY;
-    const CACHE_LOAD_LIMIT = ABJ_404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT;
+    const COVERAGE_RATIO_CACHE_TTL = ABJ404_Solution_NGramCoveragePolicy::COVERAGE_RATIO_CACHE_TTL;
+    const COVERAGE_VERSION_TTL = ABJ404_Solution_NGramCoveragePolicy::COVERAGE_VERSION_TTL;
+    const COVERAGE_VERSION_KEY = ABJ404_Solution_NGramCoveragePolicy::COVERAGE_VERSION_KEY;
+    const COVERAGE_RATIO_KEY = ABJ404_Solution_NGramCoveragePolicy::COVERAGE_RATIO_KEY;
+    const CACHE_LOAD_LIMIT = ABJ404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT;
 
     /** @var self|null */
     private static $instance = null;
@@ -63,28 +68,28 @@ class ABJ_404_Solution_NGramFilter {
     }
 
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_NGramExtractor */
+    /** @var ABJ404_Solution_NGramExtractor */
     private $extractor;
 
-    /** @var ABJ_404_Solution_NGramSimilarity */
+    /** @var ABJ404_Solution_NGramSimilarity */
     private $similarity;
 
-    /** @var ABJ_404_Solution_NGramCacheRepository */
+    /** @var ABJ404_Solution_NGramCacheRepository */
     private $repo;
 
-    /** @var ABJ_404_Solution_NGramOverlapScanner */
+    /** @var ABJ404_Solution_NGramOverlapScanner */
     private $scanner;
 
-    /** @var ABJ_404_Solution_NGramCoveragePolicy */
+    /** @var ABJ404_Solution_NGramCoveragePolicy */
     private $coveragePolicy;
 
-    /** @var ABJ_404_Solution_NGramUsageTelemetry */
+    /** @var ABJ404_Solution_NGramUsageTelemetry */
     private $telemetry;
 
     /**
@@ -92,17 +97,17 @@ class ABJ_404_Solution_NGramFilter {
      *
      * Legacy three-arg form (dbCore, logging, functions) is preserved so
      * pre-i804 ServiceContainer wiring and test fixtures don't break; in
-     * that mode the collaborators are resolved from ABJ_404_Solution_ServiceLocator::get(). Tests
+     * that mode the collaborators are resolved from ABJ404_Solution_ServiceLocator::get(). Tests
      * needing isolation pass all six explicitly.
      *
-     * @param ABJ_404_Solution_DatabaseCore|null $dbCore Legacy; unused if all collaborators are passed.
-     * @param ABJ_404_Solution_Logging|null $logging
-     * @param ABJ_404_Solution_Functions|null $functions
-     * @param ABJ_404_Solution_NGramExtractor|null $extractor
-     * @param ABJ_404_Solution_NGramSimilarity|null $similarity
-     * @param ABJ_404_Solution_NGramCacheRepository|null $repo
-     * @param ABJ_404_Solution_NGramCoveragePolicy|null $coveragePolicy
-     * @param ABJ_404_Solution_NGramUsageTelemetry|null $telemetry
+     * @param ABJ404_Solution_DatabaseCore|null $dbCore Legacy; unused if all collaborators are passed.
+     * @param ABJ404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_Functions|null $functions
+     * @param ABJ404_Solution_NGramExtractor|null $extractor
+     * @param ABJ404_Solution_NGramSimilarity|null $similarity
+     * @param ABJ404_Solution_NGramCacheRepository|null $repo
+     * @param ABJ404_Solution_NGramCoveragePolicy|null $coveragePolicy
+     * @param ABJ404_Solution_NGramUsageTelemetry|null $telemetry
      */
     public function __construct(
         $dbCore = null,
@@ -114,12 +119,12 @@ class ABJ_404_Solution_NGramFilter {
         $coveragePolicy = null,
         $telemetry = null
     ) {
-        $loggingResolved = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $functionsResolved = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        if (!$loggingResolved instanceof ABJ_404_Solution_Logging) {
+        $loggingResolved = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $functionsResolved = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+        if (!$loggingResolved instanceof ABJ404_Solution_Logging) {
             throw new RuntimeException('NGramFilter requires a Logging instance.');
         }
-        if (!$functionsResolved instanceof ABJ_404_Solution_Functions) {
+        if (!$functionsResolved instanceof ABJ404_Solution_Functions) {
             throw new RuntimeException('NGramFilter requires a Functions instance.');
         }
         $this->logger = $loggingResolved;
@@ -130,18 +135,18 @@ class ABJ_404_Solution_NGramFilter {
         // load NGramFilter standalone without bootstrap. The new collaborators
         // are pure composition over $dbCore/$logger/$f already, so direct
         // construction is equivalent.
-        $this->extractor = ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveExtractor($extractor, $this->f, $this->logger);
-        $this->similarity = ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveSimilarity($similarity);
-        $this->repo = ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveRepo($repo, $dbCore, $this->logger);
-        $this->scanner = new ABJ_404_Solution_NGramOverlapScanner($this->repo, $this->similarity, $this->logger);
-        $this->coveragePolicy = ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveCoveragePolicy($coveragePolicy, $dbCore);
-        $this->telemetry = ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveTelemetry($telemetry);
+        $this->extractor = ABJ404_Solution_NGramFilterCollaboratorResolver::resolveExtractor($extractor, $this->f, $this->logger);
+        $this->similarity = ABJ404_Solution_NGramFilterCollaboratorResolver::resolveSimilarity($similarity);
+        $this->repo = ABJ404_Solution_NGramFilterCollaboratorResolver::resolveRepo($repo, $dbCore, $this->logger);
+        $this->scanner = new ABJ404_Solution_NGramOverlapScanner($this->repo, $this->similarity, $this->logger);
+        $this->coveragePolicy = ABJ404_Solution_NGramFilterCollaboratorResolver::resolveCoveragePolicy($coveragePolicy, $dbCore);
+        $this->telemetry = ABJ404_Solution_NGramFilterCollaboratorResolver::resolveTelemetry($telemetry);
     }
 
     /** @return self */
     public static function getInstance() {
         if (self::$instance == null) {
-            self::$instance = new ABJ_404_Solution_NGramFilter();
+            self::$instance = new ABJ404_Solution_NGramFilter();
         }
         return self::$instance;
     }
@@ -193,8 +198,8 @@ class ABJ_404_Solution_NGramFilter {
      * @return array<int, float>
      */
     private function findSimilar($url404, $minSimilarity, $maxCandidates, $type) {
-        $budget = ABJ_404_Solution_MatchingTimeBudget::current();
-        $startTime = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $budget = ABJ404_Solution_MatchingTimeBudget::current();
+        $startTime = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
 
         $url404Normalized = $this->f->strtolower(trim($url404));
         $queryNGrams = $this->extractor->extractNGrams($url404Normalized);
@@ -225,13 +230,13 @@ class ABJ_404_Solution_NGramFilter {
         $minCount = max(1, (int)($queryCombinedCount * 0.4));
         $maxCount = (int)($queryCombinedCount * 2.5);
 
-        if ($totalCount > ABJ_404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT) {
+        if ($totalCount > ABJ404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT) {
             $this->logger->debugMessage("Scanning the count window of {$totalCount} entries in bounded chunks");
             $scan = $this->scanner->scan(
-                ABJ_404_Solution_NGramCountRangeQuery::fromArray(array(
+                ABJ404_Solution_NGramCountRangeQuery::fromArray(array(
                     'minCount' => $minCount,
                     'maxCount' => $maxCount,
-                    'limit' => ABJ_404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT,
+                    'limit' => ABJ404_Solution_NGramCacheRepository::CACHE_LOAD_LIMIT,
                     'type' => $type,
                 )),
                 array_merge($queryNGrams['bi'], $queryNGrams['tri']),
@@ -255,7 +260,7 @@ class ABJ_404_Solution_NGramFilter {
             $examined = count($cachedPages);
         }
 
-        $duration = (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $startTime) * 1000;
+        $duration = (ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $startTime) * 1000;
 
         $this->logger->debugMessage(sprintf(
             "N-gram filtering: %d total, %d examined -> %d candidates (>=%.2f similarity) in %.2fms",
@@ -281,7 +286,7 @@ class ABJ_404_Solution_NGramFilter {
      * @return array<int, float> [id => similarity]
      */
     private function scoreCachedRows(array $cachedPages, array $queryNGrams, $queryCombinedCount, $minSimilarity) {
-        $budget = ABJ_404_Solution_MatchingTimeBudget::current();
+        $budget = ABJ404_Solution_MatchingTimeBudget::current();
         $similarities = [];
         $i = 0;
         foreach ($cachedPages as $page) {
@@ -329,7 +334,7 @@ class ABJ_404_Solution_NGramFilter {
     private function scheduleRebuildIfNeeded() {
         if (!$this->coveragePolicy->isCacheInitialized()) {
             try {
-                $dbUpgrades = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
+                $dbUpgrades = ABJ404_Solution_ServiceLocator::get('database_upgrades');
                 $dbUpgrades->components()->nGramUpgrade()->scheduleNGramCacheRebuild();
                 $this->logger->infoMessage("Empty N-gram cache detected during 404 request. Scheduled background rebuild.");
             } catch (Exception $e) {
@@ -475,11 +480,15 @@ class ABJ_404_Solution_NGramFilter {
      * findSimilarPages dependency); resolved through the container when a
      * facade caller needs it.
      *
-     * @return ABJ_404_Solution_NGramRebuilder
+     * @return ABJ404_Solution_NGramRebuilder
      */
     private function rebuilder() {
-        return ABJ_404_Solution_NGramFilterCollaboratorResolver::resolveRebuilder(
+        return ABJ404_Solution_NGramFilterCollaboratorResolver::resolveRebuilder(
             $this->logger, $this->f, $this->extractor, $this->repo, $this->coveragePolicy
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramFilter::class);
 }

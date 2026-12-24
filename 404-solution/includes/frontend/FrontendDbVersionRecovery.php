@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Self-heals a stale DB_VERSION on the frontend so end users get redirects
  * without needing an admin visit (task 233). Throttled by a transient so
@@ -13,7 +18,9 @@ if (!defined('ABSPATH')) {
  * caller falls through to a degraded redirect lookup (task 234) so manual
  * redirects keep serving instead of every 404 falling to the theme 404 page.
  */
-class ABJ_404_Solution_FrontendDbVersionRecovery {
+class ABJ404_Solution_FrontendDbVersionRecovery {
+    private const RECOVERY_COOLDOWN_TRANSIENT = 'abj404_frontend_db_recovery_cooldown';
+
 
     /** Number of consecutive recovery attempts that ended with DB_VERSION still
      * stale. Stored as an option (not a transient) so an external object cache
@@ -28,15 +35,15 @@ class ABJ_404_Solution_FrontendDbVersionRecovery {
      * @var int */
     const ESCALATE_AFTER_CONSECUTIVE_FAILURES = 5;
 
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_PluginLogic $logic
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_PluginLogic $logic
+     * @param ABJ404_Solution_Logging $logger
      */
     function __construct($logic, $logger) {
         $this->logic = $logic;
@@ -48,16 +55,15 @@ class ABJ_404_Solution_FrontendDbVersionRecovery {
      * @return array<string, mixed> Options after attempted recovery.
      */
     function recoverIfStale(array $options): array {
-        $cooldownKey = 'abj404_frontend_db_recovery_cooldown';
 
-        if (function_exists('get_transient') && get_transient($cooldownKey)) {
+        if (function_exists('get_transient') && get_transient(self::RECOVERY_COOLDOWN_TRANSIENT)) {
             return $options;
         }
 
         // Cooldown is set BEFORE attempting recovery so concurrent requests
         // bail immediately rather than piling onto the lock.
         if (function_exists('set_transient')) {
-            set_transient($cooldownKey, '1', 5 * 60);
+            set_transient(self::RECOVERY_COOLDOWN_TRANSIENT, '1', 5 * 60);
         }
 
         try {
@@ -115,7 +121,7 @@ class ABJ_404_Solution_FrontendDbVersionRecovery {
             return 1;
         }
 
-        $stored = ABJ_404_Solution_OptionShapeRead::scalar(self::CONSECUTIVE_FAILURE_OPTION, 0);
+        $stored = ABJ404_Solution_OptionShapeRead::scalar(self::CONSECUTIVE_FAILURE_OPTION, 0);
         $failureCount = (is_scalar($stored) ? (int)$stored : 0) + 1;
 
         // @cache-write-audit: opt-out - stores a failure-streak counter, not a query result
@@ -167,4 +173,8 @@ class ABJ_404_Solution_FrontendDbVersionRecovery {
         $options = $this->logic->optionsResolver()->getOptions(true);
         return is_array($options) ? $options : array();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FrontendDbVersionRecovery::class);
 }

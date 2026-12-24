@@ -59,7 +59,7 @@ The whole process adds no perceptible latency for visitors on non-404 pages. The
 * .htaccess and Nginx server-level export
 * Per-post and per-term exclusion via meta box
 * HTTP status codes: 301, 302, 307 (method-preserving temporary), 308 (method-preserving permanent), 410 Gone, 451 Unavailable For Legal Reasons, and Meta Refresh
-* GDPR-compliant: IP addresses are hashed before storage — never written to disk in plain text
+* Visitor IP addresses are replaced by a keyed hash before storage unless you enable "Log raw IPs"
 
 **404 Monitoring and Logging**
 
@@ -121,7 +121,7 @@ The two plugins are complementary. Many sites run both: Redirection for planned 
 
 WP 404 Auto Redirect uses keyword matching, which works when the URL contains recognizable words from a post title. It fails on character-level typos — a URL like `/prodcut/` has no keyword that matches "product."
 
-404 Solution adds Levenshtein spell-checking, which catches transpositions and typos regardless of whether the keywords match. It also includes: full 404 logging, manual redirect management, CSV import/export, 410/451 status codes, GDPR IP hashing, debug logging, REST API, and WP-CLI support.
+404 Solution adds Levenshtein spell-checking, which catches transpositions and typos regardless of whether the keywords match. It also includes: full 404 logging, manual redirect management, CSV import/export, 410/451 status codes, keyed IP hashing, debug logging, REST API, and WP-CLI support.
 
 ### What HTTP status codes are supported? ###
 
@@ -145,9 +145,11 @@ Yes. 404 Solution indexes WooCommerce products, product variations, product cate
 
 Yes. 404 Solution imports CSV and JSON in the Redirection plugin's export format. It can also directly import from Rank Math, Yoast SEO, AIOSEO, and Safe Redirect Manager's database tables from the Tools tab.
 
-### Is it GDPR compliant? ###
+### How does 404 Solution handle visitor IP addresses? ###
 
-Yes. IP addresses are hashed using a one-way algorithm before storage — the original IP is never written to disk. Log retention limits are configurable. No data is transmitted to external servers.
+By default, 404 Solution records a 16-character keyed hash in place of each visitor IP address in its logs. Each WordPress site has its own secret key, stored in the site's options separately from the logs. The hash contains no readable part of the address. The same address produces the same value, which lets the plugin count distinct visitors. Daily maintenance converts older log entries that kept part of the address readable. These records are pseudonymised personal data. If you enable "Log raw IPs" in the advanced logging settings, the plugin stores full addresses. You can set log retention limits.
+
+Error reports and usage stats are off by default. Deactivation feedback and support requests are sent only when you submit them. See the [WordPress.org privacy disclosure](readme.txt) for report retention, access and deletion, and Google Search Console.
 
 ### Does it support regex? ###
 
@@ -172,11 +174,13 @@ Yes. Go to **Settings > 404 Solution > Redirect all unhandled 404s to** and sele
 
 ### How do I manage log files and disk usage? ###
 
-Log cleanup is automatic. Configure maximum log size under **Options > General Settings > Maximum log disk usage**. You can also manually clear logs from the Logs page.
+Log cleanup is automatic. Configure maximum log size under **Options > General Settings > Maximum log table size**. You can also manually clear logs from the Logs page.
 
 ### Can I exclude certain URLs from being processed? ###
 
 Yes. Use **Options > Advanced Settings > Files and Folders Ignore Strings** to add paths to ignore. Per-post and per-term exclusion is also available via the edit screen checkbox.
+
+Settings textareas save punctuation such as `&`, `<`, and `>` as typed and normalize line endings to LF. Existing entity spellings such as `&amp;` are read as literal text. If an earlier version altered a pattern, edit the field and save the intended value.
 
 ### How do I exclude a specific post or page? ###
 
@@ -207,6 +211,33 @@ Check out [AJ Experience](https://www.ajexperience.com/) for other useful tools 
 ![6. Email Digest](https://plugins.svn.wordpress.org/404-solution/trunk/assets/screenshot-6.jpg)
 
 ## Changelog ##
+
+## Version 4.4.4 (December 16, 2026) ##
+
+**Bug Fixes**
+
+* Fixed errors in requests that overlap plugin updates and restored normal page output after the updater runs.
+* Fixed file-opening errors during upgrades, debug log viewing and CSV imports and exports on hosts that disable PHP's `fopen`.
+* Fixed older debug logs and archives getting stuck in their previous folder on hosts that disallow hard links. Maintenance can now move them to the plugin's uploads folder.
+* Saved manual redirects using default or exact query matching now also match when differently named parameters arrive in a different order. The match still respects the order of repeated values for the same parameter.
+* Redirect downloads now report incomplete CSV writes, early output that blocks the download, and database failures when generating server rules. Netlify, Cloudflare and Vercel exports report how many regex redirects they skipped.
+* Fixed filtered admin lists that left later pages inaccessible and saved date sort directions that reset.
+* Fixed category, tag and archive matching that ignored some saved settings. Old permalink matching now respects an empty list of recognized post types.
+* Fixed due jobs failing to run with WordPress's alternate cron enabled, and maintenance recovery missing an unfinished pass.
+* Search Console keeps the last successful report if a new fetch is incomplete. An unusable renewal response shows the cause and preserves the saved connection.
+* Prevented duplicate digest emails when multiple requests start the same scheduled send.
+* Fixed cases where overlapping requests could drop an export notice, interrupt redirect suggestions, or incorrectly report that deactivation preferences failed to save.
+* Fixed delegated plugin access for logins with capital letters and Redirectioner imports on databases with case-sensitive table names.
+
+**Improvements**
+
+* Reduced the work 404 Solution does on WordPress requests unrelated to the plugin.
+* Improved compatibility with older MySQL and MariaDB versions when indexing published content and rebuilding the permalink cache.
+* Improved text contrast in dark WordPress admin color schemes.
+* Automatic diagnostic reports retain the last recorded step after an interruption. Diagnostic logs and reports redact more sensitive details.
+* Clarified that deleting diagnostic data removes reports from the active database. The site registration URL stays on the server, and deleted reports can remain in nightly backups for up to five weeks.
+
+* Visitor logs now store a keyed pseudonym by default. Daily maintenance converts older entries that kept a readable part of the address. Entries stored with "Log raw IPs" keep the full address.
 
 ## Version 4.4.3 (December 3, 2026) ##
 

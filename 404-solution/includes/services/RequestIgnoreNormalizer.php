@@ -1,45 +1,50 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Normalizes frontend ignore state and the WordPress normal post query fallback.
  */
-class ABJ_404_Solution_RequestIgnoreNormalizer {
+class ABJ404_Solution_RequestIgnoreNormalizer {
 
     /** @var mixed Object exposing getOptions(). */
     private $optionsProvider;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepo;
 
-    /** @var ABJ_404_Solution_LogWriteInterface */
+    /** @var ABJ404_Solution_LogWriteInterface */
     private $logsRepo;
 
-    /** @var ABJ_404_Solution_NotFoundResponseService */
+    /** @var ABJ404_Solution_NotFoundResponseService */
     private $notFoundResponse;
 
     /**
-     * @param ABJ_404_Solution_RequestIgnoreNormalizerDependencies|null $deps
+     * @param ABJ404_Solution_RequestIgnoreNormalizerDependencies|null $deps
      */
-    function __construct(?ABJ_404_Solution_RequestIgnoreNormalizerDependencies $deps = null) {
-        $deps = $deps ?? new ABJ_404_Solution_RequestIgnoreNormalizerDependencies();
-        $this->optionsProvider = $deps->optionsProvider !== null ? $deps->optionsProvider : ABJ_404_Solution_ServiceLocator::get('options_repository');
-        $this->f = $deps->functions !== null ? $deps->functions : ABJ_404_Solution_ServiceLocator::get('functions');
-        $this->logger = $deps->logging !== null ? $deps->logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : ABJ_404_Solution_ServiceLocator::get('logs_repository');
-        $this->notFoundResponse = $deps->notFoundResponse !== null ? $deps->notFoundResponse : ABJ_404_Solution_ServiceLocator::get('not_found_response');
+    function __construct(?ABJ404_Solution_RequestIgnoreNormalizerDependencies $deps = null) {
+        $deps = $deps ?? new ABJ404_Solution_RequestIgnoreNormalizerDependencies();
+        $this->optionsProvider = $deps->optionsProvider !== null ? $deps->optionsProvider : ABJ404_Solution_ServiceLocator::get('options_repository');
+        $this->f = $deps->functions !== null ? $deps->functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $this->logger = $deps->logging !== null ? $deps->logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->redirectsRepo = $deps->redirectsRepo !== null ? $deps->redirectsRepo : ABJ404_Solution_ServiceLocator::get('redirects_repository');
+        $this->logsRepo = $deps->logsRepo !== null ? $deps->logsRepo : ABJ404_Solution_ServiceLocator::get('logs_repository');
+        $this->notFoundResponse = $deps->notFoundResponse !== null ? $deps->notFoundResponse : ABJ404_Solution_ServiceLocator::get('not_found_response');
     }
 
     /**
@@ -57,24 +62,24 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
             $ignoreReasonDoNotProcess = $doNotLogReason;
         }
         $ignoreReasonDoNotProcess = $this->getFolderIgnoreReason($options, $urlSlugOnly, $ignoreReasonDoNotProcess);
-        $requestContext = ABJ_404_Solution_ServiceLocator::get('request_context');
+        $requestContext = ABJ404_Solution_ServiceLocator::get('request_context');
         $requestContext->ignore_donotprocess = is_string($ignoreReasonDoNotProcess) ? $ignoreReasonDoNotProcess : false;
         // Only the user-agent list is headed "Do Not Log"; the folder list and the admin URLs are not.
         $requestContext->ignore_donotlog = $doNotLogReason !== null;
 
         $ignoreReasonDoProcess = $this->getUserAgentDoProcessReason($options, $httpUserAgent, $urlRequest);
-        ABJ_404_Solution_ServiceLocator::get('request_context')->ignore_doprocess = is_string($ignoreReasonDoProcess) ? $ignoreReasonDoProcess : false;
+        ABJ404_Solution_ServiceLocator::get('request_context')->ignore_doprocess = is_string($ignoreReasonDoProcess) ? $ignoreReasonDoProcess : false;
     }
 
     /**
      * Forward to a real page for queries like ?p=10.
      *
      * @param array<string, mixed> $options
-     * @param ABJ_404_Solution_FrontendPipelineTrace|null $trace Told which rule answered, as every other
+     * @param ABJ404_Solution_FrontendPipelineTrace|null $trace Told which rule answered, as every other
      *     redirecting step of the walk does.
      * @return void
      */
-    function tryNormalPostQuery(array $options, ?ABJ_404_Solution_FrontendPipelineTrace $trace = null): void {
+    function tryNormalPostQuery(array $options, ?ABJ404_Solution_FrontendPipelineTrace $trace = null): void {
         global $wp_query;
 
         $query = is_object($wp_query) && isset($wp_query->query) && is_array($wp_query->query) ? $wp_query->query : array();
@@ -88,7 +93,7 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
         $pageid = (int)$pageidRaw;
         if (!empty($pageid)) {
             $rawPermalink = get_permalink($pageid);
-            $permalink = ABJ_404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawPermalink !== false ? $rawPermalink : null);
+            $permalink = ABJ404_Solution_ServiceLocator::get('sanitizer')->normalizeUrlString($rawPermalink !== false ? $rawPermalink : null);
             $status = get_post_status($pageid);
             if (($permalink != false) &&
                     (in_array($status, array('publish', 'published')))) {
@@ -105,7 +110,7 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
                 $redirect = $this->redirectsRepo->getExistingRedirectForURL($fromURL);
                 $defaultRedirect = is_scalar($options['default_redirect'] ?? null) ? (string)$options['default_redirect'] : '301';
                 if (!isset($redirect['id']) || $redirect['id'] == 0) {
-                    $this->redirectsRepo->setupRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
+                    $this->redirectsRepo->setupRedirect(ABJ404_Solution_RedirectSpec::fromArray(array(
                         'fromURL' => $fromURL,
                         'status' => (string)ABJ404_STATUS_AUTO,
                         'type' => (string)ABJ404_TYPE_POST,
@@ -115,9 +120,12 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
                         'engine' => 'page ID',
                     )));
                 }
-                $this->logsRepo->logRedirectHit(ABJ_404_Solution_RedirectHitLogEntry::create($fromURL, $permalink, 'page ID'));
+                $this->logsRepo->logRedirectHit(ABJ404_Solution_RedirectHitLogEntry::create($fromURL, $permalink, 'page ID'));
                 if ($trace !== null) {
-                    ABJ_404_Solution_ForecastTrace::noteAppliedRule($trace, 'page_id', 0, '', (int)ABJ404_STATUS_AUTO);
+                    ABJ404_Solution_ForecastRule::record(
+                        $trace,
+                        array('kind' => 'page_id', 'id' => 0, 'pattern' => '', 'status' => (int)ABJ404_STATUS_AUTO)
+                    );
                 }
                 $this->notFoundResponse->forceRedirect($permalink, (int)$defaultRedirect);
                 return;
@@ -175,14 +183,15 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
      * @return string|null
      */
     private function getFolderIgnoreReason(array $options, string $urlSlugOnly, $currentReason) {
-        $patternsToIgnore = ABJ_404_Solution_WildcardLineRegexes::fromText($this->f, $options['folders_files_ignore'] ?? null);
+        $patternsToIgnore = ABJ404_Solution_WildcardLineRegexes::fromText($this->f, $options['folders_files_ignore'] ?? null);
         $slugForms = array(ltrim($urlSlugOnly, '/'), '/' . ltrim($urlSlugOnly, '/'));
         foreach ($patternsToIgnore as $patternToIgnore) {
-            ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Applying regex pattern to ignore\"' .
+            ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Applying regex pattern to ignore\"' .
                 $patternToIgnore . '" to URL slug: ' . $urlSlugOnly;
             foreach ($slugForms as $slugForm) {
                 $matches = array();
-                if ($this->f->regexMatch($patternToIgnore, $slugForm, $matches)) {
+                // The list is lowercased when it is read; a request keeps the capitals it was made with.
+                if ($this->f->regexMatchi($patternToIgnore, $slugForm, $matches)) {
                     $this->logger->debugMessage("Ignoring file/folder (do not redirect) for URL: " .
                             esc_html($urlSlugOnly) . ", pattern used: " . $patternToIgnore);
                     $currentReason = 'Files and folders (do not redirect) pattern: ' .
@@ -190,7 +199,7 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
                     break;
                 }
             }
-            ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after regex pattern to ignore.';
+            ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = 'Cleared after regex pattern to ignore.';
         }
         return $currentReason;
     }
@@ -215,4 +224,8 @@ class ABJ_404_Solution_RequestIgnoreNormalizer {
     private function currentUserAgent(): string {
         return RequestInput::server()->literal('HTTP_USER_AGENT') ?? '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestIgnoreNormalizer::class);
 }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -14,7 +19,7 @@ if (!defined('ABSPATH')) {
  * Behavior preserved verbatim from PluginLogicAdminActions::handlePluginAction
  * branch (covered by NgramCacheRebuildActionTest).
  */
-class ABJ_404_Solution_RebuildNgramCacheHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_RebuildNgramCacheHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
     public function nonceAction(): string {
         return 'abj404_rebuildNgramCache';
@@ -33,16 +38,15 @@ class ABJ_404_Solution_RebuildNgramCacheHandler implements ABJ_404_Solution_Admi
     public function handle(string $action, string &$sub, ?RequestSource $post = null): string {
         $userId = get_current_user_id();
         $transientKey = 'abj404_ngram_rebuild_request_' . $userId;
-        $recentRequest = get_transient($transientKey);
+        $recentRequest = ABJ404_Solution_ExpiringKeyStore::get($transientKey);
 
         if ($recentRequest) {
             return __('N-gram cache rebuild is already scheduled or in progress. Please wait for it to complete.', '404-solution');
         }
 
-        // allow-cache-empty: timestamp marker throttles duplicate rebuild clicks; not a cached query payload.
-        set_transient($transientKey, ABJ_404_Solution_ServiceLocator::clock()->now(), 10);
+        ABJ404_Solution_ExpiringKeyStore::set($transientKey, ABJ404_Solution_ServiceLocator::clock()->now(), 10);
 
-        $dbUpgrades = ABJ_404_Solution_ServiceLocator::get('database_upgrades');
+        $dbUpgrades = ABJ404_Solution_ServiceLocator::get('database_upgrades');
         $nGramUpgrade = $dbUpgrades->components()->nGramUpgrade();
         $scheduled = $nGramUpgrade->scheduleNGramCacheRebuild();
 
@@ -61,4 +65,8 @@ class ABJ_404_Solution_RebuildNgramCacheHandler implements ABJ_404_Solution_Admi
         }
         return __('Failed to schedule N-gram cache rebuild. Please try again or check your WordPress cron configuration.', '404-solution');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RebuildNgramCacheHandler::class);
 }

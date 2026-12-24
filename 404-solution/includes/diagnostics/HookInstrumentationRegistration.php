@@ -4,32 +4,39 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Stable registry identities for reversible hook instrumentation entries.
  *
  * The instrumenter owns mutation and restoration. This collaborator owns only
  * collision-safe keys for remembering those mutations.
  */
-final class ABJ_404_Solution_HookInstrumentationRegistration {
+final class ABJ404_Solution_HookInstrumentationRegistration {
 
-    public static function key(string $hook, int $priority, string $id): string {
-        return $hook . '|' . $priority . '|' . $id;
+    /** @param array-key $priority */
+    public static function key(string $hook, $priority, string $id): string {
+        return serialize(array($hook, $priority, $id));
     }
 
     /**
+     * @param array-key $priority
      * @param array<array-key, mixed> $existing
      * @param array<array-key, mixed> $result
      */
     public static function markerId(
         string $position,
         string $hook,
-        int $priority,
+        $priority,
         string $id,
         array $existing,
         array $result
     ): string {
         $base = 'abj404-trace-' . $position . '-'
-            . substr(hash('sha256', $hook . '|' . $priority . '|' . $id), 0, 16);
+            . substr(hash('sha256', self::key($hook, $priority, $id)), 0, 16);
         $candidate = $base;
         $suffix = 0;
         while (array_key_exists($candidate, $existing) || array_key_exists($candidate, $result)) {
@@ -38,4 +45,8 @@ final class ABJ_404_Solution_HookInstrumentationRegistration {
         }
         return $candidate;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_HookInstrumentationRegistration::class);
 }

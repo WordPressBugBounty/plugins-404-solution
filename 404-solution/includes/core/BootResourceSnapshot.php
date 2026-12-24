@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -12,7 +17,7 @@ if (!defined('ABSPATH')) {
  * per-request deltas on long-lived workers where getrusage() counts the whole
  * process.
  */
-final class ABJ_404_Solution_BootResourceSnapshot {
+final class ABJ404_Solution_BootResourceSnapshot {
 
     /** @var array<string,mixed>|null */
     private static $usage = null;
@@ -31,7 +36,7 @@ final class ABJ_404_Solution_BootResourceSnapshot {
             return;
         }
         try {
-            self::record(PhpRuntime::resourceUsage(), ABJ_404_Solution_ServiceLocator::clock()->nowFloat());
+            self::record(PhpRuntime::resourceUsage(), ABJ404_Solution_ServiceLocator::clock()->nowFloat());
         } catch (\Throwable $e) {
             abj404_logPhpFallback('boot-resource-snapshot', 'boot resource snapshot failed (code ' . $e->getCode() . '): ' . $e->getMessage());
         }
@@ -55,4 +60,8 @@ final class ABJ_404_Solution_BootResourceSnapshot {
     public static function read(): array {
         return array('usage' => self::$usage, 'wall' => self::$wallTime);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_BootResourceSnapshot::class);
 }

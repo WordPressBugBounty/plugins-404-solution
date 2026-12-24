@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which diagnostic records survive a bounded support payload, and in what order.
  *
@@ -33,7 +38,7 @@ if (!defined('ABSPATH')) {
  * each file's own contents: the browser's verdicts are written to the checkpoint journal
  * alone, and a request PHP completed but the browser never received looks
  * exactly like healthy traffic anywhere else. Resolving and collecting those
- * verdicts is ABJ_404_Solution_DiagnosticClientVerdict's; this class only
+ * verdicts is ABJ404_Solution_DiagnosticClientVerdict's; this class only
  * receives the resulting ids and promotes the groups it already holds.
  *
  * Within the condemned, chain and suspected tiers the order is OLDEST first:
@@ -52,9 +57,9 @@ if (!defined('ABSPATH')) {
  * dropped by an even split before this ordering existed).
  *
  * This class decides only WHICH lines matter. It reads no files and formats
- * nothing; ABJ_404_Solution_DiagnosticJournalExcerpt does both.
+ * nothing; ABJ404_Solution_DiagnosticJournalExcerpt does both.
  */
-final class ABJ_404_Solution_DiagnosticEvidencePriority {
+final class ABJ404_Solution_DiagnosticEvidencePriority {
 
     /**
      * Events that prove a request reached an orderly end. A request with
@@ -91,7 +96,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * Every key summarize() returns, in the exact order it returns them.
      *
      * This is the single source of truth for the summary's shape.
-     * ABJ_404_Solution_DiagnosticJournalExcerpt::summaryReserveBytes() derives
+     * ABJ404_Solution_DiagnosticJournalExcerpt::summaryReserveBytes() derives
      * its worst-case byte reserve from this list (plus its own
      * COMPOSE_SUMMARY_KEYS) rather than from a hand-sized constant, so a new
      * summary key can never silently outgrow an old reservation again.
@@ -120,16 +125,16 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * @param int $budgetBytes Hard ceiling for the returned lines including their newlines.
      * @param array<string, bool> $knownFailingIds Request ids condemned in a DIFFERENT
      *   journal, keyed by id, from
-     *   ABJ_404_Solution_DiagnosticClientVerdict::requestIdsIn().
+     *   ABJ404_Solution_DiagnosticClientVerdict::requestIdsIn().
      * @return array{lines: array<int, string>, summary: array<string, int>}
      */
     public static function select(array $lines, int $budgetBytes, array $knownFailingIds = array()): array {
         $groups = self::group($lines);
         self::applyKnownFailures($groups, $knownFailingIds);
-        $classification = ABJ_404_Solution_DiagnosticFailureClassification::fromGroups($groups);
+        $classification = ABJ404_Solution_DiagnosticFailureClassification::fromGroups($groups);
         $ordered = self::orderByPriority($groups, $classification);
 
-        $selection = ABJ_404_Solution_DiagnosticEvidenceBudget::allocate(
+        $selection = ABJ404_Solution_DiagnosticEvidenceBudget::allocate(
             $lines, $groups, $ordered['ids'], $ordered['prioritized'], $budgetBytes);
 
         return array(
@@ -146,7 +151,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * not become many megabytes of live PHP arrays inside an admin request.
      *
      * @param array<int, string> $lines
-     * @return array<string, ABJ_404_Solution_DiagnosticRequestGroup>
+     * @return array<string, ABJ404_Solution_DiagnosticRequestGroup>
      */
     private static function group(array $lines): array {
         $groups = array();
@@ -158,7 +163,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
                 $id = (string)$record['request_id'];
             }
             if (!isset($groups[$id])) {
-                $groups[$id] = new ABJ_404_Solution_DiagnosticRequestGroup(
+                $groups[$id] = new ABJ404_Solution_DiagnosticRequestGroup(
                     $id, $id !== self::UNJOINABLE_KEY);
             }
             $groups[$id]->addLine($index, strlen($line) + 1);
@@ -178,11 +183,11 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * it, so a record can condemn a group these lines have not reached yet, or
      * one they never reach at all.
      *
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array<array-key, mixed> $record
      */
     private static function applyClientVerdict(array &$groups, array $record): void {
-        $reportedId = ABJ_404_Solution_DiagnosticClientVerdict::condemnedRequestId($record);
+        $reportedId = ABJ404_Solution_DiagnosticClientVerdict::condemnedRequestId($record);
         if ($reportedId === '') {
             return;
         }
@@ -190,7 +195,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
             // The condemned attempt wrote nothing here at all -- it may never
             // have reached PHP. Recorded as a known-failing id with no records
             // so the summary can say so out loud instead of it being absent.
-            $groups[$reportedId] = new ABJ_404_Solution_DiagnosticRequestGroup($reportedId, true);
+            $groups[$reportedId] = new ABJ404_Solution_DiagnosticRequestGroup($reportedId, true);
         }
         $groups[$reportedId]->markFailed();
     }
@@ -207,7 +212,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * journal that DID record the verdict still mints its own placeholder, so
      * the "condemned and completely absent" case stays stated exactly once.
      *
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array<string, bool> $knownFailingIds
      */
     private static function applyKnownFailures(array $groups, array $knownFailingIds): void {
@@ -223,11 +228,11 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * Request ids in the order their budget is granted, plus how many of them
      * are prioritized (condemned, chain and suspected) and therefore hold a reserved share.
      *
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @return array{ids: array<int, string>, prioritized: int}
      */
     private static function orderByPriority(array $groups,
-            ABJ_404_Solution_DiagnosticFailureClassification $classification): array {
+            ABJ404_Solution_DiagnosticFailureClassification $classification): array {
         $chainIds = self::retryChainOf($groups, $classification->failingIds());
 
         $condemned = array();
@@ -276,7 +281,7 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * Transitive retry-chain closure around the failing requests: parents of a
      * failing request, and any request that names a chain member as its parent.
      *
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array<string, bool> $failingIds
      * @return array<string, bool>
      */
@@ -315,12 +320,12 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
      * look like complete evidence when it was 3% of it.
      *
      * @param array<int, string> $lines
-     * @param array<string, ABJ_404_Solution_DiagnosticRequestGroup> $groups
+     * @param array<string, ABJ404_Solution_DiagnosticRequestGroup> $groups
      * @param array{requests: int, records: int, bytes: int, includedIds: array<string, bool>, elided: int} $selection
      * @return array<string, int>
      */
     private static function summarize(array $lines, array $groups,
-            ABJ_404_Solution_DiagnosticFailureClassification $classification,
+            ABJ404_Solution_DiagnosticFailureClassification $classification,
             array $selection, int $budgetBytes): array {
         $failingIds = $classification->failingIds();
         $condemnedIds = $classification->condemnedIds();
@@ -369,4 +374,8 @@ final class ABJ_404_Solution_DiagnosticEvidencePriority {
             'bytes_budget' => $budgetBytes,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticEvidencePriority::class);
 }

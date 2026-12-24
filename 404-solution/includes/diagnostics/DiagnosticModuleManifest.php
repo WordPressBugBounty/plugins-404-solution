@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Which bytes on disk make up the diagnostic request path, and is the opcode
  * cache serving those same bytes? (Bruno timeout cause matrix, gap GF /
  * Codex gap #8, cause D "stale or mixed code".)
  *
  * `request_start` used to fingerprint exactly two files: this request's
- * handler and ABJ_404_Solution_RequestEnvironmentFingerprint itself. That
+ * handler and ABJ404_Solution_RequestEnvironmentFingerprint itself. That
  * proved nothing about the modules a stalled table request actually spends
  * its time in -- the request driver, the checkpoint recorder, the journal,
  * the response emitter, the canary ladder, the support collector. A mixed
@@ -35,13 +40,13 @@ if (!defined('ABSPATH')) {
  * (gap G1); a full per-file fingerprint block for thirty-odd modules would
  * cost more evidence than it produces.
  */
-final class ABJ_404_Solution_DiagnosticModuleManifest {
+final class ABJ404_Solution_DiagnosticModuleManifest {
 
     /**
      * Bumped when the record's shape changes, so an old payload stays readable.
      * 2: `opcache.stale` removed. It needed per-script timestamps, which only
      * the host-wide script walk provides (see
-     * ABJ_404_Solution_OpcacheGenerationProbe); the compiled build marker
+     * ABJ404_Solution_OpcacheGenerationProbe); the compiled build marker
      * (`precomputed_build_matches_files`) is the generation proof.
      */
     const SCHEMA_VERSION = 2;
@@ -87,6 +92,7 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         'ajax/Ajax_SupportRequest.php',
         'ajax/Ajax_SupportRequestPreview.php',
         'feedback/LegacyLogLine.php',
+        'feedback/LegacyLogProjection.php',
         // Local template I/O boundary used by the table renderers.
         'core/FileSystemService.php',
         // The host-probe filesystem boundary every diagnostics journal calls.
@@ -226,12 +232,12 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
      * Hash every module, reconcile each against the opcode cache, and return
      * the compact manifest for request_start.
      *
-     * @param ABJ_404_Solution_OpcacheGenerationProbe $opcache The request's single
+     * @param ABJ404_Solution_OpcacheGenerationProbe $opcache The request's single
      *   opcode-cache read. When it has no per-script data every module is
      *   reported as 'unknown' rather than silently as "not cached".
      * @return array<string, mixed>
      */
-    public static function capture(ABJ_404_Solution_OpcacheGenerationProbe $opcache): array {
+    public static function capture(ABJ404_Solution_OpcacheGenerationProbe $opcache): array {
         $files = array();
         $unreadable = array();
         $uncached = array();
@@ -241,7 +247,7 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         $releaseParts = array();
 
         foreach (self::modulePaths() as $name => $path) {
-            $sourceResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $sourceResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path) {
                     if (!is_file($path)) {
                         return false;
@@ -257,9 +263,9 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
             // A path that is not a regular file has no mtime to read; asking
             // filemtime() anyway would raise (and report) a second warning for
             // the same absent module.
-            $presentResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+            $presentResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
             $mtimeResult = $presentResult['result'] === true
-                ? ABJ_404_Solution_HostFilesystemCall::filemtime($path)
+                ? ABJ404_Solution_HostFilesystemCall::filemtime($path)
                 : array('result' => false, 'warning' => $presentResult['warning']);
             if ($mtimeResult['warning'] !== null) {
                 self::reportFilesystemWarning('diagnostic module mtime read', $path, $mtimeResult['warning']);
@@ -310,7 +316,7 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
     }
 
     private static function canonicalSourceHash(string $path): string {
-        $sourceResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $sourceResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($path) {
                 if (!is_file($path)) {
                     return false;
@@ -349,4 +355,8 @@ final class ABJ_404_Solution_DiagnosticModuleManifest {
         );
         return sha1(is_string($canonical) ? $canonical : $source);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DiagnosticModuleManifest::class);
 }

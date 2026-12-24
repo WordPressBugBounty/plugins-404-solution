@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/NGramRebuildProgressState.php';
 require_once __DIR__ . '/NGramRebuildDrain.php';
 require_once __DIR__ . '/NGramRebuildChainRearmer.php';
@@ -14,11 +19,11 @@ require_once __DIR__ . '/NGramRebuildChainRearmer.php';
  * whole content set is covered.
  *
  * Reached only from the cron callback
- * (ABJ_404_Solution_DatabaseUpgradeNGram::rebuildNGramCacheAsync). Deciding
+ * (ABJ404_Solution_DatabaseUpgradeNGram::rebuildNGramCacheAsync). Deciding
  * WHETHER a rebuild needs to start or resume is a separate concern with
  * different callers -- the 404 request path, the daily reconciler, the admin
  * rebuild button, the activation initializer -- and lives in
- * {@see ABJ_404_Solution_NGramCacheRebuildScheduler}.
+ * {@see ABJ404_Solution_NGramCacheRebuildScheduler}.
  *
  * Multisite-aware: a network-activated install drains one site at a time,
  * tracking the last site id it finished and the per-site cursor through the
@@ -27,15 +32,15 @@ require_once __DIR__ . '/NGramRebuildChainRearmer.php';
  * rather than a count of sites done, because a count is a POSITION in a list
  * other requests can change: delete a site earlier in the network and every
  * later position slides down one, so the next tick steps over a site that
- * nothing revisits. See {@see ABJ_404_Solution_NetworkSitesRepository}.
+ * nothing revisits. See {@see ABJ404_Solution_NetworkSitesRepository}.
  *
  * Lock acquisition is owned by the orchestrator (DatabaseUpgradeNGram). This
  * collaborator assumes the 'ngram_rebuild' SyncUtils lock is already held when
  * its methods are called.
  */
-class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
+class ABJ404_Solution_NGramCacheRebuildBatchRunner {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
@@ -43,17 +48,17 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
      * did not rebuild. This runner decides WHICH set to drain and what to do
      * about a drain that fell short; it does not touch the cursor itself.
      *
-     * @var ABJ_404_Solution_NGramRebuildDrain
+     * @var ABJ404_Solution_NGramRebuildDrain
      */
     private $drain;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramNetworkOptionStore */
+    /** @var ABJ404_Solution_NGramNetworkOptionStore */
     private $optionStore;
 
-    /** @var ABJ_404_Solution_NGramRebuildProgressState */
+    /** @var ABJ404_Solution_NGramRebuildProgressState */
     private $progress;
 
     /**
@@ -61,27 +66,27 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
      * after a failed tick". This runner decides WHAT happened; it does not
      * decide what a failure is worth waiting for.
      *
-     * @var ABJ_404_Solution_NGramRebuildChainRearmer
+     * @var ABJ404_Solution_NGramRebuildChainRearmer
      */
     private $rearmer;
 
-    /** @var ABJ_404_Solution_NetworkSitesRepository|null Built on first use. */
+    /** @var ABJ404_Solution_NetworkSitesRepository|null Built on first use. */
     private $networkSites = null;
 
     /**
-     * @param ABJ_404_Solution_NGramRebuildRuntime $runtime Database, logging and
+     * @param ABJ404_Solution_NGramRebuildRuntime $runtime Database, logging and
      *        cron: the platform a rebuild tick runs against.
      * @param mixed $rebuilder Object exposing rebuildCache().
-     * @param ABJ_404_Solution_NGramNetworkOptionStore $optionStore
-     * @param ABJ_404_Solution_NGramRebuildRetryPolicy|null $retryPolicy Defaults to
+     * @param ABJ404_Solution_NGramNetworkOptionStore $optionStore
+     * @param ABJ404_Solution_NGramRebuildRetryPolicy|null $retryPolicy Defaults to
      *        the shipped policy; supplied by tests that pin the jitter window.
      * @throws InvalidArgumentException When $rebuilder cannot rebuild.
      */
     public function __construct(
-        ABJ_404_Solution_NGramRebuildRuntime $runtime,
+        ABJ404_Solution_NGramRebuildRuntime $runtime,
         $rebuilder,
-        ABJ_404_Solution_NGramNetworkOptionStore $optionStore,
-        ?ABJ_404_Solution_NGramRebuildRetryPolicy $retryPolicy = null
+        ABJ404_Solution_NGramNetworkOptionStore $optionStore,
+        ?ABJ404_Solution_NGramRebuildRetryPolicy $retryPolicy = null
     ) {
         // The types are DECLARED rather than only documented, for the same
         // reason the rebuilder is checked below: positional objects whose types
@@ -108,10 +113,10 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         $this->dbCore = $runtime->dbCore();
         $this->logger = $runtime->logger();
         $this->optionStore = $optionStore;
-        $this->progress = new ABJ_404_Solution_NGramRebuildProgressState($optionStore);
-        $this->drain = new ABJ_404_Solution_NGramRebuildDrain(
+        $this->progress = new ABJ404_Solution_NGramRebuildProgressState($optionStore);
+        $this->drain = new ABJ404_Solution_NGramRebuildDrain(
             array($rebuilder, 'rebuildCache'), $this->progress);
-        $this->rearmer = new ABJ_404_Solution_NGramRebuildChainRearmer(
+        $this->rearmer = new ABJ404_Solution_NGramRebuildChainRearmer(
             $runtime, $this->progress, $retryPolicy);
     }
 
@@ -126,7 +131,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
      * @return array{state:'read',count:int}|array{state:'failed',error:string}
      */
     private function countPermalinkCacheRows(): array {
-        $repository = new ABJ_404_Solution_PermalinkCacheRepository($this->dbCore);
+        $repository = new ABJ404_Solution_PermalinkCacheRepository($this->dbCore);
         return $repository->readPermalinkCacheCount();
     }
 
@@ -137,11 +142,11 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
      * that also writes its own SQL is two layers in one method. Memoized
      * because a single cron tick asks it twice and it holds no per-site state.
      *
-     * @return ABJ_404_Solution_NetworkSitesRepository
+     * @return ABJ404_Solution_NetworkSitesRepository
      */
-    private function networkSites(): ABJ_404_Solution_NetworkSitesRepository {
+    private function networkSites(): ABJ404_Solution_NetworkSitesRepository {
         if ($this->networkSites === null) {
-            $this->networkSites = new ABJ_404_Solution_NetworkSitesRepository($this->dbCore);
+            $this->networkSites = new ABJ404_Solution_NetworkSitesRepository($this->dbCore);
         }
         return $this->networkSites;
     }
@@ -157,7 +162,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         $failures = $this->progress->recordFailure();
         $this->logger->errorMessage(
             $context . " (consecutive failure {$failures} of "
-            . ABJ_404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES . ')'
+            . ABJ404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES . ')'
         );
     }
 
@@ -173,7 +178,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
      * @return void
      */
     private function reportDrainFailure(array $outcome): void {
-        $failureText = ABJ_404_Solution_NGramRebuildDrain::failureTextOf($outcome);
+        $failureText = ABJ404_Solution_NGramRebuildDrain::failureTextOf($outcome);
         if ($failureText !== '') {
             $this->recordBatchFailure($failureText);
         }
@@ -191,10 +196,10 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         if ($this->progress->hasExhaustedRetries()) {
             $this->logger->errorMessage(
                 'N-gram cache rebuild stopped: '
-                . ABJ_404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES
+                . ABJ404_Solution_NGramRebuildProgressState::MAX_CONSECUTIVE_FAILURES
                 . ' consecutive batch failures. The cache is left uninitialized so a later '
                 . 'rebuild can resume it; clear '
-                . ABJ_404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES
+                . ABJ404_Solution_NGramRebuildProgressState::OPTION_CONSECUTIVE_FAILURES
                 . ' to retry sooner.'
             );
             return;
@@ -322,14 +327,14 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
                 $outcome['success'], $outcome['rowsFailed']
             ));
 
-            if (ABJ_404_Solution_NGramRebuildDrain::isClean($outcome, $sitePages)) {
+            if (ABJ404_Solution_NGramRebuildDrain::isClean($outcome, $sitePages)) {
                 $this->progress->advanceToNextSite($currentSiteId);
                 $this->progress->clearFailures();
                 $this->logger->infoMessage(sprintf(
                     "Site %d complete! Progress: %d of ~%d sites completed.",
                     $currentSiteId, $completedSites + 1, $totalSites
                 ));
-            } else if (ABJ_404_Solution_NGramRebuildDrain::failureTextOf($outcome) === '') {
+            } else if (ABJ404_Solution_NGramRebuildDrain::failureTextOf($outcome) === '') {
                 // Rebuilt every row it touched, just not the last of them: a
                 // success that has not finished yet, and success is what puts
                 // the retry curve back to the base cadence.
@@ -337,7 +342,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
             }
 
             $this->rearmer->rearm(
-                ABJ_404_Solution_NGramRebuildDrain::failureTextOf($outcome),
+                ABJ404_Solution_NGramRebuildDrain::failureTextOf($outcome),
                 array(),
                 $outcome['percent']
             );
@@ -384,8 +389,8 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
         // A run that failed is NOT complete, however far the cursor got
         // beforehand. Marking it initialized here is what published an empty or
         // partial cache as fully built, with nothing left to re-arm a rebuild.
-        if (!ABJ_404_Solution_NGramRebuildDrain::isClean($outcome, $totalPages)) {
-            if (ABJ_404_Solution_NGramRebuildDrain::failureTextOf($outcome) === '') {
+        if (!ABJ404_Solution_NGramRebuildDrain::isClean($outcome, $totalPages)) {
+            if (ABJ404_Solution_NGramRebuildDrain::failureTextOf($outcome) === '') {
                 // Same rule as the multisite path: a tick that rebuilt every
                 // row it touched is a success, and success resets the backoff.
                 // Without this the single-site chain kept an old outage's
@@ -393,7 +398,7 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
                 $this->progress->clearFailures();
             }
             $this->rearmer->rearm(
-                ABJ_404_Solution_NGramRebuildDrain::failureTextOf($outcome),
+                ABJ404_Solution_NGramRebuildDrain::failureTextOf($outcome),
                 [$outcome['offset']],
                 $outcome['percent']
             );
@@ -405,4 +410,8 @@ class ABJ_404_Solution_NGramCacheRebuildBatchRunner {
             . "{$outcome['success']} success, {$outcome['rowsFailed']} failed.");
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheRebuildBatchRunner::class);
 }

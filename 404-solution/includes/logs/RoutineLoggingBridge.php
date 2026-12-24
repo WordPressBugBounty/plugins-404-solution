@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Diagnostics-neutral adapter for request-scoped routine-log attribution. */
-final class ABJ_404_Solution_RoutineLoggingBridge {
+final class ABJ404_Solution_RoutineLoggingBridge {
 
     /** @var callable(string,array<string,mixed>,callable):mixed|null */
     private static $tracer = null;
@@ -55,4 +60,8 @@ final class ABJ_404_Solution_RoutineLoggingBridge {
         }
         return self::trace($routineOperation, array(), $work);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RoutineLoggingBridge::class);
 }

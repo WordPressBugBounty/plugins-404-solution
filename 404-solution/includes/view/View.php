@@ -5,6 +5,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* Turns data into an html display and vice versa.
  * Houses all displayed pages. Logs, options page, captured 404s, stats, etc. */
 
@@ -30,7 +35,7 @@ require_once __DIR__ . '/View_Logs.php';
 
 /**
  * Magic-method dispatch surface for the View facade. Each entry below points
- * at a method that lives on one of the ABJ_404_Solution_View_* components
+ * at a method that lives on one of the ABJ404_Solution_View_* components
  * (Shared, UI, AdminChrome, OptionsPresenter, Stats, Tools, Settings, SettingsSections,
  * SimpleSettings, Redirects, RedirectsTable,
  * RedirectTypeUI, RedirectConditions, Logs). __call routes the call to whichever component
@@ -57,11 +62,11 @@ require_once __DIR__ . '/View_Logs.php';
  * @method mixed echoConditionRow($index, array<mixed> $cond)
  * @method mixed echoConfidenceDistributionSection(mixed $statsData = [])
  * @method string buildSubsubsubFilters(string $sub, array<int, array{0: int|string, 1: string}> $items, array<string, mixed> $tableOptions)
- * @method mixed echoEditRedirect(ABJ_404_Solution_EditRedirectFormContext $ctx)
+ * @method mixed echoEditRedirect(ABJ404_Solution_EditRedirectFormContext $ctx)
  * @method mixed echoExpandCollapseButton($showSuggestions = true)
  * @method mixed echoFileContents($fileName)
  * @method mixed echoInlineModeToggle()
- * @method mixed echoOptionsSection(ABJ_404_Solution_OptionsSectionView $section)
+ * @method mixed echoOptionsSection(ABJ404_Solution_OptionsSectionView $section)
  * @method mixed echoPostBox($id, $title, $content)
  * @method mixed echoRedirectConditionsSection()
  * @method mixed echoRedirectDestinationOptionsCatsTags($dest)
@@ -111,14 +116,14 @@ require_once __DIR__ . '/View_Logs.php';
  * @method mixed renderBulkRedirectFormFields(array<mixed> $context, array<mixed> $recnums_multiple)
  * @method mixed renderRegexAutoPromoteNotice(array<mixed> $notice)
  * @method mixed renderSuggestionBlock(array<mixed> $suggestion)
- * @method mixed resolveDestinationWarnings(ABJ_404_Solution_RedirectDestinationWarningContext $ctx)
+ * @method mixed resolveDestinationWarnings(ABJ404_Solution_RedirectDestinationWarningContext $ctx)
  * @method mixed resolveRedirectDestLink($rowType, string $rowFinalDest)
  * @method mixed resolveRedirectDestinationInfo(array<mixed> $redirect, array<mixed> $options)
  * @method mixed traceOutcomeClass(string $outcome)
  * @method mixed translateTraceLabel(string $text)
  * @method mixed viewGetPostOrGetSanitize($name, $defaultValue = null)
  */
-class ABJ_404_Solution_View {
+class ABJ404_Solution_View {
 
 	/** @var self|null */
 	private static $instance = null;
@@ -136,57 +141,57 @@ class ABJ_404_Solution_View {
 	}
 
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_ViewReadServiceInterface */
+	/** @var ABJ404_Solution_ViewReadServiceInterface */
 	private $viewReadService;
 
-	/** @var ABJ_404_Solution_LogsRepositoryInterface */
+	/** @var ABJ404_Solution_LogsRepositoryInterface */
 	private $logsRepository;
 
-	/** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+	/** @var ABJ404_Solution_RedirectsRepositoryInterface */
 	private $redirectsRepository;
 
-	/** @var ABJ_404_Solution_ContentRepositoryInterface */
+	/** @var ABJ404_Solution_ContentRepositoryInterface */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_StatsRepositoryInterface */
+	/** @var ABJ404_Solution_StatsRepositoryInterface */
 	private $statsRepository;
 
-	/** @var array<int, ABJ_404_Solution_ViewComponent> */
+	/** @var array<int, ABJ404_Solution_ViewComponent> */
 	private $components = array();
 
 	/**
 	 * Constructor with dependency injection.
 	 *
-	 * @param ABJ_404_Solution_Functions|null $functions String manipulation utilities
-	 * @param ABJ_404_Solution_PluginLogic|null $pluginLogic Business logic service
+	 * @param ABJ404_Solution_Functions|null $functions String manipulation utilities
+	 * @param ABJ404_Solution_PluginLogic|null $pluginLogic Business logic service
 	 * @param mixed $dataAccessOrViewReadService Data access (legacy) or ViewReadService
-	 * @param ABJ_404_Solution_Logging|null $logging Logging service
-	 * @param ABJ_404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
+	 * @param ABJ404_Solution_Logging|null $logging Logging service
+	 * @param ABJ404_Solution_StatsRepositoryInterface|null $statsRepository Stats repository
 	 */
 	public function __construct($functions = null, $pluginLogic = null, $dataAccessOrViewReadService = null, $logging = null, $statsRepository = null) {
-		$this->f = $functions !== null ? $functions : ABJ_404_Solution_ServiceLocator::get('functions');
-		$this->logic = $pluginLogic !== null ? $pluginLogic : ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-		$this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+		$this->f = $functions !== null ? $functions : ABJ404_Solution_ServiceLocator::get('functions');
+		$this->logic = $pluginLogic !== null ? $pluginLogic : ABJ404_Solution_ServiceLocator::get('plugin_logic');
+		$this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
 
 		// When a DataAccess facade is injected (legacy callers / tests),
 		// use it directly for all module interfaces -- it delegates to the
 		// real modules internally.
 		$dao = $dataAccessOrViewReadService;
 		$isLegacyDao = ($dao !== null && is_object($dao)
-			&& !($dao instanceof ABJ_404_Solution_ViewReadServiceInterface)
-			&& (method_exists($dao, 'getRedirectsForView') || $dao instanceof ABJ_404_Solution_DataAccess));
+			&& !($dao instanceof ABJ404_Solution_ViewReadServiceInterface)
+			&& (method_exists($dao, 'getRedirectsForView') || $dao instanceof ABJ404_Solution_DataAccess));
 
 		if ($isLegacyDao) {
-			/** @var ABJ_404_Solution_ViewReadServiceInterface&ABJ_404_Solution_RedirectsRepositoryInterface&ABJ_404_Solution_StatsRepositoryInterface $dao */
+			/** @var ABJ404_Solution_ViewReadServiceInterface&ABJ404_Solution_RedirectsRepositoryInterface&ABJ404_Solution_StatsRepositoryInterface $dao */
 			$this->viewReadService = $dao;
 			// Resolve typed repository surfaces off the DataAccess facade so the
 			// View talks to the real LogsRepository / ContentRepository objects.
@@ -201,19 +206,19 @@ class ABJ_404_Solution_View {
 				: $dao;
 			$this->statsRepository = $this->resolveStatsRepository($statsRepository, $dao);
 		} else {
-			/** @var ABJ_404_Solution_ViewReadServiceInterface $vrs */
-			$vrs = ABJ_404_Solution_ServiceLocator::get('view_read_service');
+			/** @var ABJ404_Solution_ViewReadServiceInterface $vrs */
+			$vrs = ABJ404_Solution_ServiceLocator::get('view_read_service');
 			$this->viewReadService = $vrs;
-			/** @var ABJ_404_Solution_LogsRepositoryInterface $lr */
-			$lr = ABJ_404_Solution_ServiceLocator::get('logs_repository');
+			/** @var ABJ404_Solution_LogsRepositoryInterface $lr */
+			$lr = ABJ404_Solution_ServiceLocator::get('logs_repository');
 			$this->logsRepository = $lr;
-			/** @var ABJ_404_Solution_RedirectsRepositoryInterface $rr */
-			$rr = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
+			/** @var ABJ404_Solution_RedirectsRepositoryInterface $rr */
+			$rr = ABJ404_Solution_ServiceLocator::get('redirects_repository');
 			$this->redirectsRepository = $rr;
-			/** @var ABJ_404_Solution_ContentRepositoryInterface $cr */
-			$cr = ABJ_404_Solution_ServiceLocator::get('content_repository');
+			/** @var ABJ404_Solution_ContentRepositoryInterface $cr */
+			$cr = ABJ404_Solution_ServiceLocator::get('content_repository');
 			$this->contentRepository = $cr;
-			/** @var ABJ_404_Solution_StatsRepositoryInterface $sr */
+			/** @var ABJ404_Solution_StatsRepositoryInterface $sr */
 			$sr = $statsRepository !== null ? $statsRepository : $this->resolveStatsRepository(null, null);
 			$this->statsRepository = $sr;
 		}
@@ -228,41 +233,41 @@ class ABJ_404_Solution_View {
 		}
 
 		// If the DI container is initialized, prefer it.
-		if (class_exists('ABJ_404_Solution_ServiceContainer')) {
-			$resolved = ABJ_404_Solution_ServiceContainer::safeGet('view');
+		if (class_exists('ABJ404_Solution_ServiceContainer')) {
+			$resolved = ABJ404_Solution_ServiceContainer::safeGet('view');
 			if ($resolved instanceof self) {
 				self::$instance = $resolved;
 				return self::$instance;
 			}
 		}
 
-		self::$instance = new ABJ_404_Solution_View();
+		self::$instance = new ABJ404_Solution_View();
 
 		return self::$instance;
 	}
 
 	/**
-	 * @param ABJ_404_Solution_StatsRepositoryInterface|null $provided
+	 * @param ABJ404_Solution_StatsRepositoryInterface|null $provided
 	 * @param mixed $legacyDao
-	 * @return ABJ_404_Solution_StatsRepositoryInterface
+	 * @return ABJ404_Solution_StatsRepositoryInterface
 	 */
-	private function resolveStatsRepository($provided, $legacyDao): ABJ_404_Solution_StatsRepositoryInterface {
-		if ($provided instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+	private function resolveStatsRepository($provided, $legacyDao): ABJ404_Solution_StatsRepositoryInterface {
+		if ($provided instanceof ABJ404_Solution_StatsRepositoryInterface) {
 			return $provided;
 		}
 
-		$service = class_exists('ABJ_404_Solution_ServiceContainer')
-			? ABJ_404_Solution_ServiceContainer::safeGet('stats_repository')
+		$service = class_exists('ABJ404_Solution_ServiceContainer')
+			? ABJ404_Solution_ServiceContainer::safeGet('stats_repository')
 			: null;
-		if ($service instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+		if ($service instanceof ABJ404_Solution_StatsRepositoryInterface) {
 			return $service;
 		}
 
-		return ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
+		return ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
 	}
 
 	/**
-	 * @return array<int, ABJ_404_Solution_ViewComponent>
+	 * @return array<int, ABJ404_Solution_ViewComponent>
 	 */
 	private function buildComponents() {
 		$args = array(
@@ -277,23 +282,23 @@ class ABJ_404_Solution_View {
 			$this->statsRepository,
 		);
 
-		$shared = new ABJ_404_Solution_View_Shared(...$args);
-		$ui = new ABJ_404_Solution_View_UI(...$args);
-		$adminChrome = new ABJ_404_Solution_View_AdminChrome(...$args);
-		$optionsPresenter = new ABJ_404_Solution_View_OptionsPresenter(...$args);
-		$stats = new ABJ_404_Solution_View_Stats(...$args);
-		$tools = new ABJ_404_Solution_View_Tools(...$args);
-		$settings = new ABJ_404_Solution_View_Settings(...$args);
-		$settingsSections = new ABJ_404_Solution_View_SettingsSections(...$args);
-		$simpleSettings = new ABJ_404_Solution_View_SimpleSettings(...$args);
-		$redirects = new ABJ_404_Solution_View_Redirects(...$args);
-		$redirectsTable = new ABJ_404_Solution_View_RedirectsTable(...$args);
-		$capturedURLsTable = new ABJ_404_Solution_View_CapturedURLsTable(...$args);
-		$redirectForms = new ABJ_404_Solution_View_RedirectForms(...$args);
-		$listTableChrome = new ABJ_404_Solution_View_ListTableChrome(...$args);
-		$redirectTypeUI = new ABJ_404_Solution_View_RedirectTypeUI(...$args);
-		$redirectConditions = new ABJ_404_Solution_View_RedirectConditions(...$args);
-		$logs = new ABJ_404_Solution_View_Logs(...$args);
+		$shared = new ABJ404_Solution_View_Shared(...$args);
+		$ui = new ABJ404_Solution_View_UI(...$args);
+		$adminChrome = new ABJ404_Solution_View_AdminChrome(...$args);
+		$optionsPresenter = new ABJ404_Solution_View_OptionsPresenter(...$args);
+		$stats = new ABJ404_Solution_View_Stats(...$args);
+		$tools = new ABJ404_Solution_View_Tools(...$args);
+		$settings = new ABJ404_Solution_View_Settings(...$args);
+		$settingsSections = new ABJ404_Solution_View_SettingsSections(...$args);
+		$simpleSettings = new ABJ404_Solution_View_SimpleSettings(...$args);
+		$redirects = new ABJ404_Solution_View_Redirects(...$args);
+		$redirectsTable = new ABJ404_Solution_View_RedirectsTable(...$args);
+		$capturedURLsTable = new ABJ404_Solution_View_CapturedURLsTable(...$args);
+		$redirectForms = new ABJ404_Solution_View_RedirectForms(...$args);
+		$listTableChrome = new ABJ404_Solution_View_ListTableChrome(...$args);
+		$redirectTypeUI = new ABJ404_Solution_View_RedirectTypeUI(...$args);
+		$redirectConditions = new ABJ404_Solution_View_RedirectConditions(...$args);
+		$logs = new ABJ404_Solution_View_Logs(...$args);
 
 		$components = array(
 			$shared, $ui, $adminChrome, $optionsPresenter, $stats, $tools,
@@ -330,7 +335,7 @@ class ABJ_404_Solution_View {
 		}
 
 		throw new BadMethodCallException(
-			'ABJ_404_Solution_View has no method ' . esc_html($name)
+			'ABJ404_Solution_View has no method ' . esc_html($name)
 		);
 	}
 
@@ -345,7 +350,7 @@ class ABJ_404_Solution_View {
 	 */
 	public static function renderErrorNoticeWithSupportButton(string $messageHtml,
 			string $triggeredFrom, ?string $contextSummary = null): string {
-		return ABJ_404_Solution_View_UI::renderErrorNoticeWithSupportButton(
+		return ABJ404_Solution_View_UI::renderErrorNoticeWithSupportButton(
 			$messageHtml,
 			$triggeredFrom,
 			$contextSummary
@@ -387,11 +392,11 @@ class ABJ_404_Solution_View {
 		try {
 			$action = (string)$instance->viewGetPostOrGetSanitize('action');
 
-			if (!is_admin() || !ABJ_404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
+			if (!is_admin() || !ABJ404_Solution_ServiceLocator::get('admin_access_policy')->isPluginAdmin()) {
 				$instance->logger->logUserCapabilities("handleMainAdminPageActionAndDisplay (" .
 						esc_html($action == '' ? '(none)' : $action) . ")");
 
-				$permMessageTpl = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedMessage.html');
+				$permMessageTpl = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedMessage.html');
 				$permMessage = strtr($permMessageTpl, [
 					'{permission_denied_label}' => esc_html__('Permission denied.', '404-solution'),
 					'{access_explanation}' => esc_html__('Your user account does not have permission to access this page.', '404-solution'),
@@ -408,9 +413,9 @@ class ABJ_404_Solution_View {
 					'Permission denied on plugin admin page (action=' .
 						($action == '' ? '(none)' : $action) . ')'
 				);
-				$permWrap = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedWrap.html');
+				$permWrap = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPagePermissionDeniedWrap.html');
 				$pluginName = defined('ABJ404_PLUGIN_NAME') ? ABJ404_PLUGIN_NAME : PLUGIN_NAME;
-				ABJ_404_Solution_AdminOutput::emit(strtr($permWrap, [
+				ABJ404_Solution_AdminOutput::emit(strtr($permWrap, [
 					'{plugin_name}' => esc_html($pluginName),
 					'{notice}' => $permNotice,
 				]));
@@ -423,7 +428,7 @@ class ABJ_404_Solution_View {
 			// a render has to ask for this rather than cause it by accident.
 			// After the authorization gate on purpose: an unauthorized visitor
 			// must not be able to make the site issue DDL.
-			ABJ_404_Solution_ServiceLocator::get('database_upgrades')->repairMissingTablesForRequest();
+			ABJ404_Solution_ServiceLocator::get('database_upgrades')->repairMissingTablesForRequest();
 
 			$instance->maintainLogsHitsRollupOnAdminPageLoad();
 
@@ -470,7 +475,7 @@ class ABJ_404_Solution_View {
 			$subpageForContext = (string)$instance->viewGetPostOrGetSanitize('subpage');
 			$triggerForRenderError = ($subpageForContext === 'abj404_captured')
 				? 'captured_404s_page' : 'redirects_page';
-			$renderErrorMessageTpl = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPageRenderErrorMessage.html');
+			$renderErrorMessageTpl = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPageRenderErrorMessage.html');
 			$renderErrorMessage = str_replace(
 				'{escaped_details}',
 				esc_html($e->getMessage() . "\n" . $e->getTraceAsString()),
@@ -481,9 +486,13 @@ class ABJ_404_Solution_View {
 				$triggerForRenderError,
 				'Render error: ' . substr($e->getMessage(), 0, 200)
 			);
-			$renderErrorWrap = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPageRenderErrorWrap.html');
-			ABJ_404_Solution_AdminOutput::emit(str_replace('{notice}', $renderErrorNotice, $renderErrorWrap));
+			$renderErrorWrap = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/adminPageRenderErrorWrap.html');
+			ABJ404_Solution_AdminOutput::emit(str_replace('{notice}', $renderErrorNotice, $renderErrorWrap));
 		}
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View::class);
 }

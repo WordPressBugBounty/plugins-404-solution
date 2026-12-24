@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  * arguments they would have passed, so a drop-in, a test double or a
  * strict mock sees the same call it always did.
  */
-class ABJ_404_Solution_DatabaseDriverCall {
+class ABJ404_Solution_DatabaseDriverCall {
 
     /** The wpdb fields every statement overwrites: what callers read about the statement they ran. */
     private const RESULT_STATE = array(
@@ -455,4 +460,8 @@ class ABJ_404_Solution_DatabaseDriverCall {
             self::restorePrinter($connection, $token);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseDriverCall::class);
 }

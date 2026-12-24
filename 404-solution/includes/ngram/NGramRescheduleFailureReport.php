@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Explains why WP-Cron refused to queue the next n-gram rebuild tick.
  *
@@ -20,18 +25,18 @@ if (!defined('ABSPATH')) {
  * that in the batch loop mixed evidence-gathering into rebuild orchestration
  * and was most of what pushed that file past its size limit.
  */
-class ABJ_404_Solution_NGramRescheduleFailureReport {
+class ABJ404_Solution_NGramRescheduleFailureReport {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_CronScheduler */
+    /** @var ABJ404_Solution_CronScheduler */
     private $cronScheduler;
 
-    /** @var ABJ_404_Solution_NGramRebuildProgressState */
+    /** @var ABJ404_Solution_NGramRebuildProgressState */
     private $progress;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
@@ -41,13 +46,13 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
      * failure path, which is the worst possible place to discover a wiring
      * mistake.
      *
-     * @param ABJ_404_Solution_NGramRebuildRuntime $runtime Database, logging and
+     * @param ABJ404_Solution_NGramRebuildRuntime $runtime Database, logging and
      *        cron: the platform a rebuild tick runs against.
-     * @param ABJ_404_Solution_NGramRebuildProgressState $progress
+     * @param ABJ404_Solution_NGramRebuildProgressState $progress
      */
     public function __construct(
-        ABJ_404_Solution_NGramRebuildRuntime $runtime,
-        ABJ_404_Solution_NGramRebuildProgressState $progress
+        ABJ404_Solution_NGramRebuildRuntime $runtime,
+        ABJ404_Solution_NGramRebuildProgressState $progress
     ) {
         $this->dbCore = $runtime->dbCore();
         $this->cronScheduler = $runtime->cronScheduler();
@@ -71,7 +76,7 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
      *     answered "no" whatever the cron store actually held.
      *   - `Schedule time` was a hardcoded `now() + 10`, the base cadence, while
      *     the delay actually asked for comes from
-     *     {@see ABJ_404_Solution_NGramRebuildRetryPolicy} and is up to 120
+     *     {@see ABJ404_Solution_NGramRebuildRetryPolicy} and is up to 120
      *     seconds once the chain has backed off.
      *
      * Those two fields are half the evidence the line exists to carry, so a
@@ -98,7 +103,7 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
             return;
         }
 
-        $dbError = ABJ_404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
+        $dbError = ABJ404_Solution_CronSchedulerFallback::lastScheduleDatabaseError($this->cronScheduler);
         $alreadyScheduled = $this->cronScheduler->nextScheduled($hookName, $args);
 
         $errorMsg = sprintf(
@@ -113,7 +118,7 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
             // host process happens to default to, so the same event read
             // differently on two hosts and the line could not be compared.
             $alreadyScheduled
-                ? ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
+                ? ABJ404_Solution_SiteLocalTimestamp::format('Y-m-d H:i:s T', (int)$alreadyScheduled)
                 : 'no',
             $dbError ?? 'none',
             $this->progress->rawInitializedValue(),
@@ -128,4 +133,8 @@ class ABJ_404_Solution_NGramRescheduleFailureReport {
 
         $this->logger->errorMessage($errorMsg);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRescheduleFailureReport::class);
 }

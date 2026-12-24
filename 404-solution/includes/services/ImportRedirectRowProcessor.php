@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Validates and persists one canonical redirect-import row.
  */
-class ABJ_404_Solution_ImportRedirectRowProcessor {
+class ABJ404_Solution_ImportRedirectRowProcessor {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepository
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepository
      */
-    function __construct($redirectsRepository, $contentRepository, ABJ_404_Solution_Logging $logger) {
+    function __construct($redirectsRepository, $contentRepository, ABJ404_Solution_Logging $logger) {
         $this->redirectsRepository = $redirectsRepository;
         $this->contentRepository = $contentRepository;
         $this->logger = $logger;
@@ -30,19 +35,22 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
     /**
      * @param array<string, mixed> $dataArray
-     * @param array{dryRun?: bool, overwriteExisting?: bool} $options
+     * @param array{dryRun?: bool, overwriteExisting?: bool}|bool $options The bool form is 4.4.2's
+     *     importRow($dataArray, $dryRun, $overwriteExisting), still in memory during an update.
+     * @param bool $releasedOverwrite 4.4.2's third argument; ignored with an options array.
      * @return array<int, string>
      */
-    function importRow($dataArray, array $options): array {
+    function importRow($dataArray, $options, bool $releasedOverwrite = false): array {
+        if (is_bool($options)) {
+            $options = array('dryRun' => $options, 'overwriteExisting' => $releasedOverwrite);
+        }
         return $this->importRowOutcome($dataArray, $options)['issues'];
     }
 
     /**
      * Validate and (unless this is a dry run) persist one row, and report what the row did to the redirect table.
      *
-     * Whether the row replaces an existing redirect is decided here once, from the very key the row is written
-     * under (after the glob rewrite and the row's query policy), so the answer cannot differ from what the write
-     * did. A caller that wants to count or preview overwrites reads it from here and never looks the URL up itself.
+     * Overwrite reporting uses the same normalized source as the write.
      *
      * @param array<string, mixed> $dataArray
      * @param array{dryRun?: bool, overwriteExisting?: bool} $options
@@ -67,13 +75,29 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
         }
 
         try {
-            $queryMode = ABJ_404_Solution_QueryStringHelper::importQueryMode($dataArray);
+            $queryMode = ABJ404_Solution_QueryStringHelper::importQueryMode($dataArray);
         } catch (InvalidArgumentException $e) {
             $this->logger->warn($e->getMessage());
             return $this->rowOutcome(array($e->getMessage()), false);
         }
         if (!$explicitRegex) {
-            $fromURL = ABJ_404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $queryMode);
+            $fromURL = ABJ404_Solution_ServiceLocator::get('query_string_helper')->redirectSourceKey($fromURL, $queryMode);
+        }
+
+        $dryRun = ($options['dryRun'] ?? true) !== false;
+        $fields = array(
+            'fromURL' => $fromURL,
+            'status' => (string)$status,
+            'type' => (string)ABJ404_TYPE_EXTERNAL,
+            'finalDest' => $final_dest,
+            'code' => $this->redirectCode($dataArray),
+            'disabled' => 0,
+            'engine' => $this->redirectEngine($dataArray),
+            'query_mode' => $queryMode,
+        );
+        $id = $this->tryInsertDefaultExternal($dataArray, $fields, $dryRun);
+        if ($id !== null) {
+            return $this->rowOutcome($this->insertIssues($fromURL, $id), false);
         }
 
         $existingId = $this->existingRedirectId($fromURL);
@@ -83,8 +107,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
             return $this->rowOutcome($duplicateIssues, false);
         }
 
-        $nativeType = isset($dataArray['type']) && is_string($dataArray['type']) ? strtolower(trim($dataArray['type'])) : '';
-        $destination = $this->resolveDestination($final_dest, $nativeType);
+        $destination = $this->resolveDestination($final_dest, $dataArray['type'] ?? null);
         if (count($destination['issues']) > 0) {
             return $this->rowOutcome($destination['issues'], false);
         }
@@ -97,33 +120,45 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
         }
 
         $replacesExisting = $existingId !== 0 && $overwriteExisting;
-        if (($options['dryRun'] ?? true) !== false) {
+        if ($dryRun) {
             return $this->rowOutcome(array(), $replacesExisting);
         }
 
-        $code = $this->redirectCode($dataArray);
         if ($replacesExisting) {
-            return $this->rowOutcome($this->overwriteRedirect(ABJ_404_Solution_RedirectUpdate::fromArray(array(
+            return $this->rowOutcome($this->overwriteRedirect(ABJ404_Solution_RedirectUpdate::fromArray(array(
                 'id' => $existingId,
                 'type' => $destination['type'],
                 'fromUrl' => $fromURL,
                 'destination' => (string)$destination['final_dest'],
-                'code' => $code,
+                'code' => $this->redirectCode($dataArray),
                 'statusType' => (string)$status,
                 'query_mode' => $queryMode,
             ))), true);
         }
 
-        return $this->rowOutcome($this->insertRedirect(ABJ_404_Solution_RedirectSpec::fromArray(array(
-            'fromURL' => $fromURL,
-            'status' => (string)$status,
-            'type' => (string)$destination['type'],
-            'finalDest' => (string)$destination['final_dest'],
-            'code' => $code,
-            'disabled' => 0,
-            'engine' => $this->redirectEngine($dataArray),
-            'query_mode' => $queryMode,
-        ))), false);
+        $fields['type'] = (string)$destination['type'];
+        $fields['finalDest'] = (string)$destination['final_dest'];
+        return $this->rowOutcome($this->insertRedirect(ABJ404_Solution_RedirectSpec::fromArray($fields)), false);
+    }
+
+    /**
+     * @param array<string, mixed> $dataArray
+     * @param array{status: string, finalDest: string, query_mode: string|null} $fields The row's named RedirectSpec fields.
+     */
+    private function tryInsertDefaultExternal(array $dataArray, array $fields, bool $dryRun): ?int {
+        if ($dryRun || $fields['status'] !== (string)ABJ404_STATUS_MANUAL || $fields['query_mode'] !== null
+            || strpos($fields['finalDest'], 'http') === false
+            || !method_exists($this->redirectsRepository, 'trySetupNewImportRedirect')
+            || $this->storageRefusal($dataArray, array('type' => ABJ404_TYPE_EXTERNAL, 'final_dest' => $fields['finalDest'])) !== '') {
+            return null;
+        }
+        return $this->redirectsRepository->trySetupNewImportRedirect(ABJ404_Solution_RedirectSpec::fromArray($fields));
+    }
+
+    /** @param array<string, mixed> $dataArray */
+    private function redirectEngine(array $dataArray): string {
+        $engine = $dataArray['engine'] ?? null;
+        return is_string($engine) && $engine !== '' ? $engine : 'import';
     }
 
     /**
@@ -143,9 +178,9 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
     private function resolveSourceAndStatus(string $fromURL, bool $explicitRegex): array {
         $status = $explicitRegex ? ABJ404_STATUS_REGEX : ABJ404_STATUS_MANUAL;
         if (!$explicitRegex &&
-                ABJ_404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($fromURL)) {
+                ABJ404_Solution_RegexAutoPromote::looksLikeUnambiguousRegex($fromURL)) {
             $status = ABJ404_STATUS_REGEX;
-            $glob = ABJ_404_Solution_RegexAutoPromote::applyGlobFixup($fromURL);
+            $glob = ABJ404_Solution_RegexAutoPromote::applyGlobFixup($fromURL);
             $fromURL = $glob['url'];
         }
         return array('from_url' => $fromURL, 'status' => (int)$status);
@@ -195,7 +230,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
         if (!is_array($existing) || !isset($existing['id']) || !is_numeric($existing['id'])) {
             return 0;
         }
-        if (ABJ_404_Solution_RedirectWriteAdmissionPolicy::isEvidenceStatus($existing['status'] ?? null)) {
+        if (ABJ404_Solution_EvidenceRedirectStatus::is($existing['status'] ?? null)) {
             return 0;
         }
         return (int)$existing['id'];
@@ -218,10 +253,11 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
     /**
      * @param string $finalDest
-     * @param string $nativeType Native CSV destination label, empty for legacy URL-only imports.
+     * @param mixed $nativeType Native CSV destination label, absent for legacy URL-only imports.
      * @return array{type: int, final_dest: string|int, issues: array<int, string>}
      */
-    private function resolveDestination(string $finalDest, string $nativeType): array {
+    private function resolveDestination(string $finalDest, $nativeType): array {
+        $nativeType = is_string($nativeType) ? strtolower(trim($nativeType)) : '';
         $internalTypes = array(
             'page/post' => $this->typeConstant('ABJ404_TYPE_POST', 1),
             'category' => $this->typeConstant('ABJ404_TYPE_CAT', 2),
@@ -229,7 +265,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
         );
         // Native exports retain an unavailable destination's ID. Its type is
         // part of that identity: post/term 5 must never become Homepage.
-        $storedId = ABJ_404_Solution_ExactInteger::read($finalDest, 1);
+        $storedId = ABJ404_Solution_ExactInteger::read($finalDest, 1);
         if (isset($internalTypes[$nativeType]) && $storedId !== null) {
             return array('type' => $internalTypes[$nativeType], 'final_dest' => (string)$storedId, 'issues' => array());
         }
@@ -288,13 +324,13 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
     /**
      * Overwrite the existing redirect with the imported row.
      *
-     * @param ABJ_404_Solution_RedirectUpdate $update
+     * @param ABJ404_Solution_RedirectUpdate $update
      * @return array<int, string> Empty on success, else the one row-save failure issue.
      */
-    private function overwriteRedirect(ABJ_404_Solution_RedirectUpdate $update): array {
+    private function overwriteRedirect(ABJ404_Solution_RedirectUpdate $update): array {
         try {
             $err = $this->redirectsRepository->updateRedirect($update);
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return $this->rowSaveFailure($update->getFromUrl(), $e->getMessage());
         }
         if (is_scalar($err) && (string)$err !== '') {
@@ -306,24 +342,24 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
     /**
      * Insert the imported row as a new redirect.
      *
-     * @param ABJ_404_Solution_RedirectSpec $spec
+     * @param ABJ404_Solution_RedirectSpec $spec
      * @return array<int, string> Empty on success, else the one row-save failure issue.
      */
-    private function insertRedirect(ABJ_404_Solution_RedirectSpec $spec): array {
+    private function insertRedirect(ABJ404_Solution_RedirectSpec $spec): array {
         try {
             $id = $this->redirectsRepository->setupRedirect($spec);
-        } catch (ABJ_404_Solution_RedirectCycleException $e) {
+        } catch (ABJ404_Solution_RedirectCycleException $e) {
             return $this->rowSaveFailure($spec->getFromURL(), $e->getMessage());
         }
-        if ((int)$id <= 0) {
-            $cycleError = method_exists($this->redirectsRepository, 'getLastWriteError')
-                ? (string)$this->redirectsRepository->getLastWriteError() : '';
-            if ($cycleError !== '') {
-                return $this->rowSaveFailure($spec->getFromURL(), $cycleError);
-            }
-            return $this->rowSaveFailure($spec->getFromURL(), 'insert_returned_no_id');
-        }
-        return array();
+        return $this->insertIssues($spec->getFromURL(), (int)$id);
+    }
+
+    /** @return list<string> */
+    private function insertIssues(string $fromURL, int $id): array {
+        if ($id > 0) { return array(); }
+        $error = method_exists($this->redirectsRepository, 'getLastWriteError')
+            ? (string)$this->redirectsRepository->getLastWriteError() : '';
+        return $this->rowSaveFailure($fromURL, $error === '' ? 'insert_returned_no_id' : $error);
     }
 
     /**
@@ -332,7 +368,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      *
      * @param string $fromURL
      * @param string $repositoryResult The repository's error code for the failed write.
-     * @return array<int, string>
+     * @return list<string>
      */
     private function rowSaveFailure(string $fromURL, string $repositoryResult): array {
         /* translators: %1$s: source URL. %2$s: repository error code. */
@@ -343,20 +379,11 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
 
     /**
      * @param array<string, mixed> $dataArray
-     * @return string The row's engine column, or 'import' when absent or empty.
-     */
-    private function redirectEngine(array $dataArray): string {
-        return isset($dataArray['engine']) && is_string($dataArray['engine']) && $dataArray['engine'] !== ''
-            ? $dataArray['engine'] : 'import';
-    }
-
-    /**
-     * @param array<string, mixed> $dataArray
      * @return string
      */
     private function redirectCode(array $dataArray): string {
         $rawCode = $this->rawCode($dataArray);
-        return $rawCode === '' ? '301' : (string)ABJ_404_Solution_RedirectCodePolicy::read($rawCode);
+        return $rawCode === '' ? '301' : (string)ABJ404_Solution_RedirectCodePolicy::read($rawCode);
     }
 
     /**
@@ -365,21 +392,14 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      * code must be one the front end can serve (KD-479). The refusal never echoes the destination.
      *
      * @param array<string, mixed> $dataArray
-     * @param array{type: int, final_dest: string|int, issues: array<int, string>} $destination
+     * @param array{type: int, final_dest: string|int} $destination
      * @return string Why the row cannot be stored, or empty when it can.
      */
     private function storageRefusal(array $dataArray, array $destination): string {
-        $schemeRefusal = ABJ_404_Solution_ExternalDestinationPolicy::storageRefusal($destination['type'], (string)$destination['final_dest']);
-        return $schemeRefusal !== '' ? $schemeRefusal : $this->codeRefusal($dataArray);
-    }
-
-    /**
-     * @param array<string, mixed> $dataArray
-     * @return string Why the row's code cannot be stored, or empty when it can (an absent or blank cell means 301).
-     */
-    private function codeRefusal(array $dataArray): string {
+        $schemeRefusal = ABJ404_Solution_RedirectDestinationScheme::storageRefusal($destination['type'], (string)$destination['final_dest']);
+        if ($schemeRefusal !== '') { return $schemeRefusal; }
         $rawCode = $this->rawCode($dataArray);
-        return $rawCode === '' ? '' : ABJ_404_Solution_RedirectCodePolicy::refusal($rawCode);
+        return $rawCode === '' ? '' : ABJ404_Solution_RedirectCodePolicy::refusal($rawCode);
     }
 
     /**
@@ -398,7 +418,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      */
     private function intFromArray(array $dataArray, string $key): int {
         $value = $dataArray[$key] ?? 0;
-        return ABJ_404_Solution_ExactInteger::readOr($value, 0, 0);
+        return ABJ404_Solution_ExactInteger::readOr($value, 0, 0);
     }
 
     /**
@@ -408,7 +428,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
      */
     private function typeConstant(string $name, int $default): int {
         $value = defined($name) ? constant($name) : $default;
-        return ABJ_404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, $default);
+        return ABJ404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, $default);
     }
 
     /**
@@ -459,7 +479,7 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
             if ($raw === 'regex') {
                 return true;
             }
-            if (ABJ_404_Solution_ExactInteger::readOr($raw, PHP_INT_MIN, -1)
+            if (ABJ404_Solution_ExactInteger::readOr($raw, PHP_INT_MIN, -1)
                     === (int)ABJ404_STATUS_REGEX) {
                 return true;
             }
@@ -472,4 +492,8 @@ class ABJ_404_Solution_ImportRedirectRowProcessor {
         }
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ImportRedirectRowProcessor::class);
 }

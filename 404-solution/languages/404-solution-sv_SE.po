@@ -399,8 +399,11 @@ msgstr "Skapad"
 msgid "Credits"
 msgstr "Erkännanden"
 
-msgid "Current approximate log disk usage"
-msgstr "Aktuell ungefärlig diskutrymme för loggar"
+msgid "Current approximate log table size"
+msgstr "Aktuell ungefärlig storlek på loggtabellen"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "Utrymme som frigörs vid rensning återanvänds av databasen och lämnas inte tillbaka till operativsystemet."
 
 msgid "Custom"
 msgstr "Anpassad"
@@ -725,8 +728,8 @@ msgstr "Problem med att radera felsökningsfil. (%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "Behåller de senaste (och raderar de äldsta) loggposterna när diskanvändningen når denna gräns."
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "Behåller de senaste (och raderar de äldsta) loggposterna när loggtabellen når denna storlek."
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -785,8 +788,8 @@ msgstr "Radera manuella omdirigeringar efter"
 msgid "Manually created"
 msgstr "Manuellt skapad"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "Maximal loggdiskanvändning (MB)"
+msgid "Maximum log table size (MB)"
+msgstr "Maximal storlek på loggtabellen (MB)"
 
 msgid "Maximum number of suggestions to display"
 msgstr "Maximalt antal förslag att visa"
@@ -1693,6 +1696,27 @@ msgstr "När antalet insamlade 404:or skulle orsaka en administratörsavisering 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "Inaktivera utan feedback"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "Inaktiverar..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "Inaktivera med de senast sparade valen"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress kunde inte bekräfta inaktiveringen. Ladda om sidan Tillägg för att kontrollera tilläggets status."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "Tack för din återkoppling."
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "Din återkoppling kunde inte skickas ({code})."
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3963,8 +3987,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "Fel: Antalet dagar innan automatiska omdirigeringar löper ut måste vara ett tal större än eller lika med noll"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "Fel: Maximal loggdiskanvändning måste vara ett tal större än noll"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "Fel: Maximal storlek på loggtabellen måste vara ett tal större än noll"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4119,17 +4143,17 @@ msgstr "Ladda ner mina data"
 msgid "Delete my data"
 msgstr "Ta bort mina data"
 
-msgid "Nothing currently stored."
-msgstr "Inget lagrat för närvarande."
+msgid "No diagnostic reports remain in the active database."
+msgstr "Det finns inga diagnostikrapporter kvar i den aktiva databasen."
 
 msgid "Delete your diagnostic data?"
 msgstr "Ta bort dina diagnostikdata?"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "Detta tar bort varje diagnostikrapport som webbplatsen någonsin har skickat permanent. Detta kan inte ångras. Dina omdirigeringar och inställningar påverkas inte: endast diagnostik- och telemetrihistoriken tas bort."
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "Det här tar bort din webbplats diagnostikrapporter från utvecklarens aktiva databas. Du kan inte ångra borttagningen i tillägget. Servern behåller webbadressen som din webbplats registrerades med. Borttagna rapporter kan finnas kvar i nattliga säkerhetskopior i upp till fem veckor."
 
-msgid "Yes, delete permanently"
-msgstr "Ja, ta bort permanent"
+msgid "Delete reports"
+msgstr "Ta bort rapporter"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "Diagnostikidentiteten är ännu inte registrerad."
@@ -4137,11 +4161,11 @@ msgstr "Diagnostikidentiteten är ännu inte registrerad."
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "Bekräfta borttagning av diagnostikdata innan du fortsätter."
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "Diagnostikrapportering har aldrig aktiverats för den här webbplatsen, så det finns inget lagrat på utvecklarens server att ladda ner eller ta bort."
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "För att ladda ner eller ta bort diagnostikrapporter här behövs en registreringstoken för webbplatsen."
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "Den här webbplatsen har diagnostikrapportering %s. Du kan ladda ner allt som lagras på utvecklarens server för den här webbplatsen, eller ta bort det permanent."
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "Diagnostikrapportering är %s för den här webbplatsen. Du kan ladda ner eller ta bort rapporterna som lagras för den här webbplatsen."
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "När detta är markerat behandlas texten som ett reguljärt uttryck. Observera att ett felaktigt eller för långsamt reguljärt uttryck KOMMER att bryta din webbplats. Var därför försiktig och testa dem någon annanstans innan du provar dem här. Om du inte vet vad du gör, använd inte det här alternativet (det behövs inte för att tillägget ska fungera)."
@@ -4789,8 +4813,55 @@ msgstr "Rensningen stoppades eftersom databasen rapporterade: %s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "Resten av de valda omdirigeringarna ligger kvar eftersom det var för många att flytta i en enda begäran. Kör rensningen igen för att fortsätta."
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "Formuläret kunde inte verifieras. Ladda om sidan och skicka formuläret igen."
+
 msgid "The link you followed has expired. Please try again."
 msgstr "Länken du följde har gått ut. Försök igen."
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "Endast en WordPress-administratör kan ändra den här listan."
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "Importerade omdirigeringar: %1$d; överhoppad rad: %2$s"
+msgstr[1] "Importerade omdirigeringar: %1$d; överhoppade rader: %2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "%d omdirigering importerades."
+msgstr[1] "%d omdirigeringar importerades."
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "404 Solution uppdaterades medan den här begäran pågick. Ladda om sidan och försök igen."
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution loggar 404-träffar och omdirigeringar så att du kan hitta trasiga länkar och ställa in omdirigeringar."
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "Loggposter kan innehålla begärda webbadresser, hänvisare, tidsstämplar och besökarnas IP-uppgifter. Som standard sparar tillägget en pseudonym för IP-adressen som beräknas med en hemlig nyckel som lagras separat från loggarna. Du kan aktivera loggning av fullständiga IP-adresser i tilläggets inställningar."
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "Du kan exportera eller radera personuppgifter via Verktyg > Exportera personuppgifter / Radera personuppgifter i WordPress."
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "Den här webbplatsens diagnostiska identitet behövde skapas på nytt efter att rapportservern avvisade de sparade inloggningsuppgifterna."
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "Rapporteringen fungerar igen. Äldre självbetjäningshistorik för integritet kan kräva den manuella integritetsbegäran."
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "Den smartaste 404-insticksmodulen: använder intelligent matchning och stavningskontroll för att hitta det besökarna egentligen letade efter, i stället för att bara omdirigera till startsidan"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "Åtkomsten till Search Console kunde inte förnyas. 404 Solution försöker igen automatiskt. (%s)"

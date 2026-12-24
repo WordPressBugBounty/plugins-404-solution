@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * What each canary step actually DOES.
  *
- * Split from ABJ_404_Solution_Ajax_CanaryLadder, which owns the endpoint:
+ * Split from ABJ404_Solution_Ajax_CanaryLadder, which owns the endpoint:
  * authentication, the rate limiter, journaling the browser's prior-step
  * receipts, emitting the response and handling a thrown step. This class owns
  * the other half -- the ordered probe sequence itself.
@@ -19,8 +24,8 @@ if (!defined('ABSPATH')) {
  * changing one transport variable per rung IS the diagnosis. The boundary is
  * that none of it is implemented here: no header, status or output directive
  * is written in this file. Each such probe delegates to the module owning that
- * concern (ABJ_404_Solution_ResponseCompressionSuppression,
- * ABJ_404_Solution_JsonResponseHead) and reports the outcome it gets back. An
+ * concern (ABJ404_Solution_ResponseCompressionSuppression,
+ * ABJ404_Solution_JsonResponseHead) and reports the outcome it gets back. An
  * earlier docblock claimed "knows nothing about HTTP", which the raw header()
  * call this replaced had already made false.
  *
@@ -28,10 +33,10 @@ if (!defined('ABSPATH')) {
  * WordPress auth or the response emitter changes; the probes change when a new
  * cause needs isolating, which is roughly every support investigation. Reading
  * the ladder now means reading the sequence without the request plumbing
- * around it, and the class docblock on ABJ_404_Solution_Ajax_CanaryLadder still
+ * around it, and the class docblock on ABJ404_Solution_Ajax_CanaryLadder still
  * documents what each step isolates and why it sits where it does.
  *
- * Every step runs inside ABJ_404_Solution_AjaxStageDiagnostics::runStage(), so
+ * Every step runs inside ABJ404_Solution_AjaxStageDiagnostics::runStage(), so
  * a canary's timing is directly comparable, stage for stage, against the real
  * table request's own trace record in the same journal.
  *
@@ -41,7 +46,7 @@ if (!defined('ABSPATH')) {
  *
  * @phpstan-type CanaryStepRequest array{step: string, post: RequestSource, request_id: string, subpage: string}
  */
-final class ABJ_404_Solution_AjaxCanaryStepRunner {
+final class ABJ404_Solution_AjaxCanaryStepRunner {
 
     /** Maximum browser-observation bytes accepted by the interpretation step. */
     const MAX_INTERPRETATION_BYTES = 8192;
@@ -87,39 +92,39 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     public static function dispatchStep(array $stepRequest, array &$context): array {
         if (!array_key_exists('post', $stepRequest)) {
-            ABJ_404_Solution_AjaxRequestContractValidator::refuseReleasedCaller('ajax-run-canary-step-handler');
+            ABJ404_Solution_AjaxUpdateWindow::refuse('ajax-run-canary-step-handler');
         }
         switch ($stepRequest['step']) {
-            case ABJ_404_Solution_CanaryLadderStep::CONCURRENT_CONTROL:
-            case ABJ_404_Solution_CanaryLadderStep::AUTH_ONLY:
+            case ABJ404_Solution_CanaryLadderStep::CONCURRENT_CONTROL:
+            case ABJ404_Solution_CanaryLadderStep::AUTH_ONLY:
                 return self::runFillerStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::SIZE_TARGET:
+            case ABJ404_Solution_CanaryLadderStep::SIZE_TARGET:
                 return self::resolveSizeTarget($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::BASELINE_CONTROL:
+            case ABJ404_Solution_CanaryLadderStep::BASELINE_CONTROL:
                 return self::runBaselineControlStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::POST_LIMITER:
+            case ABJ404_Solution_CanaryLadderStep::POST_LIMITER:
                 return self::runPostLimiterStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::SUMMARY:
+            case ABJ404_Solution_CanaryLadderStep::SUMMARY:
                 return self::runSummaryStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::SIZE_PROBE:
+            case ABJ404_Solution_CanaryLadderStep::SIZE_PROBE:
                 return self::runSizeProbeStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::INERT:
+            case ABJ404_Solution_CanaryLadderStep::INERT:
                 return self::runInertStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::COMPRESS_ON:
-            case ABJ_404_Solution_CanaryLadderStep::COMPRESS_OFF:
+            case ABJ404_Solution_CanaryLadderStep::COMPRESS_ON:
+            case ABJ404_Solution_CanaryLadderStep::COMPRESS_OFF:
                 return self::runCompressionStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::STREAM:
+            case ABJ404_Solution_CanaryLadderStep::STREAM:
                 return self::runStreamStep($stepRequest, $context);
 
-            case ABJ_404_Solution_CanaryLadderStep::INTERPRET:
+            case ABJ404_Solution_CanaryLadderStep::INTERPRET:
                 return self::runInterpretStep($stepRequest, $context);
 
             default:
@@ -156,11 +161,11 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
     private static function runFillerStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
         $step = $stepRequest['step'];
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_' . $step,
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_' . $step,
             static function () use ($requestId, $step) {
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildFiller(
                     $requestId, $step,
-                    ABJ_404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES);
+                    ABJ404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES);
             });
     }
 
@@ -173,12 +178,12 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runBaselineControlStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $rawOrdinal = ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'baselineOrdinal', '0');
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage(
+        $rawOrdinal = ABJ404_Solution_AjaxRequestFields::field($stepRequest['post'], 'baselineOrdinal', '0');
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage(
             $context,
             'canary_baseline_control',
             static function () use ($requestId, $rawOrdinal) {
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildBaselineControl(
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildBaselineControl(
                     $requestId,
                     $rawOrdinal
                 );
@@ -195,16 +200,16 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runPostLimiterStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_post_limiter',
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_post_limiter',
             static function () use ($requestId) {
                 // Same limiter call the real table endpoint makes, on
                 // its own bucket with a ceiling high enough to never
                 // actually trip: this step measures the limiter's own
                 // overhead, not its enforcement.
-                ABJ_404_Solution_Ajax_Php::consumeRateLimit('canary_ladder_probe', 6000, 60);
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
-                    $requestId, ABJ_404_Solution_CanaryLadderStep::POST_LIMITER,
-                    ABJ_404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES);
+                ABJ404_Solution_Ajax_Php::consumeRateLimit('canary_ladder_probe', 6000, 60);
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildFiller(
+                    $requestId, ABJ404_Solution_CanaryLadderStep::POST_LIMITER,
+                    ABJ404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES);
             });
     }
 
@@ -217,10 +222,10 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runSummaryStep(array $stepRequest, array &$context): array {
         $subpage = $stepRequest['subpage'];
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_summary',
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_summary',
             static function () use ($subpage) {
-                /** @var ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-                $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
+                /** @var ABJ404_Solution_ViewReadServiceInterface $viewReadService */
+                $viewReadService = ABJ404_Solution_ServiceLocator::get('view_read_service');
                 $counts = $subpage === 'abj404_captured'
                     ? $viewReadService->getCapturedStatusCounts()
                     : $viewReadService->getRedirectStatusCounts();
@@ -238,16 +243,16 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
     private static function runSizeProbeStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
         $post = $stepRequest['post'];
-        $options = ABJ_404_Solution_AjaxCanaryPayloadFactory::normalizeSizeProbeOptions(
+        $options = ABJ404_Solution_AjaxCanaryPayloadFactory::normalizeSizeProbeOptions(
             $requestId,
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadBytes'),
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadVariant'),
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'payloadRungPercent'),
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'targetBytesSource')
+            ABJ404_Solution_AjaxRequestFields::field($post, 'payloadBytes'),
+            ABJ404_Solution_AjaxRequestFields::field($post, 'payloadVariant'),
+            ABJ404_Solution_AjaxRequestFields::field($post, 'payloadRungPercent'),
+            ABJ404_Solution_AjaxRequestFields::field($post, 'targetBytesSource')
         );
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_size_probe',
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_size_probe',
             static function () use ($options) {
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildVariant($options);
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildVariant($options);
             });
     }
 
@@ -263,12 +268,12 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runInertStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $bytes = ABJ_404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'payloadBytes'));
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_inert',
+        $bytes = ABJ404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
+            ABJ404_Solution_AjaxRequestFields::field($stepRequest['post'], 'payloadBytes'));
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_inert',
             static function () use ($requestId, $bytes) {
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
-                    $requestId, ABJ_404_Solution_CanaryLadderStep::INERT, $bytes);
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildFiller(
+                    $requestId, ABJ404_Solution_CanaryLadderStep::INERT, $bytes);
             });
     }
 
@@ -286,19 +291,19 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
     private static function runCompressionStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
         $step = $stepRequest['step'];
-        $bytes = ABJ_404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
-            ABJ_404_Solution_AjaxAdminEndpointSupport::field($stepRequest['post'], 'payloadBytes'));
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_' . $step,
+        $bytes = ABJ404_Solution_AjaxCanaryPayloadFactory::clampTargetBytes(
+            ABJ404_Solution_AjaxRequestFields::field($stepRequest['post'], 'payloadBytes'));
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_' . $step,
             static function () use ($requestId, $step, $bytes) {
                 $fields = array('compressionMode' => $step);
-                if ($step === ABJ_404_Solution_CanaryLadderStep::COMPRESS_OFF) {
+                if ($step === ABJ404_Solution_CanaryLadderStep::COMPRESS_OFF) {
                     // Both halves of the suppression are refusable at runtime
                     // and neither refusal is visible to a caller that discards
                     // the outcome, so the outcome rides the payload: a rung
                     // that suppressed nothing must not be readable as one that
                     // did.
                     $fields['compressionSuppression'] =
-                        ABJ_404_Solution_ResponseCompressionSuppression::apply();
+                        ABJ404_Solution_ResponseCompressionSuppression::apply();
                 }
                 // Through $extraFields rather than assigned after the build, so
                 // the filler absorbs their cost and both rungs encode to the
@@ -307,7 +312,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
                 // alone, 98 once the suppression outcome joined it -- the
                 // size-controlled comparison drifting in size because of what
                 // it reports about itself.
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildFiller(
                     $requestId, $step, $bytes, $fields);
             });
     }
@@ -328,14 +333,14 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      */
     private static function runStreamStep(array $stepRequest, array &$context): array {
         $requestId = $stepRequest['request_id'];
-        $obLevelBefore = ABJ_404_Solution_ExactInteger::readOr(
+        $obLevelBefore = ABJ404_Solution_ExactInteger::readOr(
             $context['ob_level_before'] ?? null,
             0,
             0
         );
-        $streamSessionKey = ABJ_404_Solution_DetachAbExperiment::sessionKey(
+        $streamSessionKey = ABJ404_Solution_DetachAbExperiment::sessionKey(
             self::sessionIdFrom($context));
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_stream',
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_stream',
             static function () use ($requestId, $obLevelBefore, $streamSessionKey) {
                 // Routed through the same output-buffer-management
                 // filter every other flush in this codebase respects,
@@ -349,7 +354,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
                 // non-JSON bytes that reached no client, escaped the
                 // plugin's own containment floor, and confounded the
                 // comparison against `inert`. See
-                // ABJ_404_Solution_AjaxCanaryStreamFlushPlan::fromObservation().
+                // ABJ404_Solution_AjaxCanaryStreamFlushPlan::fromObservation().
                 //
                 // around()-bracketed rather than announced by a bare
                 // pre-call record (gap-hunt iteration 2, the same
@@ -363,19 +368,19 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
                 // reads as an instant flush rather than no flush.
                 $manageOutputBuffer = (bool)apply_filters(
                     'abj404_should_manage_output_buffer', true, array('source' => 'canaryLadder_stream'));
-                $plan = ABJ_404_Solution_AjaxCanaryStreamFlushPlan::fromObservation(array(
+                $plan = ABJ404_Solution_AjaxCanaryStreamFlushPlan::fromObservation(array(
                     'manage_output_buffer' => $manageOutputBuffer,
                     'ob_level_before' => $obLevelBefore,
                     'ob_level_now' => ob_get_level(),
                 ));
-                $flushOutcome = ABJ_404_Solution_AjaxCanaryStreamFlush::emitAndFlush(
+                $flushOutcome = ABJ404_Solution_AjaxCanaryStreamFlush::emitAndFlush(
                     $plan,
-                    ABJ_404_Solution_AjaxCanaryStreamFlush::WHITESPACE_BYTES,
+                    ABJ404_Solution_AjaxCanaryStreamFlush::WHITESPACE_BYTES,
                     static function (): void {
-                        ABJ_404_Solution_JsonResponseHead::emitEarly(200);
+                        ABJ404_Solution_JsonResponseHead::emitEarly(200);
                     },
                     static function (callable $work, array $startFields) use ($requestId): void {
-                        ABJ_404_Solution_AjaxCheckpointLogger::around(
+                        ABJ404_Solution_AjaxCheckpointLogger::around(
                             $requestId, 'canary_stream_first_flush', $work, $startFields);
                     }
                 );
@@ -395,7 +400,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
                 // all.
                 //
                 // The record names its OWN browser session, so
-                // ABJ_404_Solution_ResponseBodyDeliveryEvidence can
+                // ABJ404_Solution_ResponseBodyDeliveryEvidence can
                 // scope it without waiting for the browser's receipt
                 // for this step to arrive. Requiring the receipt would
                 // make "did this step stream" depend on the very
@@ -406,17 +411,17 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
                 // response payload: the browser already knows its own
                 // session and the step stays byte-matched with its
                 // siblings.
-                ABJ_404_Solution_AjaxCheckpointLogger::record(
+                ABJ404_Solution_AjaxCheckpointLogger::record(
                     $requestId,
                     // The constant, not the literal it used to repeat: the
                     // reader below matches on this exact string, so a rename
                     // that missed one copy would silently split producer from
                     // consumer and the outcome would simply stop being found.
-                    ABJ_404_Solution_BodyDeliveryObservations::STREAM_FLUSH_EVENT,
+                    ABJ404_Solution_BodyDeliveryObservations::STREAM_FLUSH_EVENT,
                     array_merge($flushOutcome, array('session_key' => $streamSessionKey)));
-                return ABJ_404_Solution_AjaxCanaryPayloadFactory::buildFiller(
-                    $requestId, ABJ_404_Solution_CanaryLadderStep::STREAM,
-                    ABJ_404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES, $flushOutcome);
+                return ABJ404_Solution_AjaxCanaryPayloadFactory::buildFiller(
+                    $requestId, ABJ404_Solution_CanaryLadderStep::STREAM,
+                    ABJ404_Solution_AjaxCanaryPayloadFactory::AUTH_ONLY_BYTES, $flushOutcome);
             });
     }
 
@@ -424,7 +429,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      * The ladder's closing step: parse the browser's observations, then hand
      * off to the verdict join.
      *
-     * The verdicts themselves live in ABJ_404_Solution_CanaryLadderVerdicts,
+     * The verdicts themselves live in ABJ404_Solution_CanaryLadderVerdicts,
      * which reads the durable journals and decides what both sides' records
      * mean together. This method owns the orchestration explicitly: read the
      * closing payload, record its diagnostics once, then return it. Its other
@@ -440,21 +445,21 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
         $post = $stepRequest['post'];
         // Read AND bounded by the shared reader, so the ceiling reaches the raw
         // payload before any per-byte normalization does.
-        $parsed = ABJ_404_Solution_CanaryLadderVerdicts::observationsFromField(
+        $parsed = ABJ404_Solution_CanaryLadderVerdicts::observationsFromField(
             $post->json('observations', self::MAX_INTERPRETATION_BYTES),
             'Interpretation unavailable: observations'
         );
-        $realFailed = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'realRequestFailed', '1') !== '0';
+        $realFailed = ABJ404_Solution_AjaxRequestFields::field($post, 'realRequestFailed', '1') !== '0';
         $sessionId = self::sessionIdFrom($context);
 
-        return ABJ_404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_interpret',
+        return ABJ404_Solution_AjaxStageDiagnostics::runStage($context, 'canary_interpret',
             static function () use ($parsed, $realFailed, $requestId, $sessionId) {
-                $payload = ABJ_404_Solution_CanaryLadderVerdicts::readEvidencePayload(array(
+                $payload = ABJ404_Solution_CanaryLadderVerdicts::readEvidencePayload(array(
                     'session_id' => $sessionId,
                     'parsed' => $parsed,
                     'real_request_failed' => $realFailed,
                 ));
-                ABJ_404_Solution_CanaryLadderVerdicts::recordVerdictsAndAnnotateStage(array(
+                ABJ404_Solution_CanaryLadderVerdicts::recordVerdictsAndAnnotateStage(array(
                     'request_id' => $requestId,
                     'payload' => $payload,
                 ));
@@ -464,7 +469,7 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
 
     /**
      * The size axis's calibration point, resolved by
-     * ABJ_404_Solution_CanarySizeTarget.
+     * ABJ404_Solution_CanarySizeTarget.
      *
      * The only arm of the ladder that emits no payload and times no round
      * trip, so the decision it makes lives beside the two size sources it
@@ -475,9 +480,13 @@ final class ABJ_404_Solution_AjaxCanaryStepRunner {
      * @return array<string, mixed>
      */
     private static function resolveSizeTarget(array $stepRequest, array &$context): array {
-        return ABJ_404_Solution_CanarySizeTarget::resolve(array(
+        return ABJ404_Solution_CanarySizeTarget::resolve(array(
             'subpage' => $stepRequest['subpage'],
             'session_id' => self::sessionIdFrom($context),
         ), $context);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxCanaryStepRunner::class);
 }

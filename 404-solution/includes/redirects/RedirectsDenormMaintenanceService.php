@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised by RedirectsDenormMaintenanceIntegrationTest
 
 /**
@@ -19,13 +24,13 @@ if (!defined('ABSPATH')) {
  *     created or edited (the add/edit write path), and when the post or term a
  *     redirect targets changes (save_post / transition_post_status /
  *     deleted_post / edited_term, dispatched by
- *     {@see ABJ_404_Solution_RedirectsDenormContentHooks} via a final_dest
+ *     {@see ABJ404_Solution_RedirectsDenormContentHooks} via a final_dest
  *     reverse lookup).
  *   - logshits + last_used are written back onto the redirect rows when the
- *     logs_hits rollup rebuilds ({@see ABJ_404_Solution_LogsHitsRollupService}).
+ *     logs_hits rollup rebuilds ({@see ABJ404_Solution_LogsHitsRollupService}).
  *
  * Per-type dest/published resolution is delegated to
- * {@see ABJ_404_Solution_RedirectsDenormColumnSql} so it never drifts from the
+ * {@see ABJ404_Solution_RedirectsDenormColumnSql} so it never drifts from the
  * one-time backfill. Every write DEGRADES GRACEFULLY (defensive philosophy
  * #2/#7/#8): a schema-drifted table missing the columns, or a read-only replica
  * / disk-full host with the write block active, skips silently; a query error
@@ -36,15 +41,15 @@ if (!defined('ABSPATH')) {
  * presentation logic. WordPress-hook argument extraction lives in the content
  * hooks class; cache invalidation lives in the write services that call it.
  */
-class ABJ_404_Solution_RedirectsDenormMaintenanceService {
+class ABJ404_Solution_RedirectsDenormMaintenanceService {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_TableReadinessGate */
+    /** @var ABJ404_Solution_TableReadinessGate */
     private $readiness;
 
     /** @var array<string,bool>|null Memoized lowercased column-name set of the
@@ -62,13 +67,13 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
     const WRITE_BACK_CHUNK_SIZE = 1000;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_Logging|null $logging
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore, $logging = null) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore, $logging = null) {
         $this->dbCore = $dbCore;
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
-        $this->readiness = new ABJ_404_Solution_TableReadinessGate(
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
+        $this->readiness = new ABJ404_Solution_TableReadinessGate(
             $dbCore,
             $dbCore->tableNameResolver()
         );
@@ -76,8 +81,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
 
     /**
      * Recompute dest_for_view + published_status for an explicit list of
-     * redirect ids. Used by the add/edit write path (the just-written id) and by
-     * the post/term reverse-lookup handlers.
+     * redirect ids. Used by the add/edit write path and upgrade write-back.
      *
      * Idempotent: re-running on the same ids recomputes the same values from the
      * same sources. Touches only dest_for_view + published_status; logshits /
@@ -94,37 +98,64 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
                 $cleanIds[$intId] = $intId;
             }
         }
-        if (empty($cleanIds)) {
-            return false;
-        }
+        $redirectIds = array_values($cleanIds);
+        $offset = 0;
+        return $this->recomputePages(static function (ABJ404_Solution_BoundedWriteSweep $sweep) use ($redirectIds, &$offset): array {
+            $pageIds = array_slice($redirectIds, $offset, $sweep->batchSize());
+            $offset += count($pageIds);
+            return array('ids' => $pageIds, 'complete' => $offset === count($redirectIds));
+        });
+    }
+
+    /**
+     * Use one budget for finding and projecting each admitted page. A destination
+     * page can hold only redirects of other types and still advance the cursor.
+     *
+     * @param callable(ABJ404_Solution_BoundedWriteSweep): (array{ids: list<int>, complete: bool}|null) $readPage
+     *     The next page, or null when its read failed.
+     * @return bool True when at least one batch was projected and the source was exhausted.
+     */
+    private function recomputePages(callable $readPage): bool {
+        $sweep = new ABJ404_Solution_BoundedWriteSweep($this->dbCore);
+        $projected = false;
+        do {
+            $page = $readPage($sweep);
+            if ($page === null) {
+                return false;
+            }
+            if ($page['ids'] !== array()) {
+                if ($sweep->isSpent()) {
+                    // A read can spend the remaining budget before the projection starts.
+                    break;
+                }
+                if (!$projected && !$this->projectionWritesAllowed()) {
+                    return false;
+                }
+                if (!$this->recomputeBatch($page['ids'], $sweep)) {
+                    return false;
+                }
+                $projected = true;
+            }
+            if ($page['complete']) {
+                return $projected;
+            }
+        } while (!$sweep->isSpent());
+        $this->logger->debugMessage('Denorm recompute spent its budget. The next recompute or nightly reconcile can finish.');
+        return false;
+    }
+
+    /** Check the write gates when the first matching page is ready to project. */
+    private function projectionWritesAllowed(): bool {
         if (!$this->denormColumnsPresent()) {
             // Schema drift: the column-add ALTER never completed. Nothing to
             // maintain; the live resolver still renders the visible page.
-            $this->logger->debugMessage(__FUNCTION__ . " skipped: denorm columns absent (schema drift).");
+            $this->logger->debugMessage('Denorm recompute skipped: denorm columns absent (schema drift).');
             return false;
         }
         if ($this->dbCore->noticeState()->isWriteBlockActive()) {
             // Read-only replica / disk full: skip the write, never error.
-            $this->logger->debugMessage(__FUNCTION__ . " skipped: DB write block active (read-only / disk full).");
+            $this->logger->debugMessage('Denorm recompute skipped: DB write block active (read-only / disk full).');
             return false;
-        }
-
-        // One sweep per call: every statement goes through the shared pacer, which cuts the id list into batches,
-        // halves the batch after a slow statement and stops on its database-seconds budget. A post or term that
-        // thousands of redirects point at would otherwise be one UPDATE over all of them (KD-510).
-        $sweep = new ABJ_404_Solution_BoundedWriteSweep($this->dbCore);
-        $pending = array_values($cleanIds);
-        while (!empty($pending)) {
-            if ($sweep->isSpent()) {
-                // Stopping on the budget is not an error, but the caller must know the projection is unfinished:
-                // the content hook retries on the next save and the nightly Step 3d reconcile finishes the rest.
-                $this->logger->debugMessage(__FUNCTION__ . ' stopped on its budget with ' . count($pending)
-                    . ' redirect(s) left for the next recompute or the nightly reconcile.');
-                return false;
-            }
-            if (!$this->recomputeBatch(array_splice($pending, 0, $sweep->batchSize()), $sweep)) {
-                return false;
-            }
         }
         return true;
     }
@@ -133,18 +164,18 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
      * Send the dest_for_view + published_status statements for one batch of redirect ids.
      *
      * @param array<int, int> $batchIds The batch, at most the sweep's batch size.
-     * @param ABJ_404_Solution_BoundedWriteSweep $sweep The run's pacer, which sends and times each statement.
+     * @param ABJ404_Solution_BoundedWriteSweep $sweep The run's pacer, which sends and times each statement.
      * @return bool True when every statement of the batch succeeded.
      */
-    private function recomputeBatch(array $batchIds, ABJ_404_Solution_BoundedWriteSweep $sweep): bool {
+    private function recomputeBatch(array $batchIds, ABJ404_Solution_BoundedWriteSweep $sweep): bool {
         $redirectsTable = $this->dbCore->doTableNameReplacements('{wp_abj404_redirects}');
         // Gate the narrow sort-key UPDATEs on column presence: those columns are
         // added by a separate ALTER that can lag the dest_for_view add, and an
         // UPDATE against a missing column would error (logged as a warning by
         // queryAndGetResults) and skip the rest of the recompute for this id.
         $columns = $this->redirectsColumnSet();
-        $idClause = ABJ_404_Solution_RedirectsDenormColumnSql::buildIdClauses($batchIds)['aliased'];
-        $statements = ABJ_404_Solution_RedirectsDenormColumnSql::buildDestPublishedStatements(array(
+        $idClause = ABJ404_Solution_RedirectsDenormColumnSql::buildIdClauses($batchIds)['aliased'];
+        $statements = ABJ404_Solution_RedirectsDenormColumnSql::buildDestPublishedStatements(array(
             'redirects_table' => $redirectsTable,
             'id_clause' => $idClause,
             'recompute' => true,
@@ -179,9 +210,8 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
     }
 
     /**
-     * Recompute the denorm columns for every redirect whose final_dest targets
-     * the given post id (POST-typed redirects only). Invoked when a post is
-     * saved, transitions status, or is deleted.
+     * Recompute the POST redirects to the given post within the sweep budget.
+     * Invoked when a post is saved, transitions status, or is deleted.
      *
      * @param int $postId
      * @return bool True only when projection succeeded and no caller transaction remains active.
@@ -190,8 +220,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         if ($postId <= 0) {
             return false;
         }
-        $ids = $this->reverseLookupRedirectIds(array((int)ABJ404_TYPE_POST), $postId);
-        if (!$this->recomputeByRedirectIds($ids)) {
+        if (!$this->recomputeForDestination(array((int)ABJ404_TYPE_POST), $postId)) {
             return false;
         }
         // Probe after all work: autocommit=0 can open a caller transaction on
@@ -200,9 +229,8 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
     }
 
     /**
-     * Recompute the denorm columns for every redirect whose final_dest targets
-     * the given term id (CAT/TAG-typed redirects only). Invoked when a term is
-     * edited.
+     * Recompute the CAT/TAG redirects to the given term within the sweep budget.
+     * Invoked when a term is edited.
      *
      * @param int $termId
      * @return void
@@ -211,45 +239,53 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         if ($termId <= 0) {
             return;
         }
-        $ids = $this->reverseLookupRedirectIds(
+        $this->recomputeForDestination(
             array((int)ABJ404_TYPE_CAT, (int)ABJ404_TYPE_TAG),
             $termId
         );
-        $this->recomputeByRedirectIds($ids);
     }
 
     /**
-     * Find redirect ids of the given types whose final_dest equals the changed
-     * object id. The final_dest index serves this reverse lookup. The type
-     * filter keeps the post and term id namespaces separate: a post id and a
-     * term id can collide numerically, so a post change must never recompute a
-     * term-typed redirect (and vice versa).
+     * Page the destination index in primary-key order (KD-831). Forcing the
+     * final_dest prefix key avoids scanning unrelated destinations. MySQL can
+     * seek on the implicit InnoDB id suffix, while MariaDB can still sort the
+     * destination range. Charge each read to the projection's budget. Page the
+     * destination rows before skipping redirects of other object types.
      *
-     * @param array<int, int> $types
+     * @param non-empty-list<int> $types
      * @param int $finalDestId
-     * @return array<int, int>
+     * @return bool True when matching redirects were projected and the scan finished.
      */
-    private function reverseLookupRedirectIds(array $types, int $finalDestId): array {
-        $typeList = implode(',', array_map('intval', $types));
-        if ($typeList === '' || $this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
-            return array();
+    private function recomputeForDestination(array $types, int $finalDestId): bool {
+        if ($this->readiness->isKnownAbsent('{wp_abj404_redirects}')) {
+            return false;
         }
-        $result = $this->dbCore->queryAndGetResults(
-            // allow-unbounded-select: bounded by single final_dest equality (only the few redirects sharing one destination); a LIMIT here would corrupt denorm consistency by dropping siblings
-            "SELECT id FROM {wp_abj404_redirects} WHERE type IN (" . $typeList . ") AND final_dest = %s",
-            array('query_params' => array((string)$finalDestId))
-        );
-        $rows = is_array($result['rows'] ?? null) ? $result['rows'] : array();
-        $ids = array();
-        foreach ($rows as $row) {
-            $id = is_array($row)
-                ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1)
-                : null;
-            if ($id !== null) {
-                $ids[] = $id;
+        $sql = 'SELECT id, type IN (' . implode(',', $types) . ') AS matches_type '
+            . 'FROM {wp_abj404_redirects} FORCE INDEX (final_dest) WHERE final_dest = %s AND id > %d ORDER BY id LIMIT %d';
+        $afterId = 0;
+        return $this->recomputePages(static function (ABJ404_Solution_BoundedWriteSweep $sweep) use ($sql, $finalDestId, &$afterId): ?array {
+            $limit = $sweep->batchSize();
+            $result = ABJ404_Solution_DatabaseReadResultValidator::confirm(
+                $sweep->send($sql, array((string)$finalDestId, $afterId, $limit)),
+                'The redirect destination page'
+            );
+            if ($result['last_error'] !== '') {
+                return null;
             }
-        }
-        return $ids;
+            $ids = array();
+            foreach ($result['rows'] as $row) {
+                $id = ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1);
+                if ($id === null || $id <= $afterId) {
+                    return null;
+                }
+                $afterId = $id;
+                $matchesType = $row['matches_type'] ?? null;
+                if ($matchesType === 1 || $matchesType === '1') {
+                    $ids[] = $id;
+                }
+            }
+            return array('ids' => $ids, 'complete' => count($result['rows']) < $limit);
+        });
     }
 
     /**
@@ -271,7 +307,7 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         }
         $cursor = 0;
         while (true) {
-            $result = ABJ_404_Solution_RedirectsHitsWriteBack::writeHitsChunk(
+            $result = ABJ404_Solution_RedirectsHitsWriteBack::writeHitsChunk(
                 $this->dbCore,
                 $this->logger,
                 array(
@@ -314,12 +350,12 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         }
         $redirectIds = array_values($redirectIds);
         try {
-            $rollup = ABJ_404_Solution_LogsHitsLiveRollup::forDirectUse($this->dbCore, $this->logger);
+            $rollup = ABJ404_Solution_LogsHitsLiveRollup::forDirectUse($this->dbCore, $this->logger);
             if (!$rollup->seedMissingRowsForRedirects($redirectIds)) {
                 $this->logger->debugMessage(__FUNCTION__ . ' skipped: the rollup cannot be advanced in place now (not foldable yet, or a rebuild pass holds its lease).');
                 return false;
             }
-            $error = ABJ_404_Solution_RedirectsHitsWriteBack::writeHitsForRedirectIds(
+            $error = ABJ404_Solution_RedirectsHitsWriteBack::writeHitsForRedirectIds(
                 $this->dbCore, $this->logger, $redirectIds);
         } catch (Throwable $e) {
             $this->logger->warnCaught(__FUNCTION__ . ' failed; the next rollup pass covers these redirects.', $e);
@@ -408,7 +444,11 @@ class ABJ_404_Solution_RedirectsDenormMaintenanceService {
         // stripped install.
         // @utf8-audit: opt-out - $logsTable is an internally resolved plugin table name (doTableNameReplacements); system-controlled, cannot contain invalid UTF-8.
         // DAO-bypass-approved: SHOW TABLES schema existence probe.
-        $found = ABJ_404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($logsTable) . "'");
+        $found = ABJ404_Solution_DatabaseDriverCall::getVar($wpdb, "SHOW TABLES LIKE '" . esc_sql($logsTable) . "'");
         return $found === $logsTable;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsDenormMaintenanceService::class);
 }

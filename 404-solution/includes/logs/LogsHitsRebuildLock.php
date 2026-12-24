@@ -4,6 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Lease;
+
 /**
  * The cross-request lock that lets only one hits-table rebuild run at a time.
  *
@@ -13,31 +20,39 @@ if (!defined('ABSPATH')) {
  * an admin page view can all reach the rebuild in the same second, so the lock
  * is what keeps that to one.
  *
- * Occupancy is decided by ABJ_404_Solution_ExclusiveOptionRow, which claims the
- * row with an INSERT that UNIQUE(option_name) satisfies exactly once. This used
- * to be add_option(), on the understanding that it returns false for a name
- * that already exists; WordPress guards add_option() with a cache-served
- * get_option() and, since 6.4, writes with INSERT ... ON DUPLICATE KEY UPDATE,
- * so two concurrent callers could both be told they had added it.
- *
- * What lives HERE rather than in that primitive is the policy: how long a
- * holder may hold, when one may be displaced, and what an unreadable value
- * means. Those differ per lock (the synchronizer breaks on age and releases by
- * owner id; this one expires on a TTL), which is why the primitive deliberately
- * knows none of them.
+ * Occupancy is a shared-runtime lease (ABJ404_Solution_SharedLocks::lease()):
+ * a row of the options table that the DATABASE clock expires, taken and
+ * renewed by compare-and-swap on the row's fingerprint. What lives HERE rather
+ * than in the locks job is the policy: how long a holder may hold, when it
+ * must renew, and that a rebuild stops the moment it no longer holds the row.
  */
-class ABJ_404_Solution_LogsHitsRebuildLock {
+class ABJ404_Solution_LogsHitsRebuildLock {
 
-    /** @var string|null Exact row value acquired by this instance. */
-    private $heldValue;
+    /** Logical lease name, shared by the rebuild and the statistics rollup, which must never run together. */
+    const LEASE_NAME = 'logs-hits-rebuild';
+
+    /** @var Lease|null The lease this instance holds, if any. */
+    private $lease;
+
+    /** @var int Request clock time of the last take or renewal, to pace renewals. */
+    private $renewedAt = 0;
+
+    /**
+     * Takes and ignores the database core: a request that began on 4.4.x holds the
+     * released class, whose constructor requires it, so every caller still passes it.
+     *
+     * @param object|null $dbCore
+     */
+    public function __construct($dbCore = null) { // @phpstan-ignore constructor.unusedParameter (the released class requires it)
+    }
 
     /** How long a holder may hold before a later request may displace it.
      *
-     * This is the leak bound, not a budget: nothing expires an option row, so
-     * a rebuild killed mid-flight (a fatal, a reaped cron worker) would hold
-     * the lock forever without it. It must comfortably exceed a healthy
-     * rebuild, or a live rebuild gets displaced by the next request and both
-     * then run, which is the thing the lock exists to prevent.
+     * This is the leak bound, not a budget: a rebuild killed mid-flight (a
+     * fatal, a reaped cron worker) would hold the lock forever without it. It
+     * must comfortably exceed a healthy rebuild's renewal interval, or a live
+     * rebuild gets displaced by the next request and both then run, which is
+     * the thing the lock exists to prevent.
      *
      * @var int
      */
@@ -45,78 +60,36 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
     /** Refresh comfortably before expiry without writing on every SQL boundary. */
     const RENEW_AFTER_SECONDS = 30;
 
-    /** @var ABJ_404_Solution_DatabaseCoreInterface */
-    private $dbCore;
-
-    /** @param ABJ_404_Solution_DatabaseCoreInterface $dbCore */
-    public function __construct($dbCore) {
-        $this->dbCore = $dbCore;
-    }
-
     /** Take the lock, so exactly one rebuild runs.
-     *
-     * The claim comes FIRST, before anything is read. Reading the row and then
-     * deciding whether to write it is the protocol two concurrent requests both
-     * pass, because WordPress answers that read from a per-request cache. The
-     * read below happens only after a claim has already been attempted and
-     * lost, purely to decide whether the holder it lost to has aged out.
      *
      * @return bool true only if this request holds the lock.
      */
     public function acquire(): bool {
-        $lockName = $this->optionName();
-        $lockRow = $this->lockRow();
-        $now = ABJ_404_Solution_ServiceLocator::clock()->now();
-        $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
-        if ($lockRow->claim(array('optionName' => $lockName, 'value' => $claimValue))) {
-            $this->heldValue = $claimValue;
-            return true;
-        }
-
-        // A row already exists. Only a genuinely expired holder may be
-        // displaced, and the retry is another atomic claim, so at most one of
-        // several requests that all found the same expired lock takes it.
-        if (!$this->releaseStaleHolder($lockRow, $lockName)) {
+        $lease = ABJ404_Solution_SharedLocks::lease(self::LEASE_NAME, self::TTL_SECONDS, self::releasedRecord());
+        if ($lease === null) {
             return false;
         }
-
-        $claimValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue((string)$now);
-        $claimed = $lockRow->claim(array('optionName' => $lockName, 'value' => $claimValue));
-        if ($claimed) {
-            $this->heldValue = $claimValue;
-        }
-        return $claimed;
+        $this->lease = $lease;
+        $this->renewedAt = ABJ404_Solution_ServiceLocator::clock()->now();
+        return true;
     }
 
     /** @return void */
     public function release(): void {
-        if ($this->heldValue === null) {
+        if ($this->lease === null) {
             return;
         }
-        $this->lockRow()->releaseIfValueIs(array(
-            'optionName' => $this->optionName(),
-            'value' => $this->heldValue,
-        ));
-        $this->heldValue = null;
+        ABJ404_Solution_SharedLocks::release($this->lease);
+        $this->lease = null;
     }
 
     /** Refresh the lease only while this instance still owns the row. */
     public function renew(): bool {
-        if ($this->heldValue === null) {
+        if ($this->lease === null || !ABJ404_Solution_SharedLocks::renew($this->lease, self::TTL_SECONDS)) {
             return false;
         }
-        $replacementValue = ABJ_404_Solution_ExclusiveOptionRow::uniqueClaimValue(
-            (string)ABJ_404_Solution_ServiceLocator::clock()->now()
-        );
-        $renewed = $this->lockRow()->replaceValueIfMatches(array(
-            'optionName' => $this->optionName(),
-            'currentValue' => $this->heldValue,
-            'replacementValue' => $replacementValue,
-        ));
-        if ($renewed) {
-            $this->heldValue = $replacementValue;
-        }
-        return $renewed;
+        $this->renewedAt = ABJ404_Solution_ServiceLocator::clock()->now();
+        return true;
     }
 
     /**
@@ -124,81 +97,37 @@ class ABJ_404_Solution_LogsHitsRebuildLock {
      *
      * A short request can check dozens of SQL boundaries. Rewriting the same
      * lease at every boundary forces repeated durable commits without adding
-     * ownership protection: both a read and a CAS can be superseded after they
-     * return. Every boundary still checks the exact owner, and renewal itself
-     * remains conditional on that owner. The interval leaves five sixths of
-     * the TTL available for an in-flight bounded statement.
+     * ownership protection: both a read and a renewal can be superseded after
+     * they return. Every boundary still checks that the row is this holder's
+     * and unexpired, and renewal itself remains conditional on that holder.
+     * The interval leaves five sixths of the TTL available for an in-flight
+     * bounded statement.
      */
     public function checkAndRenew(): bool {
-        if ($this->heldValue === null
-            || $this->lockRow()->valueOf($this->optionName()) !== $this->heldValue) {
+        if ($this->lease === null || !ABJ404_Solution_SharedLocks::stillHolds($this->lease)) {
             return false;
         }
-        $timestamp = ABJ_404_Solution_ExactInteger::read(explode(':', $this->heldValue, 2)[0], 1);
-        if ($timestamp === null) { return false; }
-        return ABJ_404_Solution_ServiceLocator::clock()->now() - $timestamp < self::RENEW_AFTER_SECONDS || $this->renew();
+        if (ABJ404_Solution_ServiceLocator::clock()->now() - $this->renewedAt < self::RENEW_AFTER_SECONDS) {
+            return true;
+        }
+        return $this->renew();
     }
 
-    /** Whether a live (non-expired) holder currently has the lock.
-     * This observation is deliberately side-effect free; stale-row cleanup is
-     * part of acquire(), the operation that needs to replace such a row.
+    /** Whether a live (non-expired) holder currently has the lock. Side-effect free.
      *
      * @return bool
      */
     public function isHeld(): bool {
-        $lockName = $this->optionName();
-        $lockRow = $this->lockRow();
-        $lockValue = $lockRow->valueOf($lockName);
-        if ($lockValue === '') {
-            return false;
-        }
-
-        return !$this->isStaleValue($lockValue);
+        return ABJ404_Solution_SharedLocks::isLeaseLive(self::LEASE_NAME, self::releasedRecord());
     }
 
-    /**
-     * Remove an unusable or expired holder after an acquisition attempt lost.
-     * Conditional deletion preserves a newer holder that raced with this read.
-     */
-    private function releaseStaleHolder(
-        ABJ_404_Solution_ExclusiveOptionRow $lockRow,
-        string $lockName
-    ): bool {
-        $lockValue = $lockRow->valueOf($lockName);
-        if ($lockValue === '') {
-            return true;
-        }
-
-        if (!$this->isStaleValue($lockValue)) {
-            return false;
-        }
-
-        return $lockRow->releaseIfValueIs(array(
-            'optionName' => $lockName,
-            'value' => $lockValue,
-        ));
+    /** What 4.4.3 takes for a rebuild. Delete with 4.4.3 update support. */
+    private static function releasedRecord(): ABJ404_Solution_ReleasedLockRecord {
+        return ABJ404_Solution_ReleasedLockRecord::acquiredAt(
+            ABJ404_Solution_ReleasedLockRecord::siteName('abj404_logs_hits_rebuild_lock'), self::TTL_SECONDS);
     }
+}
 
-    /** One liveness rule shared by observation and stale-holder eviction. */
-    private function isStaleValue(string $lockValue): bool {
-        $timestampPart = explode(':', $lockValue, 2)[0];
-        $timestamp = ABJ_404_Solution_ExactInteger::read($timestampPart, 1);
-        return $timestamp === null
-            || (ABJ_404_Solution_ServiceLocator::clock()->now() - $timestamp) > self::TTL_SECONDS;
-    }
-
-    /** The option row that holds the lock. Stateless, so a fresh instance
-     * costs nothing.
-     *
-     * @return ABJ_404_Solution_ExclusiveOptionRow
-     */
-    private function lockRow(): ABJ_404_Solution_ExclusiveOptionRow {
-        return new ABJ_404_Solution_ExclusiveOptionRow();
-    }
-
-    /** @return string */
-    private function optionName(): string {
-        return $this->dbCore->tableNameResolver()->getLowercasePrefix()
-            . 'abj404_logs_hits_rebuild_lock';
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsRebuildLock::class);
 }

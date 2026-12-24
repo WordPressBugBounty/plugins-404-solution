@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Coordinates admin redirects/captured table row and count reads.
  *
@@ -14,46 +19,46 @@ if (!defined('ABSPATH')) {
  * diagnostics for the public getRedirectsForView() / getRedirectsForViewCount()
  * facade methods. No staged view_done materialization, no snapshot result cache.
  */
-class ABJ_404_Solution_AdminViewReadCoordinator {
+class ABJ404_Solution_AdminViewReadCoordinator {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_ViewQueryBuilder */
+    /** @var ABJ404_Solution_ViewQueryBuilder */
     private $queryBuilder;
 
-    /** @var ABJ_404_Solution_ViewDiagnostics */
+    /** @var ABJ404_Solution_ViewDiagnostics */
     private $diagnostics;
 
-    /** @var ABJ_404_Solution_ViewCacheInvalidator */
+    /** @var ABJ404_Solution_ViewCacheInvalidator */
     private $cacheInvalidator;
 
-    /** @var ABJ_404_Solution_RedirectsViewLiveResolver */
+    /** @var ABJ404_Solution_RedirectsViewLiveResolver */
     private $liveResolver;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /** @var array<string, int> */
     private $redirectsForViewCountRequestCache = array();
 
-    /** @var ABJ_404_Solution_ViewReadOutcome Classifier for the last row-read outcome (i455). */
+    /** @var ABJ404_Solution_ViewReadOutcome Classifier for the last row-read outcome (i455). */
     private $lastReadOutcome;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_ViewQueryBuilder $queryBuilder
-     * @param ABJ_404_Solution_ViewDiagnostics $diagnostics
-     * @param ABJ_404_Solution_ViewCacheInvalidator $cacheInvalidator
-     * @param ABJ_404_Solution_RedirectsViewLiveResolver $liveResolver
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_ViewQueryBuilder $queryBuilder
+     * @param ABJ404_Solution_ViewDiagnostics $diagnostics
+     * @param ABJ404_Solution_ViewCacheInvalidator $cacheInvalidator
+     * @param ABJ404_Solution_RedirectsViewLiveResolver $liveResolver
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_ViewQueryBuilder $queryBuilder,
-        ABJ_404_Solution_ViewDiagnostics $diagnostics,
-        ABJ_404_Solution_ViewCacheInvalidator $cacheInvalidator,
-        ABJ_404_Solution_RedirectsViewLiveResolver $liveResolver,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_ViewQueryBuilder $queryBuilder,
+        ABJ404_Solution_ViewDiagnostics $diagnostics,
+        ABJ404_Solution_ViewCacheInvalidator $cacheInvalidator,
+        ABJ404_Solution_RedirectsViewLiveResolver $liveResolver,
         $logger
     ) {
         $this->dbCore = $dbCore;
@@ -62,7 +67,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
         $this->cacheInvalidator = $cacheInvalidator;
         $this->liveResolver = $liveResolver;
         $this->logger = $logger;
-        $this->lastReadOutcome = new ABJ_404_Solution_ViewReadOutcome();
+        $this->lastReadOutcome = new ABJ404_Solution_ViewReadOutcome();
     }
 
     /**
@@ -104,7 +109,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
         }
         $rows = $this->queryBuilder->readRedirectsSingleTable($sub, $tableOptions, $derivedPresent);
         $degraded = !empty($tableOptions['_abj404_allow_degraded_read'])
-            && ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded();
+            && ABJ404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded();
         $persist = $derivedPresent && !$degraded && empty($tableOptions['_abj404_suppress_denorm_writeback']);
         return $this->liveResolver->resolveAndPersistVisibleRows($rows, $persist);
     }
@@ -142,7 +147,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
             if ($throwOnQueryError) {
                 // A bounded reader already captured the original SQL/result.
                 // Rewrapping it as a comment would erase timeout/index evidence.
-                if ($e instanceof ABJ_404_Solution_ViewQueryFailureException && $e->getDiagnostics() !== array()) {
+                if ($e instanceof ABJ404_Solution_ViewQueryFailureException && $e->getDiagnostics() !== array()) {
                     throw $e;
                 }
                 $failureMarker = '/* single-table: ' . $e->getMessage() . ' */';
@@ -156,7 +161,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
                 $diagnostics['staged_error'] = $e->getMessage();
                 $message = 'getRedirectsForView failed; last_error=' . $e->getMessage()
                     . '; timed_out=false; sql_source=' . $failureMarker;
-                $failure = new ABJ_404_Solution_ViewQueryFailureException($message, $diagnostics);
+                $failure = new ABJ404_Solution_ViewQueryFailureException($message, $diagnostics);
                 throw $failure;
             }
             $this->logger->errorMessage('[single-table] getRedirectsForView failed: ' . $e->getMessage(),
@@ -171,7 +176,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
         ));
         $this->finalizeReadStatusForRows($rows, (string)$sub, $tableOptionsArray);
         if ($rows === array() && !empty($tableOptionsArray['_abj404_allow_degraded_read'])
-            && ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded()) {
+            && ABJ404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded()) {
             $this->lastReadOutcome->markPending();
         }
 
@@ -200,7 +205,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
 
     /**
      * Whether the last getRedirectsForView() result is NOT a trustworthy empty
-     * listing (errored/stale-empty). See ABJ_404_Solution_ViewReadOutcome.
+     * listing (errored/stale-empty). See ABJ404_Solution_ViewReadOutcome.
      *
      * @return bool
      */
@@ -215,10 +220,10 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
      */
     public function getRedirectsForViewCount(string $sub, array $tableOptions): int {
         if (!empty($tableOptions['_abj404_allow_degraded_read'])
-            && ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded()) {
-            return ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->cachedCount($sub, $tableOptions);
+            && ABJ404_Solution_ServiceLocator::get('admin_table_reader')->isDegraded()) {
+            return ABJ404_Solution_ServiceLocator::get('admin_table_reader')->cachedCount($sub, $tableOptions);
         }
-        $queryTimeout = ABJ_404_Solution_ExactInteger::readOr(
+        $queryTimeout = ABJ404_Solution_ExactInteger::readOr(
             $tableOptions['_abj404_query_timeout'] ?? null,
             1,
             0
@@ -276,7 +281,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
         Throwable $e
     ): int {
         if ($throwOnQueryError) {
-            if ($e instanceof ABJ_404_Solution_ViewQueryFailureException && $e->getDiagnostics() !== array()) {
+            if ($e instanceof ABJ404_Solution_ViewQueryFailureException && $e->getDiagnostics() !== array()) {
                 throw $e;
             }
             $failureMarker = '/* single-table-count: ' . $e->getMessage() . ' */';
@@ -288,7 +293,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
             );
             $diagnostics['failed_query_label'] = 'getRedirectsForViewCount';
             $diagnostics['staged_error'] = $e->getMessage();
-            $failure = new ABJ_404_Solution_ViewQueryFailureException($e->getMessage(), $diagnostics);
+            $failure = new ABJ404_Solution_ViewQueryFailureException($e->getMessage(), $diagnostics);
             throw $failure;
         }
         $this->logger->errorMessage('[single-table] getRedirectsForViewCount failed: ' . $e->getMessage(),
@@ -314,7 +319,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
     ): int {
         $query = $this->queryBuilder->getOptimizedRedirectsForViewCountQuery($sub, $tableOptions);
         if (!empty($tableOptions['_abj404_allow_degraded_read'])) {
-            $count = ABJ_404_Solution_ServiceLocator::get('admin_table_reader')->count(array(
+            $count = ABJ404_Solution_ServiceLocator::get('admin_table_reader')->count(array(
                 'statement' => array('sql' => $query, 'params' => array()),
                 'subpage' => $sub, 'tableOptions' => $tableOptions, 'operation' => 'getRedirectsForViewCount',
             ));
@@ -322,7 +327,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
             return $count;
         }
         $this->cacheInvalidator->setSqlBigSelects();
-        $queryOptions = $queryTimeout > 0 ? array('timeout' => ABJ_404_Solution_StatementTimeout::interactiveRead(
+        $queryOptions = $queryTimeout > 0 ? array('timeout' => ABJ404_Solution_StatementTimeout::interactiveRead(
             $queryTimeout, 'Pagination omits the total when the count is incomplete')) : array();
         $results = $this->dbCore->queryAndGetResults($query, $queryOptions);
         $lastErrorRaw = $results['last_error'] ?? '';
@@ -334,7 +339,7 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
                 $message = $this->diagnostics->formatViewQueryFailureMessage('getRedirectsForViewCount', $query, $results);
                 $diagnostics = $this->diagnostics->captureViewQueryFailureDiagnostics($sub, $query, $tableOptions, $results);
                 $diagnostics['failed_query_label'] = 'getRedirectsForViewCount';
-                $failure = new ABJ_404_Solution_ViewQueryFailureException($message, $diagnostics);
+                $failure = new ABJ404_Solution_ViewQueryFailureException($message, $diagnostics);
                 throw $failure;
             }
             $this->redirectsForViewCountRequestCache[$requestCountCacheKey] = -1;
@@ -355,4 +360,8 @@ class ABJ_404_Solution_AdminViewReadCoordinator {
         $this->redirectsForViewCountRequestCache[$requestCountCacheKey] = $countValue;
         return $countValue;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminViewReadCoordinator::class);
 }

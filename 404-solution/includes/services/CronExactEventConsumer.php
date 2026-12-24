@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../core/DatabaseDriverCall.php';
 
 /**
@@ -12,17 +17,17 @@ require_once __DIR__ . '/../core/DatabaseDriverCall.php';
  * The fallback needs a stricter operation than idempotent unscheduling: a
  * concurrent cron worker removing the event must prevent the fallback batch.
  */
-class ABJ_404_Solution_CronExactEventConsumer {
+class ABJ404_Solution_CronExactEventConsumer {
 
-    /** @var ABJ_404_Solution_ScheduledEventInspector */
+    /** @var ABJ404_Solution_ScheduledEventInspector */
     private $inspector;
 
-    /** @var ABJ_404_Solution_CronWriteOutcome */
+    /** @var ABJ404_Solution_CronWriteOutcome */
     private $outcome;
 
     public function __construct(
-        ABJ_404_Solution_ScheduledEventInspector $inspector,
-        ABJ_404_Solution_CronWriteOutcome $outcome
+        ABJ404_Solution_ScheduledEventInspector $inspector,
+        ABJ404_Solution_CronWriteOutcome $outcome
     ) {
         $this->inspector = $inspector;
         $this->outcome = $outcome;
@@ -65,7 +70,7 @@ class ABJ_404_Solution_CronExactEventConsumer {
             // idempotent removal as authority to run the fallback batch.
             $this->outcome->resolveRemoval(array(
                 'writeResult' => $result, 'hook' => $hook, 'args' => $args,
-                'timestamp' => $timestamp,
+                'timestamp' => $timestamp, 'refusal' => $write['refusal'] ?? '',
             ));
             return false;
         }
@@ -91,7 +96,8 @@ class ABJ_404_Solution_CronExactEventConsumer {
      * Preserve native WordPress cron filters/actions while making its SQL write
      * conditional on the exact cron row which authorized this consumption.
      * @param array{timestamp:int,hook:string,args:array<int,mixed>} $request
-     * @return array{status:string,nativeResult:mixed}
+     * @return array{status:string,nativeResult:mixed,refusal?:string} refusal names the
+     *   first guard condition which stopped the native write, empty when none did.
      */
     private function consumeNativeSnapshot(array $request): array {
         global $wpdb;
@@ -102,7 +108,7 @@ class ABJ_404_Solution_CronExactEventConsumer {
             $this->reportReadFailure($request['hook'], $request['timestamp'], 'The cron options connection or table is unavailable.');
             return array('status' => 'failed', 'nativeResult' => false);
         }
-        $database = ABJ_404_Solution_DatabaseDriverCall::getCheckedVar($owner, 'SELECT DATABASE()');
+        $database = ABJ404_Solution_DatabaseDriverCall::getCheckedVar($owner, 'SELECT DATABASE()');
         if (!is_string($database) || $database === '') {
             $this->reportReadFailure($request['hook'], $request['timestamp'], 'The selected database for the cron option could not be established.');
             return array('status' => 'failed', 'nativeResult' => false);
@@ -116,10 +122,20 @@ class ABJ_404_Solution_CronExactEventConsumer {
             return array('status' => 'failed', 'nativeResult' => false);
         }
         $phase = 'pending';
-        $enter = static function ($value, $option, $oldValue) use ($snapshot, &$phase) {
+        $refusal = '';
+        // The first cause wins: whatever is refused after it only follows from it.
+        $refuse = static function (string $cause) use (&$phase, &$refusal): void {
+            $phase = 'refused';
+            if ($refusal === '') { $refusal = $cause; }
+        };
+        $enter = static function ($value, $option, $oldValue) use ($snapshot, &$phase, $refuse) {
             if ($option !== 'cron' || $phase === 'confirmed') { return $value; }
-            if ($phase !== 'pending' || serialize($oldValue) !== $snapshot['value']) {
-                $phase = 'refused';
+            if ($phase !== 'pending') {
+                $refuse('reentrant-cron-update');
+                return $oldValue;
+            }
+            if (serialize($oldValue) !== $snapshot['value']) {
+                $refuse('cron-row-changed-since-read');
                 return $oldValue;
             }
             $phase = 'entered';
@@ -127,14 +143,14 @@ class ABJ_404_Solution_CronExactEventConsumer {
         };
         // The stored value is compared through the shared guard, which does not depend on
         // the connection charset matching the options table's (a hex byte literal does).
-        $snapshotLiteral = ABJ_404_Solution_NativeOptionSql::literal($owner, $snapshot['value']);
+        $snapshotLiteral = ABJ404_Solution_NativeOptionSql::literal($owner, $snapshot['value']);
         if ($snapshotLiteral === '') {
             $this->reportReadFailure($request['hook'], $request['timestamp'], 'The cron option value could not be expressed as a native SQL literal.');
             return array('status' => 'failed', 'nativeResult' => false);
         }
-        $predicate = ABJ_404_Solution_StoredValueMatch::equals('option_value', $snapshotLiteral)
+        $predicate = ABJ404_Solution_StoredValueMatch::equals('option_value', $snapshotLiteral)
             . ' AND BINARY DATABASE() = 0x' . strtoupper(bin2hex($database));
-        $guard = static function ($query) use ($owner, $table, $blog, $predicate, &$phase) {
+        $guard = static function ($query) use ($owner, $table, $blog, $predicate, &$phase, $refuse) {
             global $wpdb;
             if ($phase === 'confirmed' || !is_string($query) || preg_match('/^\s*(UPDATE|INSERT|REPLACE|DELETE)\b/i', $query) !== 1) { return $query; }
             $currentTable = is_object($wpdb) ? (string)($wpdb->options ?? '') : '';
@@ -145,13 +161,17 @@ class ABJ_404_Solution_CronExactEventConsumer {
                     . preg_quote($candidate, '/') . '`?(?=\s|\()/i', $query) === 1) { $targetsOptions = true; }
             }
             if (!$targetsOptions) { return $query; }
-            $statement = ABJ_404_Solution_SqlTraceComment::withoutTrailingPlainComment($query);
+            $statement = ABJ404_Solution_SqlTraceComment::withoutTrailingPlainComment($query);
             if (preg_match('/(?:`?option_name`?\s*=\s*\x27cron\x27|\bVALUES\s*\(\s*\x27cron\x27)/i', $statement) !== 1) { return $query; }
             $nativeUpdate = '/^\s*UPDATE\s+`?' . preg_quote($table, '/')
                 . '`?\s+SET\s+[\s\S]+\s+WHERE\s+`?option_name`?\s*=\s*\x27cron\x27\s*;?\s*$/i';
-            if ($phase !== 'entered' || $wpdb !== $owner || $currentTable !== $table
-                || get_current_blog_id() !== $blog || preg_match($nativeUpdate, $statement) !== 1) {
-                $phase = 'refused';
+            $cause = '';
+            if ($phase !== 'entered') { $cause = 'update-out-of-sequence'; }
+            elseif ($wpdb !== $owner || $currentTable !== $table) { $cause = 'connection-changed'; }
+            elseif (get_current_blog_id() !== $blog) { $cause = 'other-site-statement'; }
+            elseif (preg_match($nativeUpdate, $statement) !== 1) { $cause = 'update-shape'; }
+            if ($cause !== '') {
+                $refuse($cause);
                 return 'SELECT 1 FROM DUAL WHERE 0';
             }
             $phase = 'guarded';
@@ -163,9 +183,7 @@ class ABJ_404_Solution_CronExactEventConsumer {
             // provider returning true even when its attempted SQL changed none.
             if ($phase === 'guarded') { $phase = 'confirmed'; }
         };
-        add_filter('pre_update_option', $enter, PHP_INT_MAX, 3);
-        add_filter('query', $guard, PHP_INT_MAX, 1);
-        add_action('update_option_cron', $confirm, PHP_INT_MIN, 0);
+        ABJ404_Solution_GuardedHooks::addCronWriteFences($enter, $guard, $confirm);
         try {
             $result = wp_unschedule_event($request['timestamp'], $request['hook'], array_values($request['args']), true);
         } finally {
@@ -176,7 +194,10 @@ class ABJ_404_Solution_CronExactEventConsumer {
         }
         // Require both the guarded statement and its native acknowledgement;
         // global rows_affected may already reflect an unrelated post-write query.
-        return array('status' => $result === true && $phase === 'confirmed' ? 'confirmed' : 'unverified', 'nativeResult' => $result);
+        // Still 'guarded' means the conditional statement ran and matched no row.
+        if ($phase === 'guarded') { $refusal = 'guarded-update-changed-no-row'; }
+        return array('status' => $result === true && $phase === 'confirmed' ? 'confirmed' : 'unverified',
+            'nativeResult' => $result, 'refusal' => $refusal);
     }
 
     /**
@@ -189,7 +210,7 @@ class ABJ_404_Solution_CronExactEventConsumer {
      */
     private static function readNativeCronSnapshot($owner, string $table): array {
         // DAO-bypass-approved: cron reads must use the captured native owner without re-entering plugin recovery or scheduling dependencies.
-        $count = ABJ_404_Solution_DatabaseDriverCall::query($owner,
+        $count = ABJ404_Solution_DatabaseDriverCall::query($owner,
             'SELECT option_value FROM `' . str_replace('`', '``', $table)
             . "` WHERE option_name = 'cron' LIMIT 1");
         $error = $owner->last_error ?? '';
@@ -224,4 +245,8 @@ class ABJ_404_Solution_CronExactEventConsumer {
         $this->outcome->reportRemovalReadFailure($hook, $timestamp, $detail);
         return false;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CronExactEventConsumer::class);
 }

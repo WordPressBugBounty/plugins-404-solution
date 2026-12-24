@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reads the multisite network's site list for callers that walk it one site at
  * a time.
@@ -21,17 +26,17 @@ if (!defined('ABSPATH')) {
  *
  * Bounded by construction: one row per call, whatever the size of the network.
  *
- * @see ABJ_404_Solution_NextNetworkSite
+ * @see ABJ404_Solution_NextNetworkSite
  */
-class ABJ_404_Solution_NetworkSitesRepository {
+class ABJ404_Solution_NetworkSitesRepository {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      */
-    public function __construct(ABJ_404_Solution_DatabaseCore $dbCore) {
+    public function __construct(ABJ404_Solution_DatabaseCore $dbCore) {
         $this->dbCore = $dbCore;
     }
 
@@ -39,12 +44,12 @@ class ABJ_404_Solution_NetworkSitesRepository {
      * The first site whose id is greater than the one given.
      *
      * @param int $afterSiteId Last site id the caller finished; 0 to start.
-     * @return ABJ_404_Solution_NextNetworkSite
+     * @return ABJ404_Solution_NextNetworkSite
      */
-    public function nextSiteAfter(int $afterSiteId): ABJ_404_Solution_NextNetworkSite {
+    public function nextSiteAfter(int $afterSiteId): ABJ404_Solution_NextNetworkSite {
         $table = $this->blogsTableName();
         if ($table === '') {
-            return ABJ_404_Solution_NextNetworkSite::unreadable(
+            return ABJ404_Solution_NextNetworkSite::unreadable(
                 'this install exposes no network site table name'
             );
         }
@@ -57,10 +62,10 @@ class ABJ_404_Solution_NetworkSitesRepository {
 
         $lastError = $this->lastErrorOf($result);
         if ($lastError !== '') {
-            return ABJ_404_Solution_NextNetworkSite::unreadable($lastError);
+            return ABJ404_Solution_NextNetworkSite::unreadable($lastError);
         }
         if (!isset($result['rows']) || !is_array($result['rows'])) {
-            return ABJ_404_Solution_NextNetworkSite::unreadable(
+            return ABJ404_Solution_NextNetworkSite::unreadable(
                 'the site query returned no readable result rows'
             );
         }
@@ -70,16 +75,16 @@ class ABJ_404_Solution_NetworkSitesRepository {
             // The one place an empty answer legitimately means "the network has
             // ended": the query ran, reported no error, and found no site past
             // the cursor.
-            return ABJ_404_Solution_NextNetworkSite::endOfNetwork();
+            return ABJ404_Solution_NextNetworkSite::endOfNetwork();
         }
 
         $siteId = $this->readSiteId(isset($rows[0]) ? $rows[0] : null);
         if ($siteId === null) {
-            return ABJ_404_Solution_NextNetworkSite::unreadable(
+            return ABJ404_Solution_NextNetworkSite::unreadable(
                 'the site query returned a row with no readable blog_id'
             );
         }
-        return ABJ_404_Solution_NextNetworkSite::found($siteId);
+        return ABJ404_Solution_NextNetworkSite::found($siteId);
     }
 
     /**
@@ -164,4 +169,8 @@ class ABJ_404_Solution_NetworkSitesRepository {
         $siteId = (int)$siteId;
         return $siteId > 0 ? $siteId : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NetworkSitesRepository::class);
 }

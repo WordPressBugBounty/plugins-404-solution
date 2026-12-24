@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Matching engine that delegates to SpellChecker::getPermalinkUsingSpelling().
  *
@@ -11,24 +16,24 @@ if (!defined('ABSPATH')) {
  * published page. Expensive, so shouldRun() filters out URL shapes that are
  * unlikely to be useful typo corrections.
  */
-class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_MatchingEngine {
+class ABJ404_Solution_SpellingMatchingEngine implements ABJ404_Solution_MatchingEngine {
 
     private const FOREGROUND_BUDGET_SECONDS = 0.25;
 
-    /** @var ABJ_404_Solution_SpellChecker */
+    /** @var ABJ404_Solution_SpellChecker */
     private $spellChecker;
 
     /**
-     * @param ABJ_404_Solution_SpellChecker $spellChecker
+     * @param ABJ404_Solution_SpellChecker $spellChecker
      */
-    public function __construct(ABJ_404_Solution_SpellChecker $spellChecker) {
+    public function __construct(ABJ404_Solution_SpellChecker $spellChecker) {
         $this->spellChecker = $spellChecker;
     }
 
     /**
      * The label stored in the redirect row's `engine` column for anything this
      * engine scored. Static because SpellChecker records a rejected match under
-     * the same name (see ABJ_404_Solution_NearMissRecorder) before this engine
+     * the same name (see ABJ404_Solution_NearMissRecorder) before this engine
      * ever sees the result, and the two must not drift apart: an automatic
      * redirect and a captured near miss produced by the same code have to read
      * the same in the admin Engine column.
@@ -44,8 +49,8 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
         return self::engineName();
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function shouldRun(ABJ_404_Solution_MatchRequest $request): bool {
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function shouldRun(ABJ404_Solution_MatchRequest $request): bool {
         $urlSlugOnly = $request->getUrlSlugOnly();
 
         if ($urlSlugOnly === '') {
@@ -76,13 +81,13 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
         return true;
     }
 
-    /** @param ABJ_404_Solution_MatchRequest $request */
-    public function match(ABJ_404_Solution_MatchRequest $request): ?ABJ_404_Solution_MatchResult {
-        $parentBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+    /** @param ABJ404_Solution_MatchRequest $request */
+    public function match(ABJ404_Solution_MatchRequest $request): ?ABJ404_Solution_MatchResult {
+        $parentBudget = ABJ404_Solution_MatchingTimeBudget::current();
         $spellingBudget = $parentBudget !== null && is_callable(array($parentBudget, 'limitedFromNow'))
             ? $parentBudget->limitedFromNow(self::FOREGROUND_BUDGET_SECONDS) : null;
         if ($spellingBudget !== null) {
-            ABJ_404_Solution_MatchingTimeBudget::setCurrent($spellingBudget);
+            ABJ404_Solution_MatchingTimeBudget::setCurrent($spellingBudget);
         }
         try {
             $permalink = $this->spellChecker->getPermalinkUsingSpelling(
@@ -92,14 +97,14 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
             );
         } finally {
             if ($parentBudget !== null) {
-                ABJ_404_Solution_MatchingTimeBudget::setCurrent($parentBudget);
+                ABJ404_Solution_MatchingTimeBudget::setCurrent($parentBudget);
             }
         }
 
         // A scan the budget stopped early produced a partial answer: drop it, and say so. A scan that finished is
         // kept however late it finished: the clock is not asked here, only the budget's record of being refused.
         if ($spellingBudget !== null && $spellingBudget->isExhausted()) {
-            ABJ_404_Solution_ServiceLocator::get('logging')->debugMessage(
+            ABJ404_Solution_ServiceLocator::get('logging')->debugMessage(
                 'Spelling engine: the time budget cut the scan short (' . $spellingBudget->describe() . '), discarding its result'
             );
             return null;
@@ -114,6 +119,10 @@ class ABJ_404_Solution_SpellingMatchingEngine implements ABJ_404_Solution_Matchi
         $title = isset($permalink['title']) && is_string($permalink['title']) ? $permalink['title'] : '';
         $score = isset($permalink['score']) && is_scalar($permalink['score']) ? (float)$permalink['score'] : 0.0;
 
-        return new ABJ_404_Solution_MatchResult($id, $type, $link, $title, $score, $this->getName());
+        return new ABJ404_Solution_MatchResult($id, $type, $link, $title, $score, $this->getName());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellingMatchingEngine::class);
 }

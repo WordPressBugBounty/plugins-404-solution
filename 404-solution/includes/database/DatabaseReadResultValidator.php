@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides whether a queryAndGetResults() read envelope proves a completed read.
  *
- * ABJ_404_Solution_DatabaseQueryInterface documents the envelope and
+ * ABJ404_Solution_DatabaseQueryInterface documents the envelope and
  * DatabaseWpdbResultHarvester writes its `query_succeeded` flag. This class is
  * the single reader-side statement of what that envelope must say before a
  * caller may treat "no rows" as "the table has no matching row": no database
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * hand the message back in its own result while a view query throws its own
  * typed exception from it.
  */
-final class ABJ_404_Solution_DatabaseReadResultValidator {
+final class ABJ404_Solution_DatabaseReadResultValidator {
 
     /**
      * Confirm one read envelope.
@@ -29,7 +34,7 @@ final class ABJ_404_Solution_DatabaseReadResultValidator {
      * @param string $operation Opens every refusal message that names a malformed
      *   envelope, so callers choose their own capitalization. A database error
      *   text is returned verbatim, without this label.
-     * @return array{rows: array<int, mixed>, last_error: string} The rows with an
+     * @return array{rows: array<int, array<array-key, mixed>>, last_error: string} The rows with an
      *   empty `last_error` when the read is confirmed; otherwise no rows and the
      *   reason the read was refused.
      */
@@ -74,9 +79,13 @@ final class ABJ_404_Solution_DatabaseReadResultValidator {
 
     /**
      * @param string $reason
-     * @return array{rows: array<int, mixed>, last_error: string}
+     * @return array{rows: array{}, last_error: string}
      */
     private static function refused(string $reason): array {
         return array('rows' => array(), 'last_error' => $reason);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseReadResultValidator::class);
 }

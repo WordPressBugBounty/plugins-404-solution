@@ -4,40 +4,45 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Edit redirect page and destination option helpers.
  *
  * @phpstan-type EditPageContext array{sourcePage: string, backUrl: string, isSimpleMode: bool, isFromCaptured: bool, title: string, backLabel: string, filter: string, orderby: string, order: string, hiddenInputs: string}
  */
-class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_Redirects extends ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_RedirectEditFormPresenter|null */
+    /** @var ABJ404_Solution_RedirectEditFormPresenter|null */
     private $editFormPresenter = null;
 
-    /** @var ABJ_404_Solution_RedirectDestinationOptionsPresenter|null */
+    /** @var ABJ404_Solution_RedirectDestinationOptionsPresenter|null */
     private $destinationOptionsPresenter = null;
 
-    /** @var ABJ_404_Solution_RedirectDestinationSuggestionService|null */
+    /** @var ABJ404_Solution_RedirectDestinationSuggestionService|null */
     private $suggestionService = null;
 
-    /** @var ABJ_404_Solution_RedirectEngineLabeler|null */
+    /** @var ABJ404_Solution_RedirectEngineLabeler|null */
     private $engineLabeler = null;
 
-    /** @var ABJ_404_Solution_RedirectDestinationResolver|null */
+    /** @var ABJ404_Solution_RedirectDestinationResolver|null */
     private $destinationResolver = null;
 
-    /** @var ABJ_404_Solution_RedirectEditRequest|null */
+    /** @var ABJ404_Solution_RedirectEditRequest|null */
     private $editRequest = null;
 
-    /** @var ABJ_404_Solution_RedirectEditDeadEndRenderer|null */
+    /** @var ABJ404_Solution_RedirectEditDeadEndRenderer|null */
     private $deadEnds = null;
 
     /**
-     * @return ABJ_404_Solution_RedirectEditFormPresenter
+     * @return ABJ404_Solution_RedirectEditFormPresenter
      */
-    private function editFormPresenter(): ABJ_404_Solution_RedirectEditFormPresenter {
+    private function editFormPresenter(): ABJ404_Solution_RedirectEditFormPresenter {
         if ($this->editFormPresenter === null) {
-            $this->editFormPresenter = new ABJ_404_Solution_RedirectEditFormPresenter(
+            $this->editFormPresenter = new ABJ404_Solution_RedirectEditFormPresenter(
                 $this->f,
                 $this->engineLabeler()
             );
@@ -46,42 +51,42 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
     }
 
     /**
-     * @return ABJ_404_Solution_RedirectDestinationOptionsPresenter
+     * @return ABJ404_Solution_RedirectDestinationOptionsPresenter
      */
-    private function destinationOptionsPresenter(): ABJ_404_Solution_RedirectDestinationOptionsPresenter {
+    private function destinationOptionsPresenter(): ABJ404_Solution_RedirectDestinationOptionsPresenter {
         if ($this->destinationOptionsPresenter === null) {
-            $this->destinationOptionsPresenter = new ABJ_404_Solution_RedirectDestinationOptionsPresenter();
+            $this->destinationOptionsPresenter = new ABJ404_Solution_RedirectDestinationOptionsPresenter();
         }
         return $this->destinationOptionsPresenter;
     }
 
     /**
-     * @return ABJ_404_Solution_RedirectDestinationSuggestionService
+     * @return ABJ404_Solution_RedirectDestinationSuggestionService
      */
-    private function suggestionService(): ABJ_404_Solution_RedirectDestinationSuggestionService {
+    private function suggestionService(): ABJ404_Solution_RedirectDestinationSuggestionService {
         if ($this->suggestionService === null) {
-            $this->suggestionService = new ABJ_404_Solution_RedirectDestinationSuggestionService($this->logger);
+            $this->suggestionService = new ABJ404_Solution_RedirectDestinationSuggestionService($this->logger);
         }
         return $this->suggestionService;
     }
 
     /**
-     * @return ABJ_404_Solution_RedirectEngineLabeler
+     * @return ABJ404_Solution_RedirectEngineLabeler
      */
-    private function engineLabeler(): ABJ_404_Solution_RedirectEngineLabeler {
+    private function engineLabeler(): ABJ404_Solution_RedirectEngineLabeler {
         if ($this->engineLabeler === null) {
-            $this->engineLabeler = new ABJ_404_Solution_RedirectEngineLabeler();
+            $this->engineLabeler = new ABJ404_Solution_RedirectEngineLabeler();
         }
         return $this->engineLabeler;
     }
 
 
     /**
-     * @return ABJ_404_Solution_RedirectDestinationResolver
+     * @return ABJ404_Solution_RedirectDestinationResolver
      */
-    private function destinationResolver(): ABJ_404_Solution_RedirectDestinationResolver {
+    private function destinationResolver(): ABJ404_Solution_RedirectDestinationResolver {
         if ($this->destinationResolver === null) {
-            $this->destinationResolver = new ABJ_404_Solution_RedirectDestinationResolver();
+            $this->destinationResolver = new ABJ404_Solution_RedirectDestinationResolver();
         }
         return $this->destinationResolver;
     }
@@ -155,7 +160,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
      * @return void
      */
     public function renderSuggestionBlock(array $suggestion): void {
-        ABJ_404_Solution_AdminOutput::emit($this->buildSuggestionBlockHtml($suggestion));
+        ABJ404_Solution_AdminOutput::emit($this->buildSuggestionBlockHtml($suggestion));
     }
 
     /** @return void */
@@ -205,17 +210,20 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
 
         // Capture the redirect-type button grid output and place it inside a form-table row.
         ob_start();
-        $this->redirectTypeUI->echoRedirectTypeButtonGrid((string)$codeSelected);
-        $typeGridHtml = (string)ob_get_clean();
+        try {
+            $this->redirectTypeUI->echoRedirectTypeButtonGrid((string)$codeSelected);
+        } finally {
+            $typeGridHtml = (string)ob_get_clean();
+        }
         $formRows .= $this->editFormPresenter()->buildFieldRowHtml('code', esc_html__('Redirect Type', '404-solution'), $typeGridHtml);
 
         // Build advanced options (dates + conditions).
-        $advancedOptions = $this->buildAdvancedOptionsHtml($content['startDate'], $content['endDate'], ABJ_404_Solution_QueryStringHelper::storedQueryMode($content['redirect']), $content['redirectUrl'] !== '');
+        $advancedOptions = $this->buildAdvancedOptionsHtml($content['startDate'], $content['endDate'], ABJ404_Solution_QueryStringHelper::storedQueryMode($content['redirect']), $content['redirectUrl'] !== '');
 
         // Compose the page using the shell template.
         $cancelUrl = $this->editFormPresenter()->buildCancelUrl($context['sourcePage'], $context['filter'], $context['orderby'], $context['order']);
 
-        ABJ_404_Solution_AdminOutput::emit($this->editFormPresenter()->buildShellHtml(array(
+        ABJ404_Solution_AdminOutput::emit($this->editFormPresenter()->buildShellHtml(array(
             '{title}' => esc_html($context['title']),
             '{back_url}' => esc_url($context['backUrl']),
             '{back_label}' => esc_html($context['backLabel']),
@@ -235,21 +243,21 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
      * page the admin came from. Built lazily so a view rendering some other
      * subpage never reads the edit request at all.
      *
-     * @return ABJ_404_Solution_RedirectEditRequest
+     * @return ABJ404_Solution_RedirectEditRequest
      */
-    private function editRequest(): ABJ_404_Solution_RedirectEditRequest {
+    private function editRequest(): ABJ404_Solution_RedirectEditRequest {
         if ($this->editRequest === null) {
-            $this->editRequest = new ABJ_404_Solution_RedirectEditRequest($this->f);
+            $this->editRequest = new ABJ404_Solution_RedirectEditRequest($this->f);
         }
         return $this->editRequest;
     }
 
     /**
-     * @return ABJ_404_Solution_RedirectEditDeadEndRenderer
+     * @return ABJ404_Solution_RedirectEditDeadEndRenderer
      */
-    private function deadEnds(): ABJ_404_Solution_RedirectEditDeadEndRenderer {
+    private function deadEnds(): ABJ404_Solution_RedirectEditDeadEndRenderer {
         if ($this->deadEnds === null) {
-            $this->deadEnds = new ABJ_404_Solution_RedirectEditDeadEndRenderer(
+            $this->deadEnds = new ABJ404_Solution_RedirectEditDeadEndRenderer(
                 $this->editFormPresenter(), $this->logger);
         }
         return $this->deadEnds;
@@ -261,7 +269,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
     private function editRedirectPageContext(): array {
         $sourcePage = $this->editRequest()->getSourcePage();
 
-        $isSimpleMode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
+        $isSimpleMode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode() === 'simple';
         $isFromCaptured = ($sourcePage === 'abj404_captured');
         $filter = $this->shared->viewGetPostOrGetSanitize('filter');
         $orderby = $this->shared->viewGetPostOrGetSanitize('orderby');
@@ -300,7 +308,8 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
         if ($request->wasRefusedAsTooMany()) {
             return $this->deadEnds()->tooManySelected($context, $request->requestedCount());
         }
-        if ($request->wasRefusedAsExpiredLink()) {
+        // The request object a request that began on 4.4.2 holds cannot be an expired link. Delete with 4.4.2 update support.
+        if (method_exists($request, 'wasRefusedAsExpiredLink') && $request->wasRefusedAsExpiredLink()) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
             return $this->deadEnds()->expiredLink($context);
         }
         // Recorded here rather than inside RedirectEditRequest so that reader
@@ -351,7 +360,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
 
         /** @var array<string, mixed> $redirect */
         $redirect = reset($redirects_multiple);
-        $row = ABJ_404_Solution_RedirectRow::fromRaw($redirect);
+        $row = ABJ404_Solution_RedirectRow::fromRaw($redirect);
 
         $redirectId = $row !== null ? (string)$row->getId() : '';
         $redirectUrl = $row !== null ? $row->getUrl() : '';
@@ -369,8 +378,8 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
             'redirect' => $redirect,
             'redirects_multiple' => $redirects_multiple,
             'redirectUrl' => $redirectUrl,
-            'startDate' => $startTs > 0 ? ABJ_404_Solution_RedirectScheduleTimezone::toDateString($startTs) : '',
-            'endDate' => $endTs > 0 ? ABJ_404_Solution_RedirectScheduleTimezone::toDateString($endTs) : '',
+            'startDate' => $startTs > 0 ? ABJ404_Solution_RedirectScheduleTimezone::toDateString($startTs) : '',
+            'endDate' => $endTs > 0 ? ABJ404_Solution_RedirectScheduleTimezone::toDateString($endTs) : '',
             'hiddenInputs' => $hiddenInputs,
             'formRows' => $formRows,
         );
@@ -384,14 +393,17 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
      * @return string
      */
     private function buildAdvancedOptionsHtml(string $startDate, string $endDate, ?string $queryMode = null, bool $showQueryMode = true): string {
-        $redirectId = $this->shared->viewRequestedRedirectId();
+        $redirectId = ABJ404_Solution_EditScreenRequest::redirectId();
         $hasExistingConditions = ($redirectId > 0) && !empty($this->redirectsRepository->getRedirectConditions($redirectId));
         $hasAdvancedValues = ($startDate !== '' || $endDate !== '' || $hasExistingConditions || $queryMode !== null);
         $openAttr = $hasAdvancedValues ? ' open' : '';
 
         ob_start();
-        $this->redirectConditions->echoRedirectConditionsSection();
-        $conditionsHtml = (string)ob_get_clean();
+        try {
+            $this->redirectConditions->echoRedirectConditionsSection();
+        } finally {
+            $conditionsHtml = (string)ob_get_clean();
+        }
 
         return $this->editFormPresenter()->buildAdvancedOptionsHtml(
             $startDate,
@@ -413,7 +425,7 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
             (string)$dest,
             $rows,
             function(string $debugInfo): void {
-                ABJ_404_Solution_ServiceLocator::get('request_context')->debug_info = $debugInfo;
+                ABJ404_Solution_ServiceLocator::get('request_context')->debug_info = $debugInfo;
             }
         );
     }
@@ -458,4 +470,8 @@ class ABJ_404_Solution_View_Redirects extends ABJ_404_Solution_ViewComponent {
         return $this->suggestionService()->getSuggestedDestination($url, $options);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_Redirects::class);
 }

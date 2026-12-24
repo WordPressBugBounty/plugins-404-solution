@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Attributes each foreign WordPress shutdown callback after handler work.
  *
@@ -12,16 +17,16 @@ if (!defined('ABSPATH')) {
  * shutdown action. Reference signatures retain the shared instrumenter's
  * marker semantics; ordinary callbacks receive exact start/end boundaries.
  */
-final class ABJ_404_Solution_ShutdownCallbackTracer
-    implements ABJ_404_Solution_DiagnosticInternalHookObserver {
+final class ABJ404_Solution_ShutdownCallbackTracer
+    implements ABJ404_Solution_DiagnosticInternalHookObserver {
 
     /** @var string */
     private $requestId;
 
-    /** @var ABJ_404_Solution_HookInstrumentationLifecycleTracer */
+    /** @var ABJ404_Solution_HookInstrumentationLifecycleTracer */
     private $lifecycle;
 
-    /** @var ABJ_404_Solution_HookCallbackInstrumenter<array<string, mixed>> */
+    /** @var ABJ404_Solution_HookCallbackInstrumenter<array<string, mixed>> */
     private $instrumenter;
 
     /** @var int */
@@ -35,12 +40,12 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
 
     public function __construct(string $requestId, string $directory) {
         $this->requestId = $requestId;
-        $this->lifecycle = new ABJ_404_Solution_HookInstrumentationLifecycleTracer(
+        $this->lifecycle = new ABJ404_Solution_HookInstrumentationLifecycleTracer(
             $requestId,
             'shutdown_callback_tracer',
             $directory
         );
-        $this->instrumenter = new ABJ_404_Solution_HookCallbackInstrumenter(
+        $this->instrumenter = new ABJ404_Solution_HookCallbackInstrumenter(
             array($this, 'beginCallback'),
             array($this, 'completeCallback'),
             $this->lifecycle
@@ -61,7 +66,7 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
         $this->armed = true;
         try {
             $counts = $this->instrumenter->instrument('shutdown');
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $this->requestId,
                 'shutdown_callback_instrumentation',
                 $counts
@@ -95,7 +100,7 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
                 $this->requestId . '|shutdown|' . $priority . '|' . $ordinal . '|'
                     . $identity['callback'] . '|' . $this->sequence
             ), 0, 12),
-            'hook' => ABJ_404_Solution_HookCallbackIdentity::hookName($actualHook),
+            'hook' => ABJ404_Solution_HookCallbackIdentity::hookName($actualHook),
             'callback' => $identity['callback'],
             'source' => $identity['source'],
             'priority' => $priority,
@@ -103,13 +108,13 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
             'has_reference' => $identity['has_reference'],
             'started_at' => $this->nowFloat(),
         );
-        ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+        ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
             $this->requestId,
             'shutdown_callback',
             'active',
             $fields
         );
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $this->requestId,
             'shutdown_callback_start',
             $fields
@@ -122,12 +127,12 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
         $startedAt = is_float($token['started_at'] ?? null) ? $token['started_at'] : null;
         unset($token['started_at']);
         $token['elapsed_ms'] = $this->elapsedMs($startedAt);
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $this->requestId,
             'shutdown_callback_end',
             $token
         );
-        ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+        ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
             $this->requestId,
             'shutdown_callback',
             'complete',
@@ -157,7 +162,7 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
     }
 
     private function nowFloat(): ?float {
-        return class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::clock()->nowFloat() : null;
+        return class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::clock()->nowFloat() : null;
     }
 
     private function elapsedMs(?float $startedAt): ?int {
@@ -170,4 +175,8 @@ final class ABJ_404_Solution_ShutdownCallbackTracer
     private function reportFailure(string $message): void {
         abj404_logPhpFallback('shutdown-callback-tracer', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShutdownCallbackTracer::class);
 }

@@ -7,7 +7,7 @@
             "dist": {
                 "type": "path",
                 "url": "../package",
-                "reference": "631ef1876e6e8557cd74c46538241d4e30e8144b"
+                "reference": "e0fa1f239ad0868ada4415195e63135590fd210a"
             },
             "require": {
                 "php": ">=7.4"
@@ -25,11 +25,11 @@
             "installation-source": "dist",
             "autoload": {
                 "psr-4": {
-                    "ABJ_404_Solution_Vendor\\Forethought\\WpPluginShared\\": "lib/"
+                    "ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\": "lib/"
                 }
             },
             "license": [
-                "proprietary"
+                "GPL-2.0-or-later"
             ],
             "description": "Shared runtime and development tooling for Forethought WordPress plugins",
             "transport-options": {

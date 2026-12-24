@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The columns this plugin has deliberately retired, per table.
  *
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  * created the column and a later release stopped using it, which is the only
  * case where dropping it is the plugin's own cleanup.
  */
-class ABJ_404_Solution_RetiredColumns {
+class ABJ404_Solution_RetiredColumns {
 
     /**
      * Retired columns keyed by table-name suffix (the table name without the
@@ -93,4 +98,8 @@ class ABJ_404_Solution_RetiredColumns {
         }
         return $partitioned;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RetiredColumns::class);
 }

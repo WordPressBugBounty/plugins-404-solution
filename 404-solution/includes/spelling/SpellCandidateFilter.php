@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Candidate filtering, scoring, and matching on posts/tags/categories
  * for the spell-checking subsystem.
@@ -11,43 +16,43 @@ if (!defined('ABSPATH')) {
  * Extracted from SpellCheckerTrait_CandidateFiltering as a standalone class
  * with explicit dependency injection.
  */
-class ABJ_404_Solution_SpellCandidateFilter {
+class ABJ404_Solution_SpellCandidateFilter {
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_ContentRepository */
+	/** @var ABJ404_Solution_ContentRepository */
 	private $contentRepository;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
-	/** @var ABJ_404_Solution_SpellLevenshteinEngine */
+	/** @var ABJ404_Solution_SpellLevenshteinEngine */
 	private $levenshteinEngine;
 
-	/** @var ABJ_404_Solution_SpellPostListeners */
+	/** @var ABJ404_Solution_SpellPostListeners */
 	private $postListeners;
 
-	/** @var ABJ_404_Solution_SpellSuggestionExclusionPolicy */
+	/** @var ABJ404_Solution_SpellSuggestionExclusionPolicy */
 	private $exclusionPolicy;
 
-	/** @var ABJ_404_Solution_SpellSuggestionScorer */
+	/** @var ABJ404_Solution_SpellSuggestionScorer */
 	private $suggestionScorer;
 
 	/** @var array<int, string> */
 	private array $separatingCharacters;
 
 	/**
-	 * @param ABJ_404_Solution_Functions $functions
-	 * @param ABJ_404_Solution_PluginLogic $logic
-	 * @param ABJ_404_Solution_Logging $logger
-	 * @param ABJ_404_Solution_ContentRepository $contentRepository
-	 * @param ABJ_404_Solution_SpellURLMatcher $urlMatcher
-	 * @param ABJ_404_Solution_SpellLevenshteinEngine $levenshteinEngine
-	 * @param ABJ_404_Solution_SpellPostListeners $postListeners
+	 * @param ABJ404_Solution_Functions $functions
+	 * @param ABJ404_Solution_PluginLogic $logic
+	 * @param ABJ404_Solution_Logging $logger
+	 * @param ABJ404_Solution_ContentRepository $contentRepository
+	 * @param ABJ404_Solution_SpellURLMatcher $urlMatcher
+	 * @param ABJ404_Solution_SpellLevenshteinEngine $levenshteinEngine
+	 * @param ABJ404_Solution_SpellPostListeners $postListeners
 	 * @param string|int|null $custom404PageID
 	 * @param array<int, string> $separatingCharacters
 	 * @param array<int, string> $separatingCharactersForImages
@@ -64,7 +69,7 @@ class ABJ_404_Solution_SpellCandidateFilter {
 		$this->levenshteinEngine = $levenshteinEngine;
 		$this->postListeners = $postListeners;
 		$this->separatingCharacters = $separatingCharacters;
-		$this->exclusionPolicy = new ABJ_404_Solution_SpellSuggestionExclusionPolicy(
+		$this->exclusionPolicy = new ABJ404_Solution_SpellSuggestionExclusionPolicy(
 			$functions, $logic, $logger, $urlMatcher, $custom404PageID
 		);
 		// Build the term candidate source around THIS scorer's own
@@ -76,13 +81,13 @@ class ABJ_404_Solution_SpellCandidateFilter {
 		$ngramFilterResolved = self::resolveOptionalService('ngram_filter');
 		$publishedTermsProviderResolved = self::resolveOptionalService('published_terms_provider');
 		$termCoveragePolicyResolved = self::resolveOptionalService('term_ngram_coverage_policy');
-		$termCandidateSource = new ABJ_404_Solution_TermCandidateSource(
+		$termCandidateSource = new ABJ404_Solution_TermCandidateSource(
 			$contentRepository,
-			$ngramFilterResolved instanceof ABJ_404_Solution_NGramFilter ? $ngramFilterResolved : null,
-			$publishedTermsProviderResolved instanceof ABJ_404_Solution_PublishedTermsProvider ? $publishedTermsProviderResolved : null,
-			$termCoveragePolicyResolved instanceof ABJ_404_Solution_TermNGramCoveragePolicy ? $termCoveragePolicyResolved : null
+			$ngramFilterResolved instanceof ABJ404_Solution_NGramFilter ? $ngramFilterResolved : null,
+			$publishedTermsProviderResolved instanceof ABJ404_Solution_PublishedTermsProvider ? $publishedTermsProviderResolved : null,
+			$termCoveragePolicyResolved instanceof ABJ404_Solution_TermNGramCoveragePolicy ? $termCoveragePolicyResolved : null
 		);
-		$this->suggestionScorer = new ABJ_404_Solution_SpellSuggestionScorer(
+		$this->suggestionScorer = new ABJ404_Solution_SpellSuggestionScorer(
 			$functions, $logic, $logger, $contentRepository, $urlMatcher, $levenshteinEngine,
 			$separatingCharacters, $separatingCharactersForImages,
 			$termCandidateSource
@@ -99,10 +104,10 @@ class ABJ_404_Solution_SpellCandidateFilter {
 	 * @return mixed
 	 */
 	private static function resolveOptionalService(string $serviceName) {
-		if (!class_exists('ABJ_404_Solution_ServiceContainer')) {
+		if (!class_exists('ABJ404_Solution_ServiceContainer')) {
 			return null;
 		}
-		$container = ABJ_404_Solution_ServiceContainer::getInstance();
+		$container = ABJ404_Solution_ServiceContainer::getInstance();
 		if (!$container->has($serviceName)) {
 			return null;
 		}
@@ -120,15 +125,15 @@ class ABJ_404_Solution_SpellCandidateFilter {
 	 */
 	function findMatchingPosts(string $requestedURLRaw, string $includeCats = '1', string $includeTags = '1') {
 
-		$scope = ABJ_404_Solution_SpellingMatchScope::fromFlags($includeCats, $includeTags);
+		$scope = ABJ404_Solution_SpellingMatchScope::fromFlags($includeCats, $includeTags);
 
-		$entryBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$entryBudget = ABJ404_Solution_MatchingTimeBudget::current();
 		if ($entryBudget !== null && !$entryBudget->hasTimeFor(0.0)) {
 			$this->logger->debugMessage("Spell candidates: time budget already exhausted, returning no candidates");
 			return array(array(), 'pages');
 		}
 
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		$excludePagesCount = 0;
 		$excludePagesRaw = isset($options['excludePages[]']) && is_string($options['excludePages[]']) ? $options['excludePages[]'] : '';
 		if (trim($excludePagesRaw) !== '') {
@@ -175,13 +180,13 @@ class ABJ_404_Solution_SpellCandidateFilter {
 		$permalinks = array_splice($permalinks, 0, $maxCacheCount);
 
 		$returnValue = array($permalinks,$rowType);
-		$storeBudget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$storeBudget = ABJ404_Solution_MatchingTimeBudget::current();
 		if ($storeBudget !== null && $storeBudget->isExhausted()) {
 			$this->logger->debugMessage("Spell candidates: time budget exhausted mid-merge, discarding partial packet");
 			return array(array(), 'pages');
 		}
 		$this->contentRepository->storeSpellingPermalinksToCache($requestedURLRaw, $returnValue, $scope);
-		$ctx = ABJ_404_Solution_ServiceLocator::get('request_context');
+		$ctx = ABJ404_Solution_ServiceLocator::get('request_context');
 		$ctx->permalinks_found = (string)json_encode($returnValue);
 		$ctx->permalinks_found_scope = $scope->key();
 		$ctx->permalinks_kept = (string)json_encode($permalinks);
@@ -250,4 +255,8 @@ class ABJ_404_Solution_SpellCandidateFilter {
 		return $this->suggestionScorer->matchOnPosts($permalinks, $requestedURLRaw, $requestedURLCleaned, $fullURLspacesCleaned, $rowType);
 	}
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellCandidateFilter::class);
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ajaxRunCanaryStep",
+  "title": "abj404_run_canary_step",
   "description": "Adaptive canary ladder step request from view_updater_canary_ladder.js to Ajax_CanaryLadder.php (Bruno timeout cause matrix, coverage req. 7).",
   "type": "object",
   "required": ["nonce", "canaryStep", "requestId"],

@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/LogsHitsTableStamp.php';
 
 /**
@@ -18,7 +23,7 @@ require_once __DIR__ . '/LogsHitsTableStamp.php';
  * cannot see, such as retention deletes). Everything else is none or a tail, so the
  * work of staying current follows the new rows, never the size of the table.
  */
-final class ABJ_404_Solution_LogsHitsPassPolicy {
+final class ABJ404_Solution_LogsHitsPassPolicy {
 
     /** How long a full pass stays trusted before the next one reconciles the rollup. */
     public const RECONCILE_SECONDS = 86400;
@@ -53,4 +58,8 @@ final class ABJ_404_Solution_LogsHitsPassPolicy {
         }
         return $tailPossible() ? self::TAIL : self::FULL;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogsHitsPassPolicy::class);
 }

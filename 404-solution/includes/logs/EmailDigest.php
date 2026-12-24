@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Generates and sends rich digest email notifications for captured 404s.
  *
@@ -12,34 +17,34 @@ if (!defined('ABSPATH')) {
  * - Sending the digest via wp_mail().
  * - Managing the WP-Cron schedule for daily/weekly digests.
  */
-class ABJ_404_Solution_EmailDigest {
+class ABJ404_Solution_EmailDigest {
 
-    /** @var ABJ_404_Solution_LogsRepository */
+    /** @var ABJ404_Solution_LogsRepository */
     private $logsRepo;
 
-    /** @var ABJ_404_Solution_StatsRepositoryInterface */
+    /** @var ABJ404_Solution_StatsRepositoryInterface */
     private $statsRepo;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_LogsRepository|object $logsRepoOrLegacyDao Real LogsRepository, or a
+     * @param ABJ404_Solution_LogsRepository|object $logsRepoOrLegacyDao Real LogsRepository, or a
      *     DataAccess facade that exposes getLogsRepo() (legacy + test path). When a DataAccess is
      *     supplied, this class resolves the real LogsRepository off the facade so it does not
      *     depend on pass-through LogsRepo methods existing on DataAccess.
-     * @param ABJ_404_Solution_Logging|ABJ_404_Solution_StatsRepositoryInterface|null $loggerOrStatsRepo
+     * @param ABJ404_Solution_Logging|ABJ404_Solution_StatsRepositoryInterface|null $loggerOrStatsRepo
      *     StatsRepository when first arg is LogsRepository (modern signature); otherwise the
      *     Logging service (legacy signature where the DAO is also the stats repo via pass-through).
-     * @param ABJ_404_Solution_Logging|null $logger Logging service for the modern signature.
+     * @param ABJ404_Solution_Logging|null $logger Logging service for the modern signature.
      */
     public function __construct($logsRepoOrLegacyDao, $loggerOrStatsRepo = null, $logger = null) {
-        if ($logsRepoOrLegacyDao instanceof ABJ_404_Solution_LogsRepository) {
+        if ($logsRepoOrLegacyDao instanceof ABJ404_Solution_LogsRepository) {
             $this->logsRepo = $logsRepoOrLegacyDao;
-            $this->statsRepo = $loggerOrStatsRepo instanceof ABJ_404_Solution_StatsRepositoryInterface
+            $this->statsRepo = $loggerOrStatsRepo instanceof ABJ404_Solution_StatsRepositoryInterface
                 ? $loggerOrStatsRepo
                 : $this->resolveStatsRepository();
-            $this->logger = $logger !== null ? $logger : ABJ_404_Solution_ServiceLocator::get('logging');
+            $this->logger = $logger !== null ? $logger : ABJ404_Solution_ServiceLocator::get('logging');
         } else {
             // Legacy / test path: caller handed in a DataAccess facade. Resolve the real
             // LogsRepository off the facade; StatsRepository must be injected or registered.
@@ -47,24 +52,24 @@ class ABJ_404_Solution_EmailDigest {
                 ? $logsRepoOrLegacyDao->getLogsRepo()
                 : $logsRepoOrLegacyDao;
             $this->statsRepo = $this->resolveStatsRepository();
-            $this->logger = $loggerOrStatsRepo instanceof ABJ_404_Solution_Logging
+            $this->logger = $loggerOrStatsRepo instanceof ABJ404_Solution_Logging
                 ? $loggerOrStatsRepo
-                : ABJ_404_Solution_ServiceLocator::get('logging');
+                : ABJ404_Solution_ServiceLocator::get('logging');
         }
     }
 
     /**
-     * @return ABJ_404_Solution_StatsRepositoryInterface
+     * @return ABJ404_Solution_StatsRepositoryInterface
      */
-    private function resolveStatsRepository(): ABJ_404_Solution_StatsRepositoryInterface {
-        $service = class_exists('ABJ_404_Solution_ServiceContainer')
-            ? ABJ_404_Solution_ServiceContainer::safeGet('stats_repository')
+    private function resolveStatsRepository(): ABJ404_Solution_StatsRepositoryInterface {
+        $service = class_exists('ABJ404_Solution_ServiceContainer')
+            ? ABJ404_Solution_ServiceContainer::safeGet('stats_repository')
             : null;
-        if ($service instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+        if ($service instanceof ABJ404_Solution_StatsRepositoryInterface) {
             return $service;
         }
 
-        return ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
+        return ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
     }
 
     /**
@@ -84,7 +89,7 @@ class ABJ_404_Solution_EmailDigest {
      */
     public function generateDigestHTML(array $topCaptured, array $stats, string $dateRange = '', bool $rollupAvailable = true): string {
         if ($dateRange === '') {
-            $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now());
+            $dateRange = ABJ404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ404_Solution_ServiceLocator::clock()->now());
         }
 
         $adminUrl = function_exists('admin_url')
@@ -103,7 +108,7 @@ class ABJ_404_Solution_EmailDigest {
         // so that presentation can be edited independently of PHP. Email-client
         // compatibility requires inline / embedded CSS, so styles intentionally
         // live inside the template rather than an external stylesheet.
-        $template = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestBody.html', false);
+        $template = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestBody.html', false);
 
         $replacements = array(
             '{t_digest}'        => $t['digest'],
@@ -172,7 +177,7 @@ class ABJ_404_Solution_EmailDigest {
             'resolutionPct' => $resolutionPct, 'progressBarFill' => $progressBarFill,
             'progressBarEmpty' => $progressBarEmpty,
             'pluginVersion' => defined('ABJ404_VERSION') ? ABJ404_VERSION : '',
-            'phpVersion' => PHP_VERSION, 'sentAt' => date('Y-m-d H:i T', ABJ_404_Solution_ServiceLocator::clock()->now()),
+            'phpVersion' => PHP_VERSION, 'sentAt' => date('Y-m-d H:i T', ABJ404_Solution_ServiceLocator::clock()->now()),
         ];
     }
 
@@ -187,11 +192,11 @@ class ABJ_404_Solution_EmailDigest {
                 ? ($captured > 0 ? esc_html__('Not available', '404-solution')
                     : esc_html__('No captured 404s in this period.', '404-solution'))
                 : esc_html__('Top URLs unavailable: log rollup is being rebuilt. Will be available in the next digest.', '404-solution');
-            $emptyTemplate = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestEmptyRow.html', false);
+            $emptyTemplate = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestEmptyRow.html', false);
             return str_replace('{emptyMessage}', $emptyMessage, $emptyTemplate);
         }
 
-        $rowTemplate = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestTableRow.html', false);
+        $rowTemplate = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/emailDigestTableRow.html', false);
         $tableRows = '';
         $rowIndex = 0;
         foreach ($topCaptured as $row) {
@@ -200,7 +205,7 @@ class ABJ_404_Solution_EmailDigest {
             $urlText = esc_html($rawUrl);
             $hits    = isset($row['logshits']) ? intval(is_scalar($row['logshits']) ? $row['logshits'] : 0) : 0;
             $created = isset($row['created'])
-                ? ABJ_404_Solution_SiteLocalTimestamp::format(
+                ? ABJ404_Solution_SiteLocalTimestamp::format(
                     'Y-m-d',
                     intval(is_scalar($row['created']) ? $row['created'] : 0)
                 )
@@ -268,13 +273,13 @@ class ABJ_404_Solution_EmailDigest {
      * Send the digest email. Returns a description of what happened.
      *
      * Fires the `abj404_digest_sent` action (arg: int Unix timestamp of the send) once wp_mail()
-     * has accepted the digest and the cooldown timestamp is stored; never on a skipped or failed send.
+     * has accepted the digest, the cooldown timestamp having been stored before the send; never on a skipped or failed send.
      *
      * @return string
      */
     public function sendDigest(): string {
-        $options = $this->getOptions();
-        $frequency = $this->readFrequencyOption($options);
+        $options = self::getOptions();
+        $frequency = self::readFrequencyOption($options);
 
         if ($frequency === 'instant' || $frequency === 'never') {
             return 'Digest skipped: frequency is ' . $frequency . '.';
@@ -287,7 +292,8 @@ class ABJ_404_Solution_EmailDigest {
         // trigger firing more often than the configured frequency (e.g. the
         // daily maintenance cron running while frequency=weekly) sends a
         // digest every time it runs, regardless of what the admin selected.
-        $cooldownSkip = $this->cooldownSkipMessage($frequency, $options);
+        $previousStamp = ABJ404_Solution_EmailDigestSendClaim::readStoredStamp();
+        $cooldownSkip = ABJ404_Solution_EmailDigestSendClaim::cooldownSkipMessage($frequency, $previousStamp);
         if ($cooldownSkip !== '') {
             return $cooldownSkip;
         }
@@ -297,15 +303,14 @@ class ABJ_404_Solution_EmailDigest {
             : '';
 
         if ($to === '') {
-            $adminEmail = function_exists('get_option') ? get_option('admin_email') : '';
-            $to = is_string($adminEmail) ? $adminEmail : '';
+            $to = self::readAdminEmail();
         }
 
         if ($to === '') {
             return 'Digest skipped: no recipient email address configured.';
         }
 
-        $limit = ABJ_404_Solution_ExactInteger::readOr(
+        $limit = ABJ404_Solution_ExactInteger::readOr(
             $options['admin_notification_digest_limit'] ?? null,
             1,
             10
@@ -333,7 +338,7 @@ class ABJ_404_Solution_EmailDigest {
             return 'Digest skipped: no captured 404s to report.';
         }
 
-        $dateRange = ABJ_404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ_404_Solution_ServiceLocator::clock()->now());
+        $dateRange = ABJ404_Solution_SiteLocalTimestamp::format('Y-m-d', ABJ404_Solution_ServiceLocator::clock()->now());
         $body = $this->generateDigestHTML($topCaptured, $stats, $dateRange, $rollupAvailable);
 
         $subject = sprintf(
@@ -342,63 +347,59 @@ class ABJ_404_Solution_EmailDigest {
             $dateRange
         );
 
-        $adminEmail = function_exists('get_option') ? get_option('admin_email') : '';
-        $adminEmailStr = is_string($adminEmail) ? $adminEmail : '';
+        $adminEmail = self::readAdminEmail();
         $headers = array(
             'Content-Type: text/html; charset=UTF-8',
-            'From: ' . $adminEmailStr . ' <' . $adminEmailStr . '>',
+            'From: ' . $adminEmail . ' <' . $adminEmail . '>',
         );
 
+        // Claim the cadence period BEFORE mailing (see EmailDigestSendClaim): a stamp written after the mail
+        // is lost whenever its write fails or the process stops in between, and the gate then re-sends.
+        $claim = ABJ404_Solution_EmailDigestSendClaim::claim(ABJ404_Solution_ServiceLocator::clock()->now(), $previousStamp);
+        if ($claim === null) {
+            $cooldownSkip = ABJ404_Solution_EmailDigestSendClaim::cooldownSkipMessage(
+                $frequency, ABJ404_Solution_EmailDigestSendClaim::readStoredStamp()
+            );
+            if ($cooldownSkip !== '') {
+                return $cooldownSkip;
+            }
+            $this->logger->warn('404 digest not sent to: ' . $to . ' (the send period could not be recorded in the stored settings).');
+            return 'Digest not sent to: ' . $to . ' (the send period could not be recorded).';
+        }
+
         $this->logger->debugMessage('Sending 404 digest email to: ' . $to);
-        $sent = wp_mail($to, $subject, $body, $headers);
+        try {
+            $sent = wp_mail($to, $subject, $body, $headers);
+        } catch (\Throwable $e) {
+            $claim->release();
+            throw $e;
+        }
 
         if (!$sent) {
-            // Do not stamp admin_notification_last_sent on a failed send:
-            // that would suppress the cooldown gate's retry for up to a
-            // week even though nothing actually went out. A hosting-level
-            // mail failure is a warning (the plugin can still function),
-            // not an error -- the next daily-maintenance-cron trigger
-            // retries naturally since last_sent is unchanged.
+            // Give the claim back: keeping it would suppress the cooldown gate's retry for up to a
+            // week even though nothing went out. Restoring this claim's previous stamp lets the
+            // next daily-maintenance-cron trigger retry, unless a newer claim already took over.
+            $claim->release();
             $this->logger->warn('404 digest email failed to send to: ' . $to . ' (wp_mail() reported failure).');
             return 'Digest email failed to send to: ' . $to;
         }
 
         $this->logger->debugMessage('404 digest email sent.');
+        $claim->publishToExternalReaders();
 
-        // Write through the options repository (into the bundled
-        // abj404_settings option), NOT a bare update_option() call: this
-        // must land in the SAME storage location cooldownSkipMessage()
-        // reads via getOptions(), or the cooldown gate silently never
-        // engages (the storage-mismatch half of WP.org support topic
-        // weekly-digest-3 -- see EmailDigestCadenceRealStorageRoundTripTest).
-        $lastSent = ABJ_404_Solution_ServiceLocator::clock()->now();
-        ABJ_404_Solution_ServiceLocator::get('options_repository')->setRawSettingValue('admin_notification_last_sent', $lastSent);
-
-        // Compatibility-window dual-write: 4.3.1 (already shipped to
-        // production) persisted this same value as a STANDALONE WP option
-        // via a bare update_option('admin_notification_last_sent', ...)
-        // call. External integrations (other plugins, monitoring scripts,
-        // site-owner custom code) may read that released contract via
-        // get_option('admin_notification_last_sent'). The options_repository
-        // write above does not touch that standalone option -- it lands
-        // inside abj404_settings instead -- so without this second write,
-        // any such external reader would silently stop receiving updates
-        // after upgrading to 4.3.2+ (design-audit category 110 Contract
-        // Compatibility finding). Keep both writes: the repository write is
-        // load-bearing for this class's own cooldown gate, and this one
-        // preserves the public contract for everyone else.
-        if (function_exists('update_option')) {
-            update_option('admin_notification_last_sent', $lastSent);
-        }
-
-        // After the writes above, so a subscriber can never skip the cooldown stamp.
-        $this->extensionPoints()->notifySent($lastSent);
+        // After the stamp, so a subscriber can never skip the cooldown stamp.
+        $this->extensionPoints()->notifySent($claim->claimedAt());
 
         return 'Digest email sent to: ' . $to;
     }
 
-    private function extensionPoints(): ABJ_404_Solution_EmailDigestExtensionPoints {
-        return new ABJ_404_Solution_EmailDigestExtensionPoints($this->logger);
+    private function extensionPoints(): ABJ404_Solution_EmailDigestExtensionPoints {
+        return new ABJ404_Solution_EmailDigestExtensionPoints($this->logger);
+    }
+
+    private static function readAdminEmail(): string {
+        $adminEmail = function_exists('get_option') ? get_option('admin_email') : '';
+        return is_string($adminEmail) ? $adminEmail : '';
     }
 
     /**
@@ -411,7 +412,7 @@ class ABJ_404_Solution_EmailDigest {
      * opportunistically on page loads with no guaranteed exact timing, so
      * tying this event's OWN recurrence to the desired send interval means
      * a single missed `weekly`-recurrence firing silently doubles the wait
-     * to two weeks. cooldownSkipMessage() (called from sendDigest(), the
+     * to two weeks. EmailDigestSendClaim::cooldownSkipMessage() (called from sendDigest(), the
      * actual send boundary) is the single source of truth for cadence,
      * keyed off `admin_notification_last_sent`. A daily trigger just needs
      * to check in often enough that a missed firing costs at most a day,
@@ -422,67 +423,38 @@ class ABJ_404_Solution_EmailDigest {
      * (SettingsNotificationPolicy::syncDigestScheduleAfterStore()), and there is deliberately no way to
      * schedule from a value that is not stored yet.
      *
+     * @param string|null $releasedFrequency Upgrade-only: 4.4.2's SettingsNotificationPolicy, still in memory during an
+     *     update, passes the value it has not stored yet. It is ignored; runtime-config.php schedules the stored
+     *     value on a later request. Delete with 4.4.2 update support.
      * @return void
      */
-    public function scheduleNextDigest(): void {
-        $frequency = $this->readFrequencyOption($this->getOptions());
-
-        $scheduler = ABJ_404_Solution_ServiceLocator::cronScheduler();
-        $hook = ABJ_404_Solution_CronScheduler::HOOK_SEND_DIGEST;
-
-        if ($frequency === 'instant' || $frequency === 'never') {
-            $scheduler->clearHook($hook);
+    public function scheduleNextDigest(?string $releasedFrequency = null): void {
+        $hook = ABJ404_Solution_CronScheduler::HOOK_SEND_DIGEST;
+        if (!self::hasDigestSchedule()) {
+            ABJ404_Solution_ServiceLocator::cronScheduler()->clearHook($hook);
             return;
         }
+        $runtime = ABJ404_Solution_SharedRuntime::get();
+        if ($runtime !== null) {
+            $runtime->cron()->ensure($hook);
+        }
+    }
 
-        ABJ_404_Solution_ServiceLocator::cronRecurrenceMigration()->ensureDailyRecurrence($hook);
+    /** The daily wake serves both saved digest cadences. */
+    public static function hasDigestSchedule(): bool {
+        return in_array(self::readFrequencyOption(self::getOptions()), ['daily', 'weekly'], true);
     }
 
     /** @param array<string, mixed> $options */
-    private function readFrequencyOption(array $options): string {
+    private static function readFrequencyOption(array $options): string {
         return isset($options['admin_notification_frequency']) && is_string($options['admin_notification_frequency'])
             ? $options['admin_notification_frequency']
             : 'instant';
     }
 
-    /**
-     * Returns a non-empty skip message when the configured cadence has not
-     * yet elapsed since the last successful send, or '' when sending is
-     * allowed. `admin_notification_last_sent` (written at the bottom of
-     * sendDigest()) is the single source of truth for cadence enforcement,
-     * independent of which caller/cron triggered this method.
-     *
-     * @param array<string, mixed> $options
-     */
-    private function cooldownSkipMessage(string $frequency, array $options): string {
-        $intervalSeconds = $frequency === 'weekly'
-            ? (defined('WEEK_IN_SECONDS') ? WEEK_IN_SECONDS : 604800)
-            : (defined('DAY_IN_SECONDS') ? DAY_IN_SECONDS : 86400);
-
-        $lastSentRaw = isset($options['admin_notification_last_sent']) && is_scalar($options['admin_notification_last_sent'])
-            ? $options['admin_notification_last_sent']
-            : 0;
-        $lastSent = intval($lastSentRaw);
-        if ($lastSent <= 0) {
-            return '';
-        }
-
-        $elapsed = ABJ_404_Solution_ServiceLocator::clock()->now() - $lastSent;
-        if ($elapsed < $intervalSeconds) {
-            return sprintf(
-                'Digest skipped: last sent %d seconds ago; next %s digest eligible in %d seconds.',
-                $elapsed,
-                $frequency,
-                $intervalSeconds - $elapsed
-            );
-        }
-
-        return '';
-    }
-
     /** @return array<string, mixed> */
-    private function getOptions(): array {
-        return ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
+    private static function getOptions(): array {
+        return ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions(true);
     }
 
     /**
@@ -495,4 +467,8 @@ class ABJ_404_Solution_EmailDigest {
         $this->logger->debugMessage('onCronSendDigest: ' . $result);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_EmailDigest::class);
 }

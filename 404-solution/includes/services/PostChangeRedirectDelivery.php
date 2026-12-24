@@ -4,34 +4,40 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Delivers post-change redirects without taking ownership of another plugin's
  * transaction. Durable intents share the post writer's commit or rollback;
  * delivery subsequently owns its SERIALIZABLE transaction and graph lock.
  */
-final class ABJ_404_Solution_PostChangeRedirectDelivery {
-    /** @var ABJ_404_Solution_RedirectIntentRepository */
+final class ABJ404_Solution_PostChangeRedirectDelivery {
+    private const AFTER_RESPONSE_BUDGET_SECONDS = 5.0;
+    /** @var ABJ404_Solution_RedirectIntentRepository */
     private $intents;
-    /** @var ABJ_404_Solution_RedirectsRepository */
+    /** @var ABJ404_Solution_RedirectsRepository */
     private $redirects;
-    /** @var ABJ_404_Solution_DatabaseTransactionExecutor */
+    /** @var ABJ404_Solution_DatabaseTransactionExecutor */
     private $transactions;
-    /** @var ABJ_404_Solution_PluginLogicOptionsResolver */
+    /** @var ABJ404_Solution_PluginLogicOptionsResolver */
     private $options;
-    /** @var ABJ_404_Solution_RequestContext */
+    /** @var ABJ404_Solution_RequestContext */
     private $requestContext;
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param array{intents:ABJ_404_Solution_RedirectIntentRepository,
-     * redirects:ABJ_404_Solution_RedirectsRepository,
-     * transactions:ABJ_404_Solution_DatabaseTransactionExecutor,
-     * options:ABJ_404_Solution_PluginLogicOptionsResolver,
-     * requestContext:ABJ_404_Solution_RequestContext,
-     * clock:ABJ_404_Solution_Clock,logger:ABJ_404_Solution_Logging} $dependencies
+     * @param array{intents:ABJ404_Solution_RedirectIntentRepository,
+     * redirects:ABJ404_Solution_RedirectsRepository,
+     * transactions:ABJ404_Solution_DatabaseTransactionExecutor,
+     * options:ABJ404_Solution_PluginLogicOptionsResolver,
+     * requestContext:ABJ404_Solution_RequestContext,
+     * clock:ABJ404_Solution_Clock,logger:ABJ404_Solution_Logging} $dependencies
      */
     public function __construct(array $dependencies) {
         $this->intents = $dependencies['intents'];
@@ -45,8 +51,8 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
 
     /** Register ordinary-request delivery; WP-Cron and loopbacks are unnecessary. */
     public function register(): void {
-        add_action('init', array($this, 'prepareSchema'), PHP_INT_MAX, 0);
-        add_action('shutdown', array($this, 'runAfterResponse'), PHP_INT_MAX, 0);
+        ABJ404_Solution_GuardedHooks::addAction('init', array($this, 'prepareSchema'), PHP_INT_MAX, 0);
+        ABJ404_Solution_GuardedHooks::addAction('shutdown', array($this, 'runAfterResponse'), PHP_INT_MAX, 0);
     }
 
     /**
@@ -56,7 +62,7 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
     public function prepareSchema(): void {
         try {
             $options = $this->options->getOptions(true);
-            if (ABJ_404_Solution_SettingsVersionStamp::isStale($options)
+            if (ABJ404_Solution_SettingsVersionStamp::isStale($options)
                     && !$this->transactions->hasActiveTransaction()) {
                 $this->options->getOptions();
             }
@@ -69,7 +75,7 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
     /**
      * @return 'stored'|'queued'|'refused' A queue receipt is not a redirect ID.
      */
-    public function deliver(ABJ_404_Solution_RedirectSpec $spec): string {
+    public function deliver(ABJ404_Solution_RedirectSpec $spec): string {
         if ($this->transactions->hasActiveTransaction()) {
             $this->intents->enqueue($spec);
             return 'queued';
@@ -89,9 +95,9 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
             }
             $keys = $this->intents->pendingKeys(10);
             if ($keys === array()) { return; }
-            ABJ_404_Solution_ResponseDetach::detach();
+            ABJ404_Solution_ResponseDetach::detach();
             $deadline = $this->clock->nowFloat()
-                + ABJ_404_Solution_QueuedCronEventAdminContinuation::AFTER_RESPONSE_BUDGET_SECONDS;
+                + self::AFTER_RESPONSE_BUDGET_SECONDS;
             foreach ($keys as $key) {
                 if ($this->clock->nowFloat() >= $deadline) { break; }
                 $this->deliverIntent($key);
@@ -109,7 +115,7 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
      */
     private function deliverIntent(string $key): void {
         $error = $this->redirects->runWithGraphOwnership(function (callable $isOwned) use ($key): void {
-            $this->transactions->runSerializableTransaction(function (ABJ_404_Solution_DatabaseTransactionConnection $connection) use ($key, $isOwned): void {
+            $this->transactions->runSerializableTransaction(function (ABJ404_Solution_DatabaseTransactionConnection $connection) use ($key, $isOwned): void {
                 $this->redirects->requireTransactionalStorage($connection);
                 $intent = $this->intents->readForUpdate($key);
                 if ($intent === null) { return; }
@@ -117,16 +123,16 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
                 $error = $this->redirects->getLastWriteError();
                 if (!$isOwned() || !$connection->hasActiveTransaction()) {
                     // Built before the throw: the failure kind is a class constant and the sniff reads one as output (docs/exception-escaping.md, rule 3).
-                    $lostOwnership = new ABJ_404_Solution_DatabaseMutationFailedException(
-                        ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+                    $lostOwnership = new ABJ404_Solution_DatabaseMutationFailedException(
+                        ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                         'Redirect graph or transaction ownership was lost before intent acknowledgment; the intent was retained.');
                     throw $lostOwnership;
                 }
                 if ($id <= 0 && $error !== ''
                         && $this->redirects->getLastWriteRefusalReason() !== 'source-owned') {
                     // Built before the throw: the message is the database's own text, which callers pattern-match, so it stays unescaped (docs/exception-escaping.md, rule 3).
-                    $refused = new ABJ_404_Solution_DatabaseMutationFailedException(
-                        ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
+                    $refused = new ABJ404_Solution_DatabaseMutationFailedException(
+                        ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED,
                         $error);
                     throw $refused;
                 }
@@ -138,9 +144,13 @@ final class ABJ_404_Solution_PostChangeRedirectDelivery {
         });
         if ($error !== '') {
             // Built before the throw: the message is the database's own text, which callers pattern-match, so it stays unescaped (docs/exception-escaping.md, rule 3).
-            $refused = new ABJ_404_Solution_DatabaseMutationFailedException(
-                ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $error);
+            $refused = new ABJ404_Solution_DatabaseMutationFailedException(
+                ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $error);
             throw $refused;
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PostChangeRedirectDelivery::class);
 }

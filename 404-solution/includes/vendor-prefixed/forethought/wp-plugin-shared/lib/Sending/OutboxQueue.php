@@ -1,16 +1,14 @@
 <?php
-/** Admission, grouping and legacy import for outbox records. */
+/** Admission and grouping of new outbox records, and the stored state of a request ID. */
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\AdoptResult;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Clock;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Clock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Receipt;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
 use Throwable;
 
 /**
@@ -46,17 +44,17 @@ final class OutboxQueue
             throw new ConsentRequired(\esc_html($report->kind));
         }
         [$stored, $evicted] = $spec['store']->mutate(function (array &$option) use ($spec, $report, $record, $userInitiated, $now, $home): array {
-            $existing = self::byId($option['items'], $report->id);
+            $existing = DeliveryRecord::find($option['items'], $report->id);
             if ($existing !== null) {
                 if ($userInitiated && !ConsentGate::hasUserAct($existing, $spec['codec'])) {
-                    throw self::recordError('SENDING_REQUEST_ID_IN_USE', 'The request ID already belongs to an automatic report.');
+                    throw DeliveryRecord::error('SENDING_REQUEST_ID_IN_USE', 'The request ID already belongs to an automatic report.');
                 }
                 return [$existing, 0];
             }
             $delivered = ReceiptLedger::find($option, $report->id);
             if (($delivered['status'] ?? null) === ReceiptLedger::SENT) {
                 if ($userInitiated && !isset($delivered['explicit'])) {
-                    throw self::recordError('SENDING_REQUEST_ID_IN_USE', 'The request ID already belongs to an automatic report.');
+                    throw DeliveryRecord::error('SENDING_REQUEST_ID_IN_USE', 'The request ID already belongs to an automatic report.');
                 }
                 // A delivered ID is not admitted again; callers see the delivered state.
                 return [['request_id' => $report->id, 'state' => 'sent', 'attempts' => $delivered['attempts']], 0];
@@ -76,55 +74,9 @@ final class OutboxQueue
             return [$record, $evicted];
         });
         if ($evicted > 0) {
-            Diagnostic::write(self::recordError('SENDING_OUTBOX_EVICTED', 'The outbox evicted older records at its configured capacity.'));
+            Diagnostic::write(DeliveryRecord::error('SENDING_OUTBOX_EVICTED', 'The outbox evicted older records at its configured capacity.'));
         }
         return $stored;
-    }
-
-    /**
-     * Import codec records while retaining their replay identifiers.
-     *
-     * Each imported or already-known ID is held in the store's receipts in the same option write,
-     * so a resumed import after delivery still reports skipped_duplicate.
-     *
-     * @param SendingStore $spec
-     */
-    public function adopt(array $spec, iterable $records): AdoptResult
-    {
-        $result = new AdoptResult();
-        foreach ($records as $record) {
-            try {
-                $report = self::decode($spec, $record);
-                $allowed = ConsentGate::hasUserAct($record, $spec['codec']) || $this->consent->allowsAutomatic();
-            } catch (Throwable $cause) {
-                $code = (string) $cause->getCode();
-                $result->reject($code === '0' || $code === '' ? 'SENDING_RECORD_REJECTED' : $code);
-                continue;
-            }
-            $outcome = $spec['store']->mutate(static function (array &$option) use ($spec, $report, $record, $allowed): string {
-                if (self::byId($option['items'], $report->id) !== null || ReceiptLedger::find($option, $report->id) !== null) {
-                    ReceiptLedger::hold($option, $report->id, $spec['maxItems']);
-                    return 'skipped_duplicate';
-                }
-                if (!$allowed) {
-                    return 'dropped_no_consent';
-                }
-                if (count($option['items']) >= $spec['maxItems']) {
-                    return 'SENDING_OUTBOX_FULL';
-                }
-                unset($record['first_unconfirmed']);
-                HomeBinding::initialize($option, $record);
-                $option['items'][] = $record;
-                ReceiptLedger::hold($option, $report->id, $spec['maxItems']);
-                return 'imported';
-            });
-            if ($outcome === 'SENDING_OUTBOX_FULL') {
-                $result->reject($outcome);
-            } else {
-                $result->{$outcome}++;
-            }
-        }
-        return $result;
     }
 
     /**
@@ -135,24 +87,16 @@ final class OutboxQueue
     public function status(array $spec, string $id): ?Receipt
     {
         $option = $spec['store']->read();
-        $row = self::byId($option['items'], $id);
+        $row = DeliveryRecord::find($option['items'], $id);
         if ($row !== null && ($row['state'] ?? '') === 'sent') {
-            return new Receipt($id, 'sent', Delivery::attempts($row));
+            return new Receipt($id, 'sent', DeliveryRecord::attempts($row));
         }
-        if ($row !== null && Delivery::isPending($row)) {
+        if ($row !== null && DeliveryRecord::isPending($row)) {
             // A row owned by another site (a cloned copy) is never delivered from this one.
-            return new Receipt($id, $this->home->allows($option, $row) ? 'queued' : 'failed', Delivery::attempts($row));
+            return new Receipt($id, $this->home->allows($option, $row) ? 'queued' : 'failed', DeliveryRecord::attempts($row));
         }
         $entry = ReceiptLedger::find($option, $id);
         return isset($entry['status']) ? new Receipt($id, $entry['status'], $entry['attempts']) : null;
-    }
-
-    /** @param SendingStore $spec Drop the adoption hold for one ID. */
-    public function releaseAdopted(array $spec, string $id): void
-    {
-        $spec['store']->mutate(static function (array &$option) use ($spec, $id): void {
-            ReceiptLedger::release($option, $id, $spec['maxItems']);
-        });
     }
 
     /** @param SendingStore $spec Remove automatic items when off and return the current list. */
@@ -169,7 +113,7 @@ final class OutboxQueue
                         continue;
                     }
                 } catch (Throwable $cause) {
-                    $errors[] = self::recordError('SENDING_USER_ACT_UNVERIFIED', 'The codec could not attest the stored user act.', $cause);
+                    $errors[] = DeliveryRecord::error('SENDING_USER_ACT_UNVERIFIED', 'The codec could not attest the stored user act.', $cause);
                 }
                 unset($option['items'][$index]);
             }
@@ -190,13 +134,13 @@ final class OutboxQueue
     public static function decode(array $spec, $record): Report
     {
         if (!is_array($record)) {
-            throw self::recordError('SENDING_RECORD_INVALID', 'The stored record must be an array.');
+            throw DeliveryRecord::error('SENDING_RECORD_INVALID', 'The stored record must be an array.');
         }
         $report = $spec['codec']->decode($record);
         if (($record['request_id'] ?? null) !== $report->id || $report->kind !== $spec['kind']
             || ($spec['variant'] !== null && ($report->context['stream'] ?? null) !== $spec['variant'])
         ) {
-            throw self::recordError('SENDING_RECORD_IDENTITY_INVALID', 'The codec changed the request ID, kind or stream.');
+            throw DeliveryRecord::error('SENDING_RECORD_IDENTITY_INVALID', 'The codec changed the request ID, kind or stream.');
         }
         return $report;
     }
@@ -219,7 +163,7 @@ final class OutboxQueue
     {
         foreach ($option['items'] as $index => $record) {
             if (!is_array($record) || ($record['state'] ?? 'queued') !== 'queued'
-                || Delivery::attempts($record) !== 0 || isset($record['payload_hash']) || isset($record['delivery_claim'])
+                || DeliveryRecord::attempts($record) !== 0 || isset($record['payload_hash']) || isset($record['delivery_claim'])
                 || !$this->home->allows($option, $record, $home)
             ) {
                 continue;
@@ -280,31 +224,16 @@ final class OutboxQueue
                     $oldest = $index;
                     break;
                 }
-                if ($oldest === null && (!isset($item['delivery_claim']) || Delivery::dueAt($item, $now) <= $now)) {
+                if ($oldest === null && (!isset($item['delivery_claim']) || DeliveryRecord::dueAt($item, $now) <= $now)) {
                     $oldest = $index;
                 }
             }
             if ($oldest === null) {
-                throw self::recordError('SENDING_OUTBOX_FULL', 'Every record in the full outbox has an active claim.');
+                throw DeliveryRecord::error('SENDING_OUTBOX_FULL', 'Every record in the full outbox has an active claim.');
             }
             unset($items[$oldest]);
             $removed++;
         }
         return $removed;
-    }
-
-    private static function byId(array $records, string $id): ?array
-    {
-        foreach ($records as $record) {
-            if (is_array($record) && ($record['request_id'] ?? null) === $id) {
-                return $record;
-            }
-        }
-        return null;
-    }
-
-    private static function recordError(string $code, string $message, ?Throwable $cause = null): PackageError
-    {
-        return new PackageError($code, 'sending.record', $message, 'Check the configured store and its record codec.', $cause);
     }
 }

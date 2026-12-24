@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../database/DatabaseMutationFailedException.php';
 require_once __DIR__ . '/../database/DatabaseTransactionConnection.php';
 require_once __DIR__ . '/../services/OptionCacheInvalidator.php';
@@ -12,23 +17,21 @@ require_once __DIR__ . '/../services/OptionCacheInvalidator.php';
  * The durable handoff of one abandoned census row into the stranded-request
  * ledger.
  *
- * Split out of ABJ_404_Solution_SameSiteRequestRegistry, which keeps the row
+ * Split out of ABJ404_Solution_SameSiteRequestRegistry, which keeps the row
  * store: the names, the writes, the reads and the retirement of in-flight
  * rows. A handoff is a different kind of work. It is one serializable
  * transaction on a pinned native session that renames the stale source row
  * into the pending namespace, appends its account to
- * ABJ_404_Solution_StrandedRequestLedger and deletes the pending row, so the
+ * ABJ404_Solution_StrandedRequestLedger and deletes the pending row, so the
  * evidence is durable before the row that carried it is gone. Its only caller
- * is ABJ_404_Solution_SameSiteCensusReaper.
+ * is ABJ404_Solution_SameSiteCensusReaper.
  *
- * The dependency is one-directional: this class reads the registry's row-name
- * prefixes, the registry knows nothing about it, and the reaper reaches it
- * through a class_exists capability gate so a mixed-generation deployment
- * during file replacement degrades to "no handoff" rather than a fatal.
+ * The reaper reaches this class through a capability gate during file
+ * replacement. The handoff only accepts rows from its own cache namespace.
  *
- * @phpstan-import-type NativeResult from ABJ_404_Solution_DatabaseTransactionConnection
+ * @phpstan-import-type NativeResult from ABJ404_Solution_DatabaseTransactionConnection
  */
-final class ABJ_404_Solution_SameSiteCensusHandoff {
+final class ABJ404_Solution_SameSiteCensusHandoff {
 
     /**
      * Atomically hand one stale row to the bounded ledger and remove it.
@@ -47,84 +50,80 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
             ? $entry['option_name'] : '';
         $rawValue = isset($entry['raw_value']) && is_string($entry['raw_value'])
             ? $entry['raw_value'] : '';
-        $isPending = strpos($optionName, ABJ_404_Solution_SameSiteRequestRegistry::PENDING_PREFIX) === 0;
-        if ($rawValue === '' || ($isPending
-                ? $optionName === ''
-                : strpos($optionName, ABJ_404_Solution_SameSiteRequestRegistry::OPTION_PREFIX) !== 0)) {
+        $isPending = strpos($optionName, ABJ404_Solution_ExpiringKeyStore::CENSUS_PENDING) === 0;
+        if ($rawValue === '' || (!$isPending
+                && strpos($optionName, ABJ404_Solution_ExpiringKeyStore::CENSUS_IN_FLIGHT) !== 0)) {
             return 'unavailable';
         }
         $dbCore = self::dbCore();
-        if ($dbCore === null || !class_exists('ABJ_404_Solution_StrandedRequestLedger')) {
+        if ($dbCore === null || !class_exists('ABJ404_Solution_StrandedRequestLedger')) {
             return 'unavailable';
         }
         global $wpdb;
         if (!is_object($wpdb) || !is_callable(array($wpdb, 'prepare'))) {
             return 'unavailable';
         }
-        $table = $dbCore->doTableNameReplacements('{wp_options}');
-        if (!is_string($table) || !preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+        $table = $dbCore->doTableNameReplacements('{wp_abj404_view_cache}');
+        $ledgerTable = $dbCore->doTableNameReplacements('{wp_options}');
+        if (preg_match('/^[A-Za-z0-9_]+$/', $table) !== 1
+                || preg_match('/^[A-Za-z0-9_]+$/', $ledgerTable) !== 1) {
             return 'unavailable';
         }
         $pendingName = $isPending
             ? $optionName
-            : ABJ_404_Solution_SameSiteRequestRegistry::PENDING_PREFIX . hash('sha256', $optionName);
+            : ABJ404_Solution_ExpiringKeyStore::CENSUS_PENDING . md5($optionName);
         try {
             if (!is_callable(array($dbCore, 'transactionExecutor'))
-                    || !is_callable(array('ABJ_404_Solution_StrandedRequestLedger', 'recordHandoffInTransaction'))
-                    || !is_callable(array('ABJ_404_Solution_StrandedRequestLedger', 'reportCommittedHandoff'))) {
+                    || !is_callable(array('ABJ404_Solution_StrandedRequestLedger', 'recordHandoffInTransaction'))
+                    || !is_callable(array('ABJ404_Solution_StrandedRequestLedger', 'reportCommittedHandoff'))) {
                 return 'unavailable';
             }
             $executor = $dbCore->transactionExecutor();
             return $executor->runSerializableTransaction(function ($connection) use (
-                $entry, $optionName, $rawValue, $pendingName, $isPending, $table, $wpdb, $executor
+                $entry, $optionName, $rawValue, $pendingName, $isPending, $table, $ledgerTable, $wpdb, $executor
             ): string {
-                self::lockExactRow($connection, $wpdb, $table, $optionName, $rawValue);
-                // Lock the exact source row before the engine proof. SHOW TABLE
-                // STATUS does not hold the metadata lock needed to prevent a
-                // concurrent ALTER from changing the engine between statements.
+                self::lockExactRow($connection, $wpdb, $table, $ledgerTable, $optionName, $rawValue);
+                // Access both tables under the transaction before proving
+                // their engines, so a concurrent ALTER cannot invalidate the proof.
                 self::requireInnoDb($connection, $wpdb, $table);
+                self::requireInnoDb($connection, $wpdb, $ledgerTable);
                 if (!$isPending) {
                     $renamed = self::executePrepared($connection, $wpdb,
-                        "UPDATE `" . $table . "` SET option_name = %s "
-                            . "WHERE option_name = %s AND " . ABJ_404_Solution_StoredValueMatch::equals('option_name', '%s') . " "
-                            . "AND " . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s'),
+                        "UPDATE `" . $table . "` SET cache_key = %s "
+                            . "WHERE cache_key = %s AND " . ABJ404_Solution_StoredValueMatch::equals('cache_key', '%s') . " "
+                            . "AND " . ABJ404_Solution_StoredValueMatch::equals('payload', '%s'),
                         array($pendingName, $optionName, $optionName, $rawValue));
                     if ($renamed['rows_affected'] !== 1) {
                         throw self::mutationFailure('The stale census source row was not renamed.');
                     }
                 }
 
-                $status = ABJ_404_Solution_StrandedRequestLedger::recordHandoffInTransaction(
-                    $connection, $entry, $pendingName, $table, $wpdb);
+                $status = ABJ404_Solution_StrandedRequestLedger::recordHandoffInTransaction(
+                    $connection, $entry, $pendingName, $ledgerTable, $wpdb);
                 if ($status === 'unavailable') {
                     throw self::mutationFailure('The stranded-request ledger was not updated.');
                 }
                 $deleted = self::executePrepared($connection, $wpdb,
-                    "DELETE FROM `" . $table . "` WHERE option_name = %s "
-                        . "AND " . ABJ_404_Solution_StoredValueMatch::equals('option_name', '%s') . " "
-                        . "AND " . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s'),
+                    "DELETE FROM `" . $table . "` WHERE cache_key = %s "
+                        . "AND " . ABJ404_Solution_StoredValueMatch::equals('cache_key', '%s') . " "
+                        . "AND " . ABJ404_Solution_StoredValueMatch::equals('payload', '%s'),
                     array($pendingName, $pendingName, $rawValue));
                 if ($deleted['rows_affected'] !== 1) {
                     throw self::mutationFailure('The pending census handoff was not deleted.');
                 }
                 if ($status === 'recorded') {
-                    $executor->afterCommit(static function () use ($entry, $optionName, $pendingName): void {
-                        self::invalidateCommittedOptions(array(
-                            $optionName, $pendingName,
-                            ABJ_404_Solution_StrandedRequestLedger::OPTION_NAME,
-                        ));
-                        ABJ_404_Solution_StrandedRequestLedger::reportCommittedHandoff($entry);
-                    });
-                } else {
-                    $executor->afterCommit(static function () use ($optionName, $pendingName): void {
-                        self::invalidateCommittedOptions(array($optionName, $pendingName));
+                    $executor->afterCommit(static function () use ($entry): void {
+                        ABJ404_Solution_OptionCacheInvalidator::site(ABJ404_Solution_StrandedRequestLedger::OPTION_NAME);
+                        ABJ404_Solution_StrandedRequestLedger::reportCommittedHandoff($entry);
                     });
                 }
                 return $status;
             });
         } catch (Throwable $e) {
             abj404_logPhpFallback('same-site-census-reaper',
-                'durable census handoff failed (code ' . $e->getCode() . '): ' . $e->getMessage());
+                'durable census handoff failed (code ' . $e->getCode() . '): '
+                . ($e instanceof ABJ404_Solution_DatabaseMutationFailedException
+                    ? ABJ404_Solution_MutationFailure::databaseError($e) : $e->getMessage()));
             return 'unavailable';
         }
     }
@@ -140,9 +139,9 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
             && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
     }
 
-    /** @throws ABJ_404_Solution_DatabaseMutationFailedException */
+    /** @throws ABJ404_Solution_DatabaseMutationFailedException */
     private static function requireInnoDb(
-        ABJ_404_Solution_DatabaseTransactionConnection $connection,
+        ABJ404_Solution_DatabaseTransactionConnection $connection,
         object $wpdb,
         string $table
     ): void {
@@ -150,28 +149,30 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
             'SHOW TABLE STATUS WHERE Name = %s', array($table));
         $rows = $status['rows'];
         if (count($rows) !== 1 || !is_array($rows[0])) {
-            throw self::setupFailure('The census options table metadata could not be proved.');
+            throw self::setupFailure('The census handoff table metadata could not be proved.');
         }
         $row = array_change_key_case($rows[0], CASE_LOWER);
         $engine = isset($row['engine']) && is_scalar($row['engine']) ? (string)$row['engine'] : '';
         if (strcasecmp($engine, 'InnoDB') !== 0) {
-            throw self::setupFailure('The census options table is not InnoDB.');
+            throw self::setupFailure('The census handoff requires InnoDB.');
         }
     }
 
-    /** @throws ABJ_404_Solution_DatabaseMutationFailedException */
+    /** @throws ABJ404_Solution_DatabaseMutationFailedException */
     private static function lockExactRow(
-        ABJ_404_Solution_DatabaseTransactionConnection $connection,
+        ABJ404_Solution_DatabaseTransactionConnection $connection,
         object $wpdb,
         string $table,
+        string $ledgerTable,
         string $name,
         string $raw
     ): void {
         $result = self::executePrepared($connection, $wpdb,
-            "SELECT option_name, option_value FROM `" . $table . "` "
-                . "WHERE option_name = %s AND " . ABJ_404_Solution_StoredValueMatch::equals('option_name', '%s') . " "
-                . "AND " . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s') . " FOR UPDATE",
-            array($name, $name, $raw));
+            "SELECT cache_key AS option_name, payload AS option_value, ledger.option_name AS ledger_key "
+                . "FROM `" . $table . "` LEFT JOIN `" . $ledgerTable . "` ledger ON ledger.option_name = %s "
+                . "WHERE cache_key = %s AND " . ABJ404_Solution_StoredValueMatch::equals('cache_key', '%s') . " "
+                . "AND " . ABJ404_Solution_StoredValueMatch::equals('payload', '%s') . " FOR UPDATE",
+            array(ABJ404_Solution_StrandedRequestLedger::OPTION_NAME, $name, $name, $raw));
         if (count($result['rows']) !== 1) {
             throw self::mutationFailure('The census source row changed after it was read.');
         }
@@ -189,7 +190,7 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
      * @return NativeResult
      */
     private static function executePrepared(
-        ABJ_404_Solution_DatabaseTransactionConnection $connection,
+        ABJ404_Solution_DatabaseTransactionConnection $connection,
         object $wpdb,
         string $sql,
         array $params
@@ -205,33 +206,22 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
         $result = $connection->execute($prepared);
         if (!self::querySucceeded($result) || !array_key_exists('rows', $result)
                 || !is_array($result['rows'])) {
-            throw self::mutationFailure($result['last_error'] !== ''
-                ? \esc_html($result['last_error']) : 'The census handoff SQL was refused.');
+            // Built before the throw: mutationFailure() escapes the message and keeps the raw text beside it.
+            $refused = self::mutationFailure($result['last_error'] !== ''
+                ? $result['last_error'] : 'The census handoff SQL was refused.');
+            throw $refused;
         }
         return $result;
     }
 
-    private static function mutationFailure(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message);
+    private static function mutationFailure(string $message): ABJ404_Solution_DatabaseMutationFailedException {
+        return ABJ404_Solution_MutationFailure::escaped(
+            ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message);
     }
 
-    private static function setupFailure(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $message);
-    }
-
-    /** Invalidate direct native writes only after their transaction commits. */
-    /** @param array<int,string> $optionNames */
-    private static function invalidateCommittedOptions(array $optionNames): void {
-        if (!is_callable(array('ABJ_404_Solution_OptionCacheInvalidator', 'site'))) {
-            return;
-        }
-        foreach (array_unique($optionNames) as $optionName) {
-            if (is_string($optionName) && $optionName !== '') {
-                ABJ_404_Solution_OptionCacheInvalidator::site($optionName);
-            }
-        }
+    private static function setupFailure(string $message): ABJ404_Solution_DatabaseMutationFailedException {
+        return ABJ404_Solution_MutationFailure::escaped(
+            ABJ404_Solution_DatabaseMutationFailedException::SETUP_FAILED, $message);
     }
 
     /**
@@ -239,13 +229,17 @@ final class ABJ_404_Solution_SameSiteCensusHandoff {
      * on every in-scope request, so instrumentation must not need the
      * presentation surface loaded in order to read a service.
      *
-     * @return ABJ_404_Solution_DatabaseQueryInterface|null
+     * @return ABJ404_Solution_DatabaseQueryInterface|null
      */
     private static function dbCore() {
-        if (!class_exists('ABJ_404_Solution_ServiceContainer')) {
+        if (!class_exists('ABJ404_Solution_ServiceContainer')) {
             return null;
         }
-        $dbCore = ABJ_404_Solution_ServiceContainer::safeGet('db_core');
-        return ($dbCore instanceof ABJ_404_Solution_DatabaseQueryInterface) ? $dbCore : null;
+        $dbCore = ABJ404_Solution_ServiceContainer::safeGet('db_core');
+        return ($dbCore instanceof ABJ404_Solution_DatabaseQueryInterface) ? $dbCore : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SameSiteCensusHandoff::class);
 }

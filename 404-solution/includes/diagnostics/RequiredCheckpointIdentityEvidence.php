@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Selects the latest schema-complete checkpoint for each required identity.
  *
@@ -13,7 +18,7 @@ if (!defined('ABSPATH')) {
  * and byte-budget decisions: it answers only whether a record proves a
  * required evidence identity.
  */
-final class ABJ_404_Solution_RequiredCheckpointIdentityEvidence {
+final class ABJ404_Solution_RequiredCheckpointIdentityEvidence {
 
     /**
      * Evidence identities mapped to their schema predicate.
@@ -110,7 +115,7 @@ final class ABJ_404_Solution_RequiredCheckpointIdentityEvidence {
 
     /** @param array<mixed, mixed> $record */
     private static function isConcurrentControlReceipt(array $record): bool {
-        return ABJ_404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord($record);
+        return ABJ404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord($record);
     }
 
     /** @param array<mixed, mixed> $record */
@@ -213,7 +218,7 @@ final class ABJ_404_Solution_RequiredCheckpointIdentityEvidence {
 
     /** @param array<mixed, mixed> $record */
     private static function hasReceiptJoins(array $record, string $event): bool {
-        return ($record['envelope'] ?? '') === ABJ_404_Solution_CheckpointRecordFactory::ENVELOPE_FULL
+        return ($record['envelope'] ?? '') === ABJ404_Solution_CheckpointRecordFactory::ENVELOPE_FULL
             && ($record['event'] ?? '') === $event
             && is_string($record['carried_by'] ?? null)
             && $record['carried_by'] !== ''
@@ -233,4 +238,8 @@ final class ABJ_404_Solution_RequiredCheckpointIdentityEvidence {
         }
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequiredCheckpointIdentityEvidence::class);
 }

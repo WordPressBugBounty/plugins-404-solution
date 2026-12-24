@@ -4,25 +4,30 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders the Redirect Logs list table from log repository rows.
  */
-class ABJ_404_Solution_AdminLogsTable {
+class ABJ404_Solution_AdminLogsTable {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
-    /** @var ABJ_404_Solution_LogsRepositoryInterface */
+    /** @var ABJ404_Solution_LogsRepositoryInterface */
     private $logsRepository;
-    /** @var ABJ_404_Solution_AdminTraceLabels */
+    /** @var ABJ404_Solution_AdminTraceLabels */
     private $traceLabels;
 
-    public function __construct(ABJ_404_Solution_Functions $functions, ABJ_404_Solution_View_Shared $shared,
-            ABJ_404_Solution_Logging $logging, ABJ_404_Solution_LogsRepositoryInterface $logsRepository,
-            ABJ_404_Solution_AdminTraceLabels $traceLabels) {
+    public function __construct(ABJ404_Solution_Functions $functions, ABJ404_Solution_View_Shared $shared,
+            ABJ404_Solution_Logging $logging, ABJ404_Solution_LogsRepositoryInterface $logsRepository,
+            ABJ404_Solution_AdminTraceLabels $traceLabels) {
         $this->f = $functions;
         $this->shared = $shared;
         $this->logger = $logging;
@@ -34,7 +39,7 @@ class ABJ_404_Solution_AdminLogsTable {
     public function render(string $sub, array $tableOptions): string {
         $rows = $this->logsRepository->getLogRecords($tableOptions);
         if ($this->logsRepository->lastLogRecordsReadWasIncomplete()) {
-            return ABJ_404_Solution_FileSystemService::readFileContents(
+            return ABJ404_Solution_FileSystemService::readFileContents(
                 __DIR__ . '/../html/tableWarmupPlaceholder.html'
             );
         }
@@ -100,7 +105,7 @@ class ABJ_404_Solution_AdminLogsTable {
     private function renderBodyRows(array $rows): string {
         $displayed = 0;
         $bodyRows = '';
-        $progress = ABJ_404_Solution_AjaxRowLoopProgress::begin('logs_rows', count($rows));
+        $progress = ABJ404_Solution_AjaxRowLoopProgress::begin('logs_rows', count($rows));
         foreach ($rows as $row) {
             $progress->tick($row);
             $rendered = $this->renderLogRow($row);
@@ -126,7 +131,7 @@ class ABJ_404_Solution_AdminLogsTable {
     private function renderLogRow(array $row): array {
         $logId = is_scalar($row['log_id'] ?? '') ? (string)($row['log_id'] ?? '') : '';
         $rawTrace = isset($row['pipeline_trace']) && is_string($row['pipeline_trace']) ? $row['pipeline_trace'] : null;
-        $traceSteps = ABJ_404_Solution_LogsRepository::decompressPipelineTrace($rawTrace);
+        $traceSteps = ABJ404_Solution_LogsRepository::decompressPipelineTrace($rawTrace);
         $hasTrace = is_array($traceSteps) && !empty($traceSteps);
 
         $rowHtml = $this->f->str_replace(
@@ -226,8 +231,8 @@ class ABJ_404_Solution_AdminLogsTable {
         }
         return $this->f->str_replace(
             array('{date_part}', '{time_part}', '{username_part}'),
-            array(ABJ_404_Solution_SiteLocalTimestamp::format('Y/m/d', $timeToDisplay),
-                ABJ_404_Solution_SiteLocalTimestamp::format('h:i:s A', $timeToDisplay), $usernamePart),
+            array(ABJ404_Solution_SiteLocalTimestamp::format('Y/m/d', $timeToDisplay),
+                ABJ404_Solution_SiteLocalTimestamp::format('h:i:s A', $timeToDisplay), $usernamePart),
             $this->tpl('viewLogsDateCell.html')
         );
     }
@@ -258,7 +263,11 @@ class ABJ_404_Solution_AdminLogsTable {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminLogsTable::class);
 }

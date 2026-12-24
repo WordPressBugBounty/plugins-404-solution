@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -18,26 +23,26 @@ if (!defined('ABSPATH')) {
  *   - Legacy add-redirect paths (echoAddManualRedirect)
  *   - Redirect-to dropdown builders (echoRedirectDestinationOptionsDefaults)
  */
-class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent {
+class ABJ404_Solution_View_RedirectForms extends ABJ404_Solution_ViewComponent {
 
-    /** @var ABJ_404_Solution_RedirectEditFormPresenter|null */
+    /** @var ABJ404_Solution_RedirectEditFormPresenter|null */
     private $editFormPresenter = null;
 
     /**
      * The builder that owns the shape of this screen's own links.
      *
-     * @return ABJ_404_Solution_RedirectEditFormPresenter
+     * @return ABJ404_Solution_RedirectEditFormPresenter
      */
-    private function editFormPresenter(): ABJ_404_Solution_RedirectEditFormPresenter {
+    private function editFormPresenter(): ABJ404_Solution_RedirectEditFormPresenter {
         if ($this->editFormPresenter === null) {
-            $this->editFormPresenter = new ABJ_404_Solution_RedirectEditFormPresenter(
-                $this->f, new ABJ_404_Solution_RedirectEngineLabeler());
+            $this->editFormPresenter = new ABJ404_Solution_RedirectEditFormPresenter(
+                $this->f, new ABJ404_Solution_RedirectEngineLabeler());
         }
         return $this->editFormPresenter;
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
 
@@ -87,14 +92,14 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $selected0 = '';
 
         // read the html content.
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/addManualRedirectTop.html");
-        $html .= ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) .
+        $html = ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/addManualRedirectTop.html");
+        $html .= ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) .
                 "/html/addManualRedirectPageSearchDropdown.html");
-        $html .= ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/addManualRedirectBottom.html");
+        $html .= ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . "/html/addManualRedirectBottom.html");
 
         // Constants and `{msgid}` translations run over the TEMPLATE; every value below (the posted
         // URL included) is bound last, in one pass, so a value is never scanned as a token.
-        ABJ_404_Solution_AdminOutput::emit($this->f->renderTemplate($html, array(
+        ABJ404_Solution_AdminOutput::emit($this->f->renderTemplate($html, array(
             '{redirect_to_label}' => esc_html__('Redirect to', '404-solution'),
             '{TOOLTIP_POPUP_EXPLANATION_EMPTY}' => esc_attr__('(Type a page name or an external URL)', '404-solution'),
             '{TOOLTIP_POPUP_EXPLANATION_PAGE}' => esc_attr__('(A page has been selected.)', '404-solution'),
@@ -103,7 +108,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
             '{REDIRECT_TO_USER_FIELD_WARNING}' => '',
             '{redirectPageTitle}' => '',
             '{pageIDAndType}' => '',
-            '{data-url}' => esc_attr("admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax')),
+            '{data-url}' => esc_attr("admin-ajax.php?action=abj404_redirect_to_pages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax')),
             '{required_attribute}' => 'required',
             '{addManualRedirectAction}' => $link,
             '{urlPlaceholder}' => esc_attr($urlPlaceholder),
@@ -119,10 +124,10 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
     }
 
     /** This is used both to add and to edit a redirect.
-     * @param ABJ_404_Solution_EditRedirectFormContext $ctx
+     * @param ABJ404_Solution_EditRedirectFormContext $ctx
      * @return void
      */
-    public function echoEditRedirect(ABJ_404_Solution_EditRedirectFormContext $ctx) {
+    public function echoEditRedirect(ABJ404_Solution_EditRedirectFormContext $ctx) {
         $codeselected = $ctx->codeSelected;
         $label = $ctx->label;
         $source_page = $ctx->sourcePage;
@@ -136,16 +141,19 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $this->redirectTypeUI->echoRedirectTypeButtonGrid((string)$codeselected);
 
         // Advanced Options: Active From/Until + Conditions (collapsed by default)
-        $redirectId = $this->shared->viewRequestedRedirectId();
+        $redirectId = ABJ404_Solution_EditScreenRequest::redirectId();
         $hasExistingConditions = ($redirectId > 0) && !empty($this->redirectsRepository->getRedirectConditions($redirectId));
         $hasAdvancedValues = ($startDate !== '' || $endDate !== '' || $hasExistingConditions);
         $openAttr = $hasAdvancedValues ? ' open' : '';
 
         ob_start();
-        $this->redirectConditions->echoRedirectConditionsSection();
-        $conditionsSection = (string)ob_get_clean();
+        try {
+            $this->redirectConditions->echoRedirectConditionsSection();
+        } finally {
+            $conditionsSection = (string)ob_get_clean();
+        }
 
-        ABJ_404_Solution_AdminOutput::emit($this->fillTpl('viewRedirectsTableAdvancedOptions.html', array(
+        ABJ404_Solution_AdminOutput::emit($this->fillTpl('viewRedirectsTableAdvancedOptions.html', array(
             '{open_attr}' => $openAttr,
             '{advanced_options_label}' => esc_html__('Advanced Options', '404-solution'),
             '{active_from_label}' => esc_html__('Active From (optional)', '404-solution'),
@@ -165,7 +173,7 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
         $cancelUrl = $this->editFormPresenter()->buildCancelUrl(
             (string)$source_page, (string)$filter, (string)$orderby, (string)$order);
 
-        ABJ_404_Solution_AdminOutput::emit($this->f->str_replace(
+        ABJ404_Solution_AdminOutput::emit($this->f->str_replace(
             array('{cancel_url}', '{cancel_label}', '{submit_label}'),
             array(esc_url($cancelUrl), esc_html__('Cancel', '404-solution'), esc_html($label)),
             $this->tpl('viewRedirectsTableEditButtonGroup.html')
@@ -199,4 +207,8 @@ class ABJ_404_Solution_View_RedirectForms extends ABJ_404_Solution_ViewComponent
 
         return $content;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_RedirectForms::class);
 }

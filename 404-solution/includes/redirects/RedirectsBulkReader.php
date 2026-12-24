@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Specialized reads of the redirects table for callers that
  * don't go through the staged admin-list pipeline.
@@ -19,28 +24,28 @@ if (!defined('ABSPATH')) {
  * cache is still owned by RedirectsRepository (its static cache holds the
  * per-request state); this reader just consults it.
  */
-class ABJ_404_Solution_RedirectsBulkReader {
+class ABJ404_Solution_RedirectsBulkReader {
 
     /** Number of rows fetched by each uncached regex or manual fallback page. */
     const REGEX_READ_BATCH_SIZE = 250;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_ViewQueryBuilder */
+    /** @var ABJ404_Solution_ViewQueryBuilder */
     private $queryBuilder;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
-     * @param ABJ_404_Solution_ViewQueryBuilder $queryBuilder
-     * @param ABJ_404_Solution_Functions $f
+     * @param ABJ404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_ViewQueryBuilder $queryBuilder
+     * @param ABJ404_Solution_Functions $f
      */
     public function __construct(
-        ABJ_404_Solution_DatabaseCore $dbCore,
-        ABJ_404_Solution_ViewQueryBuilder $queryBuilder,
+        ABJ404_Solution_DatabaseCore $dbCore,
+        ABJ404_Solution_ViewQueryBuilder $queryBuilder,
         $f
     ) {
         $this->dbCore = $dbCore;
@@ -59,18 +64,18 @@ class ABJ_404_Solution_RedirectsBulkReader {
      * pages (getRedirectsExportPage.sql: redirects after the last id read, in id
      * order, one page at a time). The rows are raw (getRedirectsExportPage.sql
      * columns, without the keyset id); deciding where each exported redirect
-     * points is Core's job (ABJ_404_Solution_RedirectExportDestination).
+     * points is Core's job (ABJ404_Solution_RedirectExportDestination).
      *
      * The first page is read here, before any row is handed out, so a query
      * that cannot run (WP_Error) is distinguishable from one that ran and
      * returned no redirects (an empty generator). A later page that cannot be
-     * read throws ABJ_404_Solution_ViewQueryFailureException from the
+     * read throws ABJ404_Solution_ViewQueryFailureException from the
      * generator, so an export is never silently cut short.
      *
      * @return \Generator<int, array<string, mixed>>|WP_Error The database's message when the first page failed.
      */
     public function redirectsExportRows() {
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getRedirectsExportPage.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getRedirectsExportPage.sql");
         $query = $this->dbCore->doTableNameReplacements($query);
 
         // A table from before query_mode existed exports NULL for it. An
@@ -84,7 +89,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
 
         $firstPage = $this->readExportPage($query, 0);
         if ($firstPage['last_error'] !== '') {
-            return new WP_Error(ABJ_404_Solution_RedirectExportFailure::CODE, $firstPage['last_error'], array('query' => $query));
+            return new WP_Error(ABJ404_Solution_RedirectExportFailure::CODE, $firstPage['last_error'], array('query' => $query));
         }
         return $this->streamExportRows($query, $firstPage['rows']);
     }
@@ -103,7 +108,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
             /** @var array<int, array<string, mixed>> $rows */
             $nextAfterId = $this->greatestRedirectId($rows);
             if ($nextAfterId <= $afterId) {
-                $exception = new ABJ_404_Solution_ViewQueryFailureException(
+                $exception = new ABJ404_Solution_ViewQueryFailureException(
                     'Redirect export keyset page did not advance past id ' . $afterId . '.',
                     array('operation' => 'redirect_export')
                 );
@@ -121,7 +126,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
             if ($page['last_error'] !== '') {
                 // The database's message reaches the admin notice and WP-CLI
                 // as the WP_Error the CSV writer makes of it.
-                $exception = new ABJ_404_Solution_ViewQueryFailureException(
+                $exception = new ABJ404_Solution_ViewQueryFailureException(
                     $page['last_error'],
                     array('operation' => 'redirect_export', 'after_id' => $afterId)
                 );
@@ -143,13 +148,13 @@ class ABJ_404_Solution_RedirectsBulkReader {
             'query_params' => array($afterId, self::EXPORT_READ_BATCH_SIZE),
             'skip_repair' => true,
         ));
-        return ABJ_404_Solution_DatabaseReadResultValidator::confirm($result, 'Redirect export page');
+        return ABJ404_Solution_DatabaseReadResultValidator::confirm($result, 'Redirect export page');
     }
 
     /** @return iterable<int, array<string, mixed>> */
     public function getRedirectsWithRegEx(?string $literalPrefix = null): iterable {
-        $cached = ABJ_404_Solution_RedirectsRepository::getRegexRedirectsCache();
-        $disabled = ABJ_404_Solution_RedirectsRepository::isRegexCacheDisabled();
+        $cached = ABJ404_Solution_RedirectsRepository::getRegexRedirectsCache();
+        $disabled = ABJ404_Solution_RedirectsRepository::isRegexCacheDisabled();
 
         if ($cached !== null && !$disabled) {
             return $cached;
@@ -159,12 +164,12 @@ class ABJ_404_Solution_RedirectsBulkReader {
             return $this->iterateAllRegexRedirectsInBatches(array(), $literalPrefix);
         }
 
-        $results = $this->queryBuilder->queryRegexRedirects(ABJ_404_Solution_RedirectsRepository::REGEX_CACHE_MAX_COUNT + 1);
+        $results = $this->queryBuilder->queryRegexRedirects(ABJ404_Solution_RedirectsRepository::REGEX_CACHE_MAX_COUNT + 1);
 
-        if (count($results) <= ABJ_404_Solution_RedirectsRepository::REGEX_CACHE_MAX_COUNT) {
-            ABJ_404_Solution_RedirectsRepository::setRegexRedirectsCache($results);
+        if (count($results) <= ABJ404_Solution_RedirectsRepository::REGEX_CACHE_MAX_COUNT) {
+            ABJ404_Solution_RedirectsRepository::setRegexRedirectsCache($results);
         } else {
-            ABJ_404_Solution_RedirectsRepository::setRegexCacheDisabled(true);
+            ABJ404_Solution_RedirectsRepository::setRegexCacheDisabled(true);
             return $this->iterateAllRegexRedirectsInBatches($results, $literalPrefix);
         }
 
@@ -231,12 +236,12 @@ class ABJ_404_Solution_RedirectsBulkReader {
      * @return iterable<int, array<string, mixed>>
      */
     public function getManualRedirectsWithRegexMetachars(): iterable {
-        $cached = ABJ_404_Solution_RedirectRegexCacheStore::manualSnapshotRows();
+        $cached = ABJ404_Solution_RedirectRegexCacheStore::manualSnapshotRows();
         if ($cached !== null) {
             foreach ($cached as $row) { yield $row; }
             return;
         }
-        $version = ABJ_404_Solution_RedirectRegexCacheStore::manualSnapshotVersion();
+        $version = ABJ404_Solution_RedirectRegexCacheStore::manualSnapshotVersion();
         $remembered = array();
         $afterId = 0;
         do {
@@ -252,7 +257,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
 
             $nextAfterId = $this->greatestRedirectId($rows);
             if ($nextAfterId <= $afterId) {
-                $exception = new ABJ_404_Solution_ViewQueryFailureException(
+                $exception = new ABJ404_Solution_ViewQueryFailureException(
                     'Manual regex redirect keyset page did not advance past id ' . $afterId . '.',
                     array('operation' => 'manual_regex_lookup')
                 );
@@ -262,7 +267,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
             foreach ($this->regexCandidatesOf($rows) as $row) {
                 if ($version !== null) {
                     $remembered[] = $row;
-                    if (count($remembered) > ABJ_404_Solution_RedirectRegexCacheStore::MAX_COUNT) {
+                    if (count($remembered) > ABJ404_Solution_RedirectRegexCacheStore::MAX_COUNT) {
                         $version = null;
                         $remembered = array();
                     }
@@ -274,7 +279,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
         // Reaching here proves exhaustion. A match, exception or discarded
         // generator never publishes its incomplete candidate prefix.
         if ($version !== null) {
-            ABJ_404_Solution_RedirectRegexCacheStore::rememberManualSnapshot($remembered, $version);
+            ABJ404_Solution_RedirectRegexCacheStore::rememberManualSnapshot($remembered, $version);
         }
     }
 
@@ -345,7 +350,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
         $error = isset($results['last_error']) && is_string($results['last_error']) ? trim($results['last_error']) : '';
         if ($error !== '' || !array_key_exists('query_succeeded', $results) || $results['query_succeeded'] !== true
             || (array_key_exists('timed_out', $results) && $results['timed_out'] !== false)) {
-            $exception = new ABJ_404_Solution_ViewQueryFailureException(
+            $exception = new ABJ404_Solution_ViewQueryFailureException(
                 $error !== '' ? $error : 'Manual regex lookup did not confirm query success.',
                 array('operation' => 'manual_regex_lookup')
             );
@@ -361,7 +366,7 @@ class ABJ_404_Solution_RedirectsBulkReader {
         $postIDs = array_map('absint', $postIDs);
         $postIDJoined = implode(', ', $postIDs);
 
-        $query = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getAdditionalPostData.sql");
+        $query = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . "/../sql/getAdditionalPostData.sql");
         // Expand table names and constants on the TEMPLATE, then bind the ids last (no token pass
         // may run over bound data).
         $query = $this->dbCore->doTableNameReplacements($query);
@@ -374,4 +379,8 @@ class ABJ_404_Solution_RedirectsBulkReader {
         $rows = is_array($results['rows']) ? $results['rows'] : array();
         return $rows;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectsBulkReader::class);
 }

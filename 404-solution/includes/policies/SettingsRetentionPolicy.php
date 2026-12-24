@@ -4,16 +4,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies retention/deletion numeric settings from the settings form payload.
  */
-class ABJ_404_Solution_SettingsRetentionPolicy {
+class ABJ404_Solution_SettingsRetentionPolicy {
 
-    /** @var ABJ_404_Solution_SettingsFieldValidator */
+    /** @var ABJ404_Solution_SettingsFieldValidator */
     private $fieldValidator;
 
-    /** @param ABJ_404_Solution_SettingsFieldValidator $fieldValidator */
-    public function __construct(ABJ_404_Solution_SettingsFieldValidator $fieldValidator) {
+    /** @param ABJ404_Solution_SettingsFieldValidator $fieldValidator */
+    public function __construct(ABJ404_Solution_SettingsFieldValidator $fieldValidator) {
         $this->fieldValidator = $fieldValidator;
     }
 
@@ -34,8 +39,12 @@ class ABJ_404_Solution_SettingsRetentionPolicy {
         $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'auto_302_expiration_days',
             __('Error: Auto-redirect expiration days must be a number greater than or equal to zero', '404-solution'));
         $message .= $this->fieldValidator->validateAndSetNumericField($options, $postData, 'maximum_log_disk_usage',
-            __('Error: Maximum log disk usage must be a number greater than zero', '404-solution'), 0, true);
+            __('Error: Maximum log table size must be a number greater than zero', '404-solution'), 0, true);
 
         return $message;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SettingsRetentionPolicy::class);
 }

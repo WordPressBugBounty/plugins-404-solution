@@ -1,17 +1,22 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
 
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * File and directory I/O for the plugin: reading SQL templates and HTML
  * fragments, writing remote-downloaded payloads, and removing temp dirs.
  *
- * Extracted from ABJ_404_Solution_Functions per design-audit-2026-06-02
+ * Extracted from ABJ404_Solution_Functions per design-audit-2026-06-02
  * M201 (Functions.php grab-bag split). All methods are static and have
  * no dependency on the polymorphic mbstring adapter base class.
  *
@@ -21,7 +26,7 @@ if (!defined('ABSPATH')) {
  * FILE_READ_MAX_ATTEMPTS on EINTR-style "Interrupted system call"
  * warnings before giving up and falling through to the curl fallback.
  */
-class ABJ_404_Solution_FileSystemService {
+class ABJ404_Solution_FileSystemService {
 
     private const FILE_READ_MAX_ATTEMPTS = 3;
     private const FILE_READ_RETRY_BASE_US = 10000;
@@ -427,7 +432,7 @@ class ABJ_404_Solution_FileSystemService {
     }
 
     private static function logWarning(string $message): void {
-        $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        $logger = class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;
@@ -451,4 +456,8 @@ class ABJ_404_Solution_FileSystemService {
         }
         return call_user_func(self::$operationTracer, $operation, $path, $fields, $work);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FileSystemService::class);
 }

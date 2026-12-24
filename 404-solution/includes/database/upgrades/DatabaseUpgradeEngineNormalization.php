@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Plugin-table storage-engine drift correction.
  *
@@ -13,11 +18,11 @@ if (!defined('ABSPATH')) {
  * Hosting migrations and manual SQL restores periodically revert tables to MyISAM;
  * this component is the centralised place that reverts them back.
  *
- * Reachable from {@see ABJ_404_Solution_DatabaseUpgradeSelfHeal::verifyAndRepairCurrentSite()}
- * and from {@see ABJ_404_Solution_DatabaseUpgradeDailyMaintenance::runDatabaseMaintenanceTasks()}
+ * Reachable from {@see ABJ404_Solution_DatabaseUpgradeSelfHeal::verifyAndRepairCurrentSite()}
+ * and from {@see ABJ404_Solution_DatabaseUpgradeDailyMaintenance::runDatabaseMaintenanceTasks()}
  * via the coordinator delegate map.
  */
-class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeEngineNormalization extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** An unreadable inventory cannot establish that storage-engine repair is complete. */
     public function hasPendingWork(): bool {
@@ -33,7 +38,7 @@ class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Soluti
         $indexesDropped = false;
         try {
             foreach ($this->tablesNeedingInnoDB() ?? [] as $tableName) {
-                if ($deadline !== null && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
+                if ($deadline !== null && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $deadline) {
                     break;
                 }
 
@@ -43,7 +48,7 @@ class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Soluti
                 $result = $this->dbCore->queryAndGetResults($query, array("log_errors" => false));
                 $lastError = isset($result['last_error']) && is_string($result['last_error']) ? $result['last_error'] : '';
 
-                if (ABJ_404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastError)) {
+                if (ABJ404_Solution_DatabaseSchemaErrorTaxonomy::isIndexTooLargeToWidenError($lastError)) {
 
                     // Restore shipped indexes in this call, even if a drop or retry throws.
                     $indexesDropped = true;
@@ -88,4 +93,8 @@ class ABJ_404_Solution_DatabaseUpgradeEngineNormalization extends ABJ_404_Soluti
         }
         return $tables;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeEngineNormalization::class);
 }

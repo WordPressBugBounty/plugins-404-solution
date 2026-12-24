@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/Utf8SafeRecord.php';
 require_once __DIR__ . '/../database/DatabaseTransactionConnection.php';
 
@@ -11,7 +16,7 @@ require_once __DIR__ . '/../database/DatabaseTransactionConnection.php';
  * The durable account of requests that were never deregistered by their own
  * process -- the workers that died or stalled past any plausible lifetime.
  *
- * ABJ_404_Solution_SameSiteCensusReaper reaps those leftover rows (a census
+ * ABJ404_Solution_SameSiteCensusReaper reaps those leftover rows (a census
  * reading on an admin screen, and the nightly maintenance sweep) so a dead
  * request stops being counted as a live competitor. Reaping is correct and has
  * to keep happening, but it used to be a silent DELETE that kept only a count,
@@ -36,21 +41,21 @@ require_once __DIR__ . '/../database/DatabaseTransactionConnection.php';
  * place a shared host is most likely to have made unwritable.
  *
  * What an entry looks like and how the ledger is trimmed -- the data rules --
- * belong to ABJ_404_Solution_StrandedRequestLedgerEntries; this class owns the
+ * belong to ABJ404_Solution_StrandedRequestLedgerEntries; this class owns the
  * options that hold the entries and the writes to them.
  *
- * @phpstan-import-type NativeResult from ABJ_404_Solution_DatabaseTransactionConnection
+ * @phpstan-import-type NativeResult from ABJ404_Solution_DatabaseTransactionConnection
  */
-final class ABJ_404_Solution_StrandedRequestLedger {
+final class ABJ404_Solution_StrandedRequestLedger {
 
     /** The option holding the whole ledger. Non-autoloaded; read only on demand. */
     const OPTION_NAME = 'abj404_stranded_requests';
 
     /** MAX_ENTRIES is owned by the ledger entry rules. */
-    const MAX_ENTRIES = ABJ_404_Solution_StrandedRequestLedgerEntries::MAX_ENTRIES;
+    const MAX_ENTRIES = ABJ404_Solution_StrandedRequestLedgerEntries::MAX_ENTRIES;
 
     /** RETAINED_EARLIEST is owned by the ledger entry rules. */
-    const RETAINED_EARLIEST = ABJ_404_Solution_StrandedRequestLedgerEntries::RETAINED_EARLIEST;
+    const RETAINED_EARLIEST = ABJ404_Solution_StrandedRequestLedgerEntries::RETAINED_EARLIEST;
 
     /**
      * The option holding the promoted request timelines. Non-autoloaded; read
@@ -61,7 +66,7 @@ final class ABJ_404_Solution_StrandedRequestLedger {
     const TIMELINE_OPTION_NAME = 'abj404_request_timelines';
 
     /** MAX_TIMELINE_ENTRIES is owned by the ledger entry rules. */
-    const MAX_TIMELINE_ENTRIES = ABJ_404_Solution_StrandedRequestLedgerEntries::MAX_TIMELINE_ENTRIES;
+    const MAX_TIMELINE_ENTRIES = ABJ404_Solution_StrandedRequestLedgerEntries::MAX_TIMELINE_ENTRIES;
 
     /** Promotion reasons: why a finished request's timeline was kept. */
     const REASON_SLOW = 'slow';
@@ -91,7 +96,7 @@ final class ABJ_404_Solution_StrandedRequestLedger {
         try {
             $added = array();
             foreach ($entries as $entry) {
-                $account = ABJ_404_Solution_StrandedRequestLedgerEntries::account($entry);
+                $account = ABJ404_Solution_StrandedRequestLedgerEntries::account($entry);
                 if ($account !== null) {
                     $added[] = $account;
                 }
@@ -100,9 +105,9 @@ final class ABJ_404_Solution_StrandedRequestLedger {
                 return 0;
             }
             $result = self::append(self::OPTION_NAME, static function (array $existing) use ($added): array {
-                return ABJ_404_Solution_StrandedRequestLedgerEntries::trim(array_merge($existing, $added));
+                return ABJ404_Solution_StrandedRequestLedgerEntries::trim(array_merge($existing, $added));
             });
-            if ($result !== ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
+            if ($result !== ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED) {
                 return 0;
             }
             self::reportAddedAccounts($added);
@@ -119,24 +124,24 @@ final class ABJ_404_Solution_StrandedRequestLedger {
      * The ledger row is locked before its bounded keep-both-ends rewrite, so
      * the source event identity is authoritative for the whole transaction.
      *
-     * @param ABJ_404_Solution_DatabaseTransactionConnection $connection
+     * @param ABJ404_Solution_DatabaseTransactionConnection $connection
      * @param array<string,mixed> $entry
      * @return 'recorded'|'already_durable'|'unavailable'
      */
     public static function recordHandoffInTransaction(
-        ABJ_404_Solution_DatabaseTransactionConnection $connection,
+        ABJ404_Solution_DatabaseTransactionConnection $connection,
         array $entry,
         string $eventId,
         string $table,
         object $wpdb
     ): string {
-        $account = ABJ_404_Solution_StrandedRequestLedgerEntries::account($entry, $eventId);
+        $account = ABJ404_Solution_StrandedRequestLedgerEntries::account($entry, $eventId);
         if ($account === null || $eventId === '' || !is_callable(array($wpdb, 'prepare'))) {
             return 'unavailable';
         }
         $select = self::transactionSql($wpdb,
             "SELECT option_value FROM `" . $table . "` "
-                . "WHERE option_name = %s AND " . ABJ_404_Solution_StoredValueMatch::equals('option_name', '%s') . " FOR UPDATE",
+                . "WHERE option_name = %s AND " . ABJ404_Solution_StoredValueMatch::equals('option_name', '%s') . " FOR UPDATE",
             array(self::OPTION_NAME, self::OPTION_NAME));
         $result = $connection->execute($select);
         self::requireTransactionResult($result, 'The stranded-request ledger could not be locked.');
@@ -152,14 +157,14 @@ final class ABJ_404_Solution_StrandedRequestLedger {
             }
             $existingRaw = (string)$row['option_value'];
         }
-        $existing = ABJ_404_Solution_StrandedRequestLedgerEntries::entriesFromRaw($existingRaw ?? '');
+        $existing = ABJ404_Solution_StrandedRequestLedgerEntries::entriesFromRaw($existingRaw ?? '');
         foreach ($existing as $stored) {
             if (($stored['source_event_id'] ?? '') === $eventId) {
                 return 'already_durable';
             }
         }
-        $encoded = ABJ_404_Solution_Utf8SafeRecord::encode(
-            ABJ_404_Solution_StrandedRequestLedgerEntries::trim(array_merge($existing, array($account))),
+        $encoded = ABJ404_Solution_Utf8SafeRecord::encode(
+            ABJ404_Solution_StrandedRequestLedgerEntries::trim(array_merge($existing, array($account))),
             'stranded request ledger'
         );
         if ($encoded === '') {
@@ -172,8 +177,8 @@ final class ABJ_404_Solution_StrandedRequestLedger {
         } else {
             $write = self::transactionSql($wpdb,
                 "UPDATE `" . $table . "` SET option_value = %s "
-                    . "WHERE option_name = %s AND " . ABJ_404_Solution_StoredValueMatch::equals('option_name', '%s') . " "
-                    . "AND " . ABJ_404_Solution_StoredValueMatch::equals('option_value', '%s'),
+                    . "WHERE option_name = %s AND " . ABJ404_Solution_StoredValueMatch::equals('option_name', '%s') . " "
+                    . "AND " . ABJ404_Solution_StoredValueMatch::equals('option_value', '%s'),
                 array($encoded, self::OPTION_NAME, self::OPTION_NAME, $existingRaw));
         }
         $written = $connection->execute($write);
@@ -189,7 +194,7 @@ final class ABJ_404_Solution_StrandedRequestLedger {
      * @param array<string,mixed> $entry
      */
     public static function reportCommittedHandoff(array $entry): void {
-        $account = ABJ_404_Solution_StrandedRequestLedgerEntries::account($entry, null);
+        $account = ABJ404_Solution_StrandedRequestLedgerEntries::account($entry, null);
         if ($account !== null) {
             self::reportAddedAccounts(array($account));
         }
@@ -231,7 +236,7 @@ final class ABJ_404_Solution_StrandedRequestLedger {
      * @return bool whether an entry was recorded.
      */
     public static function recordTimeline(array $timeline, array $promotion): bool {
-        $timeline = ABJ_404_Solution_StrandedRequestLedgerEntries::normalizeTimeline($timeline);
+        $timeline = ABJ404_Solution_StrandedRequestLedgerEntries::normalizeTimeline($timeline);
         $reason = $promotion['reason'];
         $state = $promotion['state'] ?? 'retired';
         $rid = isset($timeline['rid']) && is_string($timeline['rid']) ? $timeline['rid'] : '';
@@ -258,9 +263,9 @@ final class ABJ_404_Solution_StrandedRequestLedger {
                         'state' => substr($state, 0, 16),
                         'timeline' => $timeline,
                     );
-                    return ABJ_404_Solution_StrandedRequestLedgerEntries::trim($existing, self::MAX_TIMELINE_ENTRIES);
+                    return ABJ404_Solution_StrandedRequestLedgerEntries::trim($existing, self::MAX_TIMELINE_ENTRIES);
                 });
-            return $result === ABJ_404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED;
+            return $result === ABJ404_Solution_OptionRowCompareAndSwap::RESULT_SWAPPED;
         } catch (Throwable $e) {
             abj404_logPhpFallback('stranded-request-ledger',
                 'stranded request timeline record failed (code ' . $e->getCode() . '): ' . $e->getMessage());
@@ -343,8 +348,8 @@ final class ABJ_404_Solution_StrandedRequestLedger {
             if (!function_exists('get_option')) {
                 return array();
             }
-            $raw = ABJ_404_Solution_OptionShapeRead::scalar($optionName, '');
-            return ABJ_404_Solution_StrandedRequestLedgerEntries::entriesFromRaw(
+            $raw = ABJ404_Solution_OptionShapeRead::scalar($optionName, '');
+            return ABJ404_Solution_StrandedRequestLedgerEntries::entriesFromRaw(
                 is_string($raw) ? $raw : ''
             );
         } catch (Throwable $e) {
@@ -367,14 +372,14 @@ final class ABJ_404_Solution_StrandedRequestLedger {
             $frame = $timeline['failure_frame'] ?? null;
             // A completed beacon only owed a diagnostic acknowledgment. A table
             // worker left in shutdown can still hold a slot after answering.
-            $answeredPhase = $account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_DETACH
-                || ($account['phase'] === ABJ_404_Solution_SameSiteRequestCensus::PHASE_SHUTDOWN
+            $answeredPhase = $account['phase'] === ABJ404_Solution_SameSiteRequestCensus::PHASE_DETACH
+                || ($account['phase'] === ABJ404_Solution_SameSiteRequestCensus::PHASE_SHUTDOWN
                     && is_array($frame) && ($frame['report_only'] ?? false) === true);
-            ABJ_404_Solution_AjaxFailureReporter::record(array(
+            ABJ404_Solution_AjaxFailureReporter::record(array(
                 'kind' => 'stranded',
                 'action' => $account['action'],
                 'phase' => $account['phase'],
-                'answered' => $answeredPhase && ABJ_404_Solution_RequestFailureFrame::provesAnswered($frame),
+                'answered' => $answeredPhase && ABJ404_Solution_RequestFailureFrame::provesAnswered($frame),
                 'age_ms' => $account['age_ms_at_reap'],
                 'subpage' => $timeline['subpage'] ?? '',
                 'request_id' => $timeline['rid'] ?? '',
@@ -395,17 +400,17 @@ final class ABJ_404_Solution_StrandedRequestLedger {
      * @return string an OptionRowCompareAndSwap RESULT_* constant.
      */
     private static function append(string $optionName, callable $next): string {
-        return ABJ_404_Solution_OptionRowCompareAndSwap::update(array(
+        return ABJ404_Solution_OptionRowCompareAndSwap::update(array(
             'optionName' => $optionName,
             'compute' => static function (?string $current) use ($next): ?string {
                 $entries = call_user_func(
                     $next,
-                    ABJ_404_Solution_StrandedRequestLedgerEntries::entriesFromRaw($current ?? '')
+                    ABJ404_Solution_StrandedRequestLedgerEntries::entriesFromRaw($current ?? '')
                 );
                 if ($entries === null) {
                     return null;
                 }
-                $encoded = ABJ_404_Solution_Utf8SafeRecord::encode(array_values($entries), 'stranded request ledger');
+                $encoded = ABJ404_Solution_Utf8SafeRecord::encode(array_values($entries), 'stranded request ledger');
                 return $encoded === '' ? null : $encoded;
             },
         ));
@@ -436,8 +441,12 @@ final class ABJ_404_Solution_StrandedRequestLedger {
         }
     }
 
-    private static function transactionFailure(string $message): ABJ_404_Solution_DatabaseMutationFailedException {
-        return new ABJ_404_Solution_DatabaseMutationFailedException(
-            ABJ_404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message);
+    private static function transactionFailure(string $message): ABJ404_Solution_DatabaseMutationFailedException {
+        return new ABJ404_Solution_DatabaseMutationFailedException(
+            ABJ404_Solution_DatabaseMutationFailedException::STATEMENT_REFUSED, $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StrandedRequestLedger::class);
 }

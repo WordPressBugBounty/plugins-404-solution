@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable write-ahead storage and retention for AJAX trace records.
  *
@@ -21,10 +26,10 @@ if (!defined('ABSPATH')) {
  * home, one test surface, and exactly one bound: rotation.
  *
  * Reading the journal back for support collection is
- * ABJ_404_Solution_AjaxTraceJournalReader's job. The reader learns this class's
+ * ABJ404_Solution_AjaxTraceJournalReader's job. The reader learns this class's
  * file names from the constants below; this class never calls the reader.
  */
-final class ABJ_404_Solution_AjaxTraceJournal {
+final class ABJ404_Solution_AjaxTraceJournal {
 
     const JOURNAL_FILE = 'abj404_ajax_stage_trace.jsonl';
     const ROTATED_FILE = 'abj404_ajax_stage_trace.old.jsonl';
@@ -39,12 +44,12 @@ final class ABJ_404_Solution_AjaxTraceJournal {
     private $directory;
     /** @var string */
     private $pendingPath;
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
     /** @var bool One failure report per request; a broken directory must not flood the debug log. */
     private $failureReported = false;
 
-    public function __construct(string $directory, string $pendingPath, ABJ_404_Solution_Clock $clock) {
+    public function __construct(string $directory, string $pendingPath, ABJ404_Solution_Clock $clock) {
         $this->directory = $directory;
         $this->pendingPath = $pendingPath;
         $this->clock = $clock;
@@ -61,7 +66,7 @@ final class ABJ_404_Solution_AjaxTraceJournal {
      * @param array<string, mixed> $record
      */
     public function append(array $record): void {
-        $pendingExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $pendingExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             function () { return is_file($this->pendingPath); }
         );
         if ($pendingExists['warning'] !== null) {
@@ -69,7 +74,7 @@ final class ABJ_404_Solution_AjaxTraceJournal {
                 . $this->pendingPath, $pendingExists['warning']);
         }
         if ($pendingExists['result']) {
-            $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($this->pendingPath);
+            $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($this->pendingPath);
             $size = $sizeResult['result'];
             if ($sizeResult['warning'] !== null) {
                 $this->reportFailure('AJAX pending trace size could not be read: '
@@ -89,13 +94,19 @@ final class ABJ_404_Solution_AjaxTraceJournal {
      * there is no outcome-based retention.
      */
     public function promote(): void {
-        $pendingExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $this->promoteSpool(null);
+    }
+
+    /** A recovery cutoff must still hold once this worker owns the spool. */
+    private function promoteSpool(?int $recoveryCutoff): void {
+        clearstatcache(true, $this->pendingPath);
+        $pendingExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             function () { return is_file($this->pendingPath); }
         );
         if (!$pendingExists['result']) {
             return;
         }
-        $lockResult = ABJ_404_Solution_HostFilesystemCall::fopen($this->directory . self::LOCK_FILE, 'cb');
+        $lockResult = ABJ404_Solution_HostFilesystemCall::fopen($this->directory . self::LOCK_FILE, 'cb');
         $lock = $lockResult['result'];
         if ($lock === false) {
             $this->reportFailure('AJAX trace journal lock could not be opened. Pending evidence remains at '
@@ -103,7 +114,7 @@ final class ABJ_404_Solution_AjaxTraceJournal {
             return;
         }
         if (!$this->acquirePromotionLock($lock)) {
-            $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $closed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($lock): bool { return fclose($lock); }
             );
             $this->reportFailure('AJAX trace journal lock wait exceeded. Pending evidence remains at '
@@ -111,45 +122,12 @@ final class ABJ_404_Solution_AjaxTraceJournal {
             return;
         }
         try {
-            $contentsResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                function () { return file_get_contents($this->pendingPath); }
-            );
-            $contents = $contentsResult['result'];
-            if (!is_string($contents)) {
-                $this->reportFailure('AJAX pending trace could not be read: '
-                    . $this->pendingPath, $contentsResult['warning']);
-                return;
-            }
-            $journal = $this->directory . self::JOURNAL_FILE;
-            $journalExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($journal): bool { return is_file($journal); }
-            );
-            $size = 0;
-            if ($journalExists['result']) {
-                $journalSize = ABJ_404_Solution_HostFilesystemCall::filesize($journal);
-                $size = $journalSize['result'];
-            }
-            if (is_int($size) && ($size + strlen($contents)) > self::MAX_JOURNAL_BYTES
-                    && !$this->rotateJournal($journal)) {
-                return;
-            }
-            $writtenResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                static function () use ($journal, $contents) {
-                    return file_put_contents($journal, $contents, FILE_APPEND | LOCK_EX);
-                }
-            );
-            $written = $writtenResult['result'];
-            if ($written === false) {
-                $this->reportFailure('AJAX trace journal append failed: ' . $journal,
-                    $writtenResult['warning']);
-                return;
-            }
-            $this->removePending();
+            $this->publishSpool($recoveryCutoff);
         } finally {
-            $unlocked = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $unlocked = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($lock): bool { return flock($lock, LOCK_UN); }
             );
-            $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $closed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($lock): bool { return fclose($lock); }
             );
             if ($unlocked['warning'] !== null) {
@@ -163,9 +141,86 @@ final class ABJ_404_Solution_AjaxTraceJournal {
         }
     }
 
+    /** Snapshot and remove the spool under the inode lock used by its appends. */
+    private function publishSpool(?int $recoveryCutoff): void {
+        $opened = ABJ404_Solution_HostFilesystemCall::fopen($this->pendingPath, 'r+b');
+        $handle = $opened['result'];
+        if ($handle === false) {
+            $this->reportFailure('AJAX pending trace could not be opened: ' . $this->pendingPath, $opened['warning']);
+            return;
+        }
+        try {
+            $wouldBlock = 0;
+            $locked = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+                static function () use ($handle, &$wouldBlock): bool {
+                    return flock($handle, LOCK_EX | LOCK_NB, $wouldBlock);
+                }
+            );
+            if (!$locked['result']) {
+                if (!$wouldBlock) {
+                    $this->reportFailure('AJAX pending trace could not be locked: ' . $this->pendingPath, $locked['warning']);
+                }
+                return;
+            }
+            $identity = ABJ404_Solution_DiagnosticSinkIdentity::inspect($handle, $this->pendingPath);
+            if (!$identity['still_names_path'] || $identity['bytes'] === null) {
+                return;
+            }
+            if ($recoveryCutoff !== null) {
+                $modified = ABJ404_Solution_HostFilesystemCall::filemtime($this->pendingPath);
+                if ($modified['result'] === false) {
+                    $this->reportFailure('AJAX pending trace age could not be read: ' . $this->pendingPath, $modified['warning']);
+                    return;
+                }
+                if ($modified['result'] > $recoveryCutoff) {
+                    return;
+                }
+            }
+            $read = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+                static function () use ($handle) { return stream_get_contents($handle); }
+            );
+            if (!is_string($read['result'])) {
+                $this->reportFailure('AJAX pending trace could not be read: ' . $this->pendingPath, $read['warning']);
+                return;
+            }
+            $contents = $read['result'];
+            if ($recoveryCutoff !== null) {
+                $contents .= $this->abandonedRecord($contents);
+            }
+            $this->appendSpoolToJournal($contents);
+        } finally {
+            $closed = ABJ404_Solution_HostFilesystemCall::fclose($handle);
+            if ($closed['warning'] !== null) {
+                $this->reportFailure('AJAX pending trace could not be closed: ' . $this->pendingPath, $closed['warning']);
+            }
+        }
+    }
+
+    private function appendSpoolToJournal(string $contents): void {
+        $journal = $this->directory . self::JOURNAL_FILE;
+        $journalExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static function () use ($journal): bool { return is_file($journal); }
+        );
+        $size = $journalExists['result'] ? ABJ404_Solution_HostFilesystemCall::filesize($journal)['result'] : 0;
+        if (is_int($size) && ($size + strlen($contents)) > self::MAX_JOURNAL_BYTES
+                && !$this->rotateJournal($journal)) {
+            return;
+        }
+        $written = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static function () use ($journal, $contents) {
+                return file_put_contents($journal, $contents, FILE_APPEND | LOCK_EX);
+            }
+        );
+        if ($written['result'] === false) {
+            $this->reportFailure('AJAX trace journal append failed: ' . $journal, $written['warning']);
+            return;
+        }
+        $this->removePending();
+    }
+
     private function rotateJournal(string $journal): bool {
         $old = $this->directory . self::ROTATED_FILE;
-        $removed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $removed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($old): bool {
                 return !is_file($old) || unlink($old);
             }
@@ -175,7 +230,7 @@ final class ABJ_404_Solution_AjaxTraceJournal {
                 $removed['warning']);
             return false;
         }
-        $renamed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $renamed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static function () use ($journal, $old): bool {
                 return !is_file($journal) || rename($journal, $old);
             }
@@ -199,53 +254,50 @@ final class ABJ_404_Solution_AjaxTraceJournal {
         $cutoff = $this->clock->now() - self::RECOVER_PENDING_AFTER_SECONDS;
         $ownPending = $this->pendingPath;
         foreach ($matches as $path) {
-            $pathExists = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            clearstatcache(true, $path);
+            $pathExists = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($path): bool { return is_file($path); }
             );
             $modified = false;
             if ($pathExists['result']) {
-                $modifiedResult = ABJ_404_Solution_HostFilesystemCall::filemtime($path);
+                $modifiedResult = ABJ404_Solution_HostFilesystemCall::filemtime($path);
                 $modified = $modifiedResult['result'];
             }
             if ($modified === false || $modified > $cutoff) {
                 continue;
             }
             $this->pendingPath = $path;
-            $handleResult = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'rb');
-            $handle = $handleResult['result'];
-            $firstLine = false;
-            if (is_resource($handle)) {
-                $firstLineResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                    static function () use ($handle) { return fgets($handle); }
-                );
-                $firstLine = $firstLineResult['result'];
-                $closed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                    static function () use ($handle): bool { return fclose($handle); }
-                );
-                if ($closed['warning'] !== null) {
-                    $this->reportFailure('Abandoned AJAX trace handle could not be closed: ' . $path,
-                        $closed['warning']);
-                }
+            try {
+                $this->promoteSpool($cutoff);
+            } finally {
+                $this->pendingPath = $ownPending;
             }
-            $originalContext = is_string($firstLine) ? json_decode($firstLine, true) : null;
-            if (is_array($originalContext)) {
-                unset($originalContext['event'], $originalContext['stage'], $originalContext['elapsed_ms']);
-                $this->appendJsonLine($path, array_merge($originalContext, array(
-                    'ts' => $this->clock->nowFloat(),
-                    'event' => 'abandoned_recovered',
-                    'status' => 'worker-ended-without-shutdown',
-                )));
-            } else {
-                $this->reportFailure('Abandoned AJAX trace context could not be parsed: ' . $path);
-            }
-            $this->promote();
-            $this->pendingPath = $ownPending;
         }
+    }
+
+    /** Encode the recovery marker for this exact snapshot. */
+    private function abandonedRecord(string $contents): string {
+        $originalContext = json_decode(explode("\n", $contents, 2)[0], true);
+        if (!is_array($originalContext)) {
+            $this->reportFailure('Abandoned AJAX trace context could not be parsed: ' . $this->pendingPath);
+            return '';
+        }
+        unset($originalContext['event'], $originalContext['stage'], $originalContext['elapsed_ms']);
+        $json = ABJ404_Solution_Utf8SafeRecord::encode(array_merge($originalContext, array(
+            'ts' => $this->clock->nowFloat(),
+            'event' => 'abandoned_recovered',
+            'status' => 'worker-ended-without-shutdown',
+        )), 'AJAX trace record', JSON_UNESCAPED_SLASHES);
+        if ($json === '') {
+            $this->reportFailure('AJAX trace recovery record JSON encoding failed.');
+            return '';
+        }
+        return (substr($contents, -1) === "\n" ? '' : "\n") . $json . "\n";
     }
 
     /** @return array<int, string> */
     private static function pendingPaths(string $pattern): array {
-        $result = ABJ_404_Solution_HostFilesystemCall::glob($pattern);
+        $result = ABJ404_Solution_HostFilesystemCall::glob($pattern);
         if ($result['warning'] !== null && $result['warning'] !== '') {
             self::reportStaticFailure('AJAX trace pending glob failed: ' . $pattern
                 . ' (' . $result['warning'] . ')');
@@ -255,17 +307,17 @@ final class ABJ_404_Solution_AjaxTraceJournal {
 
     /** @param array<string, mixed> $record */
     private function appendJsonLine(string $path, array $record): bool {
-        $json = ABJ_404_Solution_Utf8SafeRecord::encode($record, 'AJAX trace record', JSON_UNESCAPED_SLASHES);
+        $json = ABJ404_Solution_Utf8SafeRecord::encode($record, 'AJAX trace record', JSON_UNESCAPED_SLASHES);
         if ($json === '') {
             $this->reportFailure('AJAX trace JSON encoding failed.');
             return false;
         }
         // The descriptor is held for the request rather than re-opened per
         // record, and the lock is taken on that same held descriptor. See
-        // ABJ_404_Solution_DiagnosticAppendStream: this sink is lower volume
+        // ABJ404_Solution_DiagnosticAppendStream: this sink is lower volume
         // than the checkpoint journal, but it is the same shape and it shares
         // the fix rather than keeping a second copy of the write path.
-        $acquired = ABJ_404_Solution_DiagnosticAppendStream::acquireExclusive(
+        $acquired = ABJ404_Solution_DiagnosticAppendStream::acquireExclusive(
             $path,
             self::PROMOTION_LOCK_WAIT_TIMEOUT_US
         );
@@ -281,7 +333,7 @@ final class ABJ_404_Solution_AjaxTraceJournal {
             return false;
         }
         try {
-            $written = ABJ_404_Solution_DiagnosticAppendStream::append($path, $json . "\n");
+            $written = ABJ404_Solution_DiagnosticAppendStream::append($path, $json . "\n");
             $ok = $written['status'] === 'complete';
             if (!$ok) {
                 $this->reportFailure(
@@ -290,34 +342,27 @@ final class ABJ_404_Solution_AjaxTraceJournal {
                 );
             }
         } finally {
-            ABJ_404_Solution_DiagnosticAppendStream::release($path);
+            ABJ404_Solution_DiagnosticAppendStream::release($path);
         }
         return $ok;
     }
 
     private function removePending(): void {
-        // Drop the held descriptor BEFORE unlinking: a descriptor to a deleted
-        // inode accepts writes that no reader can ever find.
-        ABJ_404_Solution_DiagnosticAppendStream::invalidate($this->pendingPath);
-        $isFile = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            function () { return is_file($this->pendingPath); }
+        $removed = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            function () { return unlink($this->pendingPath); }
         );
-        if ($isFile['result']) {
-            $removed = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-                function () { return unlink($this->pendingPath); }
-            );
-            if (!$removed['result']) {
-                $this->reportFailure('AJAX pending trace could not be removed: '
-                    . $this->pendingPath, $removed['warning']);
-            }
+        if (!$removed['result']) {
+            $this->reportFailure('AJAX pending trace could not be removed: ' . $this->pendingPath,
+                $removed['warning']);
         }
+        ABJ404_Solution_DiagnosticAppendStream::invalidate($this->pendingPath);
     }
 
     /** @param resource $lock */
     private function acquirePromotionLock($lock): bool {
         $started = $this->monotonicNanoseconds();
         do {
-            $locked = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+            $locked = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                 static function () use ($lock): bool { return flock($lock, LOCK_EX | LOCK_NB); }
             );
             if ($locked['result']) {
@@ -353,4 +398,8 @@ final class ABJ_404_Solution_AjaxTraceJournal {
         // Unconditional; see AjaxCheckpointLogger::reportFailure().
         abj404_logPhpFallback('ajax-trace', $message);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxTraceJournal::class);
 }

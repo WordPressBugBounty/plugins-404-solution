@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The filesystem operations the legacy storage migration performs.
  *
  * Each one runs with PHP's warnings captured and reports a failure with the operation and the path, so a caller never
  * sees a bare false. Used by the migration and by the fallback transfer, which share these and nothing else.
  */
-final class ABJ_404_Solution_LegacyFilesystem {
+final class ABJ404_Solution_LegacyFilesystem {
 
     /** The bytes one slice of a copy moves before the deadline is read again. */
     public const SLICE_BYTES = 1048576;
@@ -23,7 +28,7 @@ final class ABJ_404_Solution_LegacyFilesystem {
      * @return T|F
      */
     public static function run(callable $operation, string $description, string $path, bool $onWarning = false) {
-        $result = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings($operation);
+        $result = ABJ404_Solution_FileSystemService::captureFilesystemWarnings($operation);
         if ($result['warning'] !== null) {
             self::report($description, $path, $result['warning']);
             return $onWarning;
@@ -39,7 +44,7 @@ final class ABJ_404_Solution_LegacyFilesystem {
     /** A symlink is a foreign entry, including a link with no target. Null means the path could not be inspected. */
     public static function isDirectory(string $path): ?bool {
         $path = rtrim($path, '/\\');
-        $result = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+        $result = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
             static fn() => !is_link($path) && is_dir($path)
         );
         if ($result['warning'] !== null) {
@@ -107,17 +112,16 @@ final class ABJ_404_Solution_LegacyFilesystem {
             return 'failed';
         }
         $held = $held > $total ? 0 : $held;
-        $in = self::run(static fn() => fopen($source, 'rb'), 'open legacy file', $source);
-        $out = is_resource($in)
-            ? self::run(static fn() => fopen($part, $held === 0 ? 'wb' : 'ab'), 'open file copy', $part) : false;
-        $status = is_resource($in) && is_resource($out) && self::run(static fn() => fseek($in, $held) === 0,
+        $in = self::open($source, 'rb', 'open legacy file');
+        $out = $in !== null ? self::open($part, $held === 0 ? 'wb' : 'ab', 'open file copy') : null;
+        $status = $in !== null && $out !== null && self::run(static fn() => $in->fseek($held) === 0,
                 'seek legacy file', $source)
             ? self::appendSlices($in, $out, $source, $part, $deadline) : 'failed';
-        foreach (array($in, $out) as $handle) {
-            if (is_resource($handle) && !self::run(static fn() => fclose($handle), 'close file copy', $part)) {
-                $status = 'failed';
-            }
+        // Closing a plain file cannot fail beyond a failed flush, which is what the copy's close reports.
+        if ($out !== null && !self::run(static fn() => $out->fflush(), 'close file copy', $part)) {
+            $status = 'failed';
         }
+        $in = $out = null;
         if ($status !== 'reached-end') {
             return $status;
         }
@@ -130,20 +134,35 @@ final class ABJ_404_Solution_LegacyFilesystem {
     }
 
     /**
-     * @param resource $in
-     * @param resource $out
-     * @return 'reached-end'|'unfinished'|'failed'
+     * Open a file through SplFileObject, which PHP offers whether or not the host has disabled fopen(), with the
+     * failure reported against the path like every other operation here.
      */
-    private static function appendSlices($in, $out, string $source, string $part, float $deadline): string {
-        while (ABJ_404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
-            $slice = self::run(static fn() => fread($in, self::SLICE_BYTES), 'read legacy file', $source);
+    private static function open(string $path, string $mode, string $description): ?SplFileObject {
+        // fopen() creates a missing file first where it can: SplFileObject's own stat fails under a replaced
+        // `file` wrapper (a profiler's, for one) when the file is missing.
+        if ($mode !== 'rb' && function_exists('fopen') && is_resource($created = @fopen($path, $mode))) {
+            fclose($created);
+        }
+        try {
+            return new SplFileObject($path, $mode);
+        } catch (Exception $error) {
+            self::report($description, $path, $error->getMessage());
+            return null;
+        }
+    }
+
+    /** @return 'reached-end'|'unfinished'|'failed' */
+    private static function appendSlices(SplFileObject $in, SplFileObject $out, string $source, string $part,
+                                         float $deadline): string {
+        while (ABJ404_Solution_ServiceLocator::clock()->nowFloat() < $deadline) {
+            $slice = self::run(static fn() => $in->fread(self::SLICE_BYTES), 'read legacy file', $source);
             if (!is_string($slice)) {
                 return 'failed';
             }
             if ($slice === '') {
                 return 'reached-end';
             }
-            $written = self::run(static fn() => fwrite($out, $slice), 'write file copy', $part);
+            $written = self::run(static fn() => $out->fwrite($slice), 'write file copy', $part);
             if ($written !== strlen($slice)) {
                 self::report('write file copy', $part, 'wrote ' . var_export($written, true) . ' of ' . strlen($slice) . ' bytes');
                 return 'failed';
@@ -151,4 +170,8 @@ final class ABJ_404_Solution_LegacyFilesystem {
         }
         return 'unfinished';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LegacyFilesystem::class);
 }

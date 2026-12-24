@@ -4,27 +4,32 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Thin WordPress hook adapter for AutoRedirectSnapshotService.  It owns only
  * argument unpacking and lifecycle registration; snapshot policy and writes
  * remain in the service layer.
  */
-class ABJ_404_Solution_AutoRedirectSnapshotHooks {
+class ABJ404_Solution_AutoRedirectSnapshotHooks {
 
-    /** @var ABJ_404_Solution_AutoRedirectSnapshotService */
+    /** @var ABJ404_Solution_AutoRedirectSnapshotService */
     private $service;
 
-    public function __construct(ABJ_404_Solution_AutoRedirectSnapshotService $service) {
+    public function __construct(ABJ404_Solution_AutoRedirectSnapshotService $service) {
         $this->service = $service;
     }
 
     /** Register before/after hooks for terms and hierarchical posts. */
     public static function init(): void {
-        $me = new self(ABJ_404_Solution_ServiceLocator::get('auto_redirect_snapshot_service'));
-        add_action('edit_terms', array($me, 'onEditTerms'), 10, 2);
-        add_action('edited_term', array($me, 'onEditedTerm'), 10, 3);
-        add_action('pre_post_update', array($me, 'onPrePostUpdate'), 10, 3);
-        add_action('save_post', array($me, 'onSavePost'), 11, 3);
+        $me = new self(ABJ404_Solution_ServiceLocator::get('auto_redirect_snapshot_service'));
+        ABJ404_Solution_GuardedHooks::addAction('edit_terms', array($me, 'onEditTerms'), 10, 2);
+        ABJ404_Solution_GuardedHooks::addAction('edited_term', array($me, 'onEditedTerm'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('pre_post_update', array($me, 'onPrePostUpdate'), 10, 3);
+        ABJ404_Solution_GuardedHooks::addAction('save_post', array($me, 'onSavePost'), 11, 3);
     }
 
     /** @param int|string $termId @param string $taxonomy */
@@ -91,7 +96,7 @@ class ABJ_404_Solution_AutoRedirectSnapshotHooks {
     }
 
     private function logFailure(string $callback, \Throwable $e): void {
-        $logger = ABJ_404_Solution_ServiceLocator::get('logging');
+        $logger = ABJ404_Solution_ServiceLocator::get('logging');
         $message = __CLASS__ . '/' . $callback . ' failed: ' . get_class($e) . ': ' . $e->getMessage();
         if (function_exists('abj404_logCallbackFailure')) {
             abj404_logCallbackFailure($logger, $message, $e);
@@ -99,4 +104,8 @@ class ABJ_404_Solution_AutoRedirectSnapshotHooks {
             $logger->errorMessage($message, $e instanceof \Exception ? $e : null);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AutoRedirectSnapshotHooks::class);
 }

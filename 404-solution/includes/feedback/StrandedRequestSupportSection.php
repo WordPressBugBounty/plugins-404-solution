@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The support-payload section for stranded requests: workers that are still
  * in flight far past a plausible lifetime, and workers that already were.
@@ -26,19 +31,19 @@ if (!defined('ABSPATH')) {
  * last managed to say so. It reads no journal, so nothing it reports can be
  * elided or rotated away, and it is small enough to ship whole every time.
  *
- * ABJ_404_Solution_SameSiteRequestCensus owns what counts as stranded and what
- * a reading contains; ABJ_404_Solution_StrandedRequestLedger owns the durable
+ * ABJ404_Solution_SameSiteRequestCensus owns what counts as stranded and what
+ * a reading contains; ABJ404_Solution_StrandedRequestLedger owns the durable
  * account of already-reaped rows. This class owns only the payload job: asking
  * both, and rendering the answer inside a byte budget.
  */
-final class ABJ_404_Solution_StrandedRequestSupportSection {
+final class ABJ404_Solution_StrandedRequestSupportSection {
 
     /**
      * Hard cap on the rendered block. A bounded number of accounts, each a
      * handful of scalars, so it is small by construction; the cap keeps it so
      * regardless of how many strands a busy site accumulated. Reclaimed from
      * the checkpoint excerpt budget so the section sum stays inside the report
-     * contract -- see ABJ_404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES
+     * contract -- see ABJ404_Solution_CheckpointJournalReader::MAX_SUPPORT_EXCERPT_BYTES
      * and SupportExcerptBudgetContractTest.
      */
     const MAX_STRANDED_DIAG_BYTES = 8192;
@@ -64,8 +69,8 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @param array<int, string> $requestIds Authorized, normalized failures to pin.
      */
     public static function compose(array $requestIds = array()): string {
-        if (!class_exists('ABJ_404_Solution_SameSiteCensusReading')
-                || !class_exists('ABJ_404_Solution_StrandedRequestLedger')) {
+        if (!class_exists('ABJ404_Solution_SameSiteCensusReading')
+                || !class_exists('ABJ404_Solution_StrandedRequestLedger')) {
             return 'Stranded-request diagnostics unavailable: the census classes could not be'
                 . ' loaded on this install, so in-flight worker state was not read here.';
         }
@@ -87,9 +92,9 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @param array<int, string> $requestIds
      */
     public static function forRequests(array $requestIds, bool $includePendingFatal = false): string {
-        $entries = array_merge(ABJ_404_Solution_StrandedRequestLedger::read(),
-            ABJ_404_Solution_StrandedRequestLedger::readTimelines());
-        if ($includePendingFatal && class_exists('ABJ_404_Solution_CrashBeaconStore')) {
+        $entries = array_merge(ABJ404_Solution_StrandedRequestLedger::read(),
+            ABJ404_Solution_StrandedRequestLedger::readTimelines());
+        if ($includePendingFatal && class_exists('ABJ404_Solution_CrashBeaconStore')) {
             $pending = self::pendingFatalEntry();
             if ($pending !== null) {
                 $requestIds[] = $pending['request_id'];
@@ -100,7 +105,7 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
         $records = array();
         $ids = self::uniqueRequestIds($requestIds);
         foreach ($ids as $rawId) {
-            $id = ABJ_404_Solution_AjaxRequestLedger::normalizeId($rawId, '');
+            $id = ABJ404_Solution_AjaxRequestLedger::normalizeId($rawId, '');
             if ($id === '') { continue; }
             $records[] = self::recordForRequest($id, $entries);
         }
@@ -111,8 +116,8 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
         do {
             $record = array('records' => $records, 'truncated' => count($records) < $total,
                 'omitted_requests' => $total - count($records),
-                'collector_runtime' => ABJ_404_Solution_RequestFailureFrame::runtimeIdentity());
-            $json = ABJ_404_Solution_Utf8SafeRecord::encode(array('abj404_original_requests' => $record), 'original request evidence');
+                'collector_runtime' => ABJ404_Solution_RequestFailureFrame::runtimeIdentity());
+            $json = ABJ404_Solution_Utf8SafeRecord::encode(array('abj404_original_requests' => $record), 'original request evidence');
             // This block spends at most half of the existing section budget;
             // it does not allocate another report section or enlarge the sum.
             if (strlen($json) <= intdiv(self::MAX_STRANDED_DIAG_BYTES, 2)) { return $json; }
@@ -125,7 +130,7 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @return array{request_id: string, entry: array<string, mixed>}|null
      */
     private static function pendingFatalEntry(): ?array {
-        $pending = ABJ_404_Solution_CrashBeaconStore::forCurrentSite()->read();
+        $pending = ABJ404_Solution_CrashBeaconStore::forCurrentSite()->read();
         $beacon = $pending['beacon'];
         $fatalFrame = $beacon === null ? null : $beacon->failureFrame();
         $fatalRequestId = is_array($fatalFrame) ? ($fatalFrame['request_id'] ?? null) : null;
@@ -164,11 +169,11 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
             if (($entryTimeline['rid'] ?? null) !== $id) { continue; }
             // A later receipt can outlive the retired census row. Its missing
             // frame must not hide an original still retained for another reason.
-            $frame = ABJ_404_Solution_RequestFailureFrame::normalize($entryTimeline['failure_frame'] ?? null);
+            $frame = ABJ404_Solution_RequestFailureFrame::normalize($entryTimeline['failure_frame'] ?? null);
             if ($frame !== null) { $timeline['failure_frame'] = $frame; }
             $rawClient = $entryTimeline['client_observation'] ?? null;
             $client = is_array($rawClient)
-                ? ABJ_404_Solution_RequestFailureFrame::clientObservation($rawClient) : null;
+                ? ABJ404_Solution_RequestFailureFrame::clientObservation($rawClient) : null;
             if ($client !== null) { $timeline['client_observation'] = $client; }
         }
         if (self::validFrameForRequest($timeline['failure_frame'] ?? null, $id)) {
@@ -199,27 +204,27 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @return array<string, mixed>
      */
     private static function retiredTimelineForRequest(string $id): array {
-        if ($id === '' || !class_exists('ABJ_404_Solution_SameSiteRequestRegistry')) {
+        if ($id === '' || !class_exists('ABJ404_Solution_SameSiteRequestRegistry')) {
             return array();
         }
         try {
-            $found = ABJ_404_Solution_SameSiteRequestRegistry::findTimeline($id);
+            $found = ABJ404_Solution_SameSiteRequestRegistry::findTimeline($id);
             if (!in_array($found['state'] ?? null, array('retired', 'in_flight'), true)
                     || !is_string($found['value'] ?? null) || $found['value'] === '') {
                 return array();
             }
-            $encoded = ABJ_404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']);
-            $decoded = ABJ_404_Solution_RequestPhaseTimeline::decode($encoded);
+            $encoded = ABJ404_Solution_SameSiteRequestRowCodec::timelineOfValue($found['value']);
+            $decoded = ABJ404_Solution_RequestPhaseTimeline::decode($encoded);
             if (!is_array($decoded) || ($decoded['rid'] ?? null) !== $id) {
                 return array();
             }
-            $frame = ABJ_404_Solution_RequestFailureFrame::normalize($decoded['failure_frame'] ?? null);
+            $frame = ABJ404_Solution_RequestFailureFrame::normalize($decoded['failure_frame'] ?? null);
             if (!self::validFrameForRequest($frame, $id)) {
                 return array();
             }
             $result = array('failure_frame' => $frame);
             $client = is_array($decoded['client_observation'] ?? null)
-                ? ABJ_404_Solution_RequestFailureFrame::clientObservation($decoded['client_observation']) : null;
+                ? ABJ404_Solution_RequestFailureFrame::clientObservation($decoded['client_observation']) : null;
             if ($client !== null) {
                 $result['client_observation'] = $client;
             }
@@ -243,7 +248,7 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      */
     private static function recordForRequest(string $id, array $entries): array {
         $timeline = self::timelineForRequest($entries, $id);
-        $frame = ABJ_404_Solution_RequestFailureFrame::normalize($timeline['failure_frame'] ?? null);
+        $frame = ABJ404_Solution_RequestFailureFrame::normalize($timeline['failure_frame'] ?? null);
         $client = $timeline['client_observation'] ?? null;
         return array(
             'request_id' => $id,
@@ -251,13 +256,13 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
             'reason' => $frame === null ? 'never_reached_or_write_failed_or_expired' : '',
             'frame' => $frame,
             'client_observation' => is_array($client)
-                ? ABJ_404_Solution_RequestFailureFrame::clientObservation($client) : null,
+                ? ABJ404_Solution_RequestFailureFrame::clientObservation($client) : null,
         );
     }
 
     /** Local read-only evidence for the existing independently authorized support/preview routes. */
     public static function retainedOriginals(): string {
-        return self::forRequests(array_keys(ABJ_404_Solution_StrandedRequestLedger::condemnedRequestIds()), true);
+        return self::forRequests(array_keys(ABJ404_Solution_StrandedRequestLedger::condemnedRequestIds()), true);
     }
 
     /**
@@ -271,7 +276,7 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @return array<string, mixed>
      */
     private static function record(): array {
-        $sample = ABJ_404_Solution_SameSiteCensusReading::sample();
+        $sample = ABJ404_Solution_SameSiteCensusReading::sample();
         $status = isset($sample['status']) && is_string($sample['status'])
             ? $sample['status'] : 'unknown';
         $entries = isset($sample['entries']) && is_array($sample['entries'])
@@ -285,8 +290,8 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
             }
         }
 
-        $reaped = ABJ_404_Solution_StrandedRequestLedger::read();
-        $timelines = ABJ_404_Solution_StrandedRequestLedger::readTimelines();
+        $reaped = ABJ404_Solution_StrandedRequestLedger::read();
+        $timelines = ABJ404_Solution_StrandedRequestLedger::readTimelines();
         return array(
             'census_status' => $status,
             'census_reason' => isset($sample['reason']) && is_string($sample['reason'])
@@ -318,7 +323,7 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
      * @return array<string, mixed>|null
      */
     private static function strandedAccount(array $entry): ?array {
-        $ageMs = ABJ_404_Solution_ExactInteger::readOr($entry['age_ms'] ?? null, 0, 0);
+        $ageMs = ABJ404_Solution_ExactInteger::readOr($entry['age_ms'] ?? null, 0, 0);
         if ($ageMs < self::STRANDED_AFTER_MS) {
             return null;
         }
@@ -327,12 +332,12 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
                 ? $entry['action'] : '',
             'channel' => isset($entry['channel']) && is_string($entry['channel'])
                 ? $entry['channel'] : '',
-            'pid' => ABJ_404_Solution_ExactInteger::readOr($entry['pid'] ?? null, 0, 0),
+            'pid' => ABJ404_Solution_ExactInteger::readOr($entry['pid'] ?? null, 0, 0),
             'age_ms' => $ageMs,
             'phase' => isset($entry['phase']) && is_string($entry['phase']) && $entry['phase'] !== ''
                 ? $entry['phase'] : 'unrecorded',
             'timeline' => isset($entry['timeline']) && is_string($entry['timeline'])
-                ? ABJ_404_Solution_RequestPhaseTimeline::decode($entry['timeline'])
+                ? ABJ404_Solution_RequestPhaseTimeline::decode($entry['timeline'])
                 : null,
         );
     }
@@ -438,4 +443,8 @@ final class ABJ_404_Solution_StrandedRequestSupportSection {
         }
         return $entries;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_StrandedRequestSupportSection::class);
 }

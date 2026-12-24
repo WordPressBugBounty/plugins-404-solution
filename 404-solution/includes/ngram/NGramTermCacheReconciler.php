@@ -4,11 +4,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Keeps the taxonomy-term half of the n-gram cache in sync with the published
  * categories and tags.
  *
- * Split from {@see ABJ_404_Solution_NGramCacheReconciler} because the term
+ * Split from {@see ABJ404_Solution_NGramCacheReconciler} because the term
  * half reconciles against a different source through a different writer: the
  * published-term set comes from the content repository (WP taxonomy) rather
  * than the permalink cache, and rows are written by extracting n-grams and
@@ -18,41 +23,41 @@ if (!defined('ABSPATH')) {
  * backlog to classify.
  *
  * Sibling of the term-side collaborators already in this layer
- * (ABJ_404_Solution_TermCandidateSource,
- * ABJ_404_Solution_TermNGramCoveragePolicy).
+ * (ABJ404_Solution_TermCandidateSource,
+ * ABJ404_Solution_TermNGramCoveragePolicy).
  *
  * Lock ownership stays with the orchestrator (DatabaseUpgradeNGram): the sync
  * path runs under the shared 'ngram_rebuild' lock, the cleanup path without it
  * (it only deletes by primary key on rows the source no longer references).
  */
-class ABJ_404_Solution_NGramTermCacheReconciler {
+class ABJ404_Solution_NGramTermCacheReconciler {
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
     /** @var mixed */
     private $extractor;
 
-    private ABJ_404_Solution_NGramCacheRepository $repo;
+    private ABJ404_Solution_NGramCacheRepository $repo;
 
     /** @var mixed */
     private $coveragePolicy;
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore $dbCore
+     * @param ABJ404_Solution_DatabaseCore $dbCore
      * @param mixed $extractor Object exposing extractNGrams().
-     * @param ABJ_404_Solution_NGramCacheRepository $repo Owner of n-gram row writes (store and delete).
+     * @param ABJ404_Solution_NGramCacheRepository $repo Owner of n-gram row writes (store and delete).
      * @param mixed $coveragePolicy Object exposing invalidateCoverageCaches().
-     * @param ABJ_404_Solution_Functions $f
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_Functions $f
+     * @param ABJ404_Solution_Logging $logger
      */
-    public function __construct($dbCore, $extractor, ABJ_404_Solution_NGramCacheRepository $repo, $coveragePolicy, $f, $logger) {
+    public function __construct($dbCore, $extractor, ABJ404_Solution_NGramCacheRepository $repo, $coveragePolicy, $f, $logger) {
         $this->dbCore = $dbCore;
         $this->extractor = $extractor;
         $this->repo = $repo;
@@ -89,7 +94,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
             );
             $rows = $result['rows'] ?? null;
             $row = is_array($rows) ? ($rows[0] ?? null) : null;
-            $exists = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['c'] ?? null, 0) : null;
+            $exists = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['c'] ?? null, 0) : null;
             if (($result['query_succeeded'] ?? null) !== true || !empty($result['last_error'])
                 || !empty($result['timed_out']) || $exists === null) {
                 $stats['failed']++;
@@ -150,7 +155,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
         $present = $this->readCachedMaintenanceIds(['table' => $request['table'], 'type' => $request['type'], 'ids' => $ids]);
         if ($present === null) { $result['failed']++; return $result; }
         foreach ($ids as $index => $id) {
-            if ($result['processed'] > 0 && ABJ_404_Solution_ServiceLocator::clock()->nowFloat() >= $request['deadline']) { break; }
+            if ($result['processed'] > 0 && ABJ404_Solution_ServiceLocator::clock()->nowFloat() >= $request['deadline']) { break; }
             if (!isset($present[$id])) {
                 $outcome = $this->writeMaintenanceTerm(['term' => $terms[$index], 'id' => $id, 'type' => $request['type']], $enrich);
                 if ($outcome === 'failed') { $result['failed']++; return $result; }
@@ -169,7 +174,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
     private function maintenanceTermIds(array $terms, int $afterId): ?array {
         $ids = [];
         foreach ($terms as $term) {
-            $id = ABJ_404_Solution_ExactInteger::read($term->term_id ?? null, 1);
+            $id = ABJ404_Solution_ExactInteger::read($term->term_id ?? null, 1);
             if ($id === null || $id <= $afterId) { return null; }
             $ids[] = $id;
             $afterId = $id;
@@ -190,7 +195,7 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
             || !empty($cached['timed_out']) || !is_array($cached['rows'] ?? null)) { return null; }
         $present = [];
         foreach ($cached['rows'] as $row) {
-            $id = is_array($row) ? ABJ_404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
+            $id = is_array($row) ? ABJ404_Solution_ExactInteger::read($row['id'] ?? null, 1) : null;
             if ($id === null) { return null; }
             $present[$id] = true;
         }
@@ -351,4 +356,8 @@ class ABJ_404_Solution_NGramTermCacheReconciler {
         }
         $coveragePolicy->invalidateCoverageCaches();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramTermCacheReconciler::class);
 }

@@ -3,12 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capture;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capture;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** @internal */
@@ -35,10 +35,13 @@ final class Reporting
         ];
     }
 
+    /** @internal A pattern fragment for the whitespace and ordinary comments that can precede a statement. */
+    public const LEADING = '(?:\s+|/\*(?:.|\n)*?\*/|(?:--(?=\s)|\#)[^\r\n]*[\r\n])*';
+
     /** Read the leading SQL verb after ordinary comments. */
     public static function verb(string $sql): string
     {
-        return preg_match('~^(?:\s+|/\*(?:.|\n)*?\*/|(?:--(?=\s)|\#)[^\r\n]*[\r\n])*([A-Z]+)\b~i', $sql, $match) === 1
+        return preg_match('~^' . self::LEADING . '([A-Z]+)\b~i', $sql, $match) === 1
             ? strtoupper($match[1]) : '';
     }
 

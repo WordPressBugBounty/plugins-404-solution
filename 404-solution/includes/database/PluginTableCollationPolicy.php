@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The charset and collation the plugin's own tables are created in and repaired to.
  *
  * The single owner of that choice, on every engine: the CREATE path
- * ({@see ABJ_404_Solution_DatabaseTableDdlExecutor::applyPluginTableCharsetCollate()})
+ * ({@see ABJ404_Solution_DatabaseTableDdlExecutor::applyPluginTableCharsetCollate()})
  * and the collation-drift repair
- * ({@see ABJ_404_Solution_DatabaseUpgradeCollationDrift::correctCollations()})
+ * ({@see ABJ404_Solution_DatabaseUpgradeCollationDrift::correctCollations()})
  * both ask here, so a table cannot be created in one collation and then
  * converted to another by the next maintenance pass. An engine with utf8mb4 asks
  * {@see utf8mb4Collation()}; one without it (MySQL older than 5.5.3) asks
@@ -33,7 +38,7 @@ if (!defined('ABSPATH')) {
  * question as choosing it, so the name rules both need live here as well
  * ({@see isSameCollation()}, {@see charsetSpellings()}).
  */
-final class ABJ_404_Solution_PluginTableCollationPolicy {
+final class ABJ404_Solution_PluginTableCollationPolicy {
 
     /**
      * The utf8mb4 collation for the plugin's tables on this site.
@@ -42,9 +47,9 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @return string A case-insensitive utf8mb4_* collation name, safe to interpolate.
      */
     public static function utf8mb4Collation($siteCollation): string {
-        $collation = ABJ_404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($siteCollation);
+        $collation = ABJ404_Solution_DatabaseCollationHelper::utf8mb4CollationOrFallback($siteCollation);
         return self::ignoresLetterCase($collation)
-            ? $collation : ABJ_404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
+            ? $collation : ABJ404_Solution_DatabaseCollationHelper::DEFAULT_UTF8MB4_COLLATION;
     }
 
     /**
@@ -56,7 +61,7 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @return bool
      */
     public static function engineLacksUtf8mb4($connection): bool {
-        return is_object($connection) && method_exists($connection, 'has_cap') && !$connection->has_cap('utf8mb4');
+        return ABJ404_Solution_DatabaseEngineProfile::engineLacksUtf8mb4($connection);
     }
 
     /**
@@ -81,21 +86,21 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @param mixed $charset Typically $wpdb->charset; empty means utf8.
      * @param mixed $siteCollation Typically $wpdb->collate (DB_COLLATE).
      * @param callable(string): string $serverDefaultCollation Reads a charset's default collation from the
-     *        server catalog ({@see ABJ_404_Solution_CharacterSetCatalog::defaultCollation()}). Called at most
+     *        server catalog ({@see ABJ404_Solution_CharacterSetCatalog::defaultCollation()}). Called at most
      *        once, and only when the site collation cannot be used, so a site that names a good collation
      *        costs no query.
      * @return array{charset: string, collation: string}|null Bare identifiers, safe to interpolate, or null.
      */
     public static function connectionCharsetPair($charset, $siteCollation, callable $serverDefaultCollation): ?array {
-        $charsetName = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($charset);
+        $charsetName = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($charset);
         if ($charsetName === '') {
             $charsetName = 'utf8';
         }
-        $site = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($siteCollation);
+        $site = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($siteCollation);
         if (self::isCaselessCollationOfCharset($site, $charsetName)) {
             return array('charset' => $charsetName, 'collation' => $site);
         }
-        $default = ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($serverDefaultCollation($charsetName));
+        $default = ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($serverDefaultCollation($charsetName));
         if (self::isCaselessCollationOfCharset($default, $charsetName)) {
             return array('charset' => $charsetName, 'collation' => $default);
         }
@@ -114,7 +119,7 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @return bool
      */
     public static function ignoresLetterCase($collation): bool {
-        $sanitized = strtolower(ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($collation));
+        $sanitized = strtolower(ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($collation));
         return strlen($sanitized) > 3 && substr($sanitized, -3) === '_ci';
     }
 
@@ -148,7 +153,7 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @return array<int, string> Two spellings (equal when the charset has one), or none for an unusable name.
      */
     public static function charsetSpellings($charset): array {
-        $name = strtolower(ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($charset));
+        $name = strtolower(ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($charset));
         if ($name === '') {
             return array();
         }
@@ -178,7 +183,11 @@ final class ABJ_404_Solution_PluginTableCollationPolicy {
      * @return string '' when the input is not a usable name.
      */
     private static function foldUtf8Spelling($collation): string {
-        $name = strtolower(ABJ_404_Solution_DatabaseCollationHelper::sanitizeCollationName($collation));
+        $name = strtolower(ABJ404_Solution_DatabaseCollationHelper::sanitizeCollationName($collation));
         return (string)preg_replace('/^utf8mb3(?=_|$)/', 'utf8', $name);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginTableCollationPolicy::class);
 }

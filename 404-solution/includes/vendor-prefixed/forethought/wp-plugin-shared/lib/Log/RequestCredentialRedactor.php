@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 /**
  * Masks the credential-bearing values that a request carries, in text that
@@ -33,9 +33,14 @@ final class RequestCredentialRedactor {
     public const SENSITIVE_FIELD_NAMES = 'password|passwd|pwd|secret|credit_card|card_number|cvv|ssn'
         . '|api_key|private_key|access_token|refresh_token';
 
-    /** Link Rot Repair's privacy contract matches these fragments anywhere in a structured key. */
+    /**
+     * Link Rot Repair's privacy contract matches these fragments anywhere in a structured key. A message
+     * authentication code is matched as "hmac" anywhere, or "mac"/"macs" as a word of its own: those three
+     * letters also sit inside "machine" and "macro".
+     */
     private const PRIVATE_FIELD_PARTS = 'secret|signing|signature|token|passwd|password|pwd|auth|credential'
-        . '|cookie|session|api_key|apikey|license_key|licensekey|email|e-mail|e_mail|contact|challenge|verifier|nonce';
+        . '|cookie|session|api_key|apikey|license_key|licensekey|email|e-mail|e_mail|contact|challenge|verifier|nonce'
+        . '|hmac|(?<![a-z])macs?(?![a-z])';
 
     /**
      * @param string $text

@@ -3,10 +3,10 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\RedactionError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\RedactionError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\Redactor;
 
 /** Delivery result passed by value to plugin observers. */
 final class AttemptResult

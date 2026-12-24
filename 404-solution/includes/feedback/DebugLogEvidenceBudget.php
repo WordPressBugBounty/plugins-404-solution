@@ -4,14 +4,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 // allow-no-test-found: exercised through public report builders in tests/FeedbackTransportSupportPayloadTest.php.
 
 /**
  * Allocates the fixed debug-log wire budget between an error anchor and the
  * existing recent tail. It performs no file I/O; snapshots come from
- * ABJ_404_Solution_DebugLogReader and crash beacons may supply their own anchor.
+ * ABJ404_Solution_DebugLogReader and crash beacons may supply their own anchor.
  */
-final class ABJ_404_Solution_DebugLogEvidenceBudget {
+final class ABJ404_Solution_DebugLogEvidenceBudget {
 
     const SCHEMA_VERSION = 1;
 
@@ -47,11 +52,11 @@ final class ABJ_404_Solution_DebugLogEvidenceBudget {
                 $anchor = substr(
                     $context,
                     0,
-                    min(ABJ_404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES, $nonOverlappingBytes)
+                    min(ABJ404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES, $nonOverlappingBytes)
                 );
                 if ($anchor === '') {
                     $line = isset($snapshot['line']) && is_string($snapshot['line']) ? $snapshot['line'] : '';
-                    $anchor = substr($line, 0, ABJ_404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES);
+                    $anchor = substr($line, 0, ABJ404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES);
                 }
             }
         }
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_DebugLogEvidenceBudget {
         $evidence = isset($payload['debug_log_evidence']) && is_array($payload['debug_log_evidence'])
             ? $payload['debug_log_evidence'] : array();
         $anchor = isset($evidence['error_excerpt']) && is_string($evidence['error_excerpt'])
-            ? substr($evidence['error_excerpt'], 0, ABJ_404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES)
+            ? substr($evidence['error_excerpt'], 0, ABJ404_Solution_DebugLogReader::ERROR_EXCERPT_MAX_BYTES)
             : '';
         $inTail = !empty($evidence['error_excerpt_in_debug_log']);
         if ($anchor !== '' && strpos($tail, $anchor) !== false) {
@@ -108,7 +113,7 @@ final class ABJ_404_Solution_DebugLogEvidenceBudget {
         if ($inTail) {
             $anchor = '';
         }
-        $tailBudget = ABJ_404_Solution_DebugLogReader::REPORT_EVIDENCE_MAX_BYTES - strlen($anchor);
+        $tailBudget = ABJ404_Solution_DebugLogReader::REPORT_EVIDENCE_MAX_BYTES - strlen($anchor);
         if (strlen($tail) > $tailBudget) {
             $tail = $tailBudget > 0 ? substr($tail, -$tailBudget) : '';
         }
@@ -123,4 +128,8 @@ final class ABJ_404_Solution_DebugLogEvidenceBudget {
             ),
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DebugLogEvidenceBudget::class);
 }

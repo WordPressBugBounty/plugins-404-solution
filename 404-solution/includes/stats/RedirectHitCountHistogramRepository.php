@@ -4,8 +4,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Query failure for the privacy-bucketed redirect hit-count histogram. */
-class ABJ_404_Solution_RedirectHitCountHistogramQueryException extends RuntimeException {
+class ABJ404_Solution_RedirectHitCountHistogramQueryException extends RuntimeException {
 }
 
 /**
@@ -16,17 +21,17 @@ class ABJ_404_Solution_RedirectHitCountHistogramQueryException extends RuntimeEx
  * so the diagnostics collector omits the field instead of publishing a false
  * zero histogram.
  */
-class ABJ_404_Solution_RedirectHitCountHistogramRepository {
+class ABJ404_Solution_RedirectHitCountHistogramRepository {
 
-    /** @var ABJ_404_Solution_DatabaseQueryInterface */
+    /** @var ABJ404_Solution_DatabaseQueryInterface */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_TableReadinessGate */
+    /** @var ABJ404_Solution_TableReadinessGate */
     private $readiness;
 
     public function __construct(
-        ABJ_404_Solution_DatabaseQueryInterface $dbCore,
-        ABJ_404_Solution_TableReadinessGate $readiness
+        ABJ404_Solution_DatabaseQueryInterface $dbCore,
+        ABJ404_Solution_TableReadinessGate $readiness
     ) {
         $this->dbCore = $dbCore;
         $this->readiness = $readiness;
@@ -36,7 +41,7 @@ class ABJ_404_Solution_RedirectHitCountHistogramRepository {
      * Aggregate active redirects into fixed denormalized hit-count buckets.
      *
      * @return array<string, int>
-     * @throws ABJ_404_Solution_RedirectHitCountHistogramQueryException
+     * @throws ABJ404_Solution_RedirectHitCountHistogramQueryException
      */
     public function getRedirectHitCountHistogram(): array {
         $emptyHistogram = array(
@@ -68,7 +73,7 @@ class ABJ_404_Solution_RedirectHitCountHistogramRepository {
             $context = !empty($result['timed_out'])
                 ? 'timed_out=true'
                 : 'last_error=' . $lastErrorText;
-            throw new ABJ_404_Solution_RedirectHitCountHistogramQueryException(
+            throw new ABJ404_Solution_RedirectHitCountHistogramQueryException(
                 'Redirect hit histogram query failed (' . \esc_html($context) . ')'
             );
         }
@@ -87,4 +92,11 @@ class ABJ_404_Solution_RedirectHitCountHistogramRepository {
     private static function scalarToInt($value): int {
         return is_scalar($value) ? intval($value) : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_RedirectHitCountHistogramQueryException::class,
+        ABJ404_Solution_RedirectHitCountHistogramRepository::class
+    );
 }

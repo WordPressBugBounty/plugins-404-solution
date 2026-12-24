@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Validates root-relative replacement templates used by regex redirects.
  *
@@ -11,25 +16,25 @@ if (!defined('ABSPATH')) {
  * admin write boundary aligned with that contract so a relative destination
  * cannot be stored with syntax the matcher will leave unresolved.
  */
-class ABJ_404_Solution_RegexDestinationTemplateValidator {
+class ABJ404_Solution_RegexDestinationTemplateValidator {
 
-    /** @var ABJ_404_Solution_RegexSourcePatternValidator */
+    /** @var ABJ404_Solution_RegexSourcePatternValidator */
     private $sourceValidator;
 
-    /** @var ABJ_404_Solution_RegexDestinationSubstitutor */
+    /** @var ABJ404_Solution_RegexDestinationSubstitutor */
     private $destinationSubstitutor;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
+     * @param ABJ404_Solution_Functions $functions
      */
     public function __construct(
         $functions,
-        ?ABJ_404_Solution_RegexSourcePatternValidator $sourceValidator = null
+        ?ABJ404_Solution_RegexSourcePatternValidator $sourceValidator = null
     ) {
         $this->sourceValidator = $sourceValidator !== null
             ? $sourceValidator
-            : new ABJ_404_Solution_RegexSourcePatternValidator($functions);
-        $this->destinationSubstitutor = new ABJ_404_Solution_RegexDestinationSubstitutor();
+            : new ABJ404_Solution_RegexSourcePatternValidator($functions);
+        $this->destinationSubstitutor = new ABJ404_Solution_RegexDestinationSubstitutor();
     }
 
     /**
@@ -116,6 +121,7 @@ class ABJ_404_Solution_RegexDestinationTemplateValidator {
         foreach ($tokenResult['tokens'] as $token) {
             if ($token > $captureCount) {
                 return $this->invalid(sprintf(
+                    /* translators: %1$d: The referenced capture group, %2$d: the number of capture groups in the pattern. */
                     __('Error: Regex destination references $%1$d, but the source pattern defines %2$d capture group(s).', '404-solution'),
                     $token,
                     $captureCount
@@ -235,4 +241,8 @@ class ABJ_404_Solution_RegexDestinationTemplateValidator {
     private function invalid(string $message, string $detail = ''): array {
         return array('valid' => false, 'message' => $message, 'detail' => $detail);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RegexDestinationTemplateValidator::class);
 }

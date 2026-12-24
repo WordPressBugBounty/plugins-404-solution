@@ -4,18 +4,23 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * WP-CLI command group for 404 Solution.
  *
  * Registered as: wp abj404 <subcommand>
  */
-class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
+class ABJ404_Solution_WPCLICommands extends \WP_CLI_Command {
 
-    /** @var ABJ_404_Solution_WPCLIImportExportCommandService|null Injected service; null => container/new fallback. */
+    /** @var ABJ404_Solution_WPCLIImportExportCommandService|null Injected service; null => container/new fallback. */
     private $injectedImportExportService;
 
     /**
-     * @param ABJ_404_Solution_WPCLIImportExportCommandService|null $importExportService Optional injected
+     * @param ABJ404_Solution_WPCLIImportExportCommandService|null $importExportService Optional injected
      *     import/export application service. WP-CLI instantiates this command class with no constructor
      *     arguments, so the parameter is optional and production wiring is unchanged. The seam exists so
      *     tests (and any embedder) can drive the import/export workflow against an explicit DataAccess
@@ -23,7 +28,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
      */
     public function __construct($importExportService = null) {
         $this->injectedImportExportService =
-            $importExportService instanceof ABJ_404_Solution_WPCLIImportExportCommandService
+            $importExportService instanceof ABJ404_Solution_WPCLIImportExportCommandService
                 ? $importExportService
                 : null;
     }
@@ -82,7 +87,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
      * @return void
      */
     public function stats($args, $assocArgs) {
-        $container = ABJ_404_Solution_ServiceContainer::getInstance();
+        $container = ABJ404_Solution_ServiceContainer::getInstance();
         $statsRepository = null;
         if (!$container->has('stats_repository') && $container->has('data_access')) {
             $candidate = $container->get('data_access');
@@ -91,7 +96,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
             }
         }
         if ($statsRepository === null) {
-            $statsRepository = ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
+            $statsRepository = ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
         }
         $snapshot = $statsRepository->getStatsDashboardSnapshot(false);
         if ($this->presentStatsSnapshotStatus($snapshot)) { return; }
@@ -158,7 +163,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
             return;
         }
 
-        $count = ABJ_404_Solution_ExactInteger::readOr($prepared['count'] ?? null, 0, 0);
+        $count = ABJ404_Solution_ExactInteger::readOr($prepared['count'] ?? null, 0, 0);
         $this->presenter()->confirm(
             "This will permanently delete {$count} captured 404 entr" . ($count === 1 ? 'y' : 'ies') . '. Continue?',
             $assocArgs
@@ -215,7 +220,7 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
             return;
         }
 
-        $contentRepository = ABJ_404_Solution_ServiceLocator::get('content_repository');
+        $contentRepository = ABJ404_Solution_ServiceLocator::get('content_repository');
         $flushed = array();
         $failed = array();
 
@@ -238,11 +243,12 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
         }
 
         if ($type === 'ngram' || $type === 'all') {
-            $error = ABJ_404_Solution_ServiceLocator::get('ngram_cache_emptier')->emptyCache();
+            $error = ABJ404_Solution_ServiceLocator::get('ngram_cache_emptier')->emptyCache();
             if ($error === '') {
                 // The table is empty, so nothing is built and no walk is part way through. A refusal leaves the
                 // rows, and the records that describe them stay as they are.
-                (new ABJ_404_Solution_NGramRebuildProgressState(new ABJ_404_Solution_NGramNetworkOptionStore()))->markEmpty();
+                // abj404-update-window-unreachable: a WP-CLI process runs one command on the files present at its boot and never swaps the plugin directory under it
+                (new ABJ404_Solution_NGramRebuildProgressState(new ABJ404_Solution_NGramNetworkOptionStore()))->markEmpty();
                 $flushed[] = 'ngram';
             } else {
                 $failed[] = 'ngram (' . $error . ')';
@@ -272,31 +278,31 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
         ));
     }
 
-    private function presenter(): ABJ_404_Solution_WPCLICommandPresenter {
-        $presenter = ABJ_404_Solution_ServiceContainer::safeGet('wpcli_command_presenter');
-        if ($presenter instanceof ABJ_404_Solution_WPCLICommandPresenter) {
+    private function presenter(): ABJ404_Solution_WPCLICommandPresenter {
+        $presenter = ABJ404_Solution_ServiceContainer::safeGet('wpcli_command_presenter');
+        if ($presenter instanceof ABJ404_Solution_WPCLICommandPresenter) {
             return $presenter;
         }
-        return new ABJ_404_Solution_WPCLICommandPresenter();
+        return new ABJ404_Solution_WPCLICommandPresenter();
     }
 
-    private function redirectService(): ABJ_404_Solution_WPCLIRedirectCommandService {
-        $service = ABJ_404_Solution_ServiceContainer::safeGet('wpcli_redirect_command_service');
-        if ($service instanceof ABJ_404_Solution_WPCLIRedirectCommandService) {
+    private function redirectService(): ABJ404_Solution_WPCLIRedirectCommandService {
+        $service = ABJ404_Solution_ServiceContainer::safeGet('wpcli_redirect_command_service');
+        if ($service instanceof ABJ404_Solution_WPCLIRedirectCommandService) {
             return $service;
         }
-        return new ABJ_404_Solution_WPCLIRedirectCommandService();
+        return new ABJ404_Solution_WPCLIRedirectCommandService();
     }
 
-    private function importExportService(): ABJ_404_Solution_WPCLIImportExportCommandService {
-        if ($this->injectedImportExportService instanceof ABJ_404_Solution_WPCLIImportExportCommandService) {
+    private function importExportService(): ABJ404_Solution_WPCLIImportExportCommandService {
+        if ($this->injectedImportExportService instanceof ABJ404_Solution_WPCLIImportExportCommandService) {
             return $this->injectedImportExportService;
         }
-        $service = ABJ_404_Solution_ServiceContainer::safeGet('wpcli_import_export_command_service');
-        if ($service instanceof ABJ_404_Solution_WPCLIImportExportCommandService) {
+        $service = ABJ404_Solution_ServiceContainer::safeGet('wpcli_import_export_command_service');
+        if ($service instanceof ABJ404_Solution_WPCLIImportExportCommandService) {
             return $service;
         }
-        return new ABJ_404_Solution_WPCLIImportExportCommandService();
+        return new ABJ404_Solution_WPCLIImportExportCommandService();
     }
 
     /**
@@ -308,4 +314,8 @@ class ABJ_404_Solution_WPCLICommands extends \WP_CLI_Command {
     private function assocString(array $assocArgs, string $key, string $default): string {
         return isset($assocArgs[$key]) ? strtolower(trim((string)$assocArgs[$key])) : $default;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_WPCLICommands::class);
 }

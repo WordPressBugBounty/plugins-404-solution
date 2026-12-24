@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/DecisiveRecordContractEvaluator.php';
 require_once __DIR__ . '/DecisiveRecordDiscriminatorContract.php';
 require_once __DIR__ . '/DecisiveRecordAuthorizationFamilies.php';
@@ -13,11 +18,11 @@ require_once __DIR__ . '/DecisiveRecordAuthorizationFamilies.php';
  * completeness gates and the support-reservation policy derive from. (Bruno
  * timeout cause matrix, gap-hunt iteration 6, convergence of gaps O1 + O2.)
  * Three durability consumers -- both completeness gates and
- * ABJ_404_Solution_RequiredCheckpointEvidence -- used to hardcode their own
+ * ABJ404_Solution_RequiredCheckpointEvidence -- used to hardcode their own
  * required and reserved record types. Omissions stayed invisible until the
  * next gap hunt (GF/c444, c473, c479, c489), allowing a failing session
  * to drop the record carrying its discriminator (the G1 shape).
- * The fix mirrors ABJ_404_Solution_DiagnosticModuleManifest: coverage is
+ * The fix mirrors ABJ404_Solution_DiagnosticModuleManifest: coverage is
  * DERIVED, not maintained by memory. This class is the one list; the two gates
  * and the reservation policy read their expectations from it, and
  * DecisiveRecordManifestTest source-scans every *Tracer in includes/diagnostics
@@ -43,7 +48,7 @@ require_once __DIR__ . '/DecisiveRecordAuthorizationFamilies.php';
  *             whose completion the worker died before writing). Null when the
  *             family has no unmatched-start hazard.
  */
-final class ABJ_404_Solution_DecisiveRecordManifest {
+final class ABJ404_Solution_DecisiveRecordManifest {
 
     /** Bumped when the catalog's shape changes, so an old reader stays valid. */
     const SCHEMA_VERSION = 4;
@@ -79,7 +84,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // registration / removal), so a stall inside WordPress's registry
         // mutation path is reserved and attributed just like a traversal.
         'hook_instrumentation_lifecycle' => array(
-            'emitter' => 'ABJ_404_Solution_HookInstrumentationLifecycleTracer',
+            'emitter' => 'ABJ404_Solution_HookInstrumentationLifecycleTracer',
             'events' => array(
                 'hook_instrumentation_lifecycle_start',
                 'hook_instrumentation_lifecycle_end',
@@ -99,7 +104,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // record's result field reads 'database_fallback' -- the sentinel that
         // makes their absence a stated fact rather than a hole.
         'rate_limit_operation' => array(
-            'emitter' => 'ABJ_404_Solution_RateLimitOperationTracer',
+            'emitter' => 'ABJ404_Solution_RateLimitOperationTracer',
             'events' => array('rate_limit_operation_start', 'rate_limit_operation_end'),
             'presence' => self::PRESENCE_ALWAYS,
             'reserve' => array(
@@ -115,7 +120,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // sentinel. A third-party method or magic property that never returns
         // leaves its start unmatched and must survive support ranking.
         'cache_metrics_probe' => array(
-            'emitter' => 'ABJ_404_Solution_CacheMetricsProbeTracer',
+            'emitter' => 'ABJ404_Solution_CacheMetricsProbeTracer',
             'events' => array('cache_metrics_probe_start', 'cache_metrics_probe_end'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => array(
@@ -131,7 +136,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // did not change has none; the always-present option_operation records
         // state whether a storage write ran (KD-364).
         'option_hook_instrumentation' => array(
-            'emitter' => 'ABJ_404_Solution_OptionPersistenceTracer',
+            'emitter' => 'ABJ404_Solution_OptionPersistenceTracer',
             'events' => array('option_hook_instrumentation'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => null,
@@ -142,7 +147,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // active during ajaxUpdatePaginationLinks. A boundary that hangs leaves
         // its start unmatched, so the start is reserved.
         'option_operation' => array(
-            'emitter' => 'ABJ_404_Solution_OptionPersistenceTracer',
+            'emitter' => 'ABJ404_Solution_OptionPersistenceTracer',
             'events' => array('option_operation_start', 'option_operation_end'),
             'presence' => self::PRESENCE_ALWAYS,
             'reserve' => array(
@@ -158,7 +163,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // A foreign callback that hangs (the literal matrix-cause-37 symptom)
         // leaves its start unmatched, so the start is reserved.
         'option_hook_callback' => array(
-            'emitter' => 'ABJ_404_Solution_OptionPersistenceTracer',
+            'emitter' => 'ABJ404_Solution_OptionPersistenceTracer',
             'events' => array('option_hook_callback_start', 'option_hook_callback_end'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => array(
@@ -171,7 +176,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // table row. Conditional on the row performing such work; a row that
         // never returns leaves its start unmatched, so the start is reserved.
         'row_operation' => array(
-            'emitter' => 'ABJ_404_Solution_RowRenderOperationTracer',
+            'emitter' => 'ABJ404_Solution_RowRenderOperationTracer',
             'events' => array('row_operation_start', 'row_operation_end'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => array(
@@ -183,7 +188,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // The census that row-render attribution was installed. Always emitted
         // when the row-render tracer runs for a table request.
         'row_operation_instrumentation' => array(
-            'emitter' => 'ABJ_404_Solution_RowRenderOperationTracer',
+            'emitter' => 'ABJ404_Solution_RowRenderOperationTracer',
             'events' => array('row_operation_instrumentation'),
             'presence' => self::PRESENCE_ALWAYS,
             'reserve' => null,
@@ -191,7 +196,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         ),
         // The record budget for row operations was exhausted. Conditional.
         'row_operation_capped' => array(
-            'emitter' => 'ABJ_404_Solution_RowRenderOperationTracer',
+            'emitter' => 'ABJ404_Solution_RowRenderOperationTracer',
             'events' => array('row_operation_capped'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => null,
@@ -200,7 +205,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // A malformed hook registry entry could not be attributed. Conditional;
         // reference signatures are attributed by markers and do not use this.
         'row_operation_unavailable' => array(
-            'emitter' => 'ABJ_404_Solution_RowRenderOperationTracer',
+            'emitter' => 'ABJ404_Solution_RowRenderOperationTracer',
             'events' => array('row_operation_unavailable'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => null,
@@ -209,7 +214,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // Every canonical table render resolves this fixed pre-row operation
         // list. A load or resolver stall leaves its start unmatched.
         'table_prelude_operation' => array(
-            'emitter' => 'ABJ_404_Solution_TableRendererPreludeTracer',
+            'emitter' => 'ABJ404_Solution_TableRendererPreludeTracer',
             'events' => array('table_prelude_operation_start', 'table_prelude_operation_end'),
             'presence' => self::PRESENCE_ALWAYS,
             'reserve' => array(
@@ -221,7 +226,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // The callback census is always emitted even when the hook registry
         // or the WordPress JIT translation loader is unavailable.
         'table_prelude_instrumentation' => array(
-            'emitter' => 'ABJ_404_Solution_TableRendererPreludeTracer',
+            'emitter' => 'ABJ404_Solution_TableRendererPreludeTracer',
             'events' => array('table_prelude_instrumentation'),
             'presence' => self::PRESENCE_ALWAYS,
             'reserve' => null,
@@ -230,7 +235,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // Locale/translation callbacks only exist when another component has
         // registered them; the census states how many were wrapped.
         'table_prelude_hook_callback' => array(
-            'emitter' => 'ABJ_404_Solution_TableRendererPreludeTracer',
+            'emitter' => 'ABJ404_Solution_TableRendererPreludeTracer',
             'events' => array(
                 'table_prelude_hook_callback_start',
                 'table_prelude_hook_callback_end',
@@ -243,7 +248,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
             'sentinel' => 'table_prelude_instrumentation.callbacks_attributed',
         ),
         'table_prelude_hook_callback_capped' => array(
-            'emitter' => 'ABJ_404_Solution_TableRendererPreludeTracer',
+            'emitter' => 'ABJ404_Solution_TableRendererPreludeTracer',
             'events' => array('table_prelude_hook_callback_capped'),
             'presence' => self::PRESENCE_CONDITIONAL,
             'reserve' => null,
@@ -264,7 +269,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // is reserved. The end carries the callbacks_attributed census that is
         // the sentinel for the conditional per-callback family below.
         'response_control_filter_dispatch' => array(
-            'emitter' => 'ABJ_404_Solution_ResponseControlFilterTracer',
+            'emitter' => 'ABJ404_Solution_ResponseControlFilterTracer',
             'events' => array(
                 'response_control_filter_dispatch_start',
                 'response_control_filter_dispatch_end',
@@ -283,7 +288,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // count is the census stating how many there were. A callback that hangs
         // (the literal gap symptom) leaves its start unmatched, so it is reserved.
         'response_control_filter_callback' => array(
-            'emitter' => 'ABJ_404_Solution_ResponseControlFilterTracer',
+            'emitter' => 'ABJ404_Solution_ResponseControlFilterTracer',
             'events' => array(
                 'response_control_filter_callback_start',
                 'response_control_filter_callback_end',
@@ -301,7 +306,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // present. A killed filter callback or transient operation leaves the
         // outer start unmatched and support-reserved.
         'detach_ab_resolution' => array(
-            'emitter' => 'ABJ_404_Solution_DetachAbResolutionTracer',
+            'emitter' => 'ABJ404_Solution_DetachAbResolutionTracer',
             'events' => array(
                 'detach_ab_resolution_start',
                 'detach_ab_resolution_end',
@@ -317,7 +322,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         // session and API. detach_ab_resolution_end.counter_status states why
         // they are absent on disabled, no-session, or unavailable-API paths.
         'detach_ab_operation' => array(
-            'emitter' => 'ABJ_404_Solution_DetachAbResolutionTracer',
+            'emitter' => 'ABJ404_Solution_DetachAbResolutionTracer',
             'events' => array(
                 'detach_ab_operation_start',
                 'detach_ab_operation_end',
@@ -337,7 +342,21 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      * @return array<string, array{emitter: string, events: array<int, string>, presence: string, reserve: array{start: string, end: string}|null, sentinel: string|null}>
      */
     public static function records(): array {
-        return self::recordsCatalog();
+        return array_merge(
+            self::RECORDS,
+            ABJ404_Solution_DecisiveRecordAuthorizationFamilies::records(self::PRESENCE_ALWAYS),
+            ABJ404_Solution_DecisiveRecordRenderFamilies::records(
+                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
+            ABJ404_Solution_DecisiveRecordRenderOptionIoFamilies::records(
+                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
+            ABJ404_Solution_DecisiveRecordStatusCountFamilies::records(
+                self::PRESENCE_CONDITIONAL),
+            ABJ404_Solution_DecisiveRecordQueryFilterFamilies::records(
+                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
+            ABJ404_Solution_DecisiveRecordShutdownFamilies::records(self::PRESENCE_ALWAYS,
+                self::PRESENCE_CONDITIONAL),
+            ABJ404_Solution_DecisiveRecordFailureFamilies::records(self::PRESENCE_CONDITIONAL)
+        );
     }
 
     /**
@@ -378,7 +397,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      */
     public static function reservedOperationPairs(): array {
         $pairs = array();
-        foreach (self::recordsCatalog() as $family) {
+        foreach (self::records() as $family) {
             if (is_array($family['reserve'])) {
                 $pairs[] = $family['reserve'];
             }
@@ -406,7 +425,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      */
     public static function emitterClasses(): array {
         $classes = array();
-        foreach (self::recordsCatalog() as $family) {
+        foreach (self::records() as $family) {
             $classes[$family['emitter']] = true;
         }
         return array_keys($classes);
@@ -419,7 +438,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      */
     public static function eventsForEmitter(string $emitter): array {
         $events = array();
-        foreach (self::recordsCatalog() as $family) {
+        foreach (self::records() as $family) {
             if ($family['emitter'] === $emitter) {
                 foreach ($family['events'] as $event) {
                     $events[$event] = true;
@@ -436,7 +455,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      * @return array<string, array<string, mixed>>
      */
     public static function discriminatorContracts(): array {
-        return ABJ_404_Solution_DecisiveRecordDiscriminatorContract::contracts();
+        return ABJ404_Solution_DecisiveRecordDiscriminatorContract::contracts();
     }
 
     /**
@@ -450,7 +469,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         array $profiles,
         array $facts = array()
     ): array {
-        return ABJ_404_Solution_DecisiveRecordContractEvaluator::violations(
+        return ABJ404_Solution_DecisiveRecordContractEvaluator::violations(
             self::discriminatorContracts(),
             $records,
             $profiles,
@@ -463,7 +482,7 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
      */
     private static function eventsWithPresence(?string $presence): array {
         $events = array();
-        foreach (self::recordsCatalog() as $family) {
+        foreach (self::records() as $family) {
             if ($presence !== null && $family['presence'] !== $presence) {
                 continue;
             }
@@ -473,25 +492,8 @@ final class ABJ_404_Solution_DecisiveRecordManifest {
         }
         return array_keys($events);
     }
+}
 
-    /**
-     * @return array<string, array{emitter: string, events: array<int, string>, presence: string, reserve: array{start: string, end: string}|null, sentinel: string|null}>
-     */
-    private static function recordsCatalog(): array {
-        return array_merge(
-            self::RECORDS,
-            ABJ_404_Solution_DecisiveRecordAuthorizationFamilies::records(self::PRESENCE_ALWAYS),
-            ABJ_404_Solution_DecisiveRecordRenderFamilies::records(
-                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
-            ABJ_404_Solution_DecisiveRecordRenderOptionIoFamilies::records(
-                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
-            ABJ_404_Solution_DecisiveRecordStatusCountFamilies::records(
-                self::PRESENCE_CONDITIONAL),
-            ABJ_404_Solution_DecisiveRecordQueryFilterFamilies::records(
-                self::PRESENCE_ALWAYS, self::PRESENCE_CONDITIONAL),
-            ABJ_404_Solution_DecisiveRecordShutdownFamilies::records(self::PRESENCE_ALWAYS,
-                self::PRESENCE_CONDITIONAL),
-            ABJ_404_Solution_DecisiveRecordFailureFamilies::records(self::PRESENCE_CONDITIONAL)
-        );
-    }
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DecisiveRecordManifest::class);
 }

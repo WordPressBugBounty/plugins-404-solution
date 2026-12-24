@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Atomic state transitions for one asynchronous suggestion worker.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * owns the transient read/decide/write critical sections so those concerns
  * cannot drift apart across claim, completion, and fatal-shutdown paths.
  */
-final class ABJ_404_Solution_SuggestionWorkerStateStore {
+final class ABJ404_Solution_SuggestionWorkerStateStore {
 
     public const OUTCOME_CLAIMED = 'claimed';
     public const OUTCOME_STALE = 'stale';
@@ -19,15 +24,15 @@ final class ABJ_404_Solution_SuggestionWorkerStateStore {
     public const OUTCOME_WRITE_FAILED = 'write_failed';
     public const OUTCOME_STORED = 'stored';
 
-    /** @var ABJ_404_Solution_SynchronizationUtils */
+    /** @var ABJ404_Solution_SynchronizationUtils */
     private $synchronizer;
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
 
     public function __construct(
-        ABJ_404_Solution_SynchronizationUtils $synchronizer,
-        ABJ_404_Solution_Clock $clock
+        ABJ404_Solution_SynchronizationUtils $synchronizer,
+        ABJ404_Solution_Clock $clock
     ) {
         $this->synchronizer = $synchronizer;
         $this->clock = $clock;
@@ -38,14 +43,14 @@ final class ABJ_404_Solution_SuggestionWorkerStateStore {
      * @return array{status: string, startedAt: int}
      */
     public function claimWorker(array $request): array {
-        $lockKey = ABJ_404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
+        $lockKey = ABJ404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
         $owner = $this->synchronizer->synchronizerAcquireLockTry($lockKey);
         if ($owner === '') {
             return array('status' => self::OUTCOME_BUSY, 'startedAt' => 0);
         }
 
         try {
-            $current = ABJ_404_Solution_SuggestionTransient::fromRaw(get_transient($request['transientKey']));
+            $current = self::readLockedState($request['transientKey']);
             if ($current === null || $current->isComplete() || $current->getToken() !== $request['token']) {
                 return array('status' => self::OUTCOME_STALE, 'startedAt' => 0);
             }
@@ -55,15 +60,15 @@ final class ABJ_404_Solution_SuggestionWorkerStateStore {
             }
 
             $createdAt = $current->getCreatedAt() > 0 ? $current->getCreatedAt() : $now;
-            $stored = ABJ_404_Solution_TransientStore::store(
+            $stored = ABJ404_Solution_ExpiringKeyStore::set(
                 $request['transientKey'],
-                ABJ_404_Solution_SuggestionTransient::pendingArray(
+                ABJ404_Solution_SuggestionTransient::pendingArray(
                     $current->getUrl(),
                     $request['token'],
                     $now,
                     $createdAt
                 ),
-                ABJ_404_Solution_SuggestionTransient::PENDING_TTL_SECONDS
+                ABJ404_Solution_SuggestionTransient::PENDING_TTL_SECONDS
             );
             return array(
                 'status' => $stored ? self::OUTCOME_CLAIMED : self::OUTCOME_WRITE_FAILED,
@@ -78,28 +83,28 @@ final class ABJ_404_Solution_SuggestionWorkerStateStore {
      * @param array{transientKey: string, normalizedURL: string, requestedURL: string, token: string, workerStartedAt: int, suggestionsPacket: array<int, mixed>} $request
      */
     public function publishCompleted(array $request): string {
-        $lockKey = ABJ_404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
+        $lockKey = ABJ404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
         $owner = $this->synchronizer->synchronizerAcquireLockTry($lockKey);
         if ($owner === '') {
             return self::OUTCOME_BUSY;
         }
 
         try {
-            $current = ABJ_404_Solution_SuggestionTransient::fromRaw(get_transient($request['transientKey']));
+            $current = self::readLockedState($request['transientKey']);
             if ($current === null || $current->isComplete() || $current->getToken() !== $request['token']
                 || $current->getStartedAt() !== $request['workerStartedAt']
             ) {
                 return self::OUTCOME_STALE;
             }
-            $stored = ABJ_404_Solution_TransientStore::store(
+            $stored = ABJ404_Solution_ExpiringKeyStore::set(
                 $request['transientKey'],
-                ABJ_404_Solution_SuggestionTransient::completeArray(
+                ABJ404_Solution_SuggestionTransient::completeArray(
                     $request['requestedURL'],
                     $request['suggestionsPacket'],
                     $this->clock->now(),
                     $request['token']
                 ),
-                ABJ_404_Solution_SuggestionTransient::COMPLETE_TTL_SECONDS
+                ABJ404_Solution_SuggestionTransient::COMPLETE_TTL_SECONDS
             );
             return $stored ? self::OUTCOME_STORED : self::OUTCOME_WRITE_FAILED;
         } finally {
@@ -111,28 +116,37 @@ final class ABJ_404_Solution_SuggestionWorkerStateStore {
      * @param array{transientKey: string, normalizedURL: string, token: string, workerStartedAt: int|null} $request
      */
     public function publishCrashMarker(array $request): string {
-        $lockKey = ABJ_404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
+        $lockKey = ABJ404_Solution_SuggestionTransient::lockKeyForNormalizedUrl($request['normalizedURL']);
         $owner = $this->synchronizer->synchronizerAcquireLockTry($lockKey);
         if ($owner === '') {
             return self::OUTCOME_BUSY;
         }
 
         try {
-            $current = ABJ_404_Solution_SuggestionTransient::fromRaw(get_transient($request['transientKey']));
+            $current = self::readLockedState($request['transientKey']);
             if ($current === null || $current->isComplete() || $current->getToken() !== $request['token']
                 || ($request['workerStartedAt'] !== null
                     && $current->getStartedAt() !== $request['workerStartedAt'])
             ) {
                 return self::OUTCOME_STALE;
             }
-            $stored = ABJ_404_Solution_TransientStore::store(
+            $stored = ABJ404_Solution_ExpiringKeyStore::set(
                 $request['transientKey'],
-                ABJ_404_Solution_SuggestionTransient::errorArray($request['token']),
-                ABJ_404_Solution_SuggestionTransient::ERROR_TTL_SECONDS
+                ABJ404_Solution_SuggestionTransient::errorArray($request['token']),
+                ABJ404_Solution_SuggestionTransient::ERROR_TTL_SECONDS
             );
             return $stored ? self::OUTCOME_STORED : self::OUTCOME_WRITE_FAILED;
         } finally {
             $this->synchronizer->synchronizerReleaseLock($owner, $lockKey);
         }
     }
+
+    /** Read ownership under the lock without reusing a packet cached before it was acquired. */
+    private static function readLockedState(string $key): ?ABJ404_Solution_SuggestionTransient {
+        return ABJ404_Solution_SuggestionTransient::fromRaw(ABJ404_Solution_ExpiringKeyStore::get($key));
+    }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SuggestionWorkerStateStore::class);
 }

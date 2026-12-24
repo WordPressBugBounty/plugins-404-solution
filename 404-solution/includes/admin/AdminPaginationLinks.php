@@ -4,23 +4,28 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Builds WordPress-style pagination controls for admin list pages.
  */
-class ABJ_404_Solution_AdminPaginationLinks {
+class ABJ404_Solution_AdminPaginationLinks {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $f;
-    /** @var ABJ_404_Solution_PluginLogic */
+    /** @var ABJ404_Solution_PluginLogic */
     private $logic;
-    /** @var ABJ_404_Solution_View_Shared */
+    /** @var ABJ404_Solution_View_Shared */
     private $shared;
-    /** @var ABJ_404_Solution_ViewReadServiceInterface */
+    /** @var ABJ404_Solution_ViewReadServiceInterface */
     private $viewReadService;
 
-    /** @param ABJ_404_Solution_ViewReadServiceInterface $viewReadService */
-    public function __construct(ABJ_404_Solution_Functions $functions,
-            ABJ_404_Solution_PluginLogic $pluginLogic, ABJ_404_Solution_View_Shared $shared,
+    /** @param ABJ404_Solution_ViewReadServiceInterface $viewReadService */
+    public function __construct(ABJ404_Solution_Functions $functions,
+            ABJ404_Solution_PluginLogic $pluginLogic, ABJ404_Solution_View_Shared $shared,
             $viewReadService) {
         $this->f = $functions;
         $this->logic = $pluginLogic;
@@ -30,7 +35,7 @@ class ABJ_404_Solution_AdminPaginationLinks {
 
     /** @param array<string, mixed> $tableOptionOverrides Internal per-request read options. */
     public function render(string $sub, array $tableOptionOverrides = array()): string {
-        return ABJ_404_Solution_TableRenderTranslationTracer::traceScope(
+        return ABJ404_Solution_TableRenderTranslationTracer::traceScope(
             'pagination',
             'state|sanitize|Loading|item(s)|page count|navigation|URL|nonce|refresh available',
             function () use ($sub, $tableOptionOverrides): string {
@@ -106,8 +111,8 @@ class ABJ_404_Solution_AdminPaginationLinks {
 
         $totalPages = max(1, (int)ceil(max(0, $numRecords) / $perpage));
         $pageCountKnown = $numRecords >= 0;
-        $reader = ABJ_404_Solution_ServiceLocator::optional('admin_table_reader');
-        if ($reader instanceof ABJ_404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
+        $reader = ABJ404_Solution_ServiceLocator::optional('admin_table_reader');
+        if ($reader instanceof ABJ404_Solution_AdminTableReadRepository && $reader->isDegraded()) {
             $paged = 1;
             $totalPages = 1;
             $pageCountKnown = true;
@@ -211,7 +216,7 @@ class ABJ_404_Solution_AdminPaginationLinks {
                 $totalPages
             );
 
-        $html = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/paginationLinks.html');
+        $html = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/paginationLinks.html');
         $rawScoreRange = $tableOptions['score_range'] ?? 'all';
         $scoreRangeForAttr = is_string($rawScoreRange) ? $rawScoreRange : 'all';
         $autoRefresh = (($sub === 'abj404_redirects' || $sub === 'abj404_captured' || $sub === 'abj404_logs') ? '1' : '0');
@@ -227,7 +232,7 @@ class ABJ_404_Solution_AdminPaginationLinks {
             '{BTN_LAST_PAGE}' => $this->pageButton($paged >= $totalPages, $urls['last'], esc_attr__('Go to last page', '404-solution'), '&raquo;'),
             '{filterText}' => esc_attr($filterText),
             '{data-pagination-ajax-url}' => esc_attr(admin_url('admin-ajax.php')),
-            '{data-pagination-ajax-action}' => esc_attr('ajaxUpdatePaginationLinks'),
+            '{data-pagination-ajax-action}' => esc_attr('abj404_update_pagination_links'),
             '{data-pagination-ajax-subpage}' => esc_attr($sub),
             '{data-pagination-ajax-nonce}' => esc_attr(wp_create_nonce('abj404_updatePaginationLink')),
             '{data-lazy-backfill-ajax-url}' => esc_attr(admin_url('admin-ajax.php')),
@@ -257,7 +262,11 @@ class ABJ_404_Solution_AdminPaginationLinks {
     }
 
     private function tpl(string $name): string {
-        $raw = ABJ_404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
+        $raw = ABJ404_Solution_FileSystemService::readFileContents(__DIR__ . '/../html/' . $name, false);
         return rtrim((string)$raw, "\n");
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AdminPaginationLinks::class);
 }

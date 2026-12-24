@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Table-bootstrap orchestration entry point sub-component of DatabaseUpgradesEtc.
  *
@@ -19,26 +24,26 @@ if (!defined('ABSPATH')) {
  *    permanent-DDL bootstrap, ensures collations / engine / indexes, and
  *    schedules the canonical_url backfill. One-time n-gram cache rebuild
  *    scheduling is delegated to
- *    ABJ_404_Solution_DatabaseUpgradeNGramCacheInitializer.
+ *    ABJ404_Solution_DatabaseUpgradeNGramCacheInitializer.
  *
  * Permanent-DDL file discovery/execution/verification and charset/collation
- * rewriting are delegated to ABJ_404_Solution_DatabaseTableDdlExecutor
+ * rewriting are delegated to ABJ404_Solution_DatabaseTableDdlExecutor
  * (discoverPermanentDDLFiles, runInitialCreateTables and
  * applyPluginTableCharsetCollate remain here only as thin delegating facades
  * so the ~50+ existing call sites keep working). Column-triggered data
  * backfills are NOT routed through here: schema-diff reaches
- * ABJ_404_Solution_DatabaseUpgradeAddedColumnBackfill directly.
+ * ABJ404_Solution_DatabaseUpgradeAddedColumnBackfill directly.
  * The lowercase-table-rename / orphan-adoption-trigger pass is delegated to
- * ABJ_404_Solution_DatabaseTableLowercaseRenamer (renameAbj404TablesToLowerCase
+ * ABJ404_Solution_DatabaseTableLowercaseRenamer (renameAbj404TablesToLowerCase
  * is likewise kept here as a delegating facade). Both collaborators are
  * constructed fresh on every call, never cached, so they always observe
  * whichever dbCore/logger are current (these can be swapped at runtime via
  * replaceDatabaseUpgradeDependencies()).
  *
  * Reached through the explicit createDatabaseTables() facade method on
- * ABJ_404_Solution_DatabaseUpgradesEtc.
+ * ABJ404_Solution_DatabaseUpgradesEtc.
  */
-class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_DatabaseUpgradeComponent {
+class ABJ404_Solution_DatabaseUpgradeBootstrap extends ABJ404_Solution_DatabaseUpgradeComponent {
 
     /** Create the tables when the plugin is first activated.
      *
@@ -129,9 +134,9 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
      */
     private function scheduleDeferredSchemaConvergence(): void {
         try {
-            ABJ_404_Solution_ServiceLocator::cronScheduler()->scheduleSingleAt(
-                ABJ_404_Solution_CronScheduler::HOOK_CLEANUP,
-                ABJ_404_Solution_ServiceLocator::clock()->now() + 60
+            ABJ404_Solution_ServiceLocator::cronScheduler()->scheduleSingleAt(
+                ABJ404_Solution_CronScheduler::HOOK_CLEANUP,
+                ABJ404_Solution_ServiceLocator::clock()->now() + 60
             );
         } catch (\Throwable $e) {
             // A cron-scheduling failure must never turn a successful table
@@ -223,8 +228,8 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
         // The indexed NULL probe also catches restored data without retaining
         // a stale latch.
         if ($this->upgrades()->indexesUpgrade()->hasPendingIndexWork()
-                || !(new ABJ_404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()) {
-            ABJ_404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();
+                || !(new ABJ404_Solution_LogsUrlSortRepository($this->dbCore))->isReady()) {
+            ABJ404_Solution_DatabaseUpgradeSelfHeal::enqueueAdminTableRepair();
         }
 
         // Adopt orphaned tables AFTER target tables exist (rename handles prefix mismatches).
@@ -236,12 +241,12 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
 
         // One-time N-gram cache initialization (async via WP-Cron to prevent
         // blocking). Owned by the dedicated initializer collaborator.
-        (new ABJ_404_Solution_DatabaseUpgradeNGramCacheInitializer($this->upgrades(), $this->logger))
+        (new ABJ404_Solution_DatabaseUpgradeNGramCacheInitializer($this->upgrades(), $this->logger))
             ->scheduleRebuildIfUninitialized($updatingToNewVersion);
 
         // Run one-time migration to relative paths (Issue #24)
-        if (ABJ_404_Solution_OptionShapeRead::scalar(ABJ_404_Solution_DatabaseUpgradeRelativePathMigration::COMPLETE_FLAG_OPTION) !== '1') {
-            $migrationResults = (new ABJ_404_Solution_DatabaseUpgradeRelativePathMigration($this->dbCore))->migrate();
+        if (ABJ404_Solution_OptionShapeRead::scalar(ABJ404_Solution_DatabaseUpgradeRelativePathMigration::COMPLETE_FLAG_OPTION) !== '1') {
+            $migrationResults = (new ABJ404_Solution_DatabaseUpgradeRelativePathMigration($this->dbCore))->migrate();
 
             // Show admin notice if migration occurred
             if ($updatingToNewVersion && !empty($migrationResults['redirects_updated'])) {
@@ -273,7 +278,7 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
      * the lower_case_table_names=0 setting. Also detects and adopts orphaned plugin tables
      * under old prefixes (from site migrations or the rename bug in v2.35.16 through v3.x).
      *
-     * Delegates to a freshly-constructed ABJ_404_Solution_DatabaseTableLowercaseRenamer
+     * Delegates to a freshly-constructed ABJ404_Solution_DatabaseTableLowercaseRenamer
      * (never cached: dbCore/logger can be swapped at runtime via
      * replaceDatabaseUpgradeDependencies(), so a cached collaborator could go stale).
      * @return void
@@ -282,8 +287,8 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
         $this->lowercaseRenamer()->rename();
     }
 
-    private function lowercaseRenamer(): ABJ_404_Solution_DatabaseTableLowercaseRenamer {
-        return new ABJ_404_Solution_DatabaseTableLowercaseRenamer(
+    private function lowercaseRenamer(): ABJ404_Solution_DatabaseTableLowercaseRenamer {
+        return new ABJ404_Solution_DatabaseTableLowercaseRenamer(
             $this->upgrades(),
             $this->dbCore,
             $this->logger,
@@ -329,13 +334,17 @@ class ABJ_404_Solution_DatabaseUpgradeBootstrap extends ABJ_404_Solution_Databas
     /**
      * Delegates permanent-DDL discovery/execution/verification and
      * charset/collation rewriting to a freshly-constructed
-     * ABJ_404_Solution_DatabaseTableDdlExecutor (never cached: dbCore/logger
+     * ABJ404_Solution_DatabaseTableDdlExecutor (never cached: dbCore/logger
      * can be swapped at runtime via replaceDatabaseUpgradeDependencies(), so a cached
      * collaborator could go stale).
      */
-    private function ddlExecutor(): ABJ_404_Solution_DatabaseTableDdlExecutor {
-        return new ABJ_404_Solution_DatabaseTableDdlExecutor(
+    private function ddlExecutor(): ABJ404_Solution_DatabaseTableDdlExecutor {
+        return new ABJ404_Solution_DatabaseTableDdlExecutor(
             $this->upgrades(), $this->dbCore, $this->logger
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseUpgradeBootstrap::class);
 }

@@ -3,14 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Disabled\DisabledOutbox;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Job;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Report;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\ConfigError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Report;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
 
 /**
  * Validated sending settings. Treat the fields as read-only after construction.
@@ -19,7 +16,7 @@ use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\SystemClock;
  */
 final class SendingSection
 {
-    private const REQUIRED = ['stores', 'cronHook', 'signer', 'projector', 'jsonFlags', 'timeoutSeconds'];
+    private const REQUIRED = ['stores', 'cronHook', 'writeDrain', 'subscribeDrain', 'signer', 'projector', 'jsonFlags', 'timeoutSeconds'];
     private const DEFAULTS = [
         'groupBy' => 'none', 'perFingerprintPerDay' => null, 'attemptHooks' => null,
         'retryStatuses' => [], 'currentHome' => null, 'bearer' => null,
@@ -35,6 +32,10 @@ final class SendingSection
     public ?int $perFingerprintPerDay;
     /** WordPress hook used to drain pending work. */
     public string $cronHook;
+    /** @var callable(int, array, ?string): mixed The plugin's literal single-event write of cronHook. */
+    public $writeDrain;
+    /** @var callable(callable): mixed The plugin's literal subscription of cronHook. */
+    public $subscribeDrain;
     /** Pure plugin request builder. */
     public RequestSignerInterface $signer;
     /** @var PayloadProjectorInterface|JsonBodyProjectorInterface Plugin wire projection. */
@@ -57,17 +58,6 @@ final class SendingSection
         foreach ($section as $key => $value) {
             $this->{$key} = $value;
         }
-    }
-
-    /**
-     * Build the configured job or keep the disabled scaffold.
-     *
-     * @return DisabledOutbox|Outbox
-     */
-    public static function job(RuntimeConfig $config): Job
-    {
-        $section = $config->section('sending');
-        return $section === null ? new DisabledOutbox() : new Outbox(self::fromArray($section), $config, new SystemClock());
     }
 
     /** Parse and validate settings without calling plugin callbacks. */
@@ -131,6 +121,11 @@ final class SendingSection
 
     private static function validateCallbacks(array $section): void
     {
+        foreach (['writeDrain', 'subscribeDrain'] as $key) {
+            if (!is_callable($section[$key])) {
+                throw self::invalid(\esc_html('sending.' . $key), 'Supply a callable that writes the cron hook as a literal.');
+            }
+        }
         if (!$section['signer'] instanceof RequestSignerInterface) {
             throw self::invalid('sending.signer', 'Supply a RequestSignerInterface implementation.');
         }

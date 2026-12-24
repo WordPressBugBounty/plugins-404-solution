@@ -1,12 +1,17 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PcntlSignals;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\Opcache;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PcntlSignals;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -21,12 +26,12 @@ if (!defined('ABSPATH')) {
  * Every probe degrades independently: a platform without getrusage() loses
  * that one field, never the whole capture.
  */
-final class ABJ_404_Solution_RequestEnvironmentFingerprint {
+final class ABJ404_Solution_RequestEnvironmentFingerprint {
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
 
-    public function __construct(ABJ_404_Solution_Clock $clock) {
+    public function __construct(ABJ404_Solution_Clock $clock) {
         $this->clock = $clock;
     }
 
@@ -39,15 +44,15 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
      */
     public function capture(?string $handlerClass, string $cacheProbeKey): array {
         // One opcode-cache read for the whole request: see
-        // ABJ_404_Solution_OpcacheGenerationProbe. The two detailed file
+        // ABJ404_Solution_OpcacheGenerationProbe. The two detailed file
         // fingerprints below and the whole-path module manifest both
         // reconcile against it, so the most expensive probe in this class
         // runs once rather than per consumer.
-        $opcache = ABJ_404_Solution_OpcacheGenerationProbe::read();
+        $opcache = ABJ404_Solution_OpcacheGenerationProbe::read();
         $loadedFiles = $opcache->annotate($this->loadedFileFingerprints($handlerClass));
         // The whole diagnostic path, not just this file and the handler:
-        // see ABJ_404_Solution_DiagnosticModuleManifest.
-        $buildManifest = ABJ_404_Solution_DiagnosticModuleManifest::capture($opcache);
+        // see ABJ404_Solution_DiagnosticModuleManifest.
+        $buildManifest = ABJ404_Solution_DiagnosticModuleManifest::capture($opcache);
         $cacheProbe = $this->timedCacheProbe($cacheProbeKey);
         $cronDue = $this->cronDueEvents();
         $obInventory = function_exists('ob_get_status') ? ob_get_status(true) : array();
@@ -64,7 +69,7 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
             'pid_status' => $pid !== null ? 'available'
                 : (PhpRuntime::isFunctionAvailable('getmypid')
                     ? 'invalid_result' : 'function_unavailable'),
-            'process_token' => ABJ_404_Solution_ProcessIdentity::processToken(),
+            'process_token' => ABJ404_Solution_ProcessIdentity::processToken(),
             // The union across every capability boundary, composed here rather
             // than inside one of them: a host that removed the pcntl or OPcache
             // extension is exactly the host whose report needs to say so, and
@@ -78,7 +83,7 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
             ),
             'diagnostic_build_id' => defined('ABJ404_DIAGNOSTIC_BUILD_ID')
                 ? (string)ABJ404_DIAGNOSTIC_BUILD_ID
-                : ABJ_404_Solution_AjaxCheckpointLogger::DIAGNOSTIC_BUILD_ID,
+                : ABJ404_Solution_AjaxCheckpointLogger::DIAGNOSTIC_BUILD_ID,
             'plugin_build_hash' => $this->computeBuildHash($loadedFiles, $buildManifest),
             'loaded_files' => $loadedFiles,
             'build_manifest' => $buildManifest,
@@ -92,7 +97,7 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
             'hrtime_ns' => function_exists('hrtime') ? hrtime(true) : null,
             'wall_clock' => $this->clock->nowFloat(),
             'rusage' => is_array($rusage) ? $rusage : null,
-            'host_pressure' => ABJ_404_Solution_HostPressureSampler::capture($cacheProbeKey),
+            'host_pressure' => ABJ404_Solution_HostPressureSampler::capture($cacheProbeKey),
             'cron_doing_transient' => $this->cronDoingTransient(),
             'cron_disable_wp_cron' => defined('DISABLE_WP_CRON') && DISABLE_WP_CRON,
             'cron_alternate_wp_cron' => defined('ALTERNATE_WP_CRON') && ALTERNATE_WP_CRON,
@@ -108,7 +113,7 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
      * container exists, let alone this class's constructor dependency --
      * share the exact same formula as capture()'s own boot_delta_ms instead
      * of a second copy that could silently drift from it (see
-     * ABJ_404_Solution_BootWaypointRecorder::record()).
+     * ABJ404_Solution_BootWaypointRecorder::record()).
      *
      * @return array{request_time_float: float|null, boot_delta_ms: int|null}
      */
@@ -211,49 +216,35 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
 
     /** @return array<string, mixed> */
     private function fileFingerprint(string $role, string $path): array {
-        $empty = array('role' => $role, 'path' => $path, 'hash' => null,
+        $fingerprint = array('role' => $role, 'path' => $path, 'hash' => null,
             'mtime' => null, 'inode' => null, 'size' => null);
-        $isFileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+        $isFileResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
         if ($isFileResult['warning'] !== null) {
             $this->reportFileFingerprintWarning($role, $path, 'is_file', $isFileResult['warning']);
-            return $empty;
+            return $fingerprint;
         }
         $isFile = (bool)$isFileResult['result'];
         if (!$isFile) {
-            return $empty;
+            return $fingerprint;
         }
-        $hashResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($path) { return md5_file($path); }
-        );
-        if ($hashResult['warning'] !== null) {
-            $this->reportFileFingerprintWarning($role, $path, 'md5_file', $hashResult['warning']);
-        }
-        $mtimeResult = ABJ_404_Solution_HostFilesystemCall::filemtime($path);
-        if ($mtimeResult['warning'] !== null) {
-            $this->reportFileFingerprintWarning($role, $path, 'filemtime', $mtimeResult['warning']);
-        }
-        $inodeResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
-            static function () use ($path) { return fileinode($path); }
-        );
-        if ($inodeResult['warning'] !== null) {
-            $this->reportFileFingerprintWarning($role, $path, 'fileinode', $inodeResult['warning']);
-        }
-        $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
-        if ($sizeResult['warning'] !== null) {
-            $this->reportFileFingerprintWarning($role, $path, 'filesize', $sizeResult['warning']);
-        }
-        return array(
-            'role' => $role,
-            'path' => $path,
-            'hash' => $hashResult['warning'] === null && is_string($hashResult['result'])
-                ? $hashResult['result'] : null,
-            'mtime' => $mtimeResult['warning'] === null && is_int($mtimeResult['result'])
-                ? $mtimeResult['result'] : null,
-            'inode' => $inodeResult['warning'] === null && is_int($inodeResult['result'])
-                ? $inodeResult['result'] : null,
-            'size' => $sizeResult['warning'] === null && is_int($sizeResult['result'])
-                ? $sizeResult['result'] : null,
-        );
+
+        /** @param array{result: string|int|false, warning: string|null} $probe */
+        $valueFor = function (string $operation, array $probe, string $type) use ($role, $path) {
+            if ($probe['warning'] !== null) {
+                $this->reportFileFingerprintWarning($role, $path, $operation, $probe['warning']);
+                return null;
+            }
+            return gettype($probe['result']) === $type ? $probe['result'] : null;
+        };
+        $fingerprint['hash'] = $valueFor('md5_file', ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static fn() => md5_file($path)
+        ), 'string');
+        $fingerprint['mtime'] = $valueFor('filemtime', ABJ404_Solution_HostFilesystemCall::filemtime($path), 'integer');
+        $fingerprint['inode'] = $valueFor('fileinode', ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
+            static fn() => fileinode($path)
+        ), 'integer');
+        $fingerprint['size'] = $valueFor('filesize', ABJ404_Solution_HostFilesystemCall::filesize($path), 'integer');
+        return $fingerprint;
     }
 
     private function reportFileFingerprintWarning(
@@ -496,4 +487,8 @@ final class ABJ_404_Solution_RequestEnvironmentFingerprint {
             'result' => $result,
         );
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RequestEnvironmentFingerprint::class);
 }

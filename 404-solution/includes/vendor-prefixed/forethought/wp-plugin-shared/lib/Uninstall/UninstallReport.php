@@ -3,10 +3,10 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 final class UninstallReport
 {
@@ -14,7 +14,7 @@ final class UninstallReport
     public array $sites = [];
     /** @var array<int, string> Network cleanup outcome by network ID. */
     public array $networks = [];
-    /** @var list<array{code: string, key: string}> */
+    /** @var list<array{code: string, key: string, causeCode?: int|string}> */
     public array $failures = [];
 
     /** Whether any operation reported a failure, including a non-blocking callback. */
@@ -23,10 +23,15 @@ final class UninstallReport
         return $this->failures === [];
     }
 
-    /** @internal Log once and retain the same safe fields for the caller. */
+    /** @internal Log once and retain the operation and cause codes for the caller. */
     public function recordFailure(PackageError $failure): void
     {
-        $this->failures[] = ['code' => $failure->getCode(), 'key' => $failure->key];
+        $fields = ['code' => $failure->getCode(), 'key' => $failure->key];
+        $cause = $failure->getPrevious();
+        if ($cause !== null && $cause->getCode() !== $fields['code']) {
+            $fields['causeCode'] = $cause->getCode();
+        }
+        $this->failures[] = $fields;
         Diagnostic::write($failure);
     }
 }

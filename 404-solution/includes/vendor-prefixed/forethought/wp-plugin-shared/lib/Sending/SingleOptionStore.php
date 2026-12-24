@@ -3,12 +3,12 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 /** Preserve the existing option envelope and retry a mutation against fresh bytes. */
 final class SingleOptionStore

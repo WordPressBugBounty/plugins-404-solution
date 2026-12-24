@@ -3,62 +3,56 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Uninstall;
 
 use Closure;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Recovery;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\TransientState;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks\Locks;
 use Throwable;
 
 /** @internal */
 final class SiteEraser
 {
     private UninstallSection $config;
-    private UninstallStore $store;
+    private Runner $runner;
+    private StoredOptions $options;
+    private OwnedTables $tables;
+    private OwnedRecords $records;
+    private VolatileState $volatile;
     private OwnedFiles $files;
+    private Locks $locks;
 
-    public function __construct(UninstallSection $config, UninstallStore $store)
-    {
+    public function __construct(
+        UninstallSection $config,
+        Runner $runner,
+        StoredOptions $options,
+        OwnedTables $tables,
+        OwnedRecords $records,
+        VolatileState $volatile,
+        Locks $locks
+    ) {
         $this->config = $config;
-        $this->store = $store;
+        $this->runner = $runner;
+        $this->options = $options;
+        $this->tables = $tables;
+        $this->records = $records;
+        $this->volatile = $volatile;
+        $this->locks = $locks;
         $this->files = new OwnedFiles();
-    }
-
-    /** Clear volatile inventory and derived package state before reading the choice. */
-    public function clearVolatile(): void
-    {
-        foreach ($this->config->cron as $hook) {
-            $this->store->deleteCron($hook);
-        }
-        $transients = $this->store->transientNames($this->config->transients);
-        $database = $this->config->database;
-        if ($database !== null) {
-            $tables = $this->store->tables($this->store->sitePrefix(), [
-                'names' => [], 'prefixes' => $database->ownedTables, 'exclude' => $this->config->tables['exclude'],
-            ]);
-            $transients = array_merge($transients, TransientState::uninstallNames($database->stateKey, array_values($tables)));
-            $repairPrefix = $database->stateKey . Recovery::REPAIR_PREFIX;
-            $oldRepairs = $this->store->transientNames(['names' => [], 'prefixes' => [$repairPrefix], 'exclude' => []]);
-            foreach ($oldRepairs as $name) {
-                if (preg_match('~\A[a-f0-9]{64}\z~', substr($name, strlen($repairPrefix))) === 1) {
-                    $transients[] = $name;
-                }
-            }
-        }
-        $this->store->deleteTransients(array_values(array_unique($transients)));
-        $this->store->deleteOptions($this->config->volatileOptions);
     }
 
     /** An outside-service error is reported without blocking local cleanup. */
     public function prepare(SiteContext $site, UninstallReport $report): array
     {
-        $this->clearVolatile();
+        if (!$this->volatile->clear("site.$site->siteId", [$report, 'recordFailure'])) {
+            return ['categories' => array_fill_keys(array_keys($this->config->categories), false), 'failure' => 'UNINSTALL_DELETE_FAILED'];
+        }
         foreach ($this->config->steps['beforeSite'] as $index => $callback) {
             try {
-                $callback(clone $site);
+                // The second argument is the plugin's own locks. A step that declares only the site ignores it.
+                $callback(clone $site, $this->locks);
             } catch (Throwable $cause) {
-                $report->recordFailure(Uninstall::failure('UNINSTALL_STEP_FAILED', "site.$site->siteId.beforeSite.$index", $cause));
+                $report->recordFailure(UninstallFailure::of('UNINSTALL_STEP_FAILED', "site.$site->siteId.beforeSite.$index", $cause));
             }
         }
         try {
@@ -66,11 +60,11 @@ final class SiteEraser
             if (!is_array($choice) || array_diff_key($choice, $this->config->categories) !== []
                 || array_diff_key($this->config->categories, $choice) !== []
                 || count(array_filter($choice, 'is_bool')) !== count($choice)) {
-                throw Uninstall::failure('UNINSTALL_CHOICE_INVALID', "site.$site->siteId.choice");
+                throw UninstallFailure::of('UNINSTALL_CHOICE_INVALID', "site.$site->siteId.choice");
             }
             return ['categories' => $choice, 'failure' => null];
         } catch (Throwable $cause) {
-            $failure = Uninstall::failure('UNINSTALL_CHOICE_INVALID', "site.$site->siteId.choice", $cause);
+            $failure = UninstallFailure::of('UNINSTALL_CHOICE_INVALID', "site.$site->siteId.choice", $cause);
             $report->recordFailure($failure);
             return ['categories' => array_fill_keys(array_keys($this->config->categories), false), 'failure' => $failure->getCode()];
         }
@@ -93,18 +87,18 @@ final class SiteEraser
         $optionInventory = $this->config->options;
         $optionInventory['names'] = array_merge($optionInventory['names'], $this->config->packageOptions);
         $optionInventory['categoryOf'] = array_fill_keys($this->config->packageOptions, 'always') + $optionInventory['categoryOf'];
-        $optionNames = $this->store->options($optionInventory);
+        $optionNames = $this->options->options($optionInventory);
         $last = $optionInventory['last'];
         $options = $this->select(
             array_diff($optionNames, $last), $optionInventory['categoryOf'], $optionInventory['category'], $choice, $kept
         );
-        $tables = $this->store->tables($this->store->sitePrefix(), $this->config->tables);
+        $tables = $this->tables->tables($this->tables->sitePrefix(), $this->config->tables);
         $suffixes = $this->select(
             array_keys($tables), $this->config->tables['categoryOf'], $this->config->defaultCategory(), $choice, $kept
         );
-        $posts = $this->eligible($this->store->posts($this->config->posts), $this->config->posts['category'], $choice, $kept);
+        $posts = $this->eligible($this->records->posts($this->config->posts), $this->config->posts['category'], $choice, $kept);
         $metaCategory = $this->config->userMeta['category'];
-        $meta = $this->eligible($this->store->userMeta($this->config->userMeta['keys']), $metaCategory, $choice, $kept);
+        $meta = $this->eligible($this->records->userMeta($this->config->userMeta['keys']), $metaCategory, $choice, $kept);
         $uploads = $this->uploads($site, $choice, $kept);
         $log = $this->config->log === null ? null : $this->files->log($this->config->log, $this->config->historicalLogName);
 
@@ -113,18 +107,18 @@ final class SiteEraser
         if ($uploads !== null) {
             $uploads();
         }
-        $this->store->deletePosts($posts, $this->config->posts);
+        $this->records->deletePosts($posts, $this->config->posts);
         if ($sharedMetaAllowed) {
-            $this->store->deleteUserMeta($meta);
+            $this->records->deleteUserMeta($meta);
         }
-        $this->store->deleteTables(array_intersect_key($tables, array_fill_keys($suffixes, true)));
-        $this->store->deleteOptions($options);
+        $this->tables->deleteTables(array_intersect_key($tables, array_fill_keys($suffixes, true)));
+        $this->options->deleteOptions($options);
         if ($kept === [] && ($sharedMetaAllowed || $meta === [])) {
             $retryKeysKept = [];
             $retryKeys = $this->select(
                 array_intersect($last, $optionNames), $optionInventory['categoryOf'], $optionInventory['category'], $choice, $retryKeysKept
             );
-            $this->store->deleteOptions($retryKeys);
+            $this->options->deleteOptions($retryKeys);
         }
         return [
             'erased' => array_keys(array_filter($choice)),
@@ -140,15 +134,15 @@ final class SiteEraser
             try {
                 $callback(clone $site);
             } catch (Throwable $cause) {
-                $failure = Uninstall::failure('UNINSTALL_STEP_FAILED', "network.$site->networkId.step.$index", $cause);
+                $failure = UninstallFailure::of('UNINSTALL_STEP_FAILED', "network.$site->networkId.step.$index", $cause);
                 throw $failure;
             }
         }
         $networkId = $site->networkId === 0 ? null : $site->networkId;
         $inventory = $this->config->network;
-        $options = $this->store->options($inventory, $networkId);
-        $this->store->deleteOptions(array_diff($options, $inventory['last']), $networkId);
-        $this->store->deleteOptions(array_intersect($inventory['last'], $options), $networkId);
+        $options = $this->options->options($inventory, $networkId);
+        $this->options->deleteOptions(array_diff($options, $inventory['last']), $networkId);
+        $this->options->deleteOptions(array_intersect($inventory['last'], $options), $networkId);
     }
 
     /** Return the authorized upload action, counting read-only inventory on a valid keep. */
@@ -160,12 +154,12 @@ final class SiteEraser
         }
         $prepare = $config['prepare'];
         if ($prepare === null) {
-            $plan = $this->store->call('files.preflight', fn (): ?array => $this->files->uploads($config, $site));
+            $plan = $this->runner->call('files.preflight', fn (): ?array => $this->files->uploads($config, $site));
             $action = $plan === null ? null : fn () => $this->files->erase($plan);
         } else {
             $prepared = $this->checkedFileStep('files.prepare', static fn () => $prepare(clone $site));
             if ($prepared !== null && !($prepared instanceof Closure)) {
-                throw Uninstall::failure('UNINSTALL_FILE_REFUSED', 'files.prepare');
+                throw UninstallFailure::of('UNINSTALL_FILE_REFUSED', 'files.prepare');
             }
             $action = $prepared === null ? null : fn () => $this->checkedFileStep('files.apply', $prepared);
         }
@@ -177,9 +171,9 @@ final class SiteEraser
     private function checkedFileStep(string $key, callable $step)
     {
         try {
-            return $this->store->call($key, $step);
+            return $this->runner->call($key, $step);
         } catch (Throwable $cause) {
-            $failure = Uninstall::failure('UNINSTALL_FILE_REFUSED', $key, $cause);
+            $failure = UninstallFailure::of('UNINSTALL_FILE_REFUSED', $key, $cause);
             throw $failure;
         }
     }

@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log\LogEntry;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -19,8 +24,8 @@ if (!defined('ABSPATH')) {
  *      makes the grouping correct. Cuts the per-request/environment
  *      envelope the plugin's own writer appends (referrer, requested
  *      URL, versions, query duration), folds body-embedded wall-clock
- *      stamps, strips absolute paths to basenames, collapses memory
- *      addresses, hex literals, multi-digit numbers, and whitespace runs
+ *      stamps, masks host paths while retaining simple PHP basenames, and
+ *      collapses memory addresses, hex literals, numbers, and whitespace runs
  *      so different incident timestamps and addresses fold into the same
  *      signature key. This is the unit pinned by
  *      tests/F6UrlFragmentLeakIntoErrorSignatureTest, and the grouping
@@ -29,12 +34,12 @@ if (!defined('ABSPATH')) {
  *      report server implements the same policy a second time, in JS
  *      (404-solution-server src/lib/fingerprint.js).
  *
- * Owned by ABJ_404_Solution_FeedbackEnvironmentExtras via composition;
+ * Owned by ABJ404_Solution_FeedbackEnvironmentExtras via composition;
  * see that class's collect() method for the recordProbe() wrapper that
  * converts a thrown scan failure into a recent_error_signatures_error
  * marker slug.
  */
-class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
+class ABJ404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
 
     /** Bound a physical log line before the tail scanner discards it. */
     const MAX_PHYSICAL_LINE_BYTES = 65537;
@@ -50,14 +55,14 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      * is not part of the defect. Two anchors, both requiring the ", <field>:"
      * shape so prose that merely mentions the words cannot trigger a cut:
      *
-     *   ", PHP version: X, WP ver: ..." -- ABJ_404_Solution_LoggingMessageWriter
+     *   ", PHP version: X, WP ver: ..." -- ABJ404_Solution_LoggingMessageWriter
      *   ::writeErrorMessage() appends this to EVERY error line, and the
      *   "Referrer:" / "Requested URL:" fields inside it change on every hit.
      *   The anchor spans two adjacent fields, so a message whose own body says
      *   "PHP version: 8.3.33 is below the minimum" keeps it.
      *
      *   ", Execution time: ..." / ", execution_time: ..." --
-     *   ABJ_404_Solution_DatabaseSqlErrorReporter puts the query duration
+     *   ABJ404_Solution_DatabaseSqlErrorReporter puts the query duration
      *   there, followed only by DB ver, the server-variable dump and the
      *   stripped query. Everything identifying the failure (the driver error,
      *   the SQL file, the route) sits before it.
@@ -78,7 +83,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      *
      * The leading log stamp never reaches here (probeRecentErrorSignatures()
      * consumes it as capture group 1), but a body can carry its own: see
-     * ABJ_404_Solution_OldPermalinkPostResolver, which warns with the offending
+     * ABJ404_Solution_OldPermalinkPostResolver, which warns with the offending
      * post_date interpolated. The pre-existing "\d{4,}" fold only collapsed
      * such a value's YEAR ("2026-08-17 03:22:41" -> "N-08-17 03:22:41"), which
      * left a per-occurrence splitter behind.
@@ -118,7 +123,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      */
     public function probeRecentErrorSignatures(): array {
         $out = array();
-        $log = class_exists('ABJ_404_Solution_ServiceLocator') ? ABJ_404_Solution_ServiceLocator::optional('logging') : null;
+        $log = class_exists('ABJ404_Solution_ServiceLocator') ? ABJ404_Solution_ServiceLocator::optional('logging') : null;
         if (!is_object($log) || !method_exists($log, 'getDebugFilePath')) {
             throw new \RuntimeException('logging service unavailable for recent_error_signatures probe');
         }
@@ -142,12 +147,12 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
                 '[SHARED_LOG_DECODER_UNAVAILABLE] Restore the shared runtime from the plugin release ZIP.'
             );
         }
-        return $this->aggregateRecentSignatures($tail, ABJ_404_Solution_ServiceLocator::clock()->now() - 7 * 86400, $log);
+        return $this->aggregateRecentSignatures($tail, ABJ404_Solution_ServiceLocator::clock()->now() - 7 * 86400, $log);
     }
 
     /** @return int|null Null means an admitted filesystem probe failed. */
     private function readableLogSize(string $path): ?int {
-        $fileResult = ABJ_404_Solution_HostFilesystemCall::isFile($path);
+        $fileResult = ABJ404_Solution_HostFilesystemCall::isFile($path);
         if ($fileResult['warning'] !== null) {
             $this->reportFilesystemWarning('debug log file check', $path, $fileResult['warning']);
             return null;
@@ -155,7 +160,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         if (!$fileResult['result']) {
             return 0;
         }
-        $readableResult = ABJ_404_Solution_HostFilesystemCall::isReadable($path);
+        $readableResult = ABJ404_Solution_HostFilesystemCall::isReadable($path);
         if ($readableResult['warning'] !== null) {
             $this->reportFilesystemWarning('debug log readability check', $path, $readableResult['warning']);
             return null;
@@ -163,7 +168,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         if (!$readableResult['result']) {
             return 0;
         }
-        $sizeResult = ABJ_404_Solution_HostFilesystemCall::filesize($path);
+        $sizeResult = ABJ404_Solution_HostFilesystemCall::filesize($path);
         if ($sizeResult['warning'] !== null) {
             $this->reportFilesystemWarning('debug log size read', $path, $sizeResult['warning']);
             return null;
@@ -178,11 +183,11 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
     private function readBoundedLogTail(string $path, int $size): ?string {
         $readBytes = 262144; // 256 KB
         $offset = $size > $readBytes ? $size - $readBytes : 0;
-        $openResult = ABJ_404_Solution_HostFilesystemCall::fopen($path, 'rb');
+        $openResult = ABJ404_Solution_HostFilesystemCall::fopen($path, 'rb');
         if ($openResult['warning'] !== null) {
             $this->reportFilesystemWarning('debug log open', $path, $openResult['warning']);
             if (is_resource($openResult['result'])) {
-                $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($openResult['result']);
+                $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($openResult['result']);
                 if ($closeResult['warning'] !== null) {
                     $this->reportFilesystemWarning('debug log close', $path, $closeResult['warning']);
                 }
@@ -197,7 +202,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         $readWarning = null;
         try {
             if ($offset > 0) {
-                $seekResult = ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                $seekResult = ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                     static function () use ($fh, $offset) { return fseek($fh, $offset); }
                 );
                 if ($seekResult['warning'] !== null || $seekResult['result'] !== 0) {
@@ -205,7 +210,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
                 }
                 // Discard the partial first line so we only group on whole records.
                 if ($readWarning === null) {
-                    $firstLineResult = ABJ_404_Solution_HostFilesystemCall::fgets(
+                    $firstLineResult = ABJ404_Solution_HostFilesystemCall::fgets(
                         $fh,
                         self::MAX_PHYSICAL_LINE_BYTES
                     );
@@ -215,7 +220,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
                 }
             }
             $chunkResult = $readWarning === null
-                ? ABJ_404_Solution_FileSystemService::captureFilesystemWarnings(
+                ? ABJ404_Solution_FileSystemService::captureFilesystemWarnings(
                     static function () use ($fh, $readBytes) { return fread($fh, $readBytes); }
                 )
                 : array('result' => false, 'warning' => null);
@@ -226,7 +231,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
                 $tail = $chunkResult['result'];
             }
         } finally {
-            $closeResult = ABJ_404_Solution_HostFilesystemCall::fclose($fh);
+            $closeResult = ABJ404_Solution_HostFilesystemCall::fclose($fh);
             if ($closeResult['warning'] !== null) {
                 $readWarning = $readWarning === null ? $closeResult['warning']
                     : $readWarning . '; ' . $closeResult['warning'];
@@ -256,7 +261,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         foreach ($lines as $line) {
             if (!is_string($line) || $line === '') { continue; }
             try {
-                $fields = ABJ_404_Solution_LegacyLogLine::signatureFields(LogEntry::fromLine($line));
+                $fields = ABJ404_Solution_LegacyLogLine::signatureFields(LogEntry::fromLine($line));
             } catch (Exception $e) {
                 $this->logUnparseableTimestamp($log, $e);
                 continue;
@@ -284,8 +289,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
 
     private function reportFilesystemWarning(string $operation, string $path, string $warning): void {
         $message = $operation . ' failed for ' . $path . ': ' . $warning;
-        if (class_exists('ABJ_404_Solution_FeedbackTransportLog')) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn', $message);
+        if (class_exists('ABJ404_Solution_FeedbackTransportLog')) {
+            ABJ404_Solution_FeedbackTransportLog::log('warn', $message);
         } elseif (function_exists('abj404_logPhpFallback')) {
             abj404_logPhpFallback('feedback-fallback', $message);
         }
@@ -319,7 +324,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
      * tests/F6UrlFragmentLeakIntoErrorSignatureTest can pin the
      * PII-stripping behavior directly.
      *
-     * Mirrors ABJ_404_Solution_CrashBeacon::lightRedact() (the cheap
+     * Mirrors ABJ404_Solution_CrashBeacon::lightRedact() (the cheap
      * capture-time version run inside the fatal handler) and is also run
      * again on an already-lightRedact'd message at report time
      * (CrashBeaconReporter::buildReportText()), so the digit fold here must
@@ -365,8 +370,7 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         // Fold body-embedded wall-clock stamps before the digit fold below,
         // which would otherwise eat the year and leave the rest standing.
         $s = preg_replace(self::EMBEDDED_DATETIME_PATTERN, '[TS]', $s) ?? $s;
-        // Strip absolute paths to just the basename.
-        $s = preg_replace('#/[A-Za-z0-9_\-\./]+/([A-Za-z0-9_\-]+\.php)#', '$1', $s) ?? $s;
+        $s = ABJ404_Solution_SignaturePathRedaction::redact($s);
         // Collapse memory addresses, hex, and digit sequences.
         $s = preg_replace('/\b0x[0-9a-fA-F]+\b/', '0xN', $s) ?? $s;
         $s = preg_replace('/\b\d{4,}\b(?!\s*bytes\b)/i', 'N', $s) ?? $s;
@@ -374,4 +378,8 @@ class ABJ_404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures {
         $s = preg_replace('/\s+/', ' ', $s) ?? $s;
         return trim($s);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FeedbackEnvironmentExtras_DebugLogSignatures::class);
 }

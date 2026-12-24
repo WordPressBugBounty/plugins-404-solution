@@ -3,20 +3,25 @@
 
 declare(strict_types=1);
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\AttemptResult;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\BearerTokenInterface;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Sending\SignedRequest;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\AttemptResult;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\BearerTokenInterface;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Sending\SignedRequest;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ABJ_404_Solution_SiteBearerToken implements BearerTokenInterface {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+final class ABJ404_Solution_SiteBearerToken implements BearerTokenInterface {
 
     /** Read live storage so a concurrent rotation can satisfy a refused attempt. */
     public function stored(): string {
-        $row = ABJ_404_Solution_OptionRowCompareAndSwap::readResult(ABJ_404_Solution_FeedbackSiteTokenStore::TOKEN_OPTION);
+        $row = ABJ404_Solution_OptionRowCompareAndSwap::readResult(ABJ404_Solution_FeedbackSiteTokenStore::TOKEN_OPTION);
         if ($row['status'] === 'failed') {
             throw new PackageError(
                 'site_token_read_failed', 'sending.bearer',
@@ -26,16 +31,24 @@ final class ABJ_404_Solution_SiteBearerToken implements BearerTokenInterface {
         if ($row['status'] === 'absent') {
             return '';
         }
-        return ABJ_404_Solution_FeedbackSiteTokenStore::validateStoredToken($row['value']);
+        // The token store a request that began before an update holds cannot judge the stored token. Saying "no token"
+        // would register a second identity, so this report waits for a request that runs on the new files.
+        if (!method_exists(ABJ404_Solution_FeedbackSiteTokenStore::class, 'validateStoredToken')) { // @phpstan-ignore function.alreadyNarrowedType (the released class can be in memory)
+            throw new PackageError(
+                'site_token_read_failed', 'sending.bearer',
+                'The site token store predates a plugin update.', 'Retry on the next request.'
+            );
+        }
+        return ABJ404_Solution_FeedbackSiteTokenStore::validateStoredToken($row['value']);
     }
 
     /** Build registration from the actual report, including only a carried site URL. */
     public function registration(string $reportUrl, string $json): SignedRequest {
-        $default = ABJ_404_Solution_FeedbackEndpointPolicy::relatedUrl($reportUrl, '/api/v1/register');
+        $default = ABJ404_Solution_FeedbackEndpointPolicy::relatedUrl($reportUrl, '/api/v1/register');
         $filtered = apply_filters('abj404_register_endpoint', $default);
-        $endpoint = ABJ_404_Solution_FeedbackEndpointPolicy::isHttpUrl($filtered) ? $filtered : $default;
+        $endpoint = ABJ404_Solution_FeedbackEndpointPolicy::isHttpUrl($filtered) ? $filtered : $default;
         if ($endpoint !== $filtered) {
-            ABJ_404_Solution_FeedbackTransportLog::log('warn',
+            ABJ404_Solution_FeedbackTransportLog::log('warn',
                 'abj404_transport: abj404_register_endpoint filter returned an invalid value; using default. got='
                 . gettype($filtered));
         }
@@ -54,7 +67,7 @@ final class ABJ_404_Solution_SiteBearerToken implements BearerTokenInterface {
         }
         return new SignedRequest($endpoint, [
             'Content-Type' => 'application/json',
-            'User-Agent' => ABJ_404_Solution_BearerGzipSigner::USER_AGENT,
+            'User-Agent' => ABJ404_Solution_BearerGzipSigner::USER_AGENT,
         ], $encoded);
     }
 
@@ -62,30 +75,34 @@ final class ABJ_404_Solution_SiteBearerToken implements BearerTokenInterface {
     public function registered(AttemptResult $response, bool $replacing): string {
         if ($response->status < 200 || $response->status >= 300) {
             $code = $response->status > 0 ? 'http_' . $response->status : 'registration_transport_failed';
-            ABJ_404_Solution_FeedbackTransportLog::log(
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'abj404_transport: registration failed (' . $code . '); sending report without token'
             );
             return '';
         }
         $decoded = json_decode($response->body, true);
         $token = is_array($decoded) ? ($decoded['token'] ?? null) : null;
-        if (!is_string($token) || !ABJ_404_Solution_FeedbackSiteTokenStore::isValidToken($token)) {
-            ABJ_404_Solution_FeedbackTransportLog::log(
+        if (!is_string($token) || !ABJ404_Solution_FeedbackSiteTokenStore::isValidToken($token)) {
+            ABJ404_Solution_FeedbackTransportLog::log(
                 'warn', 'abj404_transport: registration returned malformed token (registration_token_invalid)'
             );
             return '';
         }
 
-        ABJ_404_Solution_FeedbackSiteTokenStore::persistToken($token);
+        ABJ404_Solution_FeedbackSiteTokenStore::persistToken($token);
         if ($replacing) {
             try {
-                ABJ_404_Solution_FeedbackSiteTokenStore::recordIdentityRecoveryNotice();
+                ABJ404_Solution_FeedbackSiteTokenStore::recordIdentityRecoveryNotice();
             } catch (Throwable $cause) {
-                ABJ_404_Solution_FeedbackTransportLog::log(
+                ABJ404_Solution_FeedbackTransportLog::log(
                     'warn', 'abj404_transport: identity recovery notice failed (identity_recovery_notice_failed)'
                 );
             }
         }
         return $token;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SiteBearerToken::class);
 }

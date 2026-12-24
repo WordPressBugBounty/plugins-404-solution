@@ -4,31 +4,36 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Applies configured page and regex exclusions to spell suggestions.
  */
-class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
+class ABJ404_Solution_SpellSuggestionExclusionPolicy {
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
 	/** @var string|int|null */
 	private $custom404PageID;
 
 	/**
-	 * @param ABJ_404_Solution_Functions $functions
-	 * @param ABJ_404_Solution_PluginLogic $logic
-	 * @param ABJ_404_Solution_Logging $logger
-	 * @param ABJ_404_Solution_SpellURLMatcher $urlMatcher
+	 * @param ABJ404_Solution_Functions $functions
+	 * @param ABJ404_Solution_PluginLogic $logic
+	 * @param ABJ404_Solution_Logging $logger
+	 * @param ABJ404_Solution_SpellURLMatcher $urlMatcher
 	 * @param string|int|null $custom404PageID
 	 */
 	public function __construct($functions, $logic, $logger, $urlMatcher, $custom404PageID) {
@@ -82,7 +87,7 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 	 * @return array<string, string>
 	 */
 	public function removeExcludedPagesWithRegex(array $options, array $permalinks, int $maxCacheCount): array {
-		$regexExclusions = ABJ_404_Solution_WildcardLineRegexes::fromText($this->f, $options['suggest_regex_exclusions'] ?? null);
+		$regexExclusions = ABJ404_Solution_WildcardLineRegexes::fromText($this->f, $options['suggest_regex_exclusions'] ?? null);
 		if (empty($regexExclusions)) {
 			return $permalinks;
 		}
@@ -168,7 +173,8 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 		foreach ($regexExclusions as $pattern) {
 			$matches = array();
 
-			if ($this->f->regexMatch($pattern, $stringToMatch, $matches)) {
+			// The list is lowercased when it is read; a permalink keeps the capitals its structure gives it.
+			if ($this->f->regexMatchi($pattern, $stringToMatch, $matches)) {
 				$this->logger->debugMessage("Regex excluded suggestion. Key: " . $key .
 					", Path: '" . esc_html($stringToMatch) . "', Pattern: '" . esc_html($pattern) . "'");
 				return true;
@@ -183,10 +189,6 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 	 * @return string|null
 	 */
 	public function mapTypeConstantToString($typeConstant) {
-		if (!defined('ABJ404_TYPE_POST')) define('ABJ404_TYPE_POST', 1);
-		if (!defined('ABJ404_TYPE_CAT')) define('ABJ404_TYPE_CAT', 2);
-		if (!defined('ABJ404_TYPE_TAG')) define('ABJ404_TYPE_TAG', 3);
-
 		$typeConstantStr = is_scalar($typeConstant) ? (string)$typeConstant : '';
 		switch ($typeConstantStr) {
 			case ABJ404_TYPE_POST:
@@ -199,4 +201,8 @@ class ABJ_404_Solution_SpellSuggestionExclusionPolicy {
 				return null;
 		}
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellSuggestionExclusionPolicy::class);
 }

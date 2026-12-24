@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Reconstructs the adaptive-canary interpretation from durable browser receipts.
  *
@@ -32,7 +37,7 @@ if (!defined('ABSPATH')) {
  * The last static-asset receipt starts the latest ladder run, preventing two
  * runs in one tab from being folded into one matrix.
  */
-final class ABJ_404_Solution_CanaryReceiptEvidence {
+final class ABJ404_Solution_CanaryReceiptEvidence {
 
     const STATUS_RECONSTRUCTED = 'reconstructed';
     const STATUS_INCOMPLETE = 'incomplete';
@@ -45,14 +50,14 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
 
     /** Evidence required before absence can never be mistaken for failure. */
     const REQUIRED_STEPS = array(
-        ABJ_404_Solution_CanaryLadderStep::STATIC_ASSET,
-        ABJ_404_Solution_CanaryLadderStep::AUTH_ONLY,
-        ABJ_404_Solution_CanaryLadderStep::POST_LIMITER,
-        ABJ_404_Solution_CanaryLadderStep::SUMMARY,
-        ABJ_404_Solution_CanaryLadderStep::INERT,
-        ABJ_404_Solution_CanaryLadderStep::COMPRESS_ON,
-        ABJ_404_Solution_CanaryLadderStep::COMPRESS_OFF,
-        ABJ_404_Solution_CanaryLadderStep::STREAM,
+        ABJ404_Solution_CanaryLadderStep::STATIC_ASSET,
+        ABJ404_Solution_CanaryLadderStep::AUTH_ONLY,
+        ABJ404_Solution_CanaryLadderStep::POST_LIMITER,
+        ABJ404_Solution_CanaryLadderStep::SUMMARY,
+        ABJ404_Solution_CanaryLadderStep::INERT,
+        ABJ404_Solution_CanaryLadderStep::COMPRESS_ON,
+        ABJ404_Solution_CanaryLadderStep::COMPRESS_OFF,
+        ABJ404_Solution_CanaryLadderStep::STREAM,
     );
 
     /**
@@ -62,19 +67,19 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
      */
     public static function forSession(string $sessionId): array {
         $sessionId = substr($sessionId, 0, 64);
-        $sessionKey = ABJ_404_Solution_DetachAbExperiment::sessionKey($sessionId);
+        $sessionKey = ABJ404_Solution_DetachAbExperiment::sessionKey($sessionId);
         $record = self::emptyRecord($sessionId);
         if ($sessionId === '') {
             $record['status'] = self::STATUS_NO_SESSION;
             return $record;
         }
         try {
-            $traceSource = ABJ_404_Solution_AjaxTraceJournalReader::supportCollectionSource();
-            $checkpointSource = ABJ_404_Solution_CheckpointJournalReader::supportCollectionSource();
-            $traceLines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines(
+            $traceSource = ABJ404_Solution_AjaxTraceJournalReader::supportCollectionSource();
+            $checkpointSource = ABJ404_Solution_CheckpointJournalReader::supportCollectionSource();
+            $traceLines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines(
                 $traceSource['paths']
             );
-            $checkpointLines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines(
+            $checkpointLines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines(
                 $checkpointSource['paths']
             );
             $session = self::sessionRequests($traceLines, $sessionId);
@@ -94,7 +99,7 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
         return array(
             'status' => self::STATUS_NO_RECEIPTS,
             'source' => 'checkpoint_receipts',
-            'session_key' => ABJ_404_Solution_DetachAbExperiment::sessionKey($sessionId),
+            'session_key' => ABJ404_Solution_DetachAbExperiment::sessionKey($sessionId),
             'plugin_version' => '',
             'receipt_records' => 0,
             'baseline_receipts' => 0,
@@ -172,22 +177,22 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
         }
 
         $observations = $projection['observations'];
-        $observations[ABJ_404_Solution_CanaryLadderStep::CONCURRENT_CONTROL] =
+        $observations[ABJ404_Solution_CanaryLadderStep::CONCURRENT_CONTROL] =
             self::projectConcurrentControl($concurrent);
         // The emitted-against-delivered join is rebuilt from the SAME
         // receipts this reconstruction already holds. Recomputing the matrix
         // without it would drop bodyRewrittenInTransitCausal from exactly the
         // payload a maintainer reads when the live interpret response never
         // arrived -- the case this whole path exists for.
-        $bodyDelivery = ABJ_404_Solution_ResponseBodyDeliveryEvidence::fromLines(
+        $bodyDelivery = ABJ404_Solution_ResponseBodyDeliveryEvidence::fromLines(
             $lines,
             $sessionKey,
-            ABJ_404_Solution_EncodedTableResponseSize::forSession($sessionId)
+            ABJ404_Solution_EncodedTableResponseSize::forSession($sessionId)
         );
         $record['status'] = self::STATUS_RECONSTRUCTED;
         $record['body_delivery'] = $bodyDelivery;
         $record['interpretation'] =
-            ABJ_404_Solution_CanaryLadderInterpretation::interpret($observations, true, $bodyDelivery);
+            ABJ404_Solution_CanaryLadderInterpretation::interpret($observations, true, $bodyDelivery);
         return $record;
     }
 
@@ -245,7 +250,7 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
         $start = -1;
         foreach ($receipts as $index => $receipt) {
             $step = self::reportedStep($receipt);
-            if ($step === ABJ_404_Solution_CanaryLadderStep::STATIC_ASSET) {
+            if ($step === ABJ404_Solution_CanaryLadderStep::STATIC_ASSET) {
                 $start = $index;
             }
         }
@@ -267,7 +272,7 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
             $valid = ($receipt['envelope'] ?? '') === 'full'
                 && ($receipt['decoded'] ?? null) === true
                 && $step !== ''
-                && ($step === ABJ_404_Solution_CanaryLadderStep::STATIC_ASSET
+                && ($step === ABJ404_Solution_CanaryLadderStep::STATIC_ASSET
                     || $stepRequestId !== '')
                 && empty($receipt['truncated_on_arrival']);
             if (!$valid) {
@@ -277,7 +282,7 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
                 }
                 continue;
             }
-            $identity = $step === ABJ_404_Solution_CanaryLadderStep::STATIC_ASSET
+            $identity = $step === ABJ404_Solution_CanaryLadderStep::STATIC_ASSET
                 ? $step : $step . '|' . $stepRequestId;
             if (isset($seen[$identity])) {
                 continue;
@@ -285,16 +290,16 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
             $seen[$identity] = true;
             $projected = array(
                 'ok' => ($receipt['ok'] ?? null) === true,
-                'ms' => ABJ_404_Solution_ExactInteger::readOr($receipt['ms'] ?? null, 0, -1),
+                'ms' => ABJ404_Solution_ExactInteger::readOr($receipt['ms'] ?? null, 0, -1),
             );
-            if ($step === ABJ_404_Solution_CanaryLadderStep::BASELINE_CONTROL) {
+            if ($step === ABJ404_Solution_CanaryLadderStep::BASELINE_CONTROL) {
                 $baselines[] = $projected;
             } else {
                 $byStep[$step] = $projected;
             }
         }
         $observations = $byStep;
-        $observations[ABJ_404_Solution_CanaryLadderStep::BASELINE_CONTROL] = $baselines;
+        $observations[ABJ404_Solution_CanaryLadderStep::BASELINE_CONTROL] = $baselines;
         return array(
             'observations' => $observations,
             'baselines' => $baselines,
@@ -327,13 +332,13 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
             }
         }
         if (count($projection['baselines']) < self::REQUIRED_BASELINE_RECEIPTS) {
-            $missing[] = ABJ_404_Solution_CanaryLadderStep::BASELINE_CONTROL;
+            $missing[] = ABJ404_Solution_CanaryLadderStep::BASELINE_CONTROL;
         }
         if ($concurrent === null
-                || !ABJ_404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord(
+                || !ABJ404_Solution_ConcurrentControlReceipt::isCompleteJournalRecord(
                     $concurrent
                 )) {
-            $missing[] = ABJ_404_Solution_CanaryLadderStep::CONCURRENT_CONTROL;
+            $missing[] = ABJ404_Solution_CanaryLadderStep::CONCURRENT_CONTROL;
         }
         if ($projection['malformed'] > 0 && $missing === array()) {
             $missing[] = 'malformed_receipt';
@@ -358,7 +363,7 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
             'receipt' => array('ok' => ($receipt['ok'] ?? null) === true),
             'overlap' => array(
                 'state' => self::scalarField($overlap, 'state'),
-                'durationMs' => ABJ_404_Solution_ExactInteger::read(
+                'durationMs' => ABJ404_Solution_ExactInteger::read(
                     $overlap['durationMs'] ?? null,
                     0
                 ),
@@ -383,4 +388,8 @@ final class ABJ_404_Solution_CanaryReceiptEvidence {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (string)$value : '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_CanaryReceiptEvidence::class);
 }

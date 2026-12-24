@@ -4,9 +4,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The persisted format of a time-limit breakdown record (version 1), and the
- * one way untrusted data enters it. ABJ_404_Solution_TimeLimitBreakdown
+ * one way untrusted data enters it. ABJ404_Solution_TimeLimitBreakdown
  * builds records; the store reads them back through normalize(); every
  * renderer takes the typed shape defined here.
  *
@@ -23,7 +28,7 @@ if (!defined('ABSPATH')) {
  *   wall_ms: int|null, startup_ms: int|null, cpu_ms: int|null, abj404_ms: int, rows: list<Row>,
  *   phases: list<Phase>, slowest: list<CallbackRow>, died_in: DiedIn, recent_slow: list<CallbackRow>}
  */
-final class ABJ_404_Solution_TimeLimitRecord {
+final class ABJ404_Solution_TimeLimitRecord {
 
     /** Record version. Additive changes only; bump on any redefinition. */
     const VERSION = 1;
@@ -155,7 +160,7 @@ final class ABJ_404_Solution_TimeLimitRecord {
      * @return int 0 unless $value spells a whole number.
      */
     public static function intValue($value): int {
-        return is_int($value) ? $value : ABJ_404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, 0);
+        return is_int($value) ? $value : ABJ404_Solution_ExactInteger::readOr($value, PHP_INT_MIN, 0);
     }
 
     /**
@@ -165,4 +170,8 @@ final class ABJ_404_Solution_TimeLimitRecord {
     public static function nullableInt($value): ?int {
         return is_int($value) ? $value : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitRecord::class);
 }

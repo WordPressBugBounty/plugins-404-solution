@@ -1,12 +1,17 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-// allow-no-test-found: covered by tests/LoggingTest.php through public ABJ_404_Solution_Logging message entry points.
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+// allow-no-test-found: covered by tests/LoggingTest.php through public ABJ404_Solution_Logging message entry points.
 
 /**
  * Formats structured severity-tagged debug log events.
@@ -14,9 +19,9 @@ if (!defined('ABSPATH')) {
  * Owns the DEBUG/INFO/WARN/ERROR line shapes and the stored-debug-message
  * buffer used when debug mode is disabled. It deliberately receives the
  * breadcrumb timestamp, debug-mode, and write dependencies as callables so the public
- * ABJ_404_Solution_Logging facade remains the only production entry point.
+ * ABJ404_Solution_Logging facade remains the only production entry point.
  */
-class ABJ_404_Solution_LoggingMessageWriter {
+class ABJ404_Solution_LoggingMessageWriter {
 
     /** @var callable */
     private $timestampProvider;
@@ -319,4 +324,8 @@ class ABJ_404_Solution_LoggingMessageWriter {
             ? call_user_func($this->operationTracer, $operation, $fields, $work)
             : $work();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LoggingMessageWriter::class);
 }

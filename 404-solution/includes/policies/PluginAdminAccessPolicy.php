@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/PluginAdminAuthorization.php';
 
 /**
@@ -14,12 +19,12 @@ require_once __DIR__ . '/PluginAdminAuthorization.php';
  *
  * Owns logic previously hosted on PluginLogic (userIsPluginAdmin and
  * the static override_user_can_access_admin_page filter callback).
- * Composed through ABJ_404_Solution_ServiceLocator::get('admin_access_policy'). The static
+ * Composed through ABJ404_Solution_ServiceLocator::get('admin_access_policy'). The static
  * `wpUserHasCapFilter` is wired into WordPress by
  * WordPressHookRegistrar::registerAdminHooks() during bootstrap so the
  * filter signature matches WP's expectations.
  */
-class ABJ_404_Solution_PluginAdminAccessPolicy {
+class ABJ404_Solution_PluginAdminAccessPolicy {
 
     /**
      * Avoid infinite recursion when current_user_can() re-enters via filter.
@@ -87,7 +92,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * @return bool
      */
     public static function currentUserCanAccessPluginAdmin(): bool {
-        return ABJ_404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin();
+        return ABJ404_Solution_PluginAdminAuthorization::currentUserCanAccessPluginAdmin();
     }
 
     /**
@@ -114,7 +119,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
         self::$checkingIsAdmin = true;
         try {
             $options = $this->loadOptions();
-            $logger = $this->logger !== null ? $this->logger : ABJ_404_Solution_ServiceLocator::get('logging');
+            $logger = $this->logger !== null ? $this->logger : ABJ404_Solution_ServiceLocator::get('logging');
             $logger = is_object($logger) ? $logger : null;
             $currentUserName = $this->currentUserName();
             $capability = $this->currentUserAdminCapability();
@@ -157,7 +162,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * @return array<string, mixed>
      */
     private function loadOptions(): array {
-        $optionsRepo = $this->optionsRepo !== null ? $this->optionsRepo : ABJ_404_Solution_ServiceLocator::get('options_repository');
+        $optionsRepo = $this->optionsRepo !== null ? $this->optionsRepo : ABJ404_Solution_ServiceLocator::get('options_repository');
         if (!is_object($optionsRepo) || !method_exists($optionsRepo, 'getOptions')) {
             return array();
         }
@@ -232,15 +237,32 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
 
         $extraAdmins = isset($options['plugin_admin_users']) ? $options['plugin_admin_users'] : array();
         $extraAdmins = $this->normalizeExtraAdmins($extraAdmins);
-        return in_array($currentUserName, $extraAdmins, true);
+        return in_array($this->loginKey($currentUserName), $extraAdmins, true);
     }
 
     /**
+     * The one spelling a login is compared in. WordPress matches a login without regard to letter case
+     * (get_user_by('login') runs WHERE user_login = %s under the users table's case-insensitive collation
+     * and trims the value first), so the list and the signed-in user's login are both reduced to this key
+     * before they are compared, whatever case the administrator typed or the account was created with.
+     */
+    private function loginKey(string $login): string {
+        $functions = $this->functions !== null ? $this->functions : ABJ404_Solution_ServiceLocator::get('functions');
+        $login = trim($login);
+        return is_object($functions) && method_exists($functions, 'strtolower')
+            ? (string) $functions->strtolower($login)
+            : strtolower($login);
+    }
+
+    /**
+     * The listed logins as comparison keys (see loginKey()), whether the option is held as an array or as
+     * the newline-separated text the settings textarea saves.
+     *
      * @param mixed $extraAdmins
      * @return array<int, string>
      */
     private function normalizeExtraAdmins($extraAdmins): array {
-        $functions = $this->functions !== null ? $this->functions : ABJ_404_Solution_ServiceLocator::get('functions');
+        $functions = $this->functions !== null ? $this->functions : ABJ404_Solution_ServiceLocator::get('functions');
 
         if (is_array($extraAdmins)) {
             if (is_object($functions) && method_exists($functions, 'removeEmptyCustom')) {
@@ -249,13 +271,13 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
                 // Same rule as removeEmptyCustom(): a user named "0" is not an empty entry.
                 $extraAdmins = array_filter($extraAdmins, static fn($name): bool => $name !== null && $name !== false && $name !== '');
             }
-            return $this->stringList($extraAdmins);
+            return array_map(array($this, 'loginKey'), $this->stringList($extraAdmins));
         }
 
         if (is_string($extraAdmins) && is_object($functions) && method_exists($functions, 'explodeNewline')) {
             $splitAdmins = $functions->explodeNewline($extraAdmins);
             // explodeNewline() has already dropped the empty lines; a further bare array_filter() would drop a user named "0".
-            return is_array($splitAdmins) ? $this->stringList($splitAdmins) : array();
+            return is_array($splitAdmins) ? array_map(array($this, 'loginKey'), $this->stringList($splitAdmins)) : array();
         }
 
         return array();
@@ -311,7 +333,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
     }
 
     private function warn(string $message): void {
-        $logger = $this->logger !== null ? $this->logger : (class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::optional('logging') : null);
+        $logger = $this->logger !== null ? $this->logger : (class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::optional('logging') : null);
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($message);
             return;
@@ -356,7 +378,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
                 return $allcaps;
             }
 
-            $policy = ABJ_404_Solution_ServiceLocator::get('admin_access_policy');
+            $policy = ABJ404_Solution_ServiceLocator::get('admin_access_policy');
             if (!is_object($policy) || !method_exists($policy, 'isPluginAdmin')) {
                 return $allcaps;
             }
@@ -392,7 +414,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
         if (!is_object($user) || !isset($user->ID)) {
             return false;
         }
-        $checkedId = ABJ_404_Solution_ExactInteger::read($user->ID, 1);
+        $checkedId = ABJ404_Solution_ExactInteger::read($user->ID, 1);
         return $checkedId !== null && $checkedId === (int)get_current_user_id();
     }
 
@@ -425,13 +447,9 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
             && self::currentAdminPageQueryVar() === ABJ404_PP;
     }
 
-    /** Whether WordPress is handling a core list entry point, including custom post types. */
+    /** Whether WordPress is handling a core list entry point, including custom post types. Delete with 4.4.3 update support: current callers use CoreAdminListRequest. */
     public static function isRequestForCoreAdminList(): bool {
-        return is_admin() && in_array($GLOBALS['pagenow'] ?? '', array(
-            'edit.php', 'upload.php', 'users.php', 'edit-comments.php', 'edit-tags.php',
-            'link-manager.php', 'plugins.php', 'plugin-install.php', 'themes.php', 'theme-install.php',
-            'sites.php', 'site-users.php', 'site-themes.php', 'export-personal-data.php', 'erase-personal-data.php',
-        ), true);
+        return ABJ404_Solution_CoreAdminListRequest::isRequested();
     }
 
     /**
@@ -442,7 +460,7 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
      * @return string|null
      */
     private static function currentAdminPageQueryVar(): ?string {
-        $userRequest = ABJ_404_Solution_UserRequest::getInstance();
+        $userRequest = ABJ404_Solution_UserRequest::getInstance();
         $queryParts = $userRequest !== null ? $userRequest->getQueryString() : null;
         if (!is_string($queryParts) || $queryParts === '') {
             return null;
@@ -453,4 +471,8 @@ class ABJ_404_Solution_PluginAdminAccessPolicy {
 
         return isset($parsed['page']) && is_string($parsed['page']) ? $parsed['page'] : null;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_PluginAdminAccessPolicy::class);
 }

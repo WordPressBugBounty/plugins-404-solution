@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Makes client-supplied text safe to carry in a persisted diagnostic record,
  * and encodes such a record so it is never lost without a trace.
@@ -28,7 +33,7 @@ if (!defined('ABSPATH')) {
  * The string primitives are the repo's own MbStringAdapter (mb_* when the
  * extension is loaded, a byte-safe fallback otherwise), from the container.
  */
-final class ABJ_404_Solution_Utf8SafeRecord {
+final class ABJ404_Solution_Utf8SafeRecord {
 
     /**
      * Truncate client text to at most $maxChars characters without splitting a
@@ -43,7 +48,7 @@ final class ABJ_404_Solution_Utf8SafeRecord {
      * @return string
      */
     public static function clip(string $text, int $maxChars): string {
-        $adapter = ABJ_404_Solution_ServiceLocator::get('mb_string_adapter');
+        $adapter = ABJ404_Solution_ServiceLocator::get('mb_string_adapter');
         $clean = $adapter->sanitizeInvalidUTF8($text);
         return $adapter->sanitizeInvalidUTF8($adapter->substr($clean, 0, max(0, $maxChars)));
     }
@@ -77,7 +82,7 @@ final class ABJ_404_Solution_Utf8SafeRecord {
         $message = $context . ' could not be JSON-encoded and was dropped (json error '
             . $failure->getCode() . ': ' . $failure->getMessage() . ')';
         try {
-            $logger = class_exists('ABJ_404_Solution_ServiceLocator', false) ? ABJ_404_Solution_ServiceLocator::get('logging') : null;
+            $logger = class_exists('ABJ404_Solution_ServiceLocator', false) ? ABJ404_Solution_ServiceLocator::get('logging') : null;
             if (is_object($logger) && method_exists($logger, 'warnCaught')) {
                 $logger->warnCaught($message, $failure);
                 return;
@@ -89,4 +94,8 @@ final class ABJ_404_Solution_Utf8SafeRecord {
             abj404_logPhpFallback('diagnostic-record-encode', $message);
         }
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Utf8SafeRecord::class);
 }

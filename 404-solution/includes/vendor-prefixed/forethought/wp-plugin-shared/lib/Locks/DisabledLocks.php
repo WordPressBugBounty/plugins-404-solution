@@ -3,9 +3,9 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\JobDisabled;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\JobDisabled;
 
 final class DisabledLocks implements Locks
 {

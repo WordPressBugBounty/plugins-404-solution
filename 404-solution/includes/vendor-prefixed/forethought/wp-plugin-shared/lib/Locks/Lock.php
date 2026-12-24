@@ -3,63 +3,116 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Locks;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Locks;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Database;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\ServerInteger;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Database;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\ServerInteger;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 
 final class Lock
 {
     private Database $database;
     private string $name;
-    private ?string $physical;
+    private ?string $sqlName;
     private ?Lease $lease;
+    private bool $borrowed;
+    /** SQL expression of a second session lock this hold also owns: the name a published release takes. */
+    private ?string $previous = null;
 
-    private function __construct(Database $database, string $name, ?string $physical, ?Lease $lease)
+    private function __construct(Database $database, string $name, ?string $sqlName, ?Lease $lease, bool $borrowed)
     {
         $this->database = $database;
         $this->name = $name;
-        $this->physical = $physical;
+        $this->sqlName = $sqlName;
         $this->lease = $lease;
+        $this->borrowed = $borrowed;
     }
 
-    /** @internal The runner supplies a validated, lowercase physical name of a session lock. */
-    public static function session(Database $database, string $name, string $physical): self
+    /** @internal The runner supplies the SQL expression naming a session lock: sqlName() of its own, or `previous`. */
+    public static function session(Database $database, string $name, string $sqlName, bool $borrowed = false): self
     {
-        return new self($database, $name, $physical, null);
+        return new self($database, $name, $sqlName, null, $borrowed);
     }
 
     /** @internal The runner supplies the lease row that excludes on a cluster, where named locks are refused or node-local. */
-    public static function leased(Database $database, string $name, Lease $lease): self
+    public static function leased(Database $database, string $name, Lease $lease, bool $borrowed = false): self
     {
-        return new self($database, $name, null, $lease);
+        return new self($database, $name, null, $lease, $borrowed);
+    }
+
+    /** @internal This hold, which also owns the session lock named by $sqlName: both are then required. */
+    public function alsoHolding(string $sqlName): self
+    {
+        $both = clone $this;
+        $both->previous = $sqlName;
+        return $both;
+    }
+
+    /** @internal The logical name. */
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    /**
+     * The SQL expression that names a session lock, the same text for acquiring, checking and releasing it.
+     *
+     * A bare string literal takes the character set of the statement's context: the connection's for a statement sent
+     * directly, another for one a transaction runs through PREPARE from a binary variable. MariaDB keys a lock by the
+     * name's character set as well as its text, so a lock taken in one context was invisible to IS_USED_LOCK in the
+     * other, and every write guarded by predicate() inside such a transaction stored nothing (MariaDB 11.8). The name
+     * is ASCII by construction, so pinning it to ascii loses nothing and makes every context key the lock alike.
+     *
+     * @internal
+     */
+    public static function sqlName(string $physical): string
+    {
+        return "CONVERT('{$physical}' USING ascii)";
+    }
+
+    /** Whether the hold reused live exclusion from an active scope of the same logical name when its callback began. */
+    public function isBorrowed(): bool
+    {
+        return $this->borrowed;
     }
 
     /**
      * SQL condition for a write that requires ownership.
      *
      * On a session lock it holds on the connection executing the write. Under a lease it holds while the lease row is
-     * still this holder's and unexpired, read by the write's own statement.
+     * still this holder's and unexpired, read by the write's own statement. A hold that also owns a previous release's
+     * name requires both.
      */
     public function predicate(): string
     {
-        return $this->lease !== null ? $this->lease->condition() : "IS_USED_LOCK('{$this->physical}') = CONNECTION_ID()";
+        $own = $this->lease !== null ? $this->lease->condition() : self::owned((string) $this->sqlName);
+        return $this->previous === null ? $own : '(' . $own . ' AND ' . self::owned($this->previous) . ')';
     }
 
     /** Throw LOCK_LOST when the lock is no longer held: the session ended, or the lease expired or was taken over. */
     public function assertHeld(): void
     {
         if ($this->lease !== null) {
-            $held = $this->lease->isLive();
+            // The lease is read as a row, so only a previous release's name is left to ask the session for.
+            $held = $this->lease->isLive() && ($this->previous === null || $this->confirms(self::owned($this->previous)));
         } else {
-            $row = $this->database->row('lock.fence', 'SELECT ' . $this->predicate() . ' AS held', ['primary' => true]);
-            // Held only on MySQL's own 1: a cast would read a float 1.0 or a boolean true as held.
-            $held = ServerInteger::exact($row['held'] ?? null) === '1';
+            $held = $this->confirms($this->predicate());
         }
         if (!$held) {
             throw new PackageError('LOCK_LOST', \esc_html($this->name), 'The current session no longer holds the lock.',
                 'Stop the protected work and check whether the database reconnected, the lock was released, or the lease expired.');
         }
+    }
+
+    /** Held only on MySQL's own 1: a cast would read a float 1.0 or a boolean true as held. */
+    private function confirms(string $condition): bool
+    {
+        $row = $this->database->row('lock.fence', 'SELECT ' . $condition . ' AS held', ['primary' => true]);
+        return ServerInteger::exact($row['held'] ?? null) === '1';
+    }
+
+    private static function owned(string $sqlName): string
+    {
+        return "IS_USED_LOCK({$sqlName}) = CONNECTION_ID()";
     }
 }

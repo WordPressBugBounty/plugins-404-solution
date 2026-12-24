@@ -145,7 +145,7 @@
         profiles.forEach(function (p) {
             var engines = parseEnabledEngines(p.enabled_engines, p.id);
             var engineLabels = engines.map(function (cls) {
-                return cls.replace(/^ABJ_404_Solution_/, '').replace(/Engine$/, '').replace(/MatchingEngine$/, '');
+                return cls.replace(/^ABJ_?404_Solution_/, '').replace(/Engine$/, '').replace(/MatchingEngine$/, '');
             }).join(', ');
 
             var $row = $('<tr>')

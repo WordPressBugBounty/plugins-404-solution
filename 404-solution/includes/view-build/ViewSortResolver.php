@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Decides which ORDER BY the single-table redirects read uses.
  *
@@ -18,21 +23,21 @@ if (!defined('ABSPATH')) {
  * can be served without a wide-column filesort, and answers whether the
  * requested sort had to be substituted so the column header can say so.
  *
- * It only chooses. ABJ_404_Solution_ViewQueryBuilder assembles the statement
+ * It only chooses. ABJ404_Solution_ViewQueryBuilder assembles the statement
  * around the answer, and the allow-listing of sortable columns and the
- * direction stay with ABJ_404_Solution_ViewQueryPolicy.
+ * direction stay with ABJ404_Solution_ViewQueryPolicy.
  */
-class ABJ_404_Solution_ViewSortResolver {
+class ABJ404_Solution_ViewSortResolver {
 
-    /** @var ABJ_404_Solution_ViewQueryPolicy */
+    /** @var ABJ404_Solution_ViewQueryPolicy */
     private $policy;
 
     /**
-     * @param ABJ_404_Solution_ViewQueryPolicy $policy Allow-lists the sortable
+     * @param ABJ404_Solution_ViewQueryPolicy $policy Allow-lists the sortable
      *   columns and the direction; consulted for everything that is not a
      *   narrow sort-key substitution.
      */
-    public function __construct(ABJ_404_Solution_ViewQueryPolicy $policy) {
+    public function __construct(ABJ404_Solution_ViewQueryPolicy $policy) {
         $this->policy = $policy;
     }
 
@@ -51,7 +56,7 @@ class ABJ_404_Solution_ViewSortResolver {
      * saved sort preference is left untouched and resumes automatically once the
      * sort key is ready -- and the column header is rendered non-sortable with a
      * progress tooltip meanwhile (captured tab: View_CapturedURLsTable; Page
-     * Redirects tab: ABJ_404_Solution_AdminTableColumnHeaders).
+     * Redirects tab: ABJ404_Solution_AdminTableColumnHeaders).
      *
      * Applied to BOTH tabs (the literal "no wide-column filesort" rule): the
      * Page Redirects status filter does not make the wide-url filesort safe at
@@ -188,4 +193,8 @@ class ABJ_404_Solution_ViewSortResolver {
             ? 'timestamp ' . $order . ', id ' . $order
             : 'id ' . $order;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ViewSortResolver::class);
 }

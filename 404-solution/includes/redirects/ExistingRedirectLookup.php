@@ -4,28 +4,33 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Resolves existing redirect rows and dispatches non-auto matches immediately.
  */
-class ABJ_404_Solution_ExistingRedirectLookup {
+class ABJ404_Solution_ExistingRedirectLookup {
 
-    /** @var ABJ_404_Solution_RedirectsRepositoryInterface */
+    /** @var ABJ404_Solution_RedirectsRepositoryInterface */
     private $redirectsRepository;
 
-    /** @var ABJ_404_Solution_RedirectCandidateEvaluator */
+    /** @var ABJ404_Solution_RedirectCandidateEvaluator */
     private $candidateEvaluator;
 
-    /** @var ABJ_404_Solution_RedirectDispatcher */
+    /** @var ABJ404_Solution_RedirectDispatcher */
     private $dispatcher;
 
-    /** @var ABJ_404_Solution_FrontendPipelineTelemetry */
+    /** @var ABJ404_Solution_FrontendPipelineTelemetry */
     private $telemetry;
 
     /**
-     * @param ABJ_404_Solution_RedirectsRepositoryInterface $redirectsRepository
-     * @param ABJ_404_Solution_RedirectCandidateEvaluator $candidateEvaluator
-     * @param ABJ_404_Solution_RedirectDispatcher $dispatcher
-     * @param ABJ_404_Solution_FrontendPipelineTelemetry $telemetry
+     * @param ABJ404_Solution_RedirectsRepositoryInterface $redirectsRepository
+     * @param ABJ404_Solution_RedirectCandidateEvaluator $candidateEvaluator
+     * @param ABJ404_Solution_RedirectDispatcher $dispatcher
+     * @param ABJ404_Solution_FrontendPipelineTelemetry $telemetry
      */
     function __construct($redirectsRepository, $candidateEvaluator, $dispatcher, $telemetry) {
         $this->redirectsRepository = $redirectsRepository;
@@ -37,17 +42,14 @@ class ABJ_404_Solution_ExistingRedirectLookup {
     /**
      * Dispatch the admin's own rule for the URL, or find the automatic row to serve after the regex rules.
      *
-     * A manual rule is the admin's last word, so what it did with the request is part of the answer: `answered`
-     * is true when the rule handed the visitor to the 404 page (a "show the 404 page" rule, or a rule whose
-     * destination is gone). The caller must then stop, because every later step (regex rules, the automatic
-     * guesses) could still redirect the visitor and override the rule. It is false when nothing was sent: no
-     * rule matched, or the redirect was refused (it would loop), and the caller carries on looking.
+     * A manual rule is the admin's last word. When the rule answers the request, `answered` is true and the
+     * caller stops. If no rule matches or its redirect is refused, the caller carries on looking.
      *
      * @param string $requestedURL
      * @param string $requestedURLWithoutComments
      * @param array<string, mixed> $options
      * @param bool $degradedMode
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return array{answered: bool, deferredAuto: array<string, mixed>|null} deferredAuto: the automatic
      *     redirect that should wait until after the regex lookup.
      */
@@ -56,7 +58,7 @@ class ABJ_404_Solution_ExistingRedirectLookup {
         string $requestedURLWithoutComments,
         array $options,
         bool $degradedMode,
-        ABJ_404_Solution_FrontendPipelineTrace $trace
+        ABJ404_Solution_FrontendPipelineTrace $trace
     ): array {
         $deferredAutoRedirect = null;
 
@@ -101,7 +103,7 @@ class ABJ_404_Solution_ExistingRedirectLookup {
      * @param string $requestedURLWithoutComments
      * @param array<string, mixed> $options
      * @param bool $degradedMode
-     * @param ABJ_404_Solution_FrontendPipelineTrace $trace
+     * @param ABJ404_Solution_FrontendPipelineTrace $trace
      * @return array<string, mixed>|null Auto redirect that should defer until after regex lookup.
      */
     function dispatchManualOrFindDeferredAuto(
@@ -109,7 +111,7 @@ class ABJ_404_Solution_ExistingRedirectLookup {
         string $requestedURLWithoutComments,
         array $options,
         bool $degradedMode,
-        ABJ_404_Solution_FrontendPipelineTrace $trace
+        ABJ404_Solution_FrontendPipelineTrace $trace
     ): ?array {
         return $this->dispatchManualOrFindDeferredAutoOutcome(
             $requestedURL,
@@ -138,9 +140,13 @@ class ABJ_404_Solution_ExistingRedirectLookup {
      * @return array<string, mixed>
      */
     private function lookup(string $requestedURL, bool $degradedMode): array {
-        $lookupStart = ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        $lookupStart = ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         $redirect = $this->redirectsRepository->getActiveRedirectForURL($requestedURL, $degradedMode);
         $this->telemetry->recordRedirectLookupTiming($lookupStart);
         return is_array($redirect) ? $redirect : array('id' => '0', 'final_dest' => '0');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ExistingRedirectLookup::class);
 }

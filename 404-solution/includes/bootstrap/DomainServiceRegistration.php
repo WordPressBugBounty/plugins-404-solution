@@ -4,38 +4,43 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Registers plugin-domain services, option access, and admin access policy.
  */
-class ABJ_404_Solution_DomainServiceRegistration {
+class ABJ404_Solution_DomainServiceRegistration {
 
     /**
-     * @param ABJ_404_Solution_ServiceContainer $container
+     * @param ABJ404_Solution_ServiceContainer $container
      * @return void
      */
     public static function register($container): void {
         $container->set('plugin_logic', function($c) {
-            if (class_exists('ABJ_404_Solution_PluginLogic', false)) {
-                $peeked = ABJ_404_Solution_PluginLogic::peekInstance();
+            if (class_exists('ABJ404_Solution_PluginLogic', false)) {
+                $peeked = ABJ404_Solution_PluginLogic::peekInstance();
                 if ($peeked !== null) {
                     return $peeked;
                 }
             }
-            // Use ABJ_404_Solution_ServiceLocator::get() for data_access and logging so a caller that
+            // Use ABJ404_Solution_ServiceLocator::get() for data_access and logging so a caller that
             // installed a singleton override via reflection wins over the
             // container's freshly-built default. The other deps remain
             // container-resolved.
-            return new ABJ_404_Solution_PluginLogic(
+            return new ABJ404_Solution_PluginLogic(
                 $c->get('functions'),
-                ABJ_404_Solution_ServiceLocator::get('data_access'),
-                ABJ_404_Solution_ServiceLocator::get('logging'),
+                ABJ404_Solution_ServiceLocator::get('data_access'),
+                ABJ404_Solution_ServiceLocator::get('logging'),
                 $c->get('stats_repository')
             );
         });
 
         $container->set('request_ignore_normalizer', function($c) {
-            return new ABJ_404_Solution_RequestIgnoreNormalizer(
-                new ABJ_404_Solution_RequestIgnoreNormalizerDependencies(
+            return new ABJ404_Solution_RequestIgnoreNormalizer(
+                new ABJ404_Solution_RequestIgnoreNormalizerDependencies(
                     $c->get('options_repository'),
                     $c->get('functions'),
                     $c->get('logging'),
@@ -47,7 +52,7 @@ class ABJ_404_Solution_DomainServiceRegistration {
         });
 
         $container->set('version_upgrade', function($c) {
-            return new ABJ_404_Solution_PluginLogicVersionUpgrader(
+            return new ABJ404_Solution_PluginLogicVersionUpgrader(
                 $c->get('functions'),
                 $c->get('logging'),
                 $c->get('db_core')
@@ -56,38 +61,38 @@ class ABJ_404_Solution_DomainServiceRegistration {
 
         // Stateless: it resolves what it asks at call time, so a service swapped in later is the one it asks.
         $container->set('redirect_forecast', function() {
-            return new ABJ_404_Solution_RedirectForecast();
+            return new ABJ404_Solution_RedirectForecast();
         });
 
         $container->set('spell_checker', function($c) {
             // Honor a test-installed singleton override (via reflection /
             // setInstance) the same way the plugin_logic factory above does.
-            // Without this peek, ABJ_404_Solution_ServiceLocator::get('spell_checker') always builds a
+            // Without this peek, ABJ404_Solution_ServiceLocator::get('spell_checker') always builds a
             // fresh real SpellChecker and silently ignores a swapped-in double,
             // so handlers that resolve through the container never hit the test's
             // findMatchingPosts seam.
-            if (class_exists('ABJ_404_Solution_SpellChecker', false)) {
-                $peeked = ABJ_404_Solution_SpellChecker::peekInstance();
+            if (class_exists('ABJ404_Solution_SpellChecker', false)) {
+                $peeked = ABJ404_Solution_SpellChecker::peekInstance();
                 if ($peeked !== null) {
                     return $peeked;
                 }
             }
-            return new ABJ_404_Solution_SpellChecker(new ABJ_404_Solution_SpellCheckerDependencies(
+            return new ABJ404_Solution_SpellChecker(new ABJ404_Solution_SpellCheckerDependencies(
                 $c->get('functions'), $c->get('plugin_logic'),
                 $c->get('content_repository'), $c->get('logging'), $c->get('permalink_cache'),
                 $c->get('ngram_filter'), $c->get('view_read_service')));
         });
 
         $container->set('options_repository', function($c) {
-            return new ABJ_404_Solution_PluginLogicOptionsResolver();
+            return new ABJ404_Solution_PluginLogicOptionsResolver();
         });
 
         $container->set('logging_state_store', function($c) {
-            return new ABJ_404_Solution_LoggingStateStore($c->get('options_repository'));
+            return new ABJ404_Solution_LoggingStateStore($c->get('options_repository'));
         });
 
         $container->set('admin_access_policy', function($c) {
-            return new ABJ_404_Solution_PluginAdminAccessPolicy(
+            return new ABJ404_Solution_PluginAdminAccessPolicy(
                 $c->get('options_repository'),
                 $c->get('functions'),
                 $c->get('logging')
@@ -95,7 +100,11 @@ class ABJ_404_Solution_DomainServiceRegistration {
         });
 
         $container->set('settings_mode_preference', function($c) {
-            return new ABJ_404_Solution_SettingsModePreference();
+            return new ABJ404_Solution_SettingsModePreference();
         });
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DomainServiceRegistration::class);
 }

@@ -3,10 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Cron;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Cron;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\DeclaredName;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** @internal */
@@ -15,10 +16,13 @@ final class StallProof
     private const OVERDUE_SECONDS = 900;
 
     private string $option;
+    /** @var callable(array): mixed */
+    private $write;
 
-    public function __construct(string $option)
+    public function __construct(string $option, callable $write)
     {
         $this->option = $option;
+        $this->write = $write;
     }
 
     /** Keep evidence after the consumer removes the event that originally proved the stall. */
@@ -32,7 +36,9 @@ final class StallProof
         if ($oldest === null || $now - $oldest <= self::OVERDUE_SECONDS) {
             return false;
         }
-        \update_option($this->option, ['version' => 1, 'observed_at' => $now, 'event_timestamp' => $oldest], false);
+        $record = ['version' => 1, 'observed_at' => $now, 'event_timestamp' => $oldest];
+        ($this->write)($record);
+        DeclaredName::stored(\get_option($this->option), $record, 'cron.writeStall');
         return true;
     }
 

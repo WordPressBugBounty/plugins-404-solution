@@ -4,22 +4,27 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders edit-redirect form templates and form-table rows.
  */
-class ABJ_404_Solution_RedirectEditFormPresenter {
+class ABJ404_Solution_RedirectEditFormPresenter {
 
-    /** @var ABJ_404_Solution_Functions */
+    /** @var ABJ404_Solution_Functions */
     private $functions;
 
-    /** @var ABJ_404_Solution_RedirectEngineLabeler */
+    /** @var ABJ404_Solution_RedirectEngineLabeler */
     private $engineLabeler;
 
     /**
-     * @param ABJ_404_Solution_Functions $functions
-     * @param ABJ_404_Solution_RedirectEngineLabeler $engineLabeler
+     * @param ABJ404_Solution_Functions $functions
+     * @param ABJ404_Solution_RedirectEngineLabeler $engineLabeler
      */
-    public function __construct($functions, ABJ_404_Solution_RedirectEngineLabeler $engineLabeler) {
+    public function __construct($functions, ABJ404_Solution_RedirectEngineLabeler $engineLabeler) {
         $this->functions = $functions;
         $this->engineLabeler = $engineLabeler;
     }
@@ -41,7 +46,7 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
             '{REDIRECT_TO_USER_FIELD_WARNING}' => '',
             '{redirectPageTitle}' => esc_attr($pageTitle),
             '{pageIDAndType}' => esc_attr($pageIDAndType),
-            '{data-url}' => "admin-ajax.php?action=echoRedirectToPages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
+            '{data-url}' => "admin-ajax.php?action=abj404_redirect_to_pages&includeDefault404Page=true&includeSpecial=true&nonce=" . wp_create_nonce('abj404_ajax'),
             '{required_attribute}' => 'required',
         ));
     }
@@ -407,6 +412,10 @@ class ABJ_404_Solution_RedirectEditFormPresenter {
      * @return string
      */
     private function readTemplate(string $name): string {
-        return ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
+        return ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectEditFormPresenter::class);
 }

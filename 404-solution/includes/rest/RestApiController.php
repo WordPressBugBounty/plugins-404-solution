@@ -4,35 +4,40 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * REST API route adapter for the abj404/v1 namespace.
  *
  * Registers routes and delegates request parsing, mutations, reads, and
  * response shaping to focused collaborators.
  */
-class ABJ_404_Solution_RestApiController {
+class ABJ404_Solution_RestApiController {
 
-    const ROUTE_NAMESPACE = 'abj404/v1';
+    const ROUTE_NAMESPACE = ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE;
 
-    /** @var ABJ_404_Solution_RestApiRequestParser */
+    /** @var ABJ404_Solution_RestApiRequestParser */
     private $requestParser;
 
-    /** @var ABJ_404_Solution_RestApiReadService */
+    /** @var ABJ404_Solution_RestApiReadService */
     private $readService;
 
-    /** @var ABJ_404_Solution_RestApiRedirectMutationService */
+    /** @var ABJ404_Solution_RestApiRedirectMutationService */
     private $mutationService;
 
     /**
-     * @param ABJ_404_Solution_DataAccess|ABJ_404_Solution_PluginLogic $daoOrLogic Legacy: DataAccess + PluginLogic. New: just PluginLogic.
-     * @param ABJ_404_Solution_PluginLogic|null $logic
-     * @param ABJ_404_Solution_StatsRepositoryInterface|null $statsRepository
+     * @param ABJ404_Solution_DataAccess|ABJ404_Solution_PluginLogic $daoOrLogic Legacy: DataAccess + PluginLogic. New: just PluginLogic.
+     * @param ABJ404_Solution_PluginLogic|null $logic
+     * @param ABJ404_Solution_StatsRepositoryInterface|null $statsRepository
      */
     public function __construct($daoOrLogic, $logic = null, $statsRepository = null) {
-        $presenter = new ABJ_404_Solution_RestApiResponsePresenter();
-        $this->requestParser = new ABJ_404_Solution_RestApiRequestParser();
+        $presenter = new ABJ404_Solution_RestApiResponsePresenter();
+        $this->requestParser = new ABJ404_Solution_RestApiRequestParser();
 
-        if ($logic !== null && $daoOrLogic instanceof ABJ_404_Solution_DataAccess) {
+        if ($logic !== null && $daoOrLogic instanceof ABJ404_Solution_DataAccess) {
             $dao = $daoOrLogic;
             $viewRead = $dao->getViewReadService();
             $redirectsRepo = $dao->getRedirectsRepo();
@@ -40,55 +45,55 @@ class ABJ_404_Solution_RestApiController {
             $statsRepo = $this->resolveStatsRepository($statsRepository, $dao);
             $dbCore = $dao->getDbCore();
         } else {
-            $fallbackDao = ABJ_404_Solution_ServiceLocator::get('data_access');
-            $viewReadService = ABJ_404_Solution_ServiceLocator::get('view_read_service');
-            $viewRead = $viewReadService instanceof ABJ_404_Solution_ViewReadServiceInterface ? $viewReadService : $fallbackDao->getViewReadService();
-            $redirectsService = ABJ_404_Solution_ServiceLocator::get('redirects_repository');
-            $redirectsRepo = $redirectsService instanceof ABJ_404_Solution_RedirectsRepositoryInterface ? $redirectsService : $fallbackDao->getRedirectsRepo();
-            $logsService = ABJ_404_Solution_ServiceLocator::get('logs_repository');
-            $logsRepo = $logsService instanceof ABJ_404_Solution_LogsRepositoryInterface ? $logsService : $fallbackDao->getLogsRepo();
+            $fallbackDao = ABJ404_Solution_ServiceLocator::get('data_access');
+            $viewReadService = ABJ404_Solution_ServiceLocator::get('view_read_service');
+            $viewRead = $viewReadService instanceof ABJ404_Solution_ViewReadServiceInterface ? $viewReadService : $fallbackDao->getViewReadService();
+            $redirectsService = ABJ404_Solution_ServiceLocator::get('redirects_repository');
+            $redirectsRepo = $redirectsService instanceof ABJ404_Solution_RedirectsRepositoryInterface ? $redirectsService : $fallbackDao->getRedirectsRepo();
+            $logsService = ABJ404_Solution_ServiceLocator::get('logs_repository');
+            $logsRepo = $logsService instanceof ABJ404_Solution_LogsRepositoryInterface ? $logsService : $fallbackDao->getLogsRepo();
             $statsRepo = $this->resolveStatsRepository($statsRepository, null);
-            $dbCoreService = ABJ_404_Solution_ServiceLocator::get('db_core');
-            $dbCore = $dbCoreService instanceof ABJ_404_Solution_DatabaseQueryInterface ? $dbCoreService : $fallbackDao->getDbCore();
+            $dbCoreService = ABJ404_Solution_ServiceLocator::get('db_core');
+            $dbCore = $dbCoreService instanceof ABJ404_Solution_DatabaseQueryInterface ? $dbCoreService : $fallbackDao->getDbCore();
         }
 
-        $this->readService = new ABJ_404_Solution_RestApiReadService(
+        $this->readService = new ABJ404_Solution_RestApiReadService(
             $viewRead,
             $logsRepo,
             $statsRepo,
             $dbCore,
             $presenter
         );
-        $this->mutationService = new ABJ_404_Solution_RestApiRedirectMutationService(
+        $this->mutationService = new ABJ404_Solution_RestApiRedirectMutationService(
             $redirectsRepo,
             $presenter
         );
     }
 
     /**
-     * @param ABJ_404_Solution_StatsRepositoryInterface|null $provided
+     * @param ABJ404_Solution_StatsRepositoryInterface|null $provided
      * @param mixed $legacyDao
-     * @return ABJ_404_Solution_StatsRepositoryInterface
+     * @return ABJ404_Solution_StatsRepositoryInterface
      */
-    private function resolveStatsRepository($provided, $legacyDao): ABJ_404_Solution_StatsRepositoryInterface {
-        if ($provided instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+    private function resolveStatsRepository($provided, $legacyDao): ABJ404_Solution_StatsRepositoryInterface {
+        if ($provided instanceof ABJ404_Solution_StatsRepositoryInterface) {
             return $provided;
         }
 
-        $service = class_exists('ABJ_404_Solution_ServiceContainer')
-            ? ABJ_404_Solution_ServiceContainer::safeGet('stats_repository')
+        $service = class_exists('ABJ404_Solution_ServiceContainer')
+            ? ABJ404_Solution_ServiceContainer::safeGet('stats_repository')
             : null;
-        if ($service instanceof ABJ_404_Solution_StatsRepositoryInterface) {
+        if ($service instanceof ABJ404_Solution_StatsRepositoryInterface) {
             return $service;
         }
 
-        return ABJ_404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
+        return ABJ404_Solution_StatsRepositoryResolver::resolve(__CLASS__);
     }
 
     /** @return void */
     public function register() {
-        add_action('rest_api_init', array($this, 'registerRoutes'));
-        add_filter('rest_index_data', array($this, 'hideNamespaceFromIndex'));
+        ABJ404_Solution_GuardedHooks::addAction('rest_api_init', array($this, 'registerRoutes'));
+        ABJ404_Solution_GuardedHooks::addFilter('rest_index_data', array($this, 'hideNamespaceFromIndex'));
     }
 
     /**
@@ -108,13 +113,20 @@ class ABJ_404_Solution_RestApiController {
         return $data;
     }
 
+    /**
+     * A route callback as WordPress is given it (ABJ404_Solution_GuardedHooks): a [this controller, method name] pair.
+     */
+    private static function guarded(callable $callback, string $route): ABJ404_Solution_GuardedCallback {
+        return ABJ404_Solution_GuardedHooks::errorReturning($callback, 'REST ' . $route);
+    }
+
     /** @return void */
     public function registerRoutes() {
-        register_rest_route(self::ROUTE_NAMESPACE, '/redirects', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/redirects', array(
             array(
                 'methods'             => 'GET',
-                'callback'            => array($this, 'getRedirects'),
-                'permission_callback' => array($this, 'permissionCheck'),
+                'callback'            => self::guarded(array($this, 'getRedirects'), '/redirects'),
+                'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/redirects'),
                 'args'                => array(
                     'page'     => array('type' => 'integer', 'default' => 1, 'minimum' => 1),
                     'per_page' => array('type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100),
@@ -124,8 +136,8 @@ class ABJ_404_Solution_RestApiController {
             ),
             array(
                 'methods'             => 'POST',
-                'callback'            => array($this, 'createRedirect'),
-                'permission_callback' => array($this, 'permissionCheck'),
+                'callback'            => self::guarded(array($this, 'createRedirect'), '/redirects'),
+                'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/redirects'),
                 'args'                => array(
                     'from'  => array('type' => 'string', 'required' => true),
                     'to'    => array('type' => 'string', 'required' => true),
@@ -135,11 +147,11 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/redirects/(?P<id>\d+)', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/redirects/(?P<id>\d+)', array(
             array(
                 'methods'             => 'PUT',
-                'callback'            => array($this, 'updateRedirect'),
-                'permission_callback' => array($this, 'permissionCheck'),
+                'callback'            => self::guarded(array($this, 'updateRedirect'), '/redirects/{id}'),
+                'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/redirects/{id}'),
                 'args'                => array(
                     'id'    => array('type' => 'integer', 'required' => true),
                     'from'  => array('type' => 'string'),
@@ -150,28 +162,28 @@ class ABJ_404_Solution_RestApiController {
             ),
             array(
                 'methods'             => 'DELETE',
-                'callback'            => array($this, 'deleteRedirect'),
-                'permission_callback' => array($this, 'permissionCheck'),
+                'callback'            => self::guarded(array($this, 'deleteRedirect'), '/redirects/{id}'),
+                'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/redirects/{id}'),
                 'args'                => array(
                     'id' => array('type' => 'integer', 'required' => true),
                 ),
             ),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/captured', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/captured', array(
             'methods'             => 'GET',
-            'callback'            => array($this, 'getCaptured'),
-            'permission_callback' => array($this, 'permissionCheck'),
+            'callback'            => self::guarded(array($this, 'getCaptured'), '/captured'),
+            'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/captured'),
             'args'                => array(
                 'page'     => array('type' => 'integer', 'default' => 1, 'minimum' => 1),
                 'per_page' => array('type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100),
             ),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/captured/(?P<id>\d+)/redirect', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/captured/(?P<id>\d+)/redirect', array(
             'methods'             => 'POST',
-            'callback'            => array($this, 'createRedirectFromCaptured'),
-            'permission_callback' => array($this, 'permissionCheck'),
+            'callback'            => self::guarded(array($this, 'createRedirectFromCaptured'), '/captured/{id}/redirect'),
+            'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/captured/{id}/redirect'),
             'args'                => array(
                 'id'   => array('type' => 'integer', 'required' => true),
                 'to'   => array('type' => 'string', 'required' => true),
@@ -179,26 +191,26 @@ class ABJ_404_Solution_RestApiController {
             ),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/stats', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/stats', array(
             'methods'             => 'GET',
-            'callback'            => array($this, 'getStats'),
-            'permission_callback' => array($this, 'permissionCheck'),
+            'callback'            => self::guarded(array($this, 'getStats'), '/stats'),
+            'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/stats'),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/logs', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/logs', array(
             'methods'             => 'GET',
-            'callback'            => array($this, 'getLogs'),
-            'permission_callback' => array($this, 'permissionCheck'),
+            'callback'            => self::guarded(array($this, 'getLogs'), '/logs'),
+            'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/logs'),
             'args'                => array(
                 'page'     => array('type' => 'integer', 'default' => 1, 'minimum' => 1),
                 'per_page' => array('type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100),
             ),
         ));
 
-        register_rest_route(self::ROUTE_NAMESPACE, '/test', array(
+        register_rest_route(ABJ404_Solution_WordPressRequestHooks::REST_NAMESPACE, '/test', array(
             'methods'             => 'POST',
-            'callback'            => array($this, 'testRedirect'),
-            'permission_callback' => array($this, 'permissionCheck'),
+            'callback'            => self::guarded(array($this, 'testRedirect'), '/test'),
+            'permission_callback' => self::guarded(array($this, 'permissionCheck'), '/test'),
             'args'                => array(
                 'url' => array('type' => 'string', 'required' => true),
             ),
@@ -210,7 +222,7 @@ class ABJ_404_Solution_RestApiController {
      * @return bool
      */
     public function permissionCheck($request) {
-        return ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
+        return ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
     }
 
     /**
@@ -315,4 +327,8 @@ class ABJ_404_Solution_RestApiController {
         return $this->readService->testRedirect($input);
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RestApiController::class);
 }

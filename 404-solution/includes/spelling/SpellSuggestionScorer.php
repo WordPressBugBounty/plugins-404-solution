@@ -4,24 +4,29 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Scores spell suggestion candidates after likely IDs have been selected.
  */
-class ABJ_404_Solution_SpellSuggestionScorer {
+class ABJ404_Solution_SpellSuggestionScorer {
 
-	/** @var ABJ_404_Solution_Functions */
+	/** @var ABJ404_Solution_Functions */
 	private $f;
 
-	/** @var ABJ_404_Solution_PluginLogic */
+	/** @var ABJ404_Solution_PluginLogic */
 	private $logic;
 
-	/** @var ABJ_404_Solution_Logging */
+	/** @var ABJ404_Solution_Logging */
 	private $logger;
 
-	/** @var ABJ_404_Solution_SpellURLMatcher */
+	/** @var ABJ404_Solution_SpellURLMatcher */
 	private $urlMatcher;
 
-	/** @var ABJ_404_Solution_SpellLevenshteinEngine */
+	/** @var ABJ404_Solution_SpellLevenshteinEngine */
 	private $levenshteinEngine;
 
 	/** @var array<int, string> */
@@ -30,19 +35,19 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 	/** @var array<int, string> */
 	private array $separatingCharactersForImages;
 
-	/** @var ABJ_404_Solution_TermCandidateSource Sources cats/tags candidate rows (bounded prefilter or full scan). */
+	/** @var ABJ404_Solution_TermCandidateSource Sources cats/tags candidate rows (bounded prefilter or full scan). */
 	private $termCandidateSource;
 
 	/**
-	 * @param ABJ_404_Solution_Functions $functions
-	 * @param ABJ_404_Solution_PluginLogic $logic
-	 * @param ABJ_404_Solution_Logging $logger
-	 * @param ABJ_404_Solution_ContentRepository $contentRepository
-	 * @param ABJ_404_Solution_SpellURLMatcher $urlMatcher
-	 * @param ABJ_404_Solution_SpellLevenshteinEngine $levenshteinEngine
+	 * @param ABJ404_Solution_Functions $functions
+	 * @param ABJ404_Solution_PluginLogic $logic
+	 * @param ABJ404_Solution_Logging $logger
+	 * @param ABJ404_Solution_ContentRepository $contentRepository
+	 * @param ABJ404_Solution_SpellURLMatcher $urlMatcher
+	 * @param ABJ404_Solution_SpellLevenshteinEngine $levenshteinEngine
 	 * @param array<int, string> $separatingCharacters
 	 * @param array<int, string> $separatingCharactersForImages
-	 * @param ABJ_404_Solution_TermCandidateSource|null $termCandidateSource When null, a full-scan-only source is built from $contentRepository.
+	 * @param ABJ404_Solution_TermCandidateSource|null $termCandidateSource When null, a full-scan-only source is built from $contentRepository.
 	 */
 	public function __construct(
 		$functions, $logic, $logger, $contentRepository, $urlMatcher, $levenshteinEngine,
@@ -56,9 +61,9 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 		$this->levenshteinEngine = $levenshteinEngine;
 		$this->separatingCharacters = $separatingCharacters;
 		$this->separatingCharactersForImages = $separatingCharactersForImages;
-		$this->termCandidateSource = $termCandidateSource instanceof ABJ_404_Solution_TermCandidateSource
+		$this->termCandidateSource = $termCandidateSource instanceof ABJ404_Solution_TermCandidateSource
 			? $termCandidateSource
-			: new ABJ_404_Solution_TermCandidateSource($contentRepository);
+			: new ABJ404_Solution_TermCandidateSource($contentRepository);
 	}
 
 	/**
@@ -126,7 +131,7 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 		$suggestMax = $this->getSuggestMax();
 		$topKScores = $this->makeScoreHeap();
 		$requestedURLCleanedLength = $this->f->strlen($requestedURLCleaned);
-		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$budget = ABJ404_Solution_MatchingTimeBudget::current();
 
 		foreach ($likelyMatchIDs as $id) {
 			if ($budget !== null && !$budget->hasTimeFor(0.0)) {
@@ -203,7 +208,7 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 		$suggestMax = $this->getSuggestMax();
 		$topKScores = $this->makeScoreHeap();
 		$requestedURLCleanedLength = $this->f->strlen($requestedURLCleaned);
-		$budget = ABJ_404_Solution_MatchingTimeBudget::current();
+		$budget = ABJ404_Solution_MatchingTimeBudget::current();
 
 		foreach ($likelyMatchIDs as $id) {
 			if ($budget !== null && !$budget->hasTimeFor(0.0)) {
@@ -253,7 +258,7 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 	}
 
 	private function getSuggestMax(): int {
-		$options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+		$options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
 		$suggestMaxRaw = isset($options['suggest_max']) && is_scalar($options['suggest_max']) ? $options['suggest_max'] : 5;
 		return absint($suggestMaxRaw);
 	}
@@ -306,4 +311,8 @@ class ABJ_404_Solution_SpellSuggestionScorer {
 
 		return $levscore;
 	}
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SpellSuggestionScorer::class);
 }

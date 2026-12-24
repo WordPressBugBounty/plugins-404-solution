@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Given a regex match against an old permalink structure, resolves and
  * validates a currently-published WordPress post: extracts named captures,
@@ -11,25 +16,25 @@ if (!defined('ABSPATH')) {
  * constraints implied by the captures (post type, date, author, category,
  * slug).
  *
- * Extracted from ABJ_404_Solution_OldPermalinkStructureResolver because
+ * Extracted from ABJ404_Solution_OldPermalinkStructureResolver because
  * resolving a regex match to a validated post is a distinct concern from
  * compiling a structure into a regex or gathering candidate structures.
  */
-class ABJ_404_Solution_OldPermalinkPostResolver {
+class ABJ404_Solution_OldPermalinkPostResolver {
 
-    /** @var ABJ_404_Solution_ContentRepositoryInterface */
+    /** @var ABJ404_Solution_ContentRepositoryInterface */
     private $contentRepository;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
     /**
-     * @param ABJ_404_Solution_ContentRepositoryInterface $contentRepository
-     * @param ABJ_404_Solution_Logging $logger
+     * @param ABJ404_Solution_ContentRepositoryInterface $contentRepository
+     * @param ABJ404_Solution_Logging $logger
      */
     public function __construct(
-        ABJ_404_Solution_ContentRepositoryInterface $contentRepository,
-        ABJ_404_Solution_Logging $logger
+        ABJ404_Solution_ContentRepositoryInterface $contentRepository,
+        ABJ404_Solution_Logging $logger
     ) {
         $this->contentRepository = $contentRepository;
         $this->logger = $logger;
@@ -217,6 +222,9 @@ class ABJ_404_Solution_OldPermalinkPostResolver {
      * @return array<int, string>
      */
     private function recognizedPostTypes(array $options, array $candidatePostTypes): array {
+        // A setting that is absent (or not text) means "never configured": the shipped list applies.
+        // A stored empty value is the admin's choice to recognize no type, as the published-content
+        // query reads it, so it stays empty and nothing resolves.
         $raw = isset($options['recognized_post_types']) && is_scalar($options['recognized_post_types'])
             ? (string)$options['recognized_post_types']
             : "page\npost\nproduct";
@@ -224,10 +232,6 @@ class ABJ_404_Solution_OldPermalinkPostResolver {
         $types = array_values(array_filter(array_map(static function($type): string {
             return sanitize_key((string)$type);
         }, $types)));
-
-        if (empty($types)) {
-            $types = array('page', 'post', 'product');
-        }
 
         if (!empty($candidatePostTypes)) {
             $types = array_values(array_intersect($types, $candidatePostTypes));
@@ -262,7 +266,7 @@ class ABJ_404_Solution_OldPermalinkPostResolver {
             return false;
         }
         try {
-            $postDateTime = new DateTimeImmutable($date, ABJ_404_Solution_SiteTimezone::resolve());
+            $postDateTime = new DateTimeImmutable($date, ABJ404_Solution_SiteTimezone::resolve());
         } catch (Exception $e) {
             $this->logger->warn('OldPermalinkPostResolver: unparseable post_date "' . $date .
                 '" on post ID ' . (isset($post->ID) ? (string)$post->ID : 'unknown') . ': ' . $e->getMessage());
@@ -301,4 +305,8 @@ class ABJ_404_Solution_OldPermalinkPostResolver {
         }
         return (bool)has_category(end($segments), $postId);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_OldPermalinkPostResolver::class);
 }

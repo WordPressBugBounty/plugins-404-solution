@@ -4,7 +4,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponent {
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
+class ABJ404_Solution_View_RedirectTypeUI extends ABJ404_Solution_ViewComponent {
 
     /**
      * Get a plain-language label for an HTTP redirect code.
@@ -27,7 +32,7 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
     }
 
     public function echoRedirectTypeButtonGrid(string $selectedCode): void {
-        $mode = ABJ_404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
+        $mode = ABJ404_Solution_ServiceLocator::get('settings_mode_preference')->getMode();
         $isSimple = $mode === 'simple';
 
         if ($isSimple) {
@@ -67,7 +72,7 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
             $help = esc_html__('Use 301 for permanent page moves. Use 302 for A/B tests or seasonal pages.', '404-solution');
         }
 
-        ABJ_404_Solution_AdminOutput::emit($this->replaceTemplate($this->readTemplate('redirectTypeButtonGrid.html'), array(
+        ABJ404_Solution_AdminOutput::emit($this->replaceTemplate($this->readTemplate('redirectTypeButtonGrid.html'), array(
             '{label}'         => esc_html__('Redirect Type', '404-solution'),
             '{selected_code}' => esc_attr($selectedCode),
             '{buttons}'       => $buttons,
@@ -80,7 +85,7 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
      * @return string
      */
     private function readTemplate(string $name): string {
-        return ABJ_404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
+        return ABJ404_Solution_FileSystemService::readFileContents(dirname(__DIR__) . '/html/' . $name, false);
     }
 
     /**
@@ -91,4 +96,8 @@ class ABJ_404_Solution_View_RedirectTypeUI extends ABJ_404_Solution_ViewComponen
     private function replaceTemplate(string $template, array $replacements): string {
         return $this->f->str_replace(array_keys($replacements), array_values($replacements), $template);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_View_RedirectTypeUI::class);
 }

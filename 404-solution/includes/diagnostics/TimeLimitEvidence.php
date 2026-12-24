@@ -1,15 +1,20 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Capability\PhpRuntime;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Collects, at the moment a request has died of PHP's time limit, the live
- * facts ABJ_404_Solution_TimeLimitBreakdown needs: the recorder's plugin and
+ * facts ABJ404_Solution_TimeLimitBreakdown needs: the recorder's plugin and
  * hook data paired with the live hook registry, each callback's owner, the
  * wall and CPU clocks, the limit, and display names for the owners involved.
  *
@@ -20,11 +25,11 @@ if (!defined('ABSPATH')) {
  * null in the input, and the breakdown says less instead of saying
  * something wrong.
  *
- * @phpstan-import-type Owner from ABJ_404_Solution_TimeLimitRecord
- * @phpstan-import-type CallbackRow from ABJ_404_Solution_TimeLimitRecord
+ * @phpstan-import-type Owner from ABJ404_Solution_TimeLimitRecord
+ * @phpstan-import-type CallbackRow from ABJ404_Solution_TimeLimitRecord
  * @phpstan-type Fatal array{message: string, file: string, line: int, limit_s: int}
  */
-final class ABJ_404_Solution_TimeLimitEvidence {
+final class ABJ404_Solution_TimeLimitEvidence {
 
     /** Pattern of PHP's time-limit fatal; group 1 is the limit in seconds. */
     const MESSAGE_PATTERN = '/^Maximum execution time of (\d+) seconds? exceeded/';
@@ -56,15 +61,15 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * The breakdown input for the request that is dying now.
      *
      * @param Fatal $fatal from parseFatal().
-     * @param ABJ_404_Solution_CodeOwnerResolver $resolver
+     * @param ABJ404_Solution_CodeOwnerResolver $resolver
      * @return array<string, mixed>
      */
-    public static function collect(array $fatal, ABJ_404_Solution_CodeOwnerResolver $resolver): array {
-        $nowAbsNs = ABJ_404_Solution_RequestTimeRecorder::nowNs();
-        $recorderElapsed = ABJ_404_Solution_RequestTimeRecorder::elapsedNs();
+    public static function collect(array $fatal, ABJ404_Solution_CodeOwnerResolver $resolver): array {
+        $nowAbsNs = ABJ404_Solution_RequestTimeRecorder::nowNs();
+        $recorderElapsed = ABJ404_Solution_RequestTimeRecorder::elapsedNs();
         $recording = $recorderElapsed !== null;
         $elapsedMs = $recording ? intdiv($recorderElapsed, 1000000)
-            : (ABJ_404_Solution_RequestPhaseTimeline::elapsedSinceBootMs() ?? 0);
+            : (ABJ404_Solution_RequestPhaseTimeline::elapsedSinceBootMs() ?? 0);
         $stack = isset($GLOBALS['wp_current_filter']) && is_array($GLOBALS['wp_current_filter'])
             ? $GLOBALS['wp_current_filter'] : array();
 
@@ -72,7 +77,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
         $plugins = array();
         $hooks = array();
         if ($recording) {
-            $snapshot = ABJ_404_Solution_RequestTimeRecorder::snapshot();
+            $snapshot = ABJ404_Solution_RequestTimeRecorder::snapshot();
             foreach ($snapshot['plugins'] as $plugin) {
                 $owner = $resolver->ownerOfFile($plugin['path']);
                 $labelsNeeded[] = $owner;
@@ -80,7 +85,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
             }
             foreach ($snapshot['hooks'] as $name => $hook) {
                 $inFlight = in_array($name, $stack, true);
-                $lastTick = ABJ_404_Solution_RequestTimeRecorder::lastTickNs($name);
+                $lastTick = ABJ404_Solution_RequestTimeRecorder::lastTickNs($name);
                 $hooks[$name] = array(
                     'start_ms' => intdiv($hook['start_ns'], 1000000),
                     'end_ms' => ($inFlight || $lastTick === null) ? null : intdiv($lastTick, 1000000),
@@ -101,13 +106,13 @@ final class ABJ_404_Solution_TimeLimitEvidence {
         }
         $fatalOwner = $resolver->ownerOfFile($fatal['file']);
         $labelsNeeded[] = $fatalOwner;
-        $timeline = ABJ_404_Solution_RequestPhaseTimeline::toArray();
+        $timeline = ABJ404_Solution_RequestPhaseTimeline::toArray();
 
         return array(
             'wall_ms' => self::wallMs(),
             'elapsed_ms' => $elapsedMs,
-            'cpu_boot_ms' => ABJ_404_Solution_CpuUsage::totalMs(ABJ_404_Solution_BootResourceSnapshot::read()['usage']),
-            'cpu_now_ms' => ABJ_404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage()),
+            'cpu_boot_ms' => ABJ404_Solution_CpuUsage::totalMs(ABJ404_Solution_BootResourceSnapshot::read()['usage']),
+            'cpu_now_ms' => ABJ404_Solution_CpuUsage::totalMs(PhpRuntime::resourceUsage()),
             'limit_s' => $fatal['limit_s'],
             'recording' => $recording,
             'plugins' => $plugins,
@@ -115,7 +120,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
             'theme' => $theme,
             'fatal_owner' => $fatalOwner,
             'self_pipeline_start_ms' => $timeline['t']['abj404:404'] ?? null,
-            'labels' => self::labels($labelsNeeded),
+            'labels' => self::labels($labelsNeeded, $resolver),
             'recent_slow' => self::recentSlowCallbacks(),
         );
     }
@@ -125,28 +130,28 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * actions (none in flight), with owners and display names: what a timed
      * request that did not die leaves behind for the admin screen.
      *
-     * @param ABJ_404_Solution_CodeOwnerResolver $resolver
+     * @param ABJ404_Solution_CodeOwnerResolver $resolver
      * @return list<CallbackRow>
      */
-    public static function slowCallbacks(ABJ_404_Solution_CodeOwnerResolver $resolver): array {
-        $nowAbsNs = ABJ_404_Solution_RequestTimeRecorder::nowNs();
+    public static function slowCallbacks(ABJ404_Solution_CodeOwnerResolver $resolver): array {
+        $nowAbsNs = ABJ404_Solution_RequestTimeRecorder::nowNs();
         $found = array();
         $owners = array();
-        foreach (ABJ_404_Solution_RequestTimeRecorder::snapshot()['hooks'] as $name => $hook) {
+        foreach (ABJ404_Solution_RequestTimeRecorder::snapshot()['hooks'] as $name => $hook) {
             if (!$hook['detailed']) {
                 continue;
             }
             foreach (self::intervals($name, $nowAbsNs, false, $resolver, $owners) ?? array() as $interval) {
                 $owner = $interval['owner'];
-                if ($owner !== null && $interval['ms'] >= ABJ_404_Solution_TimeLimitBreakdown::SLOW_CALLBACK_MS) {
+                if ($owner !== null && $interval['ms'] >= ABJ404_Solution_TimeLimitBreakdown::SLOW_CALLBACK_MS) {
                     $found[] = array('hook' => $name, 'kind' => $owner['kind'], 'key' => $owner['key'], 'label' => '',
                         'callback' => $interval['callback'], 'ms' => $interval['ms'], 'in_flight' => false, 'at' => null);
                 }
             }
         }
-        $labels = self::labels($owners);
+        $labels = self::labels($owners, $resolver);
         foreach ($found as $i => $row) {
-            $found[$i]['label'] = $labels[ABJ_404_Solution_TimeLimitRecord::ownerKey($row)] ?? $row['key'];
+            $found[$i]['label'] = $labels[ABJ404_Solution_TimeLimitRecord::ownerKey($row)] ?? $row['key'];
         }
         return $found;
     }
@@ -158,9 +163,9 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * @return list<CallbackRow>
      */
     private static function recentSlowCallbacks(): array {
-        $cutoff = ABJ_404_Solution_ServiceLocator::clock()->now() - 86400;
+        $cutoff = ABJ404_Solution_ServiceLocator::clock()->now() - 86400;
         $recent = array();
-        foreach (array_reverse(ABJ_404_Solution_TimeLimitFatalStore::readSlowCallbacks()) as $entry) {
+        foreach (array_reverse(ABJ404_Solution_TimeLimitFatalStore::readSlowCallbacks()) as $entry) {
             if (($entry['at'] ?? 0) >= $cutoff) {
                 $recent[] = $entry;
             }
@@ -175,13 +180,13 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * @param string $hook
      * @param int $nowAbsNs
      * @param bool $inFlight
-     * @param ABJ_404_Solution_CodeOwnerResolver $resolver
+     * @param ABJ404_Solution_CodeOwnerResolver $resolver
      * @param list<Owner> $labelsNeeded
      * @return list<array{owner: Owner|null, callback: string, ms: int, in_flight: bool}>|null
      */
     private static function intervals(string $hook, int $nowAbsNs, bool $inFlight,
-            ABJ_404_Solution_CodeOwnerResolver $resolver, array &$labelsNeeded): ?array {
-        $raw = ABJ_404_Solution_RequestTimeRecorder::intervalsForHook($hook, $nowAbsNs, $inFlight);
+            ABJ404_Solution_CodeOwnerResolver $resolver, array &$labelsNeeded): ?array {
+        $raw = ABJ404_Solution_RequestTimeRecorder::intervalsForHook($hook, $nowAbsNs, $inFlight);
         if ($raw === null) {
             return null;
         }
@@ -220,7 +225,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      */
     private static function hooksFromPhaseTimeline(array $stack): array {
         $hooks = array();
-        $timeline = ABJ_404_Solution_RequestPhaseTimeline::toArray();
+        $timeline = ABJ404_Solution_RequestPhaseTimeline::toArray();
         foreach ($timeline['t'] as $name => $ms) {
             if (strpos($name, 'wp:') !== 0) {
                 continue;
@@ -243,7 +248,7 @@ final class ABJ_404_Solution_TimeLimitEvidence {
         if ($start === null) {
             return null;
         }
-        return (int)round((ABJ_404_Solution_ServiceLocator::clock()->nowFloat() - $start) * 1000);
+        return (int)round((ABJ404_Solution_ServiceLocator::clock()->nowFloat() - $start) * 1000);
     }
 
     /**
@@ -251,23 +256,24 @@ final class ABJ_404_Solution_TimeLimitEvidence {
      * file names otherwise. Only the owners in this breakdown are read.
      *
      * @param list<Owner> $owners
+     * @param ABJ404_Solution_CodeOwnerResolver $resolver
      * @return array<string, string>
      */
-    private static function labels(array $owners): array {
+    private static function labels(array $owners, ABJ404_Solution_CodeOwnerResolver $resolver): array {
         $labels = array();
         $activePlugins = null;
         foreach ($owners as $owner) {
-            $key = ABJ_404_Solution_TimeLimitRecord::ownerKey($owner);
+            $key = ABJ404_Solution_TimeLimitRecord::ownerKey($owner);
             if (isset($labels[$key])) {
                 continue;
             }
             $label = '';
             if ($owner['kind'] === 'plugin') {
                 if ($activePlugins === null) {
-                    $activePlugins = function_exists('get_option') ? get_option('active_plugins', array()) : array();
-                    $activePlugins = is_array($activePlugins) ? $activePlugins : array();
+                    $activePlugins = function_exists('wp_get_active_and_valid_plugins')
+                        ? wp_get_active_and_valid_plugins() : array();
                 }
-                $label = self::pluginName($owner['key'], $activePlugins);
+                $label = self::pluginName($owner['key'], $activePlugins, $resolver);
             } elseif ($owner['kind'] === 'theme' && function_exists('wp_get_theme')) {
                 $theme = wp_get_theme($owner['key']);
                 $name = is_object($theme) ? $theme->get('Name') : '';
@@ -279,24 +285,28 @@ final class ABJ_404_Solution_TimeLimitEvidence {
     }
 
     /**
-     * A plugin's "Plugin Name" header, found through the active plugin whose
-     * basename sits under $slug; '' when unknown.
+     * A plugin's "Plugin Name" header, from the path WordPress uses to load it.
      *
      * @param string $slug
-     * @param array<mixed, mixed> $activePlugins
+     * @param string[] $activePlugins Paths of the site's active plugins.
+     * @param ABJ404_Solution_CodeOwnerResolver $resolver
      * @return string
      */
-    private static function pluginName(string $slug, array $activePlugins): string {
-        if (!defined('WP_PLUGIN_DIR') || !function_exists('get_file_data')) {
+    private static function pluginName(string $slug, array $activePlugins,
+            ABJ404_Solution_CodeOwnerResolver $resolver): string {
+        if (!function_exists('get_file_data')) {
             return '';
         }
-        foreach ($activePlugins as $basename) {
-            if (!is_string($basename) || ($basename !== $slug && strpos($basename, $slug . '/') !== 0)) {
-                continue;
+        foreach ($activePlugins as $file) {
+            if ($resolver->ownerOfFile($file) === array('kind' => 'plugin', 'key' => $slug)) {
+                $data = get_file_data($file, array('Name' => 'Plugin Name'));
+                return isset($data['Name']) && is_string($data['Name']) ? $data['Name'] : '';
             }
-            $data = get_file_data(WP_PLUGIN_DIR . '/' . $basename, array('Name' => 'Plugin Name'));
-            return isset($data['Name']) && is_string($data['Name']) ? $data['Name'] : '';
         }
         return '';
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TimeLimitEvidence::class);
 }

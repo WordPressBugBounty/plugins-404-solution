@@ -1,14 +1,19 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /* Functions in this class should only be for plugging into WordPress listeners (filters, actions, etc).  */
 
-class ABJ_404_Solution_ShortCode {
+class ABJ404_Solution_ShortCode {
     
 	/** @var self|null */
 	private static $instance = null;
@@ -29,30 +34,30 @@ class ABJ_404_Solution_ShortCode {
 	/** @return self */
 	public static function getInstance(): self {
 		if (self::$instance == null) {
-			self::$instance = new ABJ_404_Solution_ShortCode();
+			self::$instance = new ABJ404_Solution_ShortCode();
 		}
 		
 		return self::$instance;
 	}
 
-    /** @return ABJ_404_Solution_FrontendSuggestionLocaleScope */
-    private static function localeScope(): ABJ_404_Solution_FrontendSuggestionLocaleScope {
-        return new ABJ_404_Solution_FrontendSuggestionLocaleScope();
+    /** @return ABJ404_Solution_FrontendSuggestionLocaleScope */
+    private static function localeScope(): ABJ404_Solution_FrontendSuggestionLocaleScope {
+        return new ABJ404_Solution_FrontendSuggestionLocaleScope();
     }
 
-    /** @return ABJ_404_Solution_ShortcodeRequestedUrlResolver */
-    private static function requestedUrlResolver(): ABJ_404_Solution_ShortcodeRequestedUrlResolver {
-        return new ABJ_404_Solution_ShortcodeRequestedUrlResolver();
+    /** @return ABJ404_Solution_ShortcodeRequestedUrlResolver */
+    private static function requestedUrlResolver(): ABJ404_Solution_ShortcodeRequestedUrlResolver {
+        return new ABJ404_Solution_ShortcodeRequestedUrlResolver();
     }
 
-    /** @return ABJ_404_Solution_ShortcodeUrlBarUpdater */
-    private static function urlBarUpdater(): ABJ_404_Solution_ShortcodeUrlBarUpdater {
-        return new ABJ_404_Solution_ShortcodeUrlBarUpdater();
+    /** @return ABJ404_Solution_ShortcodeUrlBarUpdater */
+    private static function urlBarUpdater(): ABJ404_Solution_ShortcodeUrlBarUpdater {
+        return new ABJ404_Solution_ShortcodeUrlBarUpdater();
     }
 
-    /** @return ABJ_404_Solution_ShortcodeSuggestionsPresenter */
-    private static function suggestionsPresenter(): ABJ_404_Solution_ShortcodeSuggestionsPresenter {
-        return new ABJ_404_Solution_ShortcodeSuggestionsPresenter();
+    /** @return ABJ404_Solution_ShortcodeSuggestionsPresenter */
+    private static function suggestionsPresenter(): ABJ404_Solution_ShortcodeSuggestionsPresenter {
+        return new ABJ404_Solution_ShortcodeSuggestionsPresenter();
     }
 	
 	/** If we're currently redirecting to a custom 404 page and we are about to show page
@@ -72,9 +77,9 @@ class ABJ_404_Solution_ShortCode {
         $localeScope = self::localeScope();
         $didSwitchLocale = $localeScope->switchToFrontendLocale();
         try {
-        $abj404logic = ABJ_404_Solution_ServiceLocator::get('plugin_logic');
-        $abj404spellChecker = ABJ_404_Solution_ServiceLocator::get('spell_checker');
-        $f = ABJ_404_Solution_ServiceLocator::get('functions');
+        $abj404logic = ABJ404_Solution_ServiceLocator::get('plugin_logic');
+        $abj404spellChecker = ABJ404_Solution_ServiceLocator::get('spell_checker');
+        $f = ABJ404_Solution_ServiceLocator::get('functions');
         
         // Attributes
         $atts = shortcode_atts(
@@ -83,7 +88,7 @@ class ABJ_404_Solution_ShortCode {
                 $atts
             );
 
-        $options = ABJ_404_Solution_ServiceLocator::get('options_repository')->getOptions();
+        $options = ABJ404_Solution_ServiceLocator::get('options_repository')->getOptions();
         
         $content = "\n<!-- " . ABJ404_PP . " - Begin 404 suggestions. -->\n";
 
@@ -97,10 +102,10 @@ class ABJ_404_Solution_ShortCode {
         }
 
         // Check for cached suggestion computation (transient-based).
-        // Normalize at the boundary: see ABJ_404_Solution_SuggestionTransient.
-        $urlForCacheKey = ABJ_404_Solution_SuggestionTransient::normalizedUrl($urlRequest);
-        $transientKey = ABJ_404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($urlForCacheKey);
-        $cached = ABJ_404_Solution_SuggestionTransient::fromRaw(get_transient($transientKey));
+        // Normalize at the boundary: see ABJ404_Solution_SuggestionTransient.
+        $urlForCacheKey = ABJ404_Solution_SuggestionTransient::normalizedUrl($urlRequest);
+        $transientKey = ABJ404_Solution_SuggestionTransient::transientKeyForNormalizedUrl($urlForCacheKey);
+        $cached = ABJ404_Solution_SuggestionTransient::fromRaw(ABJ404_Solution_ExpiringKeyStore::get($transientKey));
 
         if ($cached !== null && $cached->isComplete()) {
             // Suggestions ready, use cached data
@@ -157,7 +162,7 @@ class ABJ_404_Solution_ShortCode {
         // script run it. Compute is then paid only by a browser that executes
         // the script and will show the result; a scanner or crawler fetching
         // this page costs no spelling-engine run.
-        $publisher = new ABJ_404_Solution_SuggestionPublisher(ABJ_404_Solution_ServiceLocator::get('logging'));
+        $publisher = new ABJ404_Solution_SuggestionPublisher(ABJ404_Solution_ServiceLocator::get('logging'));
         if ($publisher->openPendingJob($urlRequest)) {
             self::enqueueAsyncPollingScript($urlRequest);
             $content .= self::renderAsyncPlaceholder($urlRequest, $options);
@@ -186,7 +191,7 @@ class ABJ_404_Solution_ShortCode {
      * @return bool
      */
     private static function isNoscriptSuggestOptIn(): bool {
-        return RequestInput::query()->line(ABJ_404_Solution_QueryStringHelper::SUGGEST_OPT_IN_QUERY_ARG) === '1';
+        return RequestInput::query()->line(ABJ404_Solution_QueryStringHelper::SUGGEST_OPT_IN_QUERY_ARG) === '1';
     }
 
     /**
@@ -197,10 +202,10 @@ class ABJ_404_Solution_ShortCode {
      * @return bool
      */
     private static function computeRateLimitExceeded(): bool {
-        return class_exists('ABJ_404_Solution_Ajax_Php') && ABJ_404_Solution_Ajax_Php::consumeRateLimit(
+        return class_exists('ABJ404_Solution_Ajax_Php') && ABJ404_Solution_Ajax_Php::consumeRateLimit(
             'compute_suggestions',
-            ABJ_404_Solution_Ajax_SuggestionPolling::COMPUTE_RATE_LIMIT_MAX_REQUESTS,
-            ABJ_404_Solution_Ajax_SuggestionPolling::COMPUTE_RATE_LIMIT_WINDOW_SECONDS
+            ABJ404_Solution_Ajax_SuggestionPolling::COMPUTE_RATE_LIMIT_MAX_REQUESTS,
+            ABJ404_Solution_Ajax_SuggestionPolling::COMPUTE_RATE_LIMIT_WINDOW_SECONDS
         );
     }
 
@@ -213,19 +218,19 @@ class ABJ_404_Solution_ShortCode {
      * SuggestionPublisher::openPendingJob() could not record a pending job.
      *
      * @param string $urlRequest
-     * @param ABJ_404_Solution_PluginLogic $abj404logic
-     * @param ABJ_404_Solution_SpellChecker $abj404spellChecker
+     * @param ABJ404_Solution_PluginLogic $abj404logic
+     * @param ABJ404_Solution_SpellChecker $abj404spellChecker
      * @param array<string, mixed> $options
      * @return string
      */
-    private static function renderSynchronousSuggestions(string $urlRequest, ABJ_404_Solution_PluginLogic $abj404logic,
-            ABJ_404_Solution_SpellChecker $abj404spellChecker, array $options): string {
+    private static function renderSynchronousSuggestions(string $urlRequest, ABJ404_Solution_PluginLogic $abj404logic,
+            ABJ404_Solution_SpellChecker $abj404spellChecker, array $options): string {
         $urlSlugOnly = $abj404logic->urlNormalization()->removeHomeDirectory($urlRequest);
 
         // Try the stored result for the scope this page shows first: a result computed for another
         // scope (the automatic redirect's) may offer categories or tags the page must not show.
-        $suggestOpts = ABJ_404_Solution_SuggestionDisplayOptions::fromOptionsArray($options);
-        $permalinkSuggestionsPacket = $abj404spellChecker->getFromPermalinkCache($urlSlugOnly, $suggestOpts->matchScope());
+        $suggestOpts = ABJ404_Solution_SuggestionDisplayOptions::fromOptionsArray($options);
+        $permalinkSuggestionsPacket = $abj404spellChecker->getFromPermalinkCache($urlSlugOnly, ABJ404_Solution_SuggestionPageScope::of($suggestOpts));
 
         // If cache miss, compute suggestions
         if (empty($permalinkSuggestionsPacket) || empty($permalinkSuggestionsPacket[0])) {
@@ -314,11 +319,15 @@ class ABJ_404_Solution_ShortCode {
         // presenter, which enqueues the same sheet on the synchronous path,
         // so the two can never drift into two <link> tags for one file.
         wp_enqueue_style(
-            ABJ_404_Solution_ShortcodeSuggestionsAdminNotePresenter::STYLE_HANDLE,
+            ABJ404_Solution_ShortcodeSuggestionsAdminNotePresenter::STYLE_HANDLE,
             ABJ404_URL . 'includes/css/suggestions-loading.css',
             array(),
             ABJ404_VERSION
         );
     }
 
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ShortCode::class);
 }

@@ -3,37 +3,41 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\DeclaredName;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
-/** @internal */
+/**
+ * Every key lives in the one transient the plugin declares and writes, each with its own expiry.
+ *
+ * @internal
+ */
 final class TransientState
 {
-    private string $prefix;
+    private string $name;
+    /** @var callable(array, int): mixed */
+    private $writer;
     private array $values = [];
 
-    /** Use only the names configured by the consuming plugin. */
-    public function __construct(string $prefix)
+    /** Use only the name and the write configured by the consuming plugin. */
+    public function __construct(string $name, callable $writer)
     {
-        $this->prefix = $prefix;
-    }
-
-    /** @internal Derive exact transient names from the job's state key and current table inventory. */
-    public static function uninstallNames(string $prefix, array $tables): array
-    {
-        $keys = array_merge(NoticeBoard::stateKeys(), Recovery::stateKeys($tables), [StatementLimits::UNSUPPORTED]);
-        return array_map(static fn (string $key): string => $prefix . $key, $keys);
+        $this->name = $name;
+        $this->writer = $writer;
     }
 
     /** @return mixed */
-    public function read(string $key)
+    public function read(string $key, bool $load = true)
     {
         $scope = $this->scopeKey($key);
         if (!array_key_exists($scope, $this->values)) {
-            $this->values[$scope] = $this->run('read', fn () => \get_transient($this->prefix . $key));
+            if (!$load) {
+                return false;
+            }
+            $this->values[$scope] = $this->run('read', fn () => $this->stored()[$key]['value'] ?? false);
         }
         return $this->values[$scope];
     }
@@ -42,24 +46,39 @@ final class TransientState
     public function write(string $key, $value, int $ttl): void
     {
         $this->values[$this->scopeKey($key)] = $value;
-        $this->run('write', fn () => \set_transient($this->prefix . $key, $value, $ttl));
+        $this->run('write', function () use ($key, $value, $ttl): void {
+            $this->save([$key => ['value' => $value, 'until' => time() + $ttl]] + $this->stored());
+        });
     }
 
     /** Remove persistent and request-local state. */
     public function clear(string $key): void
     {
         $this->values[$this->scopeKey($key)] = false;
-        $this->run('clear', fn () => \delete_transient($this->prefix . $key));
+        $this->run('clear', function () use ($key): void {
+            $entries = array_diff_key($this->stored(), [$key => true]);
+            if ($entries === []) {
+                \delete_transient($this->name);
+                return;
+            }
+            $this->save($entries);
+        });
     }
 
-    /** Reserve one attempt per request and TTL window. */
-    public function claim(string $key, int $ttl): bool
+    /** The unexpired entries of the stored transient. */
+    private function stored(): array
     {
-        if ($this->read($key) !== false) {
-            return false;
-        }
-        $this->write($key, true, $ttl);
-        return true;
+        $record = \get_transient($this->name);
+        $now = time();
+        return array_filter(is_array($record) ? $record : [], static fn ($entry): bool =>
+            is_array($entry) && is_int($entry['until'] ?? null) && $entry['until'] > $now);
+    }
+
+    /** Keep the transient until its longest-lived entry expires. */
+    private function save(array $entries): void
+    {
+        ($this->writer)($entries, max(1, max(array_column($entries, 'until')) - time()));
+        DeclaredName::stored(\get_transient($this->name), $entries, 'database.writeState');
     }
 
     private function scopeKey(string $key): string

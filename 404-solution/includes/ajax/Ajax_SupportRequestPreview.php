@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * AJAX handler for the "Show what's in this report" expander on the
  * support-request modal.
@@ -25,7 +30,7 @@ if (!defined('ABSPATH')) {
  * Wired in WordPressHookRegistrar::registerAdminHooks() under the action
  * name 'wp_ajax_abj404_support_request_preview'.
  */
-class ABJ_404_Solution_Ajax_SupportRequestPreview {
+class ABJ404_Solution_Ajax_SupportRequestPreview {
 
     /** Nonce action used by both wp_create_nonce() and wp_verify_nonce(). */
     const NONCE_ACTION = 'abj404_support_request_preview';
@@ -37,7 +42,7 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
     const MAX_USER_MESSAGE_LENGTH = 2000;
 
     /** @var array<int, string> */
-    const ALLOWED_TRIGGER_SOURCES = ABJ_404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES;
+    const ALLOWED_TRIGGER_SOURCES = ABJ404_Solution_Ajax_SupportRequest::ALLOWED_TRIGGER_SOURCES;
 
     /** @var self|null */
     private static $instance = null;
@@ -69,7 +74,7 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
      */
     public static function init(): void {
         $me = self::getInstance();
-        ABJ_404_Solution_WPUtils::safeAddAction(ABJ_404_Solution_PluginAjaxActions::hook('abj404_support_request_preview'),
+        ABJ404_Solution_WPUtils::safeAddAction(ABJ404_Solution_PluginAjaxActions::hook('abj404_support_request_preview'),
             array($me, 'handleRequest'));
     }
 
@@ -81,9 +86,9 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
      * @return void
      */
     public function handleRequest(): void {
-        $post = ABJ_404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
+        $post = ABJ404_Solution_ServiceLocator::get('ajax_security_gate')->requireAdminWithNonce(self::NONCE_ACTION);
         if ($post === null
-            || !ABJ_404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request-preview', $post)) {
+            || !ABJ404_Solution_AjaxRequestContractValidator::requireValidCurrentRequest('ajax-support-request-preview', $post)) {
             return;
         }
 
@@ -105,7 +110,7 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
             $userMessage = substr($userMessage, 0, self::MAX_USER_MESSAGE_LENGTH);
         }
 
-        $reportedAttemptId = ABJ_404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', '');
+        $reportedAttemptId = ABJ404_Solution_AjaxRequestLedger::normalizeId($post->line('reportedAttemptId') ?? '', '');
         $debugLogExcerpt = self::resolveDebugLogExcerpt($reportedAttemptId);
 
         $extras = array(
@@ -121,7 +126,7 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
         $GLOBALS['abj404_feedback_preview_readonly'] = true;
         $buildError = null;
         try {
-            $payload = ABJ_404_Solution_FeedbackPayloadBuilder::build('support_request', $extras);
+            $payload = ABJ404_Solution_FeedbackPayloadBuilder::build('support_request', $extras);
         } catch (\Throwable $e) {
             // allow-silent-catch: not swallowed, deferred. $e is captured into $buildError
             // rather than embedded/logged inline because wp_send_json_error() below exits
@@ -221,9 +226,13 @@ class ABJ_404_Solution_Ajax_SupportRequestPreview {
      */
     private static function resolveDebugLogExcerpt(string $reportedAttemptId = ''): string {
         $original = $reportedAttemptId === ''
-            ? ABJ_404_Solution_StrandedRequestSupportSection::retainedOriginals()
-            : ABJ_404_Solution_StrandedRequestSupportSection::forRequests(array($reportedAttemptId), true);
+            ? ABJ404_Solution_StrandedRequestSupportSection::retainedOriginals()
+            : ABJ404_Solution_StrandedRequestSupportSection::forRequests(array($reportedAttemptId), true);
         return ($original === '' ? '' : $original . "\n")
-            . ABJ_404_Solution_SupportLogExcerpt::resolve('Support request preview');
+            . ABJ404_Solution_SupportLogExcerpt::resolve('Support request preview');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_SupportRequestPreview::class);
 }

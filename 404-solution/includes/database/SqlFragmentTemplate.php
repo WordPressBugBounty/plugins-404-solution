@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Joins SQL fragments into a SQL template, keeping every value out of the SQL text.
  *
@@ -17,9 +22,9 @@ if (!defined('ABSPATH')) {
  * inserted fragment again, so a fragment whose text mentions another marker keeps that
  * text. Markers with no slot (the executor's own table-name tokens) are left alone.
  *
- * @phpstan-import-type SqlFragment from ABJ_404_Solution_DatabaseQueryBuilderInterface
+ * @phpstan-import-type SqlFragment from ABJ404_Solution_DatabaseQueryBuilderInterface
  */
-final class ABJ_404_Solution_SqlFragmentTemplate {
+final class ABJ404_Solution_SqlFragmentTemplate {
 
     /**
      * Replace every `{name}` marker for which a slot exists.
@@ -166,4 +171,8 @@ final class ABJ_404_Solution_SqlFragmentTemplate {
     public static function literal(string $sql): array {
         return array('sql' => str_replace('%', '%%', $sql), 'params' => array());
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_SqlFragmentTemplate::class);
 }

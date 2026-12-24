@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Signals that a rebuild slice has no safe query time left.
  *
  * The timeout is a liveness budget, not a security boundary. Callers should
  * catch this exception and yield the rebuild to a later request.
  */
-class ABJ_404_Solution_LogsHitsRebuildYield extends RuntimeException {
+class ABJ404_Solution_LogsHitsRebuildYield extends RuntimeException {
 }
 
 /**
@@ -20,7 +25,7 @@ class ABJ_404_Solution_LogsHitsRebuildYield extends RuntimeException {
  * time. The five-second slice and request deadline are scheduling limits, not
  * a guarantee that a database server will cancel work at those boundaries.
  */
-class ABJ_404_Solution_LogsHitsRebuildBudget {
+class ABJ404_Solution_LogsHitsRebuildBudget {
 
     const SLICE_SECONDS = 5.0;
     const REQUEST_SECONDS = 20.0;
@@ -32,7 +37,7 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
     const INITIAL_LOG_CHUNK_SIZE = 5000;
     const TARGET_LOG_UNIT_SECONDS = 0.5;
 
-    /** @var ABJ_404_Solution_Clock */
+    /** @var ABJ404_Solution_Clock */
     private $clock;
 
     /** @var float */
@@ -45,10 +50,10 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
     private $workUnitsLeft = self::MAX_WORK_UNITS;
 
     /**
-     * @param ABJ_404_Solution_Clock $clock
+     * @param ABJ404_Solution_Clock $clock
      * @param array<string,mixed> $options
      */
-    public function __construct(ABJ_404_Solution_Clock $clock, array $options = array()) {
+    public function __construct(ABJ404_Solution_Clock $clock, array $options = array()) {
         $this->clock = $clock;
         $now = $clock->nowFloat();
         $this->deadline = $now + self::SLICE_SECONDS;
@@ -103,14 +108,14 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
     /**
      * Return a bounded SQL timeout, reserving time to persist the checkpoint.
      *
-     * @throws ABJ_404_Solution_LogsHitsRebuildYield
+     * @throws ABJ404_Solution_LogsHitsRebuildYield
      */
-    public function statementTimeout(): ABJ_404_Solution_StatementTimeout {
+    public function statementTimeout(): ABJ404_Solution_StatementTimeout {
         // Recheck after lease checks and earlier statements in the same unit.
-        $timeout = ABJ_404_Solution_StatementTimeout::safetyNet()->beforeDeadline(
+        $timeout = ABJ404_Solution_StatementTimeout::safetyNet()->beforeDeadline(
             $this->statementDeadline(), $this->clock);
         if ($this->remainingSeconds() < self::MIN_SLICE_HEADROOM_SECONDS || $timeout === null) {
-            throw new ABJ_404_Solution_LogsHitsRebuildYield(
+            throw new ABJ404_Solution_LogsHitsRebuildYield(
                 'Logs-hits rebuild budget exhausted before the next query.',
                 408
             );
@@ -126,9 +131,16 @@ class ABJ_404_Solution_LogsHitsRebuildBudget {
      * answer is the current budget's own limit (the safety net or less, never the old short kill), and the gate is the
      * same one statementTimeout() applies. Delete with 4.4.2 update support.
      *
-     * @throws ABJ_404_Solution_LogsHitsRebuildYield
+     * @throws ABJ404_Solution_LogsHitsRebuildYield
      */
     public function timeoutSeconds(): int {
         return $this->statementTimeout()->seconds();
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(
+        ABJ404_Solution_LogsHitsRebuildYield::class,
+        ABJ404_Solution_LogsHitsRebuildBudget::class
+    );
 }

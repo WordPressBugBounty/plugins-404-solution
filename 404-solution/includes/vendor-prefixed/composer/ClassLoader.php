@@ -10,12 +10,12 @@
  * file that was distributed with this source code.
  */
 
-namespace ABJ_404_Solution_Vendor\Composer\Autoload;
+namespace ABJ404_Solution_Vendor\Composer\Autoload;
 
 /**
  * ClassLoader implements a PSR-0, PSR-4 and classmap class loader.
  *
- *     $loader = new \ABJ_404_Solution_Vendor\Composer\Autoload\ClassLoader();
+ *     $loader = new \ABJ404_Solution_Vendor\Composer\Autoload\ClassLoader();
  *
  *     // register classes with namespaces
  *     $loader->add('Symfony\Component', __DIR__.'/component');

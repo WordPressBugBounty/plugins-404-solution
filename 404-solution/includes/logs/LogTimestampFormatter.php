@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Formats an instant as a log-line timestamp in the site's configured
  * timezone.
@@ -18,7 +23,7 @@ if (!defined('ABSPATH')) {
  *
  * Pure formatting policy: no business decisions, no data store of its own.
  */
-class ABJ_404_Solution_LogTimestampFormatter {
+class ABJ404_Solution_LogTimestampFormatter {
 
     /**
      * Format a captured instant, or the current time, in the active site timezone.
@@ -27,7 +32,7 @@ class ABJ_404_Solution_LogTimestampFormatter {
      * @return string A `Y-m-d H:i:s T` timestamp.
      */
     public function format(?int $timestamp = null): string {
-        $instant = '@' . ($timestamp ?? ABJ_404_Solution_ServiceLocator::clock()->now());
+        $instant = '@' . ($timestamp ?? ABJ404_Solution_ServiceLocator::clock()->now());
         $timezoneStringRaw = get_option('timezone_string');
         $timezoneString = is_string($timezoneStringRaw) ? $timezoneStringRaw : '';
 
@@ -72,4 +77,8 @@ class ABJ_404_Solution_LogTimestampFormatter {
 
         return $date->format('Y-m-d H:i:s T');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_LogTimestampFormatter::class);
 }

@@ -3,13 +3,13 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RandomUuid;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\OptionRow;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\Runner;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RandomUuid;
 
 /**
  * Read both historical v1 keys and write the key the plugin configured.
@@ -20,11 +20,14 @@ use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RandomUuid;
  * the lines that are already in the log file from the ones that are not. A row without them (written by an older
  * version) has no position, and none of its lines can be told apart.
  *
+ * In the row, a structured record writes its non-ASCII characters as JSON escapes, so a three-byte options table cannot
+ * refuse it. It is the same record to anything that reads the row; a snapshot gives back the original bytes.
+ *
  * @phpstan-type Snapshot array{fingerprint: ?string, versionKey: string, lines: list<string>, dropped: int, id: ?string, end: int, skip: int}
  */
 final class DbFallbackRing
 {
-    /** Maximum size of one buffered physical log line. */
+    /** Maximum size of one buffered physical log line, as a snapshot returns it. */
     public const MAX_LINE_BYTES = 4000;
 
     private const MAX_LINES = 200;
@@ -52,11 +55,17 @@ final class DbFallbackRing
     public function snapshot(): array
     {
         $row = $this->option->read();
+        if ($row !== null && !$row['exact']) {
+            throw new PackageError('LOG_FALLBACK_DATABASE_FAILED', 'log.dbFallbackOption.read',
+                'The log fallback option cannot be read in the connection character set.',
+                'Align the WordPress database connection character set with the options column.');
+        }
         $raw = $row['option_value'] ?? '';
         $record = strpos($raw, 'a:') === 0 ? @unserialize($raw, ['allowed_classes' => false]) : null;
         $valid = is_array($record) && (($record['v'] ?? null) === self::SCHEMA_VERSION
             || ($record['schema_version'] ?? null) === self::SCHEMA_VERSION);
         $lines = $valid && is_array($record['lines'] ?? null) ? array_values(array_filter($record['lines'], 'is_string')) : [];
+        $lines = array_map([self::class, 'fromRow'], $lines);
         $dropped = $valid && is_int($record['dropped'] ?? null) ? max(0, $record['dropped']) : 0;
         return [
             'fingerprint' => $row['fingerprint'] ?? null,
@@ -94,8 +103,9 @@ final class DbFallbackRing
 
     private static function boundedLine(string $line): string
     {
-        if (strlen($line) <= self::MAX_LINE_BYTES) {
-            return $line;
+        $fitted = LineBudget::fit($line, self::MAX_LINE_BYTES);
+        if ($fitted !== null) {
+            return $fitted;
         }
         $entry = LogEntry::fromLine($line);
         return LogEntry::encode([
@@ -134,9 +144,9 @@ final class DbFallbackRing
     /** @param Snapshot $record @return Snapshot */
     private static function bounded(array $record): array
     {
-        $bytes = strlen(implode("\n", $record['lines']));
+        $bytes = strlen(implode("\n", array_map([self::class, 'toRow'], $record['lines'])));
         while (count($record['lines']) > self::MAX_LINES || $bytes > self::MAX_BYTES) {
-            $bytes -= strlen(array_shift($record['lines'])) + 1;
+            $bytes -= strlen(self::toRow(array_shift($record['lines']))) + 1;
             if ($record['dropped'] < PHP_INT_MAX) {
                 $record['dropped']++;
             }
@@ -164,9 +174,42 @@ final class DbFallbackRing
     {
         return serialize([
             $record['versionKey'] => self::SCHEMA_VERSION,
-            'lines' => $record['lines'],
+            'lines' => array_map([self::class, 'toRow'], $record['lines']),
             'dropped' => $record['dropped'],
         ] + ($record['id'] === null ? [] : ['id' => $record['id'], 'end' => $record['end']]));
+    }
+
+    /** Spell a structured record's non-ASCII characters as JSON escapes; any other line is stored as it is. */
+    private static function toRow(string $line): string
+    {
+        if (preg_match('/[^\x00-\x7f]/', $line) !== 1 || LogEntry::fromLine($line)->legacy) {
+            return $line;
+        }
+        // A record that parsed holds such characters only inside JSON strings, where an escape means the same.
+        return (string) preg_replace_callback(
+            '/[^\x00-\x7f]+/u',
+            static fn (array $run): string => substr((string) json_encode($run[0]), 1, -1),
+            $line
+        );
+    }
+
+    /** Undo toRow(), byte for byte for a line LogEntry encoded. */
+    private static function fromRow(string $line): string
+    {
+        if (strpos($line, '\\u') === false || LogEntry::fromLine($line)->legacy) {
+            return $line;
+        }
+        // Every escape is matched whole, so a "u" after an escaped backslash stays the text it is.
+        return (string) preg_replace_callback(
+            '/\\\\(?:ud[89ab][0-9a-f]{2}\\\\ud[c-f][0-9a-f]{2}|u[0-9a-f]{4}|.)/',
+            static function (array $escape): string {
+                $character = json_decode('"' . $escape[0] . '"');
+                // LogEntry escapes ASCII controls and the two Unicode line separators itself, so those stay.
+                return is_string($character) && ord($character[0]) > 0x7f && !in_array($character, ["\u{2028}", "\u{2029}"], true)
+                    ? $character : $escape[0];
+            },
+            $line
+        );
     }
 
     private static function conflict(string $operation): PackageError

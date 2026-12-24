@@ -40,11 +40,11 @@ function abj404_logRuntimeWarning(string $context, ?\Throwable $throwable = null
     $loggerFailure = null;
     try {
         $logger = null;
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            $logger = ABJ_404_Solution_ServiceLocator::optional('logging');
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            $logger = ABJ404_Solution_ServiceLocator::optional('logging');
         }
-        if (!is_object($logger) && class_exists('ABJ_404_Solution_Logging', false)) {
-            $logger = ABJ_404_Solution_Logging::getInstance();
+        if (!is_object($logger) && class_exists('ABJ404_Solution_Logging', false)) {
+            $logger = ABJ404_Solution_Logging::getInstance();
         }
         if (is_object($logger) && method_exists($logger, 'warn')) {
             $logger->warn($line);
@@ -83,7 +83,7 @@ if (!function_exists('abj404_isSelfUpdateRaceThrowable')) {
  * (staging-criticalimpactcom.kinsta.cloud, 4.3.2 to 4.3.3) is one such email.
  *
  * Deliberately narrow, and safe to be narrow in exactly one direction: an
- * unresolvable ABJ_404_Solution class can no longer be a plugin BUG, because
+ * unresolvable ABJ404_Solution class can no longer be a plugin BUG, because
  * ClassLoadingReachabilityTest::testProductionClassReferencesAreReachable()
  * fails the build when any production class reference is not classmapped,
  * same-file, or directly required. What is left at runtime is a missing or
@@ -101,7 +101,7 @@ function abj404_isSelfUpdateRaceThrowable($throwable): bool {
     // PHP 8 quotes the name with ", PHP 7 with '. Interfaces, traits and enums
     // are in the same classmap and fail with the same sentence.
     return preg_match(
-        '/^(Class|Interface|Trait|Enum) ["\']?ABJ_404_Solution[A-Za-z0-9_]*["\']? not found$/',
+        '/^(Class|Interface|Trait|Enum) ["\']?ABJ404_Solution[A-Za-z0-9_]*["\']? not found$/',
         $throwable->getMessage()
     ) === 1;
 }
@@ -118,7 +118,7 @@ if (!function_exists('abj404_logCallbackFailure')) {
  * else keeps the caller's previous error-level behavior verbatim, including
  * errorMessage()'s Exception-only second parameter.
  *
- * @param object|null     $logger    ABJ_404_Solution_Logging, or anything
+ * @param object|null     $logger    ABJ404_Solution_Logging, or anything
  *                                   exposing warn()/errorMessage().
  * @param string          $message   Already-composed log line.
  * @param \Throwable|null $throwable The caught throwable.
@@ -154,14 +154,14 @@ function abj404_resolve_clock() {
 	static $fallbackClock = null;
 
 		try {
-			if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-				return ABJ_404_Solution_ServiceLocator::clock();
+			if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+				return ABJ404_Solution_ServiceLocator::clock();
 			}
 		if (is_object($fallbackClock)) {
 			return $fallbackClock;
 		}
-		if (class_exists('ABJ_404_Solution_SystemClock')) {
-			$fallbackClock = new ABJ_404_Solution_SystemClock();
+		if (class_exists('ABJ404_Solution_SystemClock')) {
+			$fallbackClock = new ABJ404_Solution_SystemClock();
 			return $fallbackClock;
 		}
 	} catch (\Throwable $e) {
@@ -230,8 +230,8 @@ if (!function_exists('abj404_current_user_is_plugin_admin')) {
  */
 function abj404_current_user_is_plugin_admin(): bool {
     try {
-        if (class_exists('ABJ_404_Solution_PluginAdminAccessPolicy')) {
-            return ABJ_404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
+        if (class_exists('ABJ404_Solution_PluginAdminAccessPolicy')) {
+            return ABJ404_Solution_PluginAdminAccessPolicy::currentUserCanAccessPluginAdmin();
         }
         abj404_logRuntimeWarning(
             'plugin admin access policy resolution failed because PluginAdminAccessPolicy is unavailable.'

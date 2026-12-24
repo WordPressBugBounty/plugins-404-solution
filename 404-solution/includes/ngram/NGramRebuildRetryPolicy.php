@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 require_once __DIR__ . '/../database/DatabaseInfrastructureErrorTaxonomy.php';
 
 /**
@@ -19,7 +24,7 @@ require_once __DIR__ . '/../database/DatabaseInfrastructureErrorTaxonomy.php';
  * here also means the whole delay curve is exercisable without driving cron.
  *
  * The failure mode this exists to prevent is NOT a busy-wait.
- * ABJ_404_Solution_NGramRebuildChainRearmer::rearmAfter() enqueues a WP-Cron
+ * ABJ404_Solution_NGramRebuildChainRearmer::rearmAfter() enqueues a WP-Cron
  * event, it does not sleep. It is that a database outage used to produce a
  * fresh cron event every ten seconds for the entire duration of the outage,
  * each one re-running the same failing probe, on hosts where cron is already
@@ -37,13 +42,13 @@ require_once __DIR__ . '/../database/DatabaseInfrastructureErrorTaxonomy.php';
  * Holds no state, issues no SQL, reads no options and logs nothing: it answers
  * two questions from the values it is handed. The consecutive-failure count it
  * reads the curve from is owned by
- * {@see ABJ_404_Solution_NGramRebuildProgressState}, which is a persistence
+ * {@see ABJ404_Solution_NGramRebuildProgressState}, which is a persistence
  * record; backoff math, a random source and the database error vocabulary do
  * not belong in it.
  *
- * @see ABJ_404_Solution_NGramCacheRebuildBatchRunner
+ * @see ABJ404_Solution_NGramCacheRebuildBatchRunner
  */
-class ABJ_404_Solution_NGramRebuildRetryPolicy {
+class ABJ404_Solution_NGramRebuildRetryPolicy {
 
     /**
      * The healthy chain's cadence, and the base the backoff curve doubles from.
@@ -90,13 +95,13 @@ class ABJ_404_Solution_NGramRebuildRetryPolicy {
      * will not use would let a container problem break a rebuild that had no
      * other reason to fail.
      *
-     * @var ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy|null
+     * @var ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy|null
      */
     private $taxonomy;
 
     /**
      * @param callable(int): int|null $jitterSource Draws in [0, span]; defaults to random_int().
-     * @param ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy|null $taxonomy
+     * @param ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy|null $taxonomy
      *        The shared database error vocabulary; resolved from the container
      *        on first use when not supplied. It is pure string matching: no
      *        connection, no options, no side effects.
@@ -105,18 +110,18 @@ class ABJ_404_Solution_NGramRebuildRetryPolicy {
         $this->jitterSource = $jitterSource !== null ? $jitterSource : static function (int $span): int {
             return $span > 0 ? random_int(0, $span) : 0;
         };
-        $this->taxonomy = $taxonomy instanceof ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy
+        $this->taxonomy = $taxonomy instanceof ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy
             ? $taxonomy
             : null;
     }
 
     /**
-     * @return ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy Built on first classification.
+     * @return ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy Built on first classification.
      */
-    private function taxonomy(): ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy {
+    private function taxonomy(): ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy {
         if ($this->taxonomy === null) {
-            $this->taxonomy = new ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy(
-                ABJ_404_Solution_ServiceLocator::get('functions'));
+            $this->taxonomy = new ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy(
+                ABJ404_Solution_ServiceLocator::get('functions'));
         }
         return $this->taxonomy;
     }
@@ -175,7 +180,7 @@ class ABJ_404_Solution_NGramRebuildRetryPolicy {
      *     have recovered, which is the more expensive mistake of the two.
      *
      * The vocabulary is the shared one the DAO's own retry path uses
-     * ({@see ABJ_404_Solution_DatabaseInfrastructureErrorTaxonomy}), so this
+     * ({@see ABJ404_Solution_DatabaseInfrastructureErrorTaxonomy}), so this
      * cannot drift into a second, private opinion about which database errors
      * are transient.
      *
@@ -206,4 +211,8 @@ class ABJ_404_Solution_NGramRebuildRetryPolicy {
 
         return true;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramRebuildRetryPolicy::class);
 }

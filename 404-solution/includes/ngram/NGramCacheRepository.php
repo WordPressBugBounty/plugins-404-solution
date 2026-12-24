@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Repository for the abj404_ngram_cache table.
  *
@@ -14,20 +19,20 @@ if (!defined('ABSPATH')) {
  * the policy can also call back into repository-shaped helpers) so the
  * coverage transient is invalidated in one place.
  */
-class ABJ_404_Solution_NGramCacheRepository {
+class ABJ404_Solution_NGramCacheRepository {
 
     /** Maximum entries to load from N-gram cache to prevent memory exhaustion.
      * JSON decode of N-gram data is memory-intensive; 1000 entries is safe for 128MB limit.
      * Also the number of rows one windowed chunk read returns. */
     const CACHE_LOAD_LIMIT = 1000;
 
-    /** @var ABJ_404_Solution_DatabaseCore */
+    /** @var ABJ404_Solution_DatabaseCore */
     private $dbCore;
 
-    /** @var ABJ_404_Solution_Logging */
+    /** @var ABJ404_Solution_Logging */
     private $logger;
 
-    /** @var ABJ_404_Solution_NGramCacheRowDecoder */
+    /** @var ABJ404_Solution_NGramCacheRowDecoder */
     private $rowDecoder;
 
     /** @var callable|null Lazily resolves the NGramCoveragePolicy for write-path invalidation. */
@@ -40,8 +45,8 @@ class ABJ_404_Solution_NGramCacheRepository {
     private $cacheCountMemo = null;
 
     /**
-     * @param ABJ_404_Solution_DatabaseCore|null $dbCore
-     * @param ABJ_404_Solution_Logging|null $logging
+     * @param ABJ404_Solution_DatabaseCore|null $dbCore
+     * @param ABJ404_Solution_Logging|null $logging
      * @param callable|null $coveragePolicyResolver Called on write to fetch the coverage policy. Lazy to break ctor cycle.
      * @param callable|null $releasedCoveragePolicyResolver The resolver's place through 4.4.2, behind a similarity that
      *     is no longer passed. A request that runs while the plugin updates can still hold that release's callers, which
@@ -49,10 +54,10 @@ class ABJ_404_Solution_NGramCacheRepository {
      *     holds a callable, so a released caller's write still invalidates the coverage caches.
      */
     public function __construct($dbCore = null, $logging = null, $coveragePolicyResolver = null, $releasedCoveragePolicyResolver = null) {
-        $this->dbCore = $dbCore !== null ? $dbCore : ABJ_404_Solution_ServiceLocator::get('db_core');
-        $this->logger = $logging !== null ? $logging : ABJ_404_Solution_ServiceLocator::get('logging');
+        $this->dbCore = $dbCore !== null ? $dbCore : ABJ404_Solution_ServiceLocator::get('db_core');
+        $this->logger = $logging !== null ? $logging : ABJ404_Solution_ServiceLocator::get('logging');
         $this->coveragePolicyResolver = is_callable($coveragePolicyResolver) ? $coveragePolicyResolver : $releasedCoveragePolicyResolver;
-        $this->rowDecoder = new ABJ_404_Solution_NGramCacheRowDecoder($this->logger);
+        $this->rowDecoder = new ABJ404_Solution_NGramCacheRowDecoder($this->logger);
     }
 
     /**
@@ -68,7 +73,8 @@ class ABJ_404_Solution_NGramCacheRepository {
      */
     public function storeNGrams($pageId, $url, $urlNormalized, $ngrams, $type = 'post', $skipInvalidation = false) {
         if (!is_numeric($pageId) || $pageId <= 0) {
-            $this->logger->errorMessage("Invalid page ID for N-gram storage: " . var_export($pageId, true));
+            $this->logger->errorMessage('Invalid page ID for N-gram storage: expected a positive numeric value ' .
+                '(received type ' . gettype($pageId) . ').');
             return false;
         }
 
@@ -102,7 +108,7 @@ class ABJ_404_Solution_NGramCacheRepository {
                 $urlNormalized,
                 $ngramJson,
                 $ngramCount,
-                ABJ_404_Solution_ServiceLocator::clock()->wpNow(),
+                ABJ404_Solution_ServiceLocator::clock()->wpNow(),
             ]]
         );
 
@@ -179,10 +185,10 @@ class ABJ_404_Solution_NGramCacheRepository {
      * @param string|null $type When non-null, restrict the load to a single
      *        entity type ('post', 'category', 'tag', ...). Null preserves the
      *        historical all-types scan (the posts path is unaffected).
-     * @param ABJ_404_Solution_MatchingTimeBudget|null $budget Request time budget (null = unbounded).
+     * @param ABJ404_Solution_MatchingTimeBudget|null $budget Request time budget (null = unbounded).
      * @return array<int, array<string, mixed>>
      */
-    public function getAllCachedNGrams(?string $type = null, ?ABJ_404_Solution_MatchingTimeBudget $budget = null) {
+    public function getAllCachedNGrams(?string $type = null, ?ABJ404_Solution_MatchingTimeBudget $budget = null) {
         $table = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
 
         $count = ($type !== null)
@@ -232,11 +238,11 @@ class ABJ_404_Solution_NGramCacheRepository {
      * 'rows' list with 'succeeded' true is the end of the window, so a
      * failed read is never mistaken for "no more rows".
      *
-     * @param ABJ_404_Solution_NGramCountRangeQuery $window ngram_count range, chunk size and optional type.
+     * @param ABJ404_Solution_NGramCountRangeQuery $window ngram_count range, chunk size and optional type.
      * @param array{id: int, type: string}|null $after Cursor: the last row of the previous chunk, or null for the first chunk.
      * @return array{rows: array<int, mixed>, succeeded: bool}
      */
-    public function readWindowChunk(ABJ_404_Solution_NGramCountRangeQuery $window, ?array $after = null): array {
+    public function readWindowChunk(ABJ404_Solution_NGramCountRangeQuery $window, ?array $after = null): array {
         $table = $this->dbCore->tableNameResolver()->getPrefixedTableName('abj404_ngram_cache');
         $where = "ngram_count >= %d AND ngram_count <= %d";
         $params = [$window->minCount(), $window->maxCount()];
@@ -298,8 +304,8 @@ class ABJ_404_Solution_NGramCacheRepository {
         // Cleared whether or not the DELETE confirmed: an unconfirmed one may still have committed.
         $this->cacheCountMemo = null;
         return [
-            'error' => ABJ_404_Solution_DatabaseMutationResultValidator::errorOf($result, self::UNCONFIRMED_DELETE),
-            'rows_affected' => ABJ_404_Solution_ExactInteger::read($result['query_rows_affected'] ?? null, 0),
+            'error' => ABJ404_Solution_DatabaseMutationResultValidator::errorOf($result, self::UNCONFIRMED_DELETE),
+            'rows_affected' => ABJ404_Solution_ExactInteger::read($result['query_rows_affected'] ?? null, 0),
         ];
     }
 
@@ -426,7 +432,7 @@ class ABJ_404_Solution_NGramCacheRepository {
             return;
         }
         $policy = $resolver();
-        if ($policy instanceof ABJ_404_Solution_NGramCoveragePolicy) {
+        if ($policy instanceof ABJ404_Solution_NGramCoveragePolicy) {
             $policy->invalidateCoverageCaches();
         }
     }
@@ -436,4 +442,8 @@ class ABJ_404_Solution_NGramCacheRepository {
         return array_key_exists('query_succeeded', $result) && $result['query_succeeded'] === true
             && (!array_key_exists('timed_out', $result) || $result['timed_out'] === false);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_NGramCacheRepository::class);
 }

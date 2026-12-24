@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * The detach A/B verdict and encoded-size basis for the session(s) that
  * actually FAILED, computed from the failing evidence rather than from whoever
@@ -15,8 +20,8 @@ if (!defined('ABSPATH')) {
  * lookup are both scoped to one session, so two admin tabs write two
  * independent sequences into one file. The support-request handler reads only
  * the CLICKING tab's session id, and both server-side conclusions
- * (ABJ_404_Solution_DetachAbEvidence::verdictForSession and
- * ABJ_404_Solution_EncodedTableResponseSize::forSession)
+ * (ABJ404_Solution_DetachAbEvidence::verdictForSession and
+ * ABJ404_Solution_EncodedTableResponseSize::forSession)
  * were then scoped to that one session -- even when the failed request ids
  * carried in the same support payload belong to another tab, or to a tab the
  * admin has already closed. Multi-tab failure is established for Bruno, so the
@@ -49,7 +54,7 @@ if (!defined('ABSPATH')) {
  *      to. Inventing a session would manufacture a per-session verdict out of
  *      an id that has none.
  */
-final class ABJ_404_Solution_FailingSessionEvidence {
+final class ABJ404_Solution_FailingSessionEvidence {
 
     /** At least one failing request id was found; per-session diagnostics follow. */
     const STATUS_COMPUTED = 'computed';
@@ -100,7 +105,7 @@ final class ABJ_404_Solution_FailingSessionEvidence {
      *
      * @param array<string, bool> $failingIds Every request id condemned across
      *   the journals unioned with the clicking tab's drained-buffer failures,
-     *   as ABJ_404_Solution_SupportEvidenceExcerpt already assembled it for the
+     *   as ABJ404_Solution_SupportEvidenceExcerpt already assembled it for the
      *   journal excerpts. Keyed by id.
      * @param array<string, bool> $clientFailingIds The subset of the above that
      *   came from the clicking tab's OWN drained buffer. Keyed by id. These
@@ -115,7 +120,7 @@ final class ABJ_404_Solution_FailingSessionEvidence {
         string $clickSessionId
     ): array {
         $clickSessionId = substr($clickSessionId, 0, 64);
-        $clickSessionKey = ABJ_404_Solution_DetachAbExperiment::sessionKey($clickSessionId);
+        $clickSessionKey = ABJ404_Solution_DetachAbExperiment::sessionKey($clickSessionId);
         $record = self::emptyRecord($clickSessionKey);
         try {
             $failing = self::normalizeIdSet($failingIds);
@@ -125,8 +130,8 @@ final class ABJ_404_Solution_FailingSessionEvidence {
             $record['status'] = self::STATUS_COMPUTED;
             $record['failing_request_count'] = count($failing);
 
-            $traceSource = ABJ_404_Solution_AjaxTraceJournalReader::supportCollectionSource();
-            $traceLines = ABJ_404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']);
+            $traceSource = ABJ404_Solution_AjaxTraceJournalReader::supportCollectionSource();
+            $traceLines = ABJ404_Solution_DiagnosticJournalExcerpt::readAllLines($traceSource['paths']);
             $sessionByRequestId = self::sessionsForFailingIds($traceLines, $failing);
 
             $grouped = self::groupBySession(
@@ -246,7 +251,7 @@ final class ABJ_404_Solution_FailingSessionEvidence {
     ): array {
         $keyOf = array();
         foreach (array_keys($idsBySession) as $rawSessionId) {
-            $keyOf[$rawSessionId] = ABJ_404_Solution_DetachAbExperiment::sessionKey($rawSessionId);
+            $keyOf[$rawSessionId] = ABJ404_Solution_DetachAbExperiment::sessionKey($rawSessionId);
         }
         uksort($idsBySession, static function ($a, $b) use ($keyOf) {
             return strcmp($keyOf[$a], $keyOf[$b]);
@@ -271,9 +276,9 @@ final class ABJ_404_Solution_FailingSessionEvidence {
                 'failing_request_count' => count($ids),
                 'failing_request_ids' => array_slice($ids, 0, self::MAX_FAILING_IDS_PER_SESSION),
                 'detach' => self::compactVerdict(
-                    ABJ_404_Solution_DetachAbEvidence::verdictForSession($rawSessionId)),
+                    ABJ404_Solution_DetachAbEvidence::verdictForSession($rawSessionId)),
                 'encoded_size' =>
-                    ABJ_404_Solution_EncodedTableResponseSize::forSession(
+                    ABJ404_Solution_EncodedTableResponseSize::forSession(
                         $rawSessionId),
             );
         }
@@ -323,7 +328,7 @@ final class ABJ_404_Solution_FailingSessionEvidence {
      * ride the primary detach A/B verdict block; here the quadrant and the
      * counts are what identify whose data the verdict was drawn from.
      *
-     * @param array<string, mixed> $verdict ABJ_404_Solution_DetachAbEvidence::verdictForSession().
+     * @param array<string, mixed> $verdict ABJ404_Solution_DetachAbEvidence::verdictForSession().
      * @return array<string, mixed>
      */
     private static function compactVerdict(array $verdict): array {
@@ -374,4 +379,8 @@ final class ABJ_404_Solution_FailingSessionEvidence {
         $value = $record[$field] ?? null;
         return is_scalar($value) ? (int)$value : 0;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_FailingSessionEvidence::class);
 }

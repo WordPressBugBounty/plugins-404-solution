@@ -4,10 +4,15 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Renders legacy redirect destination option groups for posts and taxonomies.
  */
-class ABJ_404_Solution_RedirectDestinationOptionsPresenter {
+class ABJ404_Solution_RedirectDestinationOptionsPresenter {
 
     /**
      * @param string $dest
@@ -24,7 +29,7 @@ class ABJ_404_Solution_RedirectDestinationOptionsPresenter {
             $rowCounter++;
             /** @var object{id: int|string, post_type: string, depth?: int} $row */
             $id = is_scalar($row->id) ? (string)$row->id : '';
-            $titleId = ABJ_404_Solution_ExactInteger::readOr($id, 0, 0);
+            $titleId = ABJ404_Solution_ExactInteger::readOr($id, 0, 0);
             $theTitle = get_the_title($titleId);
             $thisval = $id . "|" . ABJ404_TYPE_POST;
 
@@ -162,4 +167,8 @@ class ABJ_404_Solution_RedirectDestinationOptionsPresenter {
 
         return ucwords(str_replace(array('_', '-'), ' ', $postType));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_RedirectDestinationOptionsPresenter::class);
 }

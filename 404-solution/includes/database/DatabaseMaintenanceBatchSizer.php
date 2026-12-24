@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Pure pass-local policy for bounded adaptive maintenance batches.
  *
@@ -11,7 +16,7 @@ if (!defined('ABSPATH')) {
  * class only chooses a bounded next SELECT size from completed work and its
  * measured elapsed time; it performs no I/O and reads no clock.
  */
-class ABJ_404_Solution_DatabaseMaintenanceBatchSizer {
+class ABJ404_Solution_DatabaseMaintenanceBatchSizer {
 
     /** One-second target for each successful batch. */
     private const TARGET_SECONDS_PER_BATCH = 1.0;
@@ -95,4 +100,8 @@ class ABJ_404_Solution_DatabaseMaintenanceBatchSizer {
         $ids = array_values($ids);
         return ((int)$ids[$count - 1] - (int)$ids[0]) === $count - 1;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseMaintenanceBatchSizer::class);
 }

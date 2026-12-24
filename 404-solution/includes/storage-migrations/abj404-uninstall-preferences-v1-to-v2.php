@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
  * @return array<string, mixed>
  */
 return function (array $value): array {
-    $defaults = ABJ_404_Solution_StorageOptionContracts::defaultUninstallPreferences();
+    $defaults = ABJ404_Solution_StorageOptionContracts::defaultUninstallPreferences();
     $value = array_merge($defaults, $value);
 
     if ($value['followup_details'] === '' && is_string($value['feedback_details'])) {

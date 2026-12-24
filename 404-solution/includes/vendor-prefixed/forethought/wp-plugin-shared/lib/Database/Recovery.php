@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database;
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError as Kind;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\DatabaseError as Kind;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\RuntimeConfig;
 use Throwable;
 
 /** @internal */
@@ -21,17 +21,17 @@ final class Recovery
     private const RECOVER_PREFIX = 'recover_';
 
     private DatabaseSection $config;
-    private TransientState $state;
+    private RecoveryCooldowns $cooldowns;
     private NoticeBoard $notices;
-    private StatementLimits $limits;
+    private SessionLimits $limits;
     private Log $log;
 
     /** Use the plugin's recovery callbacks and the job's existing sinks. */
     public function __construct(
-        DatabaseSection $config, TransientState $state, NoticeBoard $notices, StatementLimits $limits, Log $log
+        DatabaseSection $config, RecoveryCooldowns $cooldowns, NoticeBoard $notices, SessionLimits $limits, Log $log
     ) {
         $this->config = $config;
-        $this->state = $state;
+        $this->cooldowns = $cooldowns;
         $this->notices = $notices;
         $this->limits = $limits;
         $this->log = $log;
@@ -66,11 +66,11 @@ final class Recovery
             if ($callback === null || ($error->table !== null && !$this->owns($db, $error))) {
                 return false;
             }
-            $key = self::RECOVER_PREFIX . $error->kind;
-            if ($this->state->read($key) !== false || ($error->kind === Kind::MISSING_TABLE && !$this->absent($db, $error))) {
+            // Probe first, so a table that is not missing never uses up the hour.
+            if (($error->kind === Kind::MISSING_TABLE && !$this->absent($db, $error))
+                || !$this->cooldowns->claim(self::RECOVER_PREFIX . $error->kind, self::HOUR)) {
                 return false;
             }
-            $this->state->write($key, true, self::HOUR);
             if ($callback($error) !== true) {
                 $this->failed($error);
                 return false;
@@ -112,7 +112,7 @@ final class Recovery
 
     private function repair(object $db, DatabaseError $error): bool
     {
-        if (!$this->owns($db, $error) || !$this->state->claim(self::repairKey((string) $error->table), self::DAY)) {
+        if (!$this->owns($db, $error) || !$this->cooldowns->claim(self::repairKey((string) $error->table), self::DAY)) {
             return false;
         }
         $sql = $db->prepare(
@@ -155,7 +155,7 @@ final class Recovery
                 'driver_code' => $error->driverCode, 'recovery_code' => $failure === null ? null : $failure->getCode(),
             ]);
         } catch (Throwable $sinkError) {
-            \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic::write(new \ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError(
+            \ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic::write(new \ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError(
                 'DATABASE_RECOVERY_REPORT_FAILED', 'database.recover', 'Could not log a database recovery failure.',
                 'Check the configured log sink.', $sinkError
             ));

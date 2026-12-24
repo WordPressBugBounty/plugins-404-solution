@@ -398,8 +398,11 @@ msgstr "创建时间"
 msgid "Credits"
 msgstr "致谢"
 
-msgid "Current approximate log disk usage"
-msgstr "当前日志磁盘使用量（约）"
+msgid "Current approximate log table size"
+msgstr "当前日志表大小（约）"
+
+msgid "Space freed by cleanup is reused by the database and is not returned to the operating system."
+msgstr "清理释放的空间由数据库重复使用，不会归还给操作系统。"
 
 msgid "Custom"
 msgstr "自定义"
@@ -726,8 +729,8 @@ msgstr "删除调试文件时出现问题。(%s)"
 msgid "JAPANESE_FLASHCARDS_URL"
 msgstr "JAPANESE_FLASHCARDS_URL"
 
-msgid "Keeps the most recent (and deletes the oldest) log records when the disk usage reaches this limit."
-msgstr "当磁盘使用量达到此限制时，保留最新的日志记录（并删除最旧的）。"
+msgid "Keeps the most recent (and deletes the oldest) log records when the log table reaches this size."
+msgstr "当日志表达到此大小时，保留最新的日志记录（并删除最旧的）。"
 
 msgid "LINK_FIRST_PAGE"
 msgstr "LINK_FIRST_PAGE"
@@ -786,8 +789,8 @@ msgstr "自动删除手动重定向的时间"
 msgid "Manually created"
 msgstr "手动创建"
 
-msgid "Maximum log disk usage (MB)"
-msgstr "最大日志磁盘使用量（MB）"
+msgid "Maximum log table size (MB)"
+msgstr "日志表最大大小（MB）"
 
 msgid "Maximum number of suggestions to display"
 msgstr "显示的最大建议数"
@@ -1700,6 +1703,27 @@ msgstr "无法计划 N-gram 缓存重建。请重试或检查您的 WordPress cr
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Deactivate without feedback"
 msgstr "停用而不提供反馈"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivating..."
+msgstr "正在停用..."
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Deactivate with the last saved choices"
+msgstr "使用上次保存的选项停用"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "WordPress could not confirm deactivation. Reload the Plugins page to check the plugin."
+msgstr "WordPress 未能确认停用。请重新加载插件页面以检查插件状态。"
+
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Thank you for your feedback."
+msgstr "感谢您提供反馈。"
+
+#. translators: Keep {code} unchanged. It is replaced with the feedback error code.
+#: includes/uninstall/DeactivationSurveyCopy.php
+msgid "Your feedback could not be sent ({code})."
+msgstr "无法发送您的反馈（{code}）。"
 
 #: includes/uninstall/DeactivationSurveyCopy.php
 msgid "Processing..."
@@ -3960,8 +3984,8 @@ msgid "Error: Auto-redirect expiration days must be a number greater than or equ
 msgstr "错误：自动重定向的过期天数必须是大于或等于零的数字"
 
 #: includes/
-msgid "Error: Maximum log disk usage must be a number greater than zero"
-msgstr "错误：日志的最大磁盘用量必须是大于零的数字"
+msgid "Error: Maximum log table size must be a number greater than zero"
+msgstr "错误：日志表的最大大小必须是大于零的数字"
 
 #: includes/
 msgid "Keep my redirects (%d)"
@@ -4116,17 +4140,17 @@ msgstr "下载我的数据"
 msgid "Delete my data"
 msgstr "删除我的数据"
 
-msgid "Nothing currently stored."
-msgstr "当前没有存储任何内容。"
+msgid "No diagnostic reports remain in the active database."
+msgstr "活动数据库中已没有诊断报告。"
 
 msgid "Delete your diagnostic data?"
 msgstr "删除您的诊断数据？"
 
-msgid "This permanently deletes every diagnostic report this site has ever sent. This cannot be undone. Your redirects and settings are not affected -- only diagnostic/telemetry history is removed."
-msgstr "此操作将永久删除本站点发送过的所有诊断报告，且无法撤销。您的重定向和设置不受影响，仅删除诊断和遥测历史记录。"
+msgid "This deletes your site's diagnostic reports from the developer's active database. You cannot undo the deletion in the plugin. The server keeps your site's registration URL. Deleted reports can remain in nightly backups for up to five weeks."
+msgstr "此操作会从开发者的活动数据库中删除您站点的诊断报告。您无法在插件中撤销删除操作。服务器会保留注册您的站点时使用的网址。已删除的报告可能会在每晚生成的备份中保留最多五周。"
 
-msgid "Yes, delete permanently"
-msgstr "是的，永久删除"
+msgid "Delete reports"
+msgstr "删除报告"
 
 msgid "Diagnostic identity is not registered yet."
 msgstr "诊断身份尚未注册。"
@@ -4134,11 +4158,11 @@ msgstr "诊断身份尚未注册。"
 msgid "Confirm diagnostic data deletion before continuing."
 msgstr "请在继续之前确认删除诊断数据。"
 
-msgid "Diagnostic reporting has never been enabled for this site, so there is nothing stored on the developer's server for you to download or delete."
-msgstr "此站点从未启用过诊断报告，因此开发者服务器上没有任何可供您下载或删除的数据。"
+msgid "Downloading or deleting diagnostic reports here requires a site registration token."
+msgstr "在此下载或删除诊断报告需要站点注册令牌。"
 
-msgid "This site has diagnostic reporting %s. You can download everything stored on the developer's server for this site, or permanently delete it."
-msgstr "此站点的诊断报告已%s。您可以下载此站点在开发者服务器上存储的所有数据，或将其永久删除。"
+msgid "This site has diagnostic reporting %s. You can download or delete the reports stored for this site."
+msgstr "此站点的诊断报告发送功能%s。您可以下载或删除为此站点存储的报告。"
 
 msgid "When checked, the text is treated as a regular expression. Note that including a bad regular expression or one that takes too long will break your website. So please use caution and test them elsewhere before trying them here. If you don't know what you're doing please don't use this option (as it's not necessary for the functioning of the plugin)."
 msgstr "选中后，文本将被视为正则表达式。请注意，错误的或运行过慢的正则表达式将会破坏您的网站。因此请谨慎操作，在别处测试后再在此处尝试。如果您不知道自己在做什么，请不要使用此选项（插件的正常运行并不需要它）。"
@@ -4784,8 +4808,53 @@ msgstr "清除已停止，因为数据库报告：%s"
 msgid "The rest of the selected redirects are still in place because there were too many to move in one request. Run the purge again to continue."
 msgstr "其余所选重定向仍保留原处，因为数量过多，无法在一次请求中全部移动。请再次执行清除以继续。"
 
+msgid "The form could not be verified. Reload the page and submit the form again."
+msgstr "无法验证表单。请重新加载页面，然后再次提交表单。"
+
 msgid "The link you followed has expired. Please try again."
 msgstr "您点击的链接已过期。请重试。"
 
 msgid "Only a WordPress administrator can change this list."
 msgstr "只有 WordPress 管理员才能更改此列表。"
+
+msgid "Imported redirects: %1$d; skipped row: %2$s"
+msgid_plural "Imported redirects: %1$d; skipped rows: %2$s"
+msgstr[0] "已成功导入 %1$d 条重定向；跳过的行：%2$s"
+
+msgid "%d redirect imported successfully."
+msgid_plural "%d redirects imported successfully."
+msgstr[0] "已成功导入 %d 条重定向。"
+
+msgid "404 Solution was updated while this request was running. Please reload the page and try again."
+msgstr "此请求运行期间，404 Solution 已更新。请重新加载页面后重试。"
+
+msgid "404 Solution logs 404 hits and redirects to help you diagnose broken links and configure redirects."
+msgstr "404 Solution 会记录 404 访问和重定向，帮助您诊断失效链接并配置重定向。"
+
+msgid "Log entries may include requested URLs, referrers, timestamps, and visitor IP data. By default, the plugin stores an IP pseudonym made with a secret key kept separately from the logs. You can enable full IP address logging in the plugin settings."
+msgstr "日志条目可能包含请求的网址、来源页、时间戳和访客的 IP 地址数据。默认情况下，插件会记录由密钥生成的 IP 地址假名，密钥与日志分开存储。您可以在插件设置中启用完整 IP 地址记录。"
+
+msgid "You can export or erase personal data via WordPress Tools > Export/Erase Personal Data."
+msgstr "您可以通过 WordPress 的“工具 > 导出个人数据 / 清除个人数据”导出或清除个人数据。"
+
+msgid "This site's diagnostic identity had to be re-established after the reports server rejected its stored credential."
+msgstr "报告服务器拒绝了此站点已保存的凭据，因此需要重新建立此站点的诊断标识。"
+
+msgid "Reporting has recovered. Older self-service privacy history may require the manual privacy request path."
+msgstr "报告功能已恢复。较早的自助隐私历史记录可能需要通过手动隐私请求流程处理。"
+
+# translation-verified: web address, identical in every language
+msgid "https://www.ajexperience.com/404-solution/"
+msgstr "https://www.ajexperience.com/404-solution/"
+
+msgid "The smartest 404 plugin - uses intelligent matching and spell-checking to find what visitors were actually looking for, not just redirect to homepage"
+msgstr "最智能的 404 插件：通过智能匹配和拼写检查找到访客真正想找的页面，而不只是重定向到首页"
+
+# translation-verified: personal name of the plugin author, kept as written in every language
+msgid "Aaron J"
+msgstr "Aaron J"
+
+#. translators: %s: the underlying error, for example "HTTP 500" or a network error message.
+#: includes/gsc/GscAdminSectionRenderer.php:163
+msgid "Search Console access could not be renewed. 404 Solution will try again automatically. (%s)"
+msgstr "无法续期对 Search Console 的访问权限。无需任何操作，404 Solution 会在稍后自动重新尝试续期。（%s）"

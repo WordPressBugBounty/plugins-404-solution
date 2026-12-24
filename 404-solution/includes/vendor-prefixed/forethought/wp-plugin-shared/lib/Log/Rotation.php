@@ -3,11 +3,11 @@
 
 declare(strict_types=1);
 
-namespace ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Log;
+namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
 use ErrorException;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Diagnostic;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\PackageError;
 use Throwable;
 
 /** Move archive names from oldest to newest before renaming the active log. */
@@ -40,6 +40,7 @@ final class Rotation
      */
     public function withLock(string $path, callable $operation): bool
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- appends and rotates under flock on the inode it just opened; WP_Filesystem has no lock, fstat or inode check and may need FTP credentials a log write cannot ask for
         $handle = LogFilesystem::capture(static fn () => fopen($path . '.lock', 'c'), $warning);
         if ($handle === false) {
             Diagnostic::write(new PackageError(
@@ -76,6 +77,7 @@ final class Rotation
         }
         try {
             $archives = $this->section->archives($active);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- appends and rotates under flock on the inode it just opened; WP_Filesystem has no lock, fstat or inode check and may need FTP credentials a log write cannot ask for
             $handle = LogFilesystem::capture(static fn () => fopen($active, 'r+b'), $warning);
             if ($handle === false) {
                 $error = self::fileError('open', $warning);
@@ -95,33 +97,10 @@ final class Rotation
                     $error = self::fileError('size', $warning);
                     throw $error;
                 }
-                if (!$this->reachesLimit($size, $incomingBytes)) {
+                if (!$this->reachesLimit($size, $incomingBytes) || $this->endsAtSeparator($handle, $size, $incomingBytes)) {
                     return;
                 }
-                if ($incomingBytes > 0 && $size === $this->section->maxBytes() - $incomingBytes) {
-                    // An unterminated legacy line needs one more byte for the separator.
-                    $last = LogFilesystem::capture(
-                        static fn () => fseek($handle, $size - 1) === 0 ? fread($handle, 1) : false,
-                        $warning
-                    );
-                    if ($last === false || $last === '') {
-                        $error = self::fileError('line_boundary', $warning);
-                        throw $error;
-                    }
-                    if ($last === "\n") {
-                        return;
-                    }
-                }
-                try {
-                    self::moveFiles($active, $archives);
-                } catch (PackageError $refused) {
-                    // The archive chain refused the move, so empty the active file in place to keep it bounded.
-                    Diagnostic::write($refused);
-                    if (!LogFilesystem::capture(static fn (): bool => ftruncate($handle, 0), $warning)) {
-                        $error = self::fileError('replace', $warning);
-                        throw $error;
-                    }
-                }
+                self::archiveOrEmpty($handle, $active, $archives);
             } finally {
                 LogFilesystem::close($handle);
             }
@@ -138,6 +117,50 @@ final class Rotation
         }
     }
 
+    /**
+     * Whether the file holds exactly what fits before the incoming line and already ends in a newline.
+     *
+     * A file that fills the budget to the byte and ends without one is an unterminated legacy line, which
+     * needs one more byte for the separator, so it still rotates.
+     *
+     * @param resource $handle
+     */
+    private function endsAtSeparator($handle, int $size, int $incomingBytes): bool
+    {
+        if ($incomingBytes <= 0 || $size !== $this->section->maxBytes() - $incomingBytes) {
+            return false;
+        }
+        $last = LogFilesystem::capture(
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- appends and rotates under flock on the inode it just opened; WP_Filesystem has no lock, fstat or inode check and may need FTP credentials a log write cannot ask for
+            static fn () => fseek($handle, $size - 1) === 0 ? fread($handle, 1) : false,
+            $warning
+        );
+        if ($last === false || $last === '') {
+            $error = self::fileError('line_boundary', $warning);
+            throw $error;
+        }
+        return $last === "\n";
+    }
+
+    /**
+     * Move the active file into the archive chain. If the chain refuses, empty the file in place to keep it bounded.
+     *
+     * @param resource $handle The active file, locked for this rotation.
+     * @param array<int, string> $archives Archive paths keyed by archive number.
+     */
+    private static function archiveOrEmpty($handle, string $active, array $archives): void
+    {
+        try {
+            self::moveFiles($active, $archives);
+        } catch (PackageError $refused) {
+            Diagnostic::write($refused);
+            if (!LogFilesystem::capture(static fn (): bool => ftruncate($handle, 0), $warning)) {
+                $error = self::fileError('replace', $warning);
+                throw $error;
+            }
+        }
+    }
+
     private function reachesLimit(int $size, int $incomingBytes): bool
     {
         // An empty log can accept its first record even if the record alone exceeds the cap.
@@ -150,6 +173,7 @@ final class Rotation
         $oldest = count($archives);
         self::changeArchive(
             'prune',
+            // phpcs:disable WordPress.WP.AlternativeFunctions.rename_rename,WordPress.WP.AlternativeFunctions.unlink_unlink -- appends and rotates under flock on the inode it just opened; WP_Filesystem has no lock, fstat or inode check and may need FTP credentials a log write cannot ask for
             static fn (): bool => !is_file($archives[$oldest]) || unlink($archives[$oldest])
         );
         for ($n = $oldest - 1; $n >= 1; $n--) {
@@ -159,6 +183,7 @@ final class Rotation
             );
         }
         self::changeArchive('active', static fn (): bool => rename($active, $archives[1]));
+            // phpcs:enable WordPress.WP.AlternativeFunctions.rename_rename,WordPress.WP.AlternativeFunctions.unlink_unlink
     }
 
     /** @param callable(): bool $change A native prune or move, including any existence probe. */

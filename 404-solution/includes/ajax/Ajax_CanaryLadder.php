@@ -4,13 +4,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Admin AJAX endpoint: ajaxRunCanaryStep (Bruno timeout cause matrix,
  * coverage req. 7 -- the adaptive canary ladder).
  *
  * One request per canary step, dispatched by the `canaryStep` param. Every
  * step re-authenticates (admin + the real table endpoint's own nonce) and
- * runs through the exact same ABJ_404_Solution_AjaxStageDiagnostics
+ * runs through the exact same ABJ404_Solution_AjaxStageDiagnostics
  * begin/run/finish pipeline as ajaxUpdatePaginationLinks itself, so a
  * canary's timing is directly comparable, stage for stage, against the real
  * request's own trace record -- both land in the same flight-recorder
@@ -50,7 +55,7 @@ if (!defined('ABSPATH')) {
  *                        (never re-derives it from server-side timing alone:
  *                        the browser is the only side that saw every step).
  */
-class ABJ_404_Solution_Ajax_CanaryLadder {
+class ABJ404_Solution_Ajax_CanaryLadder {
 
     /**
      * Reuses the real table endpoint's nonce action. A separately minted
@@ -65,46 +70,49 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
      * must not add a second ceiling in front of that measurement.
      */
     private const RATE_LIMITED_STEPS = array(
-        ABJ_404_Solution_CanaryLadderStep::SUMMARY,
-        ABJ_404_Solution_CanaryLadderStep::SIZE_TARGET,
-        ABJ_404_Solution_CanaryLadderStep::SIZE_PROBE,
-        ABJ_404_Solution_CanaryLadderStep::INERT,
-        ABJ_404_Solution_CanaryLadderStep::COMPRESS_ON,
-        ABJ_404_Solution_CanaryLadderStep::COMPRESS_OFF,
-        ABJ_404_Solution_CanaryLadderStep::STREAM,
+        ABJ404_Solution_CanaryLadderStep::SUMMARY,
+        ABJ404_Solution_CanaryLadderStep::SIZE_TARGET,
+        ABJ404_Solution_CanaryLadderStep::SIZE_PROBE,
+        ABJ404_Solution_CanaryLadderStep::INERT,
+        ABJ404_Solution_CanaryLadderStep::COMPRESS_ON,
+        ABJ404_Solution_CanaryLadderStep::COMPRESS_OFF,
+        ABJ404_Solution_CanaryLadderStep::STREAM,
     );
 
     /** @return void */
     public function handle() {
         // Nothing in the request body is read until the nonce and capability pass.
         $isPluginAdmin = false;
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::preAuthContext('ajaxRunCanaryStep', __CLASS__);
-        $context = ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_CanaryLadder::handle');
+        $context = ABJ404_Solution_AjaxRequestFields::preAuthContext('ajaxRunCanaryStep', __CLASS__);
+        $context = ABJ404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext($context, 'Ajax_CanaryLadder::handle');
 
         try {
-            $post = ABJ_404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
+            if (!empty($context['manage_output_buffer'])) {
+                @ob_start();
+            }
+            $post = ABJ404_Solution_AjaxRequestFields::source(ABJ404_Solution_AjaxAdminEndpointSupport::requireAdminWithNonceOrRespond(
                 self::NONCE_ACTION,
                 $context,
                 'ajaxRunCanaryStep'
-            );
+            ));
             if ($post === null) {
                 return;
             }
             $isPluginAdmin = true;
 
-            $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId(
-                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'requestId', ABJ_404_Solution_AjaxRequestLedger::UNKNOWN_ID));
-            $step = ABJ_404_Solution_CanaryLadderStep::normalize(
-                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'canaryStep'));
-            $subpage = ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'subpage', 'abj404_redirects');
-            $ledger = ABJ_404_Solution_AjaxRequestLedger::readFields($post);
-            $context = ABJ_404_Solution_AjaxAdminEndpointSupport::extendContext($context, array_merge(array(
+            $requestId = ABJ404_Solution_AjaxRequestLedger::normalizeId(
+                ABJ404_Solution_AjaxRequestFields::field($post, 'requestId', ABJ404_Solution_AjaxRequestLedger::UNKNOWN_ID));
+            $step = ABJ404_Solution_CanaryLadderStep::normalize(
+                ABJ404_Solution_AjaxRequestFields::field($post, 'canaryStep'));
+            $subpage = ABJ404_Solution_AjaxRequestFields::field($post, 'subpage', 'abj404_redirects');
+            $ledger = ABJ404_Solution_AjaxRequestLedger::readFields($post);
+            $context = ABJ404_Solution_AjaxRequestFields::extendContext($context, array_merge(array(
                 'subpage' => $subpage,
                 'part' => $step !== '' ? 'canary_' . $step : 'canary_invalid',
                 'request_id' => $requestId,
                 'retry_count' => 0,
             ), $ledger));
-            ABJ_404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny($requestId, (string)$ledger['header_request_id']);
+            ABJ404_Solution_AjaxRequestLedger::recordHeaderMismatchIfAny($requestId, (string)$ledger['header_request_id']);
 
             // The browser's receipt confirmation for every step that finished
             // before this one rides this request's params. Journaled HERE --
@@ -116,14 +124,14 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
             self::journalPriorStepReceipts(
                 $requestId,
                 (string)$ledger['session_id'],
-                ABJ_404_Solution_AjaxAdminEndpointSupport::field($post, 'canaryStepReceipts'));
+                ABJ404_Solution_AjaxRequestFields::field($post, 'canaryStepReceipts'));
 
             if ($step === '') {
-                ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX unknown canary step in ajaxRunCanaryStep.', $context);
-                ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-                $payload = ABJ_404_Solution_AjaxErrorEnvelope::build('Unknown canary step.', null, false);
-                ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-                ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 400);
+                ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX unknown canary step in ajaxRunCanaryStep.', $context);
+                ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+                $payload = ABJ404_Solution_AjaxErrorEnvelope::build('Unknown canary step.', null, false);
+                ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+                ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 400);
                 return;
             }
 
@@ -132,9 +140,9 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
                 return;
             }
 
-            ABJ_404_Solution_AjaxStageDiagnostics::beginRequest($context);
+            ABJ404_Solution_AjaxStageDiagnostics::beginRequest($context);
 
-            $data = ABJ_404_Solution_AjaxCanaryStepRunner::dispatchStep(array(
+            $data = ABJ404_Solution_AjaxCanaryStepRunner::dispatchStep(array(
                 'step' => $step,
                 'post' => $post,
                 'request_id' => $requestId,
@@ -143,16 +151,21 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
             $data['requestId'] = $requestId;
             $data['canaryStep'] = $step;
 
-            ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('complete');
-            ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-            ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-            ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($data, 200);
+            ABJ404_Solution_AjaxStageDiagnostics::finishRequest('complete');
+            ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+            ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+            ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($data, 200);
             return;
 
         } catch (Throwable $e) {
-            ABJ_404_Solution_AjaxStageDiagnostics::finishRequest('error');
+            ABJ404_Solution_AjaxStageDiagnostics::finishRequest('error');
             self::handleCanaryException($e, $isPluginAdmin, $context);
             return;
+        } finally {
+            // A handler that answers exits; this closes the buffer when it returns or throws instead.
+            if (!empty($context['manage_output_buffer']) && ob_get_level() > $context['ob_level_before']) {
+                ob_end_flush();
+            }
         }
     }
 
@@ -181,12 +194,12 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
      * than as a raw id. The reconstruction needs equality and nothing else, and
      * the checkpoint channel has never carried a browser session in the clear.
      *
-     * Never throws: ABJ_404_Solution_AjaxCheckpointLogger::record() is
+     * Never throws: ABJ404_Solution_AjaxCheckpointLogger::record() is
      * failure-safe by contract, and a malformed report must not affect the
      * canary step that carried it.
      *
      * @param string $sessionId Already bounded by
-     *   ABJ_404_Solution_AjaxRequestLedger::readFields(); '' when the client
+     *   ABJ404_Solution_AjaxRequestLedger::readFields(); '' when the client
      *   sent none, which stays '' rather than inheriting another run's.
      * @param mixed $raw
      */
@@ -195,16 +208,16 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
         string $sessionId,
         $raw
     ): void {
-        foreach (ABJ_404_Solution_AjaxCanaryReceiptParser::parse($raw) as $receipt) {
+        foreach (ABJ404_Solution_AjaxCanaryReceiptParser::parse($raw) as $receipt) {
             $stepRequestId = isset($receipt['step_request_id']) && is_string($receipt['step_request_id'])
                 ? $receipt['step_request_id'] : '';
-            ABJ_404_Solution_AjaxCheckpointLogger::record(
+            ABJ404_Solution_AjaxCheckpointLogger::record(
                 $stepRequestId !== '' ? $stepRequestId : $carrierRequestId,
                 'canary_step_client_receipt',
                 array_merge($receipt, array(
                     'carried_by' => $carrierRequestId,
                     'session_key' =>
-                        ABJ_404_Solution_DetachAbExperiment::sessionKey($sessionId),
+                        ABJ404_Solution_DetachAbExperiment::sessionKey($sessionId),
                 ))
             );
         }
@@ -214,14 +227,14 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
      * @param array<string, mixed> $context
      */
     private static function checkWorkRateLimitOrRespond(array $context): bool {
-        if (!ABJ_404_Solution_Ajax_Php::consumeRateLimit('canary_ladder_work', 120, 60)) {
+        if (!ABJ404_Solution_Ajax_Php::consumeRateLimit('canary_ladder_work', 120, 60)) {
             return true;
         }
-        ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX rate limit in ajaxRunCanaryStep.', $context);
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        $payload = ABJ_404_Solution_AjaxErrorEnvelope::build('Rate limit exceeded. Please try again later.', null, false);
-        ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
+        ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX rate limit in ajaxRunCanaryStep.', $context);
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        $payload = ABJ404_Solution_AjaxErrorEnvelope::build('Rate limit exceeded. Please try again later.', null, false);
+        ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 429);
         return false;
     }
 
@@ -230,7 +243,7 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
      * @param array<string, mixed> $context
      */
     private static function handleCanaryException(Throwable $e, bool $isPluginAdmin, array $context): void {
-        $isPluginAdmin = ABJ_404_Solution_AjaxAdminEndpointSupport::resolveIsPluginAdminFallback($isPluginAdmin);
+        $isPluginAdmin = ABJ404_Solution_AjaxAdminEndpointSupport::resolveIsPluginAdminFallback($isPluginAdmin);
 
         $details = array(
             'exception' => array(
@@ -241,20 +254,24 @@ class ABJ_404_Solution_Ajax_CanaryLadder {
             ),
             'context' => $context,
         );
-        ABJ_404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX exception in ajaxRunCanaryStep.', $details, $e);
-        $capturedOutput = ABJ_404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
+        ABJ404_Solution_AjaxAdminEndpointSupport::safeLogAjaxFailure('AJAX exception in ajaxRunCanaryStep.', $details, $e);
+        $capturedOutput = ABJ404_Solution_AjaxAdminEndpointSupport::getAndClearAjaxBufferedOutput();
         if ($capturedOutput !== '') {
             $details['buffered_output'] = substr($capturedOutput, 0, 8000);
         }
 
-        ABJ_404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
-        $payload = ABJ_404_Solution_AjaxErrorEnvelope::build(
+        ABJ404_Solution_AjaxAdminEndpointSupport::markAjaxResponseSent();
+        $payload = ABJ404_Solution_AjaxErrorEnvelope::build(
             'Server error while running the canary ladder.',
             $details,
             $isPluginAdmin
         );
         $responseRequestId = $context['request_id'] ?? null;
         $payload['requestId'] = is_string($responseRequestId) ? $responseRequestId : 'unknown00';
-        ABJ_404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
+        ABJ404_Solution_AjaxResponseEmitter::sendJsonResponseAndExit($payload, 500);
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_Ajax_CanaryLadder::class);
 }

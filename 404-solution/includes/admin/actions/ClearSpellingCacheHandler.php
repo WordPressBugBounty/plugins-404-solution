@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestSource;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__, 2) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 /**
@@ -15,12 +20,12 @@ if (!defined('ABSPATH')) {
  * get rid of bad matches and "cleared" over a cache that still holds them
  * sends the search for the cause in the wrong place.
  */
-class ABJ_404_Solution_ClearSpellingCacheHandler implements ABJ_404_Solution_AdminActionHandlerInterface {
+class ABJ404_Solution_ClearSpellingCacheHandler implements ABJ404_Solution_AdminActionHandlerInterface {
 
-    /** @var ABJ_404_Solution_PluginLogicAdminActions */
+    /** @var ABJ404_Solution_PluginLogicAdminActions */
     private $parent;
 
-    public function __construct(ABJ_404_Solution_PluginLogicAdminActions $parent) {
+    public function __construct(ABJ404_Solution_PluginLogicAdminActions $parent) {
         $this->parent = $parent;
     }
 
@@ -49,4 +54,8 @@ class ABJ_404_Solution_ClearSpellingCacheHandler implements ABJ_404_Solution_Adm
         }
         return __('Spelling cache cleared successfully.', '404-solution');
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_ClearSpellingCacheHandler::class);
 }

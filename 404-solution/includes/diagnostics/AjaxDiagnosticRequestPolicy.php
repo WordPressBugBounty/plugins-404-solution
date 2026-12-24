@@ -1,9 +1,14 @@
 <?php
 
-use ABJ_404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Input\RequestInput;
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
 }
 
 require_once dirname(__DIR__) . '/root-boot/EarlySettingsAccess.php';
@@ -16,7 +21,7 @@ require_once dirname(__DIR__) . '/core/PhpErrorLogFallback.php';
  * owns the separate decision of whether a request may activate expensive
  * journals and tracer callbacks through the existing debug setting.
  */
-final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
+final class ABJ404_Solution_AjaxDiagnosticRequestPolicy {
 
     /**
      * The one AJAX action whose per-boundary checkpoints are collected. The
@@ -43,7 +48,7 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
      * BOOT_WAYPOINT_ACTIONS, and deliberately separate from it: a boot
      * waypoint is written before the handler is even known, while these are
      * armed inside
-     * ABJ_404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(),
+     * ABJ404_Solution_AjaxAdminEndpointSupport::startAjaxDebugContext(),
      * which all three of these endpoints route through.
      *
      * ajaxRefreshHealthBar belongs here because the foreground status-count
@@ -69,7 +74,7 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
      * failed, at most once an hour per browser
      * (view_updater_canary_cooldown.js), and every one of those requests is
      * already writing full checkpoint records through the ungated
-     * ABJ_404_Solution_AjaxCheckpointLogger. Leaving the trace behind the
+     * ABJ404_Solution_AjaxCheckpointLogger. Leaving the trace behind the
      * setting bought nothing and cost the server half of the evidence: support
      * report 2026-08-27 (Azure App Service, plugin 4.3.4) carried fifteen
      * canary client receipts in the checkpoint journal and a completely empty
@@ -129,8 +134,18 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         if (!isset(self::DIAGNOSTIC_TRACE_ACTIONS[$action]) || !function_exists('set_transient')) {
             return false;
         }
-        set_transient(self::armedTransientKey($action), 1,
-            self::CLIENT_PARSE_FAILURE_TRACE_TTL_SECONDS);
+        $ttl = self::CLIENT_PARSE_FAILURE_TRACE_TTL_SECONDS;
+        switch ($action) {
+            case 'ajaxUpdatePaginationLinks':
+                set_transient('abj404_client_parse_failure_trace_ajaxUpdatePaginationLinks', 1, $ttl);
+                break;
+            case 'ajaxRunCanaryStep':
+                set_transient('abj404_client_parse_failure_trace_ajaxRunCanaryStep', 1, $ttl);
+                break;
+            case 'ajaxRefreshHealthBar':
+                set_transient('abj404_client_parse_failure_trace_ajaxRefreshHealthBar', 1, $ttl);
+                break;
+        }
         // A beacon can arm an action after its first negative policy read in
         // this request. Revalidate that action after the write, not its peers.
         $blogId = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
@@ -183,8 +198,8 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         self::$rawDebugSettingReadInProgress = true;
         try {
             $value = null;
-            $optionsRepository = class_exists('ABJ_404_Solution_ServiceLocator')
-                ? ABJ_404_Solution_ServiceLocator::optional('options_repository') : null;
+            $optionsRepository = class_exists('ABJ404_Solution_ServiceLocator')
+                ? ABJ404_Solution_ServiceLocator::optional('options_repository') : null;
             if (is_object($optionsRepository)
                 && is_callable(array($optionsRepository, 'getRawSettingValue'))) {
                 try {
@@ -245,7 +260,7 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         if (!isset(self::DIAGNOSTIC_TRACE_ACTIONS[$action])) {
             return null;
         }
-        $requestId = ABJ_404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
+        $requestId = ABJ404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
         $blogId = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
         return (string)$blogId . '|' . $action . '|' . $requestId;
     }
@@ -289,12 +304,12 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
             return '';
         }
         if (self::isAuthorizedRetry($context)) {
-            return ABJ_404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
+            return ABJ404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
         }
         if (!self::requestConsent($context)) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
+        return ABJ404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
     }
 
     /**
@@ -310,13 +325,13 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         }
         if (isset(self::SELF_ARMING_TRACE_ACTIONS[$action])
                 || self::isAuthorizedRetry($context)) {
-            return ABJ_404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
+            return ABJ404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
         }
         if (!self::requestConsent($context)
                 && !self::traceArmedByClientParseFailure($action)) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
+        return ABJ404_Solution_AjaxRequestLedger::normalizeId($context['request_id'] ?? null);
     }
 
     /** diagnosticRequestId() against the shared AJAX debug context global. */
@@ -394,6 +409,11 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
             return '';
         }
         $action = RequestInput::observe('action') ?? '';
+        if ($action === 'abj404_update_pagination_links') {
+            $action = self::INSTRUMENTED_ACTION;
+        } elseif ($action === 'abj404_run_canary_step') {
+            $action = 'ajaxRunCanaryStep';
+        }
         if (!isset(self::BOOT_WAYPOINT_ACTIONS[$action])) {
             return '';
         }
@@ -401,7 +421,7 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         if (!self::requestConsent(array('action' => $action, 'request_id' => $rawId))) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestLedger::normalizeId($rawId);
+        return ABJ404_Solution_AjaxRequestLedger::normalizeId($rawId);
     }
 
     /**
@@ -420,9 +440,13 @@ final class ABJ_404_Solution_AjaxDiagnosticRequestPolicy {
         }
         $action = is_scalar($context['action'] ?? null) ? (string)$context['action'] : '';
         $retryCount = $context['retry_count'] ?? null;
-        $retryCountInt = ABJ_404_Solution_ExactInteger::read($retryCount, 1);
+        $retryCountInt = ABJ404_Solution_ExactInteger::read($retryCount, 1);
         return $action === self::INSTRUMENTED_ACTION
             && $retryCountInt !== null
             && $retryCountInt <= 2;
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_AjaxDiagnosticRequestPolicy::class);
 }

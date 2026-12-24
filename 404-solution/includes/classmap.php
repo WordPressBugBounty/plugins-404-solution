@@ -9,12 +9,12 @@ if (!defined('ABSPATH')) {
 // Stored as "which classes live in which includes/ subdirectory" rather than
 // as one path per class, because that is what the data actually is: all but a
 // handful of the entries are the same sentence repeated -- class
-// ABJ_404_Solution_Foo lives in includes/<dir>/Foo.php. (No counts here on
+// ABJ404_Solution_Foo lives in includes/<dir>/Foo.php. (No counts here on
 // purpose: every new class would make them stale.) Writing that convention once, and listing
 // only the handful of classes that break it, is what keeps this file
 // navigable (and under the project's file-size limit) as the plugin grows.
 //
-// Adding a class: put its short name (no ABJ_404_Solution_ prefix) in the list
+// Adding a class: put its short name (no ABJ404_Solution_ prefix) in the list
 // for the directory that holds it. A class whose FILE is not named after it --
 // several classes sharing one file, or a file renamed without its class --
 // goes in $abj404ClassFileExceptions instead.
@@ -23,7 +23,6 @@ if (!defined('ABSPATH')) {
 // to remember a require_once for a collaborator to be loadable.
 //
 // Grepping: search the short name (`grep -rn "SpellChecker" includes/classmap.php`).
-// The fully prefixed class name appears here only for the exceptions.
 
 $abj404Base = dirname(__DIR__) . DIRECTORY_SEPARATOR;
 
@@ -46,7 +45,8 @@ $abj404ClassesByDirectory = array(
         'AdminTableColumnHeaders', 'AdminTraceLabels',
     ),
     'admin/actions' => array(
-        'AdminActionHandlerInterface', 'AdminActionNonce', 'AdminActionRegistry', 'UpdateOptionsHandler',
+        'AdminActionHandlerInterface', 'AdminActionNonce', 'AdminFormVerificationNotice', 'AdminActionRegistry',
+        'UpdateOptionsHandler', 'DebugFileDeletion',
         'AddRedirectHandler', 'DeleteRedirectActionHandler', 'StatusLinkActionHandler',
         'TrashEmptier', 'LegacyImportActionHandler', 'EmptyRedirectTrashHandler',
         'EmptyCapturedTrashHandler', 'EmptyTrashMessage', 'PurgeRedirectsHandler', 'RunMaintenanceHandler',
@@ -57,7 +57,7 @@ $abj404ClassesByDirectory = array(
     'ajax' => array(
         'AjaxSecurityGate', 'AjaxRequestContractEnforcementPolicy',
         'AjaxRequestContractSchemaRepository', 'AjaxRequestContractSchemaValidator',
-        'AjaxRequestContractValidator', 'AjaxFailureLogger', 'AjaxFailureDetailsBuilder',
+        'AjaxRequestContractValidator', 'AjaxRequestFields', 'AjaxUpdateWindow', 'AjaxFailureLogger', 'AjaxFailureDetailsBuilder',
         'Ajax_CrossPluginImporter', 'Ajax_Php', 'Ajax_UpdateOptions', 'Ajax_RunLazyBackfill',
         'Ajax_LoadGscSection', 'Ajax_ViewLogs', 'Ajax_RedirectDestinationAutocomplete',
         'Ajax_TrendData', 'Ajax_SettingsModeToggle', 'Ajax_RestoreDefaults', 'Ajax_PrivacyExport',
@@ -71,6 +71,7 @@ $abj404ClassesByDirectory = array(
         'ResponseCompressionSuppression',
         'Ajax_RefreshStatsDashboard', 'Ajax_RefreshHealthBar', 'Ajax_RefreshAdminNonces',
         'Ajax_CanaryLadder', 'AjaxCanaryStepRunner', 'CanarySizeTarget',
+        'Ajax_UninstallPrefs',
     ),
     'bootstrap' => array(
         'CoreServiceRegistration', 'DataServiceRegistration', 'DomainServiceRegistration',
@@ -78,29 +79,32 @@ $abj404ClassesByDirectory = array(
         'RuntimeServiceRegistration', 'LegacyInstanceResolver', 'ServiceLocator',
     ),
     'core' => array(
-        'PluginLogicAdminActions', 'PluginLogicImportExport', 'PluginLogicLifecycle', 'SharedRuntime',
+        'GuardedHooks', 'BackgroundLockNames',
+        'PluginLogicAdminActions', 'PluginLogicImportExport', 'PluginLogicLifecycle', 'SharedRuntime', 'SharedLocks', 'NetworkLockScope',
         'PluginLogicPageOrdering', 'PluginLogicSettingsUpdate', 'PluginLogicUrlNormalization',
-        'PluginLogicDefaults', 'InternalLinkScanner', 'LockOwnerStore', 'ExclusiveOptionRow',
+        'PluginLogicDefaults', 'InternalLinkScanner', 'LockOwnerStore', 'ExclusiveOptionRow', 'ReleasedLockFile', 'ReleasedLockRecord', 'OptionsTableLocator',
         'LeakedLockReclaimer', 'DatabaseMetadataLockWaitGuard', 'DatabaseDriverCall', 'DatabaseDriverCallFallback',
         'PluginLogicVersionUpgrader', 'PluginLogicOptionsResolver',
-        'FileSystemService', 'FallbackStateDirectory', 'UploadsDirectory', 'LegacyFileLocations', 'LegacyStorageLayout', 'LegacyFilesystem', 'LegacyFallbackTransfer', 'Functions', 'TemplateRenderer',
+        'FileSystemService', 'FallbackStateDirectory', 'UploadsDirectory', 'LegacyFileLocations', 'LegacyDiagnosticTransfer',
+        'LegacyStorageLayout', 'LegacyFilesystem', 'LegacyFallbackTransfer', 'Functions', 'TemplateRenderer',
         'RegexHelper', 'RegexHelperMb', 'RegexHelperPreg',
         'PermalinkResolver', 'UrlEncoder', 'Sanitizer', 'QueryStringHelper', 'DestinationUrlSuffix', 'PostRef', 'UserRef',
         'SiteRef', 'PluginLogic', 'PluginLogicInterface', 'Privacy', 'ServiceContainer', 'Clock',
-        'ExactInteger', 'TransientStore', 'ResponseDetach', 'RequestKind', 'BootCapture', 'RuntimePresence', 'BootResourceSnapshot', 'ErrorHandler',
+        'TransientStore', 'ExpiringKeyStore', 'OneShotNoticeStore', 'ResponseDetach', 'RequestKind', 'BootCapture', 'RuntimePresence', 'BootResourceSnapshot', 'ErrorHandler',
         'ProcessIdentity', 'PageCacheAdapter',
         'SiteTimezone', 'SiteLocalTimestamp', 'PluginReleaseChannel', 'SetupWizard', 'SynchronizationUtils', 'Timer',
         'WordPressHookRegistrar', 'WordPress_Connector', 'WordPressConnectorDependencies',
         'ReviewFeedback', 'RebuildHealthState', 'DeferredTranslation',
-        'HostFilesystemCall', 'StoredSettingsReconciler',
+        'HostFilesystemCall', 'StoredSettingsReconciler', 'SettingsRowNormalizer',
+        'PcntlSignalAdapter',
     ),
     'database' => array(
         'DatabaseColumnIntersection',
         'DatabaseMetadataReader', 'DatabaseRuntimeState', 'DatabaseCoreInterface', 'DatabaseCore',
         'DatabaseTableNameResolver', 'DatabaseTableCharacterSetChange',
         'DatabaseConnectionManager', 'DatabaseErrorClassifier', 'DatabaseInfrastructureErrorTaxonomy',
-        'DatabaseCollationHelper', 'PluginTableCollationPolicy', 'CharacterSetCatalog', 'DatabaseRepairPolicy', 'MissingTableRepairFailureReporter', 'MissingTableRepairTrigger',
-        'DatabaseQueryRecoveryPolicy', 'DatabaseQueryTimeoutManager', 'DatabaseSqlErrorReporter', 'StatementTimeout',
+        'DatabaseCollationHelper', 'DatabaseComparisonCollation', 'DatabaseEngineProfile', 'PluginTableCollationPolicy', 'CharacterSetCatalog', 'DatabaseRepairPolicy', 'MissingTableRepairFailureReporter', 'MissingTableRepairTrigger',
+        'DatabaseQueryRecoveryPolicy', 'DatabaseQueryTimeoutManager', 'DatabaseSqlErrorReporter', 'StatementTimeout', 'StatementTimeoutText',
         'StatementTextCharsetCheck',
         'DatabaseNoticeRecoveryPolicy',
         'DatabaseQueryInterface', 'DatabaseTableMetadataInterface',
@@ -109,7 +113,7 @@ $abj404ClassesByDirectory = array(
         'TableIndexDefinitions', 'IndexRepairPlanner', 'TableIndexWriter', 'TableReadinessGate', 'ShowIndexRowReader', 'TableStorageRepository',
         'CreateTableIndexParser', 'CreateTableColumnParser', 'CreateTableOptionsParser',
         'IndexDefinitionComparator', 'RetiredColumns', 'SchemaHighWaterMark', 'OptionRowCompareAndSwap', 'StoredValueMatch',
-        'DatabaseMutationFailedException', 'DatabaseQueryTimeoutException', 'DatabaseQueryContentionException', 'StatementPreparationException', 'CleanupQuerySession',
+        'DatabaseMutationFailedException', 'MutationFailure', 'DatabaseQueryTimeoutException', 'DatabaseQueryContentionException', 'StatementPreparationException', 'CleanupQuerySession',
         'DatabaseConnectivityErrorTaxonomy', 'DatabaseErrorTableInspector',
         'DatabaseHostStateErrorTaxonomy', 'DatabasePrefixDiagnostics', 'DatabaseQueryDiagnostics',
         'DatabaseQueryExecutor', 'DatabaseQueryServices', 'DatabaseRecoveryServices',
@@ -139,7 +143,7 @@ $abj404ClassesByDirectory = array(
         'LogsTableMetadataRefresh',
     ),
     'diagnostics' => array(
-        'HeartbeatFailureCounts', 'HeartbeatWindowAggregate', 'SharedCapture',
+        'HeartbeatFailureCounts', 'HeartbeatWindowAggregate', 'SharedCapture', 'LinkFailureEvidence',
         'AjaxFailureReporter', 'RequestFailureFrame',
         'CrashBeacon', 'CrashBeaconStore', 'CrashBeaconReporter', 'AjaxRequestTrace',
         'AjaxTeardownRecorder', 'CanonicalRedirectHookCensus', 'CanonicalHookCensusStore', 'HookCallbackRoster',
@@ -148,7 +152,7 @@ $abj404ClassesByDirectory = array(
         'DurableOperationRecorder',
         'ActiveOperationBreadcrumbs', 'ActiveOperationBreadcrumbReader', 'ActiveOperationBreadcrumbState', 'ActiveOperationBoundaryManifest',
         'CheckpointJournalWriter',
-        'CheckpointJournalReader', 'EncodedTableResponseSize', 'RequiredCheckpointEvidence', 'RequiredCheckpointEvidenceBudget', 'RequiredCheckpointIdentityEvidence',
+        'CheckpointJournalReader', 'EncodedTableResponseSize', 'RequiredCheckpointEvidence', 'RequiredCheckpointEvidenceBudget', 'RequiredCheckpointIdentityEvidence', 'RequiredEvidenceRetention',
         'CanaryLadderVerdicts', 'CanaryLadderStep', 'CanaryLadderInterpretation',
         'MalformedCheckpointEvidence',
         'DecisiveRecordManifest',
@@ -203,11 +207,12 @@ $abj404ClassesByDirectory = array(
         'ToolsDiagnostics',
         'DecisiveRecordContractEvaluator', 'DecisiveRecordDiscriminatorContract',
         'QueryBudgetInstrumentation',
+        'DebugLogArchiveBuilder', 'DebugLogEntryFormat', 'DeveloperLogMailer',
     ),
     'engine' => array(
         'ArchiveFallbackEngine', 'CategoryTagMatchingEngine', 'ContentMatchingEngine',
         'SlugMatchingEngine', 'OldPermalinkStructureEngine', 'UrlFixEngine',
-        'SpellingMatchingEngine', 'TitleMatchingEngine',
+        'SpellingMatchingEngine', 'TitleMatchingEngine', 'SlugKeywordScorer',
     ),
     'feedback' => array(
         'FeedbackDatabaseIdentity', 'FeedbackDiagnosticsCollector', 'FeedbackEnvironmentExtras',
@@ -216,40 +221,40 @@ $abj404ClassesByDirectory = array(
         'FeedbackEnvironmentExtras_HostProbes',
         'FeedbackEnvironmentExtras_PlatformFingerprint',
         'FeedbackEnvironmentExtras_CacheFingerprint',
-        'FeedbackEnvironmentExtras_DebugLogSignatures', 'FeedbackSiteSummary', 'FeedbackSiteTokenStore',
+        'FeedbackEnvironmentExtras_DebugLogSignatures', 'SignaturePathRedaction', 'FeedbackSiteSummary', 'FeedbackSiteTokenStore',
         'SupportLogExcerpt', 'SupportEvidenceExcerpt', 'DiagnosticChannelEvidence', 'CanaryReceiptSupportSection',
         'FailingSessionSupportSection', 'StrandedRequestSupportSection',
         'DetachAbVerdictSupportSection', 'CanonicalSuppressionSupportSection',
         'FeedbackDsrClient', 'FeedbackEndpointPolicy', 'FeedbackHeartbeat', 'FeedbackReceiptDiagnostics', 'FeedbackReportError',
         'FeedbackRuntimeEnvironment', 'FeedbackWordPressInventory', 'SupportRequestButton',
         'FeedbackSubmitter', 'PayloadSchema', 'ReportPayloadJsonSchemaValidator',
-        'ErrorEmailDedupeState', 'PiiRedactor', 'OpaqueTokenClassifier',
-        'RequestCredentialRedactor', 'SensitiveValueMask',
+        'ErrorEmailDedupeState', 'PiiRedactor', 'RequestCredentialRedactor',
         'BearerGzipSigner', 'DebugLogEvidenceBudget', 'FeedbackDeliveryOutcome', 'FeedbackEmailFallback',
         'FeedbackPayloadProjector', 'SurveyProjector', 'SurveyRecordCodec',
-        'FeedbackPayloadBuilder', 'FeedbackPayloadSchemaGuard', 'FeedbackTransportLog', 'LegacyLogLine',
+        'FeedbackPayloadBuilder', 'FeedbackPayloadSchemaGuard', 'FeedbackTransportLog', 'LegacyLogLine', 'LegacyLogProjection',
         'LegacyEnvelopeAdoption', 'SiteBearerToken', 'SiteIdentityHooks',
+        'ErrorEmailBodyFormatter', 'FeedbackTransport',
     ),
     'frontend' => array(
         'FrontendRequestPipeline', 'FrontendPipelineDependencies', 'FrontendPipelineOverrides', 'FrontendLegacyAdapters',
         'FrontendRuntimeOptions', 'FrontendHitRecorder', 'SuggestionComputeJob',
-        'FrontendPipelineTrace', 'ForecastTrace', 'FrontendDbVersionRecovery', 'FrontendPipelineTelemetry',
+        'FrontendPipelineTrace', 'ForecastTrace', 'ForecastRule', 'FrontendDbVersionRecovery', 'FrontendPipelineTelemetry',
         'RequestContext', 'PostEditorIntegration', 'PublishedPostsProvider', 'ShortCode',
         'SlugChangeHandler', 'AutoRedirectSnapshotService', 'AutoRedirectSnapshotHooks', 'ContentDescendantWalker',
         'RemovedPostParentResolver', 'SuggestionPublisher', 'FrontendAsyncSuggestionTrigger', 'SystemPage',
         'SystemPageNotices', 'WordPressMainQuery',
     ),
     'gsc' => array(
-        'GscConfig', 'GscFetchLease', 'GscFetchLock', 'GscFetchLockStore', 'GscOAuthTokenStore', 'GscSearchAnalyticsClient', 'GscAdminSectionRenderer',
-        'GoogleSearchConsole', 'GscOAuthHandler',
+        'GscConfig', 'GscFetchLock', 'GscFetchLockStore', 'GscFetchProgress', 'GscOAuthTokenStore', 'GscSearchAnalyticsClient', 'GscAdminSectionRenderer',
+        'GoogleSearchConsole', 'GscOAuthHandler', 'GscHttpPolicy', 'GscCentralizedCallback', 'GscRenewalFailure',
     ),
     'import' => array(
         'CrossPluginImporter', 'ForeignRedirectSourceReader', 'ForeignSourceQueryGateway',
-        'ExportService', 'ServerRedirectRuleFormats', 'ServerRuleSafety', 'ImportService', 'ImportIssueSummary', 'ImportRunState', 'ImportSourceReadException', 'RedirectExportDestination', 'RedirectExportNotice', 'NativeRedirectCsvWriter', 'RedirectExportWorkspace',
+        'ExportService', 'ServerRedirectRuleFormats', 'ServerRuleSafety', 'ImportService', 'ImportIssueSummary', 'ImportRunState', 'ImportSourceReadException', 'RedirectExportDestination', 'RedirectExportNotice', 'NativeRedirectCsvWriter', 'RedirectExportWorkspace', 'RedirectExportWorkspaceCleanup', 'ReleasedImportExportRequest',
     ),
     'logs' => array(
-        'LogRetentionRepository',
-        'LoggingCapabilityDiagnostics', 'LoggingFeedbackDispatcher', 'LoggingStateStore',
+        'LogRetentionRepository', 'LogFirstRowFlag',
+        'LoggingCapabilityDiagnostics', 'LoggingFeedbackDispatcher', 'LoggingStateStore', 'DebugFileKey',
         'LoggingMessageWriter', 'RoutineLoggingBridge', 'LogTimestampFormatter', 'LogDebugModeResolver',
         'LogsMetricsReader', 'LogReadQueryInterface', 'LogPrivacyInterface', 'LogWriteInterface',
         'LogHitsRebuildInterface', 'LogHitsLifecycleInterface', 'LogsHitsRollupServiceInterface',
@@ -257,11 +262,12 @@ $abj404ClassesByDirectory = array(
         'LogsHitsRebuildBudget', 'LogsHitsRebuildProgress', 'LogsHitsRebuildQueryRunner',
         'LogsHitsRebuildTimeoutPolicy', 'LogsHitsTableMetadata', 'RebuildBudgetStatementTimeout',
         'LogsHitsRebuildLock', 'LogsHitsCanonicalUrlJoinHelper', 'LogsLookupRepository',
-        'LogsHitsLiveRollup', 'LogsHitsLogRange', 'LogsHitsPassPolicy', 'LogsHitsTableStamp',
+        'LogsHitsLiveRollup', 'LogsHitsLogRange', 'LogsHitsPassPolicy', 'LogsHitsTableStamp', 'LogsHitsFoldPolicy',
         'LogsPrivacyService', 'LogsReadResult', 'LogsReadQueries', 'LogsUrlSortRepository', 'LogsHitsDataPopulator',
         'LogsWriteRecoveryPolicy', 'LogsWriter', 'RedirectHitLogEntry', 'LogsRepositoryInterface',
-        'LogsRepository', 'EmailDigest', 'EmailDigestExtensionPoints', 'Logging', 'LegacyLogHeader',
+        'LogsRepository', 'EmailDigest', 'EmailDigestExtensionPoints', 'EmailDigestSendClaim', 'Logging', 'LegacyLogHeader',
         'LogsEntrySanitizer', 'LogsQueueFlusher', 'LogsRequestedUrlColumnMetadata', 'DiscardingLogWriter',
+        'VisitorIpPseudonym',
     ),
     'matching' => array(
         'EngineProfileSaveRequest', 'MatchingEngineOrchestrator', 'RedirectCandidateEvaluator',
@@ -286,7 +292,7 @@ $abj404ClassesByDirectory = array(
     ),
     'php' => array(
         'FileSync', 'MbStringAdapter', 'MbStringAdapterMb', 'MbStringAdapterPreg',
-        'FunctionsMBString', 'FunctionsPreg',
+        'FunctionsPreg',
     ),
     'php/objs' => array(
         'UserRequest', 'UserRequestParts', 'WPNotice',
@@ -300,11 +306,11 @@ $abj404ClassesByDirectory = array(
         'SettingsNotificationPolicy', 'SetupWizardAnswerPolicy', 'SettingsRedirectPolicy',
         'SettingsRegexPatternPolicy', 'SettingsRetentionPolicy', 'SettingsSpellingCachePolicy',
         'SettingsSuggestionPolicy',
-        'SettingsWordPressPolicy', 'PluginAdminAccessPolicy', 'PluginAdminAuthorization', 'PluginAdminListAccess', 'ErrorTypeClassifier',
-        'ExternalDestinationPolicy',
+        'SettingsWordPressPolicy', 'PluginAdminAccessPolicy', 'PluginAdminAuthorization', 'PluginAdminListAccess', 'CoreAdminListRequest', 'ErrorTypeClassifier',
+        'ExternalDestinationPolicy', 'RedirectDestinationScheme',
     ),
     'redirects' => array(
-        'RedirectsBulkReader', 'RedirectExportFailure', 'RedirectLookupService', 'RedirectSpec',
+        'RedirectsBulkReader', 'EvidenceRedirectStatus', 'RedirectExportFailure', 'RedirectLookupService', 'RedirectQueryIdentity', 'RedirectSpec',
         'RedirectsDenormChunkResolver', 'RedirectsSchemaProbe', 'RedirectsSortKeyChunkStore', 'RedirectsDenormColumnSql',
         'RedirectsHitsWriteBack',
         'RedirectsDenormMaintenanceService', 'RedirectsDenormContentHooks',
@@ -320,15 +326,15 @@ $abj404ClassesByDirectory = array(
     ),
     'repositories' => array(
         'AdminTableFlightRepository',
-        'LegacySuggestionPageRecovery', 'LegacyPageRecoveryMutation', 'SettingsOptionWriter', 'SettingsBookkeepingWriter',
-        'SettingsWriteTarget', 'NativeOptionSql', 'SqlTraceComment', 'Dest404PageFence',
+        'LegacySuggestionPageRecovery', 'LegacyPageRecoveryMutation', 'SiteResourceLockHold', 'SettingsOptionWriter', 'SettingsBookkeepingWriter', 'StoredSettingsUnreadableException',
+        'SettingsWriteTarget', 'NativeOptionSql', 'SqlTraceComment', 'Dest404PageFence', 'SettingsValueAdmission',
         'ContentRepositoryInterface', 'PublishedContentLookupInterface', 'OldSlugLookupInterface',
         'TermUrlEnricher', 'InternalSourceEvidenceRepository', 'PublishedContentRepository',
         'PublishedTermsProvider', 'PermalinkCacheRepository', 'OldPermalinkStructureStore',
         'SpellingCacheRepository', 'OldSlugRepository', 'ContentRepository',
         'RedirectsRepositoryInterface', 'RedirectConditionsRepository', 'RedirectExportReader',
-        'RedirectInsertStatement', 'RedirectUpdateStatement',
-        'RedirectLookupRepository', 'RedirectRegexCacheStore', 'RedirectsLiveColumnSet',
+        'RedirectInsertStatement', 'RedirectUpdateStatement', 'RedirectSourcePersistence',
+        'RedirectLookupRepository', 'RedirectQueryKeyStore', 'RedirectRegexCacheStore', 'RedirectsLiveColumnSet',
         'RedirectWriteService', 'RedirectEditWriter', 'RedirectGraphLock', 'RedirectLifecycleService', 'RedirectIntentRepository',
         'RedirectsRepository', 'ContentKeywordsRepository', 'PluginUpdateMetadataRepository',
         'PermalinkCache', 'PermalinkCacheScheduleLock', 'ReviewStateRepository',
@@ -340,14 +346,14 @@ $abj404ClassesByDirectory = array(
         'RestApiController',
     ),
     'services' => array(
-        'AdminTableFlight',
+        'AdminTableFlight', 'EditScreenRequest',
         'RedirectMutationCompletion', 'PostChangeRedirectDelivery', 'ContentKeywordBackfill',
         'PerPageOptionUpdater', 'CronScheduler', 'CronSchedulerFallback', 'ScheduledEventInspector', 'MaintenanceDrain', 'MaintenancePass', 'PublicMaintenanceDispatch', 'TableSpaceReclaimer',
-        'MinLogIdBackfillContinuation', 'CronDispatchStallEvidence', 'QueuedCronEventAdminContinuation', 'NetworkMaintenanceContinuation',
+        'MinLogIdBackfillContinuation', 'CronDispatchStallEvidence', 'NetworkMaintenanceContinuation',
         'OptionShapeRead', 'WildcardLineRegexes',
         'WordPressPostMutationNotifications',
-        'CronWriteOutcome',
-        'CronRecurrenceMigration', 'RedirectEditRequest', 'RequestInputNormalizer',
+        'CronWriteOutcome', 'CronRefusalAttribution',
+        'RedirectEditRequest', 'RequestInputNormalizer',
         'RequestedRedirectIds', 'SubmittedRedirectConditions',
         'RedirectDestinationSuggestionService', 'RedirectEngineLabeler', 'StatsRepositoryResolver',
         'RestApiRequestParser', 'FrontendSuggestionLocaleScope', 'ShortcodeRequestedUrlResolver',
@@ -359,7 +365,7 @@ $abj404ClassesByDirectory = array(
         'AdminFatalErrorResponder', 'AjaxFatalErrorResponder', 'FatalErrorProcessor', 'TemplateOutput', 'AdminOutput',
         'ImportCsvParser', 'ImportProgressStore', 'ImportRedirectRowProcessor',
         'ImportUploadValidator', 'OutputBufferDrain',
-        'CronExactEventConsumer', 'PostResponseWorkerBudget',
+        'CronExactEventConsumer', 'PostResponseWorkerBudget', 'CronRecurrenceMigration', 'QueuedCronEventAdminContinuation',
     ),
     'settings' => array(
         'SettingsFieldValidator', 'BoundSettingsRead', 'StorageOptionContracts', 'SuggestionTransient', 'SuggestionWorkerStateStore',
@@ -368,7 +374,7 @@ $abj404ClassesByDirectory = array(
     // Includes the standalone classes SpellChecker delegates to (converted
     // from traits).
     'spelling' => array(
-        'SpellURLMatcher', 'SpellPostListeners', 'SpellNGramPrefilter', 'SpellingMatchScope',
+        'SpellURLMatcher', 'SpellPostListeners', 'SpellNGramPrefilter', 'SpellingMatchScope', 'SuggestionPageScope',
         'SpellCandidatePermalinkLookup', 'SpellSuggestionExclusionPolicy', 'SpellSuggestionScorer',
         'SpellSuggestionShortcodeDetector',
         'SpellLevenshteinEngine', 'SpellLevenshteinEngineDependencies',
@@ -384,6 +390,7 @@ $abj404ClassesByDirectory = array(
     'uninstall' => array(
         'DeactivationSurveyCopy', 'UninstallPreferencesSaver', 'UninstallDiagnostics',
         'UninstallStatisticsReader',
+        'UninstallCollationSnapshotPresenter', 'UninstallDatabaseDefaultsReader', 'UninstallDatabaseMetadataReader', 'UninstallFeedbackEmail', 'UninstallModal', 'UninstallWordPressInventory',
     ),
     // Includes the view components converted from the former ViewTrait_* family.
     'view' => array(
@@ -402,7 +409,8 @@ $abj404ClassesByDirectory = array(
     ),
     'view-build' => array(
         'ViewReadServiceInterface', 'ViewReadService', 'StatusCountsRefreshCoordinator',
-        'ViewReadRuntimeState', 'ViewQueryPolicy', 'ViewQueryBuilder', 'ViewSortResolver', 'RedirectsViewLiveResolver',
+        'ViewReadRuntimeState', 'ViewQueryPolicy', 'ViewQueryBuilder', 'RegexRedirectQueries',
+        'ViewSortResolver', 'RedirectsViewLiveResolver',
         'RedirectsDenormSchemaReadiness', 'RedirectsHitsRollupReader', 'ScoreThresholds',
         'ViewDiagnostics', 'ViewQueryExplainDiagnostics', 'ViewCacheInvalidator',
         'AdminViewReadCoordinator', 'AdminTableReadRepository', 'ViewReadOutcome', 'HitsTableRebuildPolicy',
@@ -415,50 +423,44 @@ $abj404ClassesByDirectory = array(
 );
 
 /**
- * The classes whose file is not named after them: several classes declared in
- * one file, or a file whose name outlived a class rename. Paths are relative
- * to the plugin root.
+ * Class short names grouped by declaration file when the file has a different
+ * name. Paths are relative to the plugin root.
  *
- * @var array<string, string> $abj404ClassFileExceptions
+ * @var array<string, list<string>> $abj404ClassFileExceptions
  */
 $abj404ClassFileExceptions = array(
-    'ABJ_404_Solution_Ajax_ServiceResolver' => 'includes/ajax/AjaxServiceResolver.php',
-    'ABJ_404_Solution_Ajax_SearchFeedback' => 'includes/ajax/AjaxSearchFeedback.php',
-    'ABJ_404_Solution_SystemClock' => 'includes/core/Clock.php',
-    'ABJ_404_Solution_FrozenClock' => 'includes/core/Clock.php',
-    'ABJ_404_Solution_LogsHitsRebuildYield' => 'includes/logs/LogsHitsRebuildBudget.php',
-    'ABJ_404_Solution_AjaxCanaryStreamFlushPlan' =>
-        'includes/diagnostics/AjaxCanaryStreamFlush.php',
-    'ABJ_404_Solution_RedirectHitCountHistogramQueryException' =>
-        'includes/stats/RedirectHitCountHistogramRepository.php',
-    'ABJ_404_Solution_WPDBExtension_PHP5' => 'includes/php/wordpress/WPDBExtension.php',
-    'ABJ_404_Solution_WPDBExtension_PHP7' => 'includes/php/wordpress/WPDBExtension.php',
-    'ABJ_404_Solution_AjaxContractViolationException' =>
-        'includes/ajax/AjaxRequestContractValidator.php',
-    'ABJ_404_Solution_UnlistedAjaxActionException' =>
-        'includes/ajax/PluginAjaxActions.php',
-    'ABJ_404_Solution_ServiceNotRegisteredException' =>
-        'includes/core/ServiceContainer.php',
-    'ABJ_404_Solution_ServiceResolutionCycleException' =>
-        'includes/core/ServiceContainer.php',
-    'ABJ_404_Solution_SettingsPersistenceException' =>
-        'includes/core/PluginLogicSettingsUpdate.php',
-    'ABJ_404_Solution_SetupWizardAssetException' =>
-        'includes/core/SetupWizard.php',
-    'ABJ_404_Solution_TrendDataQueryException' =>
-        'includes/logs/LogsReadQueries.php',
+    'includes/ajax/AjaxServiceResolver.php' => array('Ajax_ServiceResolver'),
+    'includes/ajax/AjaxSearchFeedback.php' => array('Ajax_SearchFeedback'),
+    'includes/core/Clock.php' => array('SystemClock', 'FrozenClock'),
+    'includes/logs/LogsHitsRebuildBudget.php' => array('LogsHitsRebuildYield'),
+    'includes/diagnostics/AjaxCanaryStreamFlush.php' => array('AjaxCanaryStreamFlushPlan'),
+    'includes/stats/RedirectHitCountHistogramRepository.php' => array('RedirectHitCountHistogramQueryException'),
+    'includes/php/wordpress/WPDBExtension.php' => array('WPDBExtension_PHP5', 'WPDBExtension_PHP7'),
+    'includes/ajax/AjaxRequestContractValidator.php' => array('AjaxContractViolationException'),
+    'includes/ajax/PluginAjaxActions.php' => array('UnlistedAjaxActionException'),
+    'includes/core/ServiceContainer.php' => array('ServiceNotRegisteredException', 'ServiceResolutionCycleException'),
+    'includes/core/PluginLogicSettingsUpdate.php' => array('SettingsPersistenceException'),
+    'includes/core/SetupWizard.php' => array('SetupWizardAssetException'),
+    'includes/logs/LogsReadQueries.php' => array('TrendDataQueryException'),
+    // These classes share the declaration file available before full boot.
+    'includes/core/LeanBootRegistrar.php' => array(
+        'DatabaseSchemaRevision', 'ExactInteger', 'GuardedCallback', 'LeanHookRegistration',
+        'MaintenanceCheckpoint', 'ReleaseBoundary', 'StoredSettingsRow', 'WordPressRequestHooks',
+    ),
 );
 
 $abj404Classmap = array();
 foreach ($abj404ClassesByDirectory as $abj404Directory => $abj404ShortNames) {
     $abj404Prefix = $abj404Base . 'includes/' . $abj404Directory . '/';
     foreach ($abj404ShortNames as $abj404ShortName) {
-        $abj404Classmap['ABJ_404_Solution_' . $abj404ShortName] =
+        $abj404Classmap['ABJ404_Solution_' . $abj404ShortName] =
             $abj404Prefix . $abj404ShortName . '.php';
     }
 }
-foreach ($abj404ClassFileExceptions as $abj404Class => $abj404RelativePath) {
-    $abj404Classmap[$abj404Class] = $abj404Base . $abj404RelativePath;
+foreach ($abj404ClassFileExceptions as $abj404RelativePath => $abj404ShortNames) {
+    foreach ($abj404ShortNames as $abj404ShortName) {
+        $abj404Classmap['ABJ404_Solution_' . $abj404ShortName] = $abj404Base . $abj404RelativePath;
+    }
 }
 
 // The scoped shared bundle (includes/vendor-prefixed, built by scripts/composer/build-shared-runtime.mjs) lists its own
@@ -467,7 +469,7 @@ foreach ($abj404ClassFileExceptions as $abj404Class => $abj404RelativePath) {
 // shipped no bundle, so that request never registered the bundle's Composer autoloader. When it then loads a class of
 // this release that names a bundle class (RedirectEditRequest reads the request through the bundle's RequestInput), the
 // only autoloader that can answer is that released function. It answers for class names that begin with ABJ_404_Solution
-// (the bundle's namespace is ABJ_404_Solution_Vendor\ for exactly that reason) and finds them in this map, which it
+// (see the released aliases below) and finds them in this map, which it
 // re-reads from disk when the file changed. Without these entries that request ended on "Class not found" (6 of 75
 // visitor requests failed during a WP-CLI update). PluginUpdateReleasedBundleWindowTest drives the real released
 // autoloader through the swap. A checkout whose bundle is not built has no bundle classmap and lists no bundle class.
@@ -485,6 +487,14 @@ if (is_file($abj404BundleClassmapFile)) {
             }
         }
     }
+}
+
+$abj404Classmap['ABJ404_Solution_PluginClassLoader'] = __DIR__ . '/root-boot/PluginClassLoader.php';
+
+// Only the released loader needs old keys when it reads the new map during a swap.
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once __DIR__ . '/root-boot/PluginClassLoader.php';
+    return ABJ404_Solution_PluginClassLoader::addReleasedMapKeys($abj404Classmap);
 }
 
 return $abj404Classmap;

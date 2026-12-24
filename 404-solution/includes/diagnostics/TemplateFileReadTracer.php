@@ -4,6 +4,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /**
  * Durable attribution for local template-file I/O during the table AJAX path.
  *
@@ -30,7 +35,7 @@ if (!defined('ABSPATH')) {
  * What is lost past the cap is the per-operation elapsed_ms and byte counts of
  * later reads, which is bounded-detail loss, not blindness.
  */
-final class ABJ_404_Solution_TemplateFileReadTracer {
+final class ABJ404_Solution_TemplateFileReadTracer {
 
     /**
      * Journal records this request may spend here. Matched to the sibling
@@ -88,14 +93,14 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
         $journalled = self::$recordCount + 2 <= self::MAX_RECORDS;
         if ($journalled) {
             self::$recordCount++;
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'template_file_operation_start',
                 $identity
             );
         } else {
             self::recordCapOnce($requestId);
-            ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+            ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
                 $requestId,
                 'template_file_operation',
                 'active',
@@ -136,14 +141,14 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
     private static function writeEnd(string $requestId, bool $journalled, array $fields): void {
         if ($journalled) {
             self::$recordCount++;
-            ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+            ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
                 $requestId,
                 'template_file_operation_end',
                 $fields
             );
             return;
         }
-        ABJ_404_Solution_AjaxCheckpointLogger::recordActiveOperation(
+        ABJ404_Solution_AjaxCheckpointLogger::recordActiveOperation(
             $requestId,
             'template_file_operation',
             'complete',
@@ -157,7 +162,7 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
             return;
         }
         self::$capRecorded = true;
-        ABJ_404_Solution_AjaxCheckpointLogger::recordFrequent(
+        ABJ404_Solution_AjaxCheckpointLogger::recordFrequent(
             $requestId,
             'template_file_operation_capped',
             array(
@@ -168,10 +173,10 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
     }
 
     private static function requestId(): string {
-        if (!class_exists('ABJ_404_Solution_AjaxRequestIdScopes')) {
+        if (!class_exists('ABJ404_Solution_AjaxRequestIdScopes')) {
             return '';
         }
-        return ABJ_404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
+        return ABJ404_Solution_AjaxRequestIdScopes::fromGlobalContext()->checkpoint();
     }
 
     private static function operationId(string $requestId, string $operation): string {
@@ -236,11 +241,11 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
     }
 
     private static function nowFloat(): ?float {
-        if (class_exists('ABJ_404_Solution_ServiceLocator', false)) {
-            return ABJ_404_Solution_ServiceLocator::clock()->nowFloat();
+        if (class_exists('ABJ404_Solution_ServiceLocator', false)) {
+            return ABJ404_Solution_ServiceLocator::clock()->nowFloat();
         }
-        if (class_exists('ABJ_404_Solution_SystemClock')) {
-            return (new ABJ_404_Solution_SystemClock())->nowFloat();
+        if (class_exists('ABJ404_Solution_SystemClock')) {
+            return (new ABJ404_Solution_SystemClock())->nowFloat();
         }
         return null;
     }
@@ -254,4 +259,8 @@ final class ABJ_404_Solution_TemplateFileReadTracer {
             ? null
             : max(0, (int)round(($finishedAt - $startedAt) * 1000));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_TemplateFileReadTracer::class);
 }

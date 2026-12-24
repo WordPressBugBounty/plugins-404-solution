@@ -4,19 +4,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    require_once dirname(__DIR__) . '/root-boot/PluginClassLoader.php';
+    ABJ404_Solution_PluginClassLoader::attachToReleasedRequest();
+}
+
 /** Builds one charset repair while preserving permanent and live column contracts. */
-final class ABJ_404_Solution_DatabaseTableCharacterSetChange {
+final class ABJ404_Solution_DatabaseTableCharacterSetChange {
     /**
      * CONVERT overrides even an explicit MODIFY in the same ALTER on MySQL.
      * Change the default and only the individual columns that actually drifted.
      * @param array{table:string,charset:string,collation:string,declarations:array<string,array{collation:string,definition:string}>} $options
-     *   The target pair is the one {@see ABJ_404_Solution_PluginTableCollationPolicy} chose for this engine.
+     *   The target pair is the one {@see ABJ404_Solution_PluginTableCollationPolicy} chose for this engine.
      */
-    public static function statement(ABJ_404_Solution_DatabaseCore $db, array $options): string {
+    public static function statement(ABJ404_Solution_DatabaseCore $db, array $options): string {
         $table = $options['table'];
         $metadata = self::columnMetadata($db, $table);
         $ddl = $db->tableNameResolver()->getCreateTableDDL($table);
-        $columns = ABJ_404_Solution_CreateTableColumnParser::fromCreateTableSql($ddl);
+        $columns = ABJ404_Solution_CreateTableColumnParser::fromCreateTableSql($ddl);
         // The parser strips SQL comments. Refuse engine-specific executable
         // options rather than silently losing one while rendering a MODIFY.
         if (empty($columns) || strpos($ddl, '/*!') !== false) {
@@ -30,7 +35,7 @@ final class ABJ_404_Solution_DatabaseTableCharacterSetChange {
             if ($live['collation'] === null) { continue; }
             $declared = $options['declarations'][$name] ?? null;
             $expected = $declared['collation'] ?? $options['collation'];
-            if (ABJ_404_Solution_PluginTableCollationPolicy::isSameCollation($live['collation'], $expected)) { continue; }
+            if (ABJ404_Solution_PluginTableCollationPolicy::isSameCollation($live['collation'], $expected)) { continue; }
             $definition = $declared !== null ? $declared['definition']
                 : self::convertedDefinition(array('column' => $column, 'type' => $live['type'],
                     'charset' => $options['charset'], 'collation' => $options['collation']));
@@ -40,7 +45,7 @@ final class ABJ_404_Solution_DatabaseTableCharacterSetChange {
     }
 
     /** @return array<string,array{type:string,collation:?string}> */
-    private static function columnMetadata(ABJ_404_Solution_DatabaseCore $db, string $table): array {
+    private static function columnMetadata(ABJ404_Solution_DatabaseCore $db, string $table): array {
         $result = $db->queryAndGetResults('SHOW FULL COLUMNS FROM ' . $table);
         $error = $result['last_error'] ?? '';
         if ($error !== '' || !empty($result['timed_out']) || !is_array($result['rows'] ?? null)) {
@@ -82,4 +87,8 @@ final class ABJ_404_Solution_DatabaseTableCharacterSetChange {
         }
         return $replacement . substr($column['definition'], strlen($matches[0]));
     }
+}
+
+if (function_exists('abj404_autoloader_classmap_stamp')) {
+    ABJ404_Solution_PluginClassLoader::publishReleasedNames(ABJ404_Solution_DatabaseTableCharacterSetChange::class);
 }
