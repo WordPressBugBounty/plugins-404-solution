@@ -25,6 +25,7 @@ final class Recovery
     private NoticeBoard $notices;
     private SessionLimits $limits;
     private Log $log;
+    private TableNameCase $nameCase;
 
     /** Use the plugin's recovery callbacks and the job's existing sinks. */
     public function __construct(
@@ -35,24 +36,58 @@ final class Recovery
         $this->notices = $notices;
         $this->limits = $limits;
         $this->log = $log;
+        $this->nameCase = new TableNameCase();
     }
 
     /** Match a base or numbered site prefix plus one of the plugin's table prefixes. */
     public function owns(object $db, DatabaseError $error): bool
     {
         $base = $db->base_prefix ?? $db->prefix ?? '';
-        if (!is_string($base) || $base === '' || $error->table === null
-            || !$error->belongsToSchema((string) ($db->dbname ?? ''))) {
-            return false;
-        }
+        return is_string($base) && $base !== '' && $error->table !== null
+            && $this->matches($db, fn (bool $foldCase): bool => $error->belongsToSchema((string) ($db->dbname ?? ''), $foldCase)
+                && $this->ownsName($base, (string) $error->table, $foldCase));
+    }
+
+    /**
+     * Whether names match exactly, or match without case on a server that folds table names.
+     *
+     * @param callable(bool): bool $match Compares the names, without case when its argument is true.
+     */
+    private function matches(object $db, callable $match): bool
+    {
+        // The server is asked last, so only names that differ by case alone cost a statement.
+        return $match(false) || ($match(true) && $this->nameCase->folds($db));
+    }
+
+    private function ownsName(string $base, string $table, bool $foldCase): bool
+    {
         $physicalBase = RuntimeConfig::physicalTablePrefix($this->config->tablePrefix, $base);
         foreach ($this->config->ownedTables as $prefix) {
-            $pattern = '/^' . preg_quote($physicalBase, '/') . '(?:[0-9]+_)?' . preg_quote($prefix, '/') . '[A-Za-z0-9_]*$/D';
-            if (preg_match($pattern, $error->table) === 1) {
+            $pattern = '/^' . preg_quote($physicalBase, '/') . '(?:[0-9]+_)?' . preg_quote($prefix, '/') . '[A-Za-z0-9_]*$/D' . ($foldCase ? 'i' : '');
+            if (preg_match($pattern, $table) === 1) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether the plugin supplied its own repair for this kind of failure. */
+    public function handles(string $kind): bool
+    {
+        return isset($this->config->recover[$kind]);
+    }
+
+    /**
+     * Whether a missing table that is not the plugin's own may still be the plugin's mistake: the plugin asked for the
+     * check, and nothing confirms that WordPress lost the table. A table in another schema is never checked.
+     */
+    public function unverified(object $db, DatabaseError $error): bool
+    {
+        $schema = (string) ($db->dbname ?? '');
+        // A request that loaded DatabaseSection before an update has no such property, which reads as off.
+        return ($this->config->verifyMissingTables ?? false)
+            && ($schema === '' || $this->matches($db, static fn (bool $foldCase): bool => $error->belongsToSchema($schema, $foldCase)))
+            && !$this->lostByWordPress($db, $error);
     }
 
     /** Attempt recovery once and return whether the original operation can be retried. */
@@ -145,6 +180,32 @@ final class Recovery
         $sql = $db->prepare('SHOW TABLES LIKE %s', $db->esc_like($error->table));
         return $this->limits->capMetadataWait($db, null, 'SHOW',
             static fn (): bool => WpdbConnection::query($db, 'database.recover.table_exists', $sql)['rows'] === []);
+    }
+
+    /** Whether wpdb lists the missing name and the server confirms that the table WordPress itself uses is absent. */
+    private function lostByWordPress(object $db, DatabaseError $error): bool
+    {
+        // A routing drop-in can send the question to another server than the statement that failed.
+        if ($error->table === null || RoutingDropIn::handles($db)) {
+            return false;
+        }
+        foreach (array_merge($db->tables ?? [], $db->global_tables ?? [], $db->ms_global_tables ?? []) as $suffix) {
+            $table = $db->$suffix ?? null;
+            // SHOW TABLES sees only the current schema, and CUSTOM_USER_TABLE can name a table in another one.
+            if (!is_string($table) || preg_match('/^[A-Za-z0-9_$]+$/D', $table) !== 1
+                || !in_array(strtolower($error->table), [strtolower($table), strtolower($db->prefix . $suffix)], true)) {
+                continue;
+            }
+            $sql = "SHOW TABLES LIKE '" . \esc_sql(addcslashes($table, '_%\\')) . "'";
+            try {
+                return $this->limits->capMetadataWait($db, null, 'SHOW',
+                    static fn (): bool => WpdbConnection::query($db, 'database.report.table_exists', $sql, true)['rows'] === []);
+            } catch (Throwable $unanswered) {
+                // No answer confirms nothing, so the original failure is reported as an error.
+                return false;
+            }
+        }
+        return false;
     }
 
     private function failed(DatabaseError $error, ?Throwable $failure = null): void

@@ -40,7 +40,8 @@ final class PendingResults
             Diagnostic::write(new PackageError('DATABASE_DRAIN_FAILED', $name, 'Could not drain the pending database results.',
                 'Check the plugin or drop-in that left a multi-result statement unread on the connection.', $cause));
         }
-        throw ErrorClassifier::classify(\esc_html($name), 'Commands out of sync', 2014, 'HY000');
+        $pending = ErrorClassifier::classify($name, 'Commands out of sync', 2014, 'HY000');
+        throw $pending;
     }
 
     /** Whether the handle has a result set after the current one. A closed handle has none to drain. */

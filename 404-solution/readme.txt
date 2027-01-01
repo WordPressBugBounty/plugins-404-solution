@@ -5,7 +5,7 @@ Tags: 404, redirect, 404 redirect, 301 redirect, spell check
 Requires at least: 5.0
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 4.4.4
+Stable tag: 4.4.5
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -237,6 +237,12 @@ The production build stages the shared package's `composer.json` and `lib/` from
 6. **Email Digest** — Weekly HTML email summarizing captured 404s, resolution rate, and a ranked table of top 404 URLs with color-coded hit badges.
 
 == Changelog ==
+
+= Version 4.4.5 (December 29, 2026) =
+
+**Bug Fixes**
+
+* Fixed a critical error on Duplicator's screens, which could keep them from opening while 404 Solution 4.4.4 was active.
 
 = Version 4.4.4 (December 16, 2026) =
 

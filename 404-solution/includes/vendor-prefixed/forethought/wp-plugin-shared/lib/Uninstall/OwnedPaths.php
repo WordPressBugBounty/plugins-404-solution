@@ -47,7 +47,8 @@ final class OwnedPaths
                 $directories[$dir] = true;
             }
         }
-        $directories = array_keys($directories);
+        // PHP stores a folder named "2024" as an integer key.
+        $directories = array_map('strval', array_keys($directories));
         usort($directories, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         $directories[] = '';
         return ['root' => $root, 'files' => array_values(array_unique($files)), 'directories' => $directories];

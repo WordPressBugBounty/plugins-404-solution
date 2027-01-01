@@ -180,11 +180,12 @@ final class RequestInput
      * `$_REQUEST['paged']`), so a table drawn from an admin-ajax request (a screen verb or Heartbeat refresh)
      * would link back to admin-ajax.php. Drawn under the route, it links to the screen the plugin means.
      *
-     * `$_GET` and `$_REQUEST` are set to `$query` and `REQUEST_URI` to `$requestUri`. `$_POST`, `$_COOKIE` and
-     * every other `$_SERVER` key stay as they were. All three values are restored in a `finally`, so the
+     * `$_GET` and `$_REQUEST` are set to `$query` and `REQUEST_URI` to `$requestUri`, and `PATH_INFO` is set
+     * aside: core's `WP::parse_request()` reads it ahead of `REQUEST_URI`, and it describes the real request.
+     * `$_POST`, `$_COOKIE` and every other `$_SERVER` key stay as they were. All are restored in a `finally`, so the
      * request is back as it was after a normal return, after an exception (which propagates) and for a nested
-     * call (the inner call restores before the outer one). Only the `REQUEST_URI` key is restored, never the
-     * whole `$_SERVER`, and a `REQUEST_URI` that was absent is removed again.
+     * call (the inner call restores before the outer one). Only the `REQUEST_URI` and `PATH_INFO` keys are
+     * restored, never the whole `$_SERVER`, and a key that was absent is absent again.
      *
      * `$query` and `$requestUri` are the plugin's own route, built from constants and values it has already
      * sanitized. They are not request input and are never cleaned, unslashed or slashed here. A caller must
@@ -205,6 +206,7 @@ final class RequestInput
         $_GET = $query;
         $_REQUEST = $query;
         $_SERVER['REQUEST_URI'] = $requestUri;
+        unset($_SERVER['PATH_INFO']);
         try {
             return $render();
         } finally {
@@ -214,6 +216,9 @@ final class RequestInput
                 $_SERVER['REQUEST_URI'] = $server['REQUEST_URI'];
             } else {
                 unset($_SERVER['REQUEST_URI']);
+            }
+            if (array_key_exists('PATH_INFO', $server)) {
+                $_SERVER['PATH_INFO'] = $server['PATH_INFO'];
             }
         }
     }

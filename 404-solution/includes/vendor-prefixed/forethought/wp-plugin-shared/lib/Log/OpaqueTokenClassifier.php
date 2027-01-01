@@ -152,7 +152,7 @@ final class OpaqueTokenClassifier {
      * masks it by name before redact() ever runs this pass.
      */
     private static function looksLikeReadableSlug(string $token): bool {
-        if (!preg_match('/^[a-z0-9]+(?:[_-][a-z0-9]+)+$/', $token)) {
+        if (!preg_match('/^[a-z0-9]+(?:[_-][a-z0-9]+)+$/D', $token)) {
             return false;
         }
 

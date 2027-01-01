@@ -73,9 +73,11 @@ final class OptionValueLiteral
         } finally {
             $db->suppress_errors($previous);
         }
-        throw new PackageError('OPTION_VALUE_CHARSET_REFUSED', 'optionValue.assignment',
-            \esc_html(sprintf('WordPress refused a %d-byte value for %s.%s (column charset: %s).',
-                strlen($value), $table, $column, is_string($charset) ? $charset : 'unknown')),
+        $message = sprintf('WordPress refused a %d-byte value for %s.%s (column charset: %s).',
+            strlen($value), $table, $column, is_string($charset) ? $charset : 'unknown');
+        $refused = new PackageError('OPTION_VALUE_CHARSET_REFUSED', 'optionValue.assignment',
+            htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false),
             'Use a value representable in the option column character set.');
+        throw $refused;
     }
 }

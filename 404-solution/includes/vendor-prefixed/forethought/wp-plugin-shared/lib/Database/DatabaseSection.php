@@ -24,11 +24,13 @@ final class DatabaseSection
     /** @var array<string, callable(DatabaseError): bool> */
     public array $recover;
     public array $notices;
+    /** Whether a missing table that is not the plugin's own is a warning only once WordPress's own table is confirmed absent. */
+    public bool $verifyMissingTables;
 
     /** Validate and retain the database section of runtime-config.php. */
     public function __construct(array $config, string $tablePrefix)
     {
-        self::keys($config, ['ownedTables', 'stateKey', 'stateTransient', 'writeState', 'notices'], ['safetyNetSeconds', 'recover'], 'database');
+        self::keys($config, ['ownedTables', 'stateKey', 'stateTransient', 'writeState', 'notices'], ['safetyNetSeconds', 'recover', 'verifyMissingTables'], 'database');
         $prefixes = $config['ownedTables'];
         if (!is_array($prefixes) || array_values($prefixes) !== $prefixes) {
             self::invalid('ownedTables', 'Supply a list of table prefixes.');
@@ -53,6 +55,10 @@ final class DatabaseSection
         if ($timeout !== null && !StatementOptions::validSeconds($timeout)) {
             self::invalid('safetyNetSeconds', 'Supply positive whole seconds or null.');
         }
+        $verify = array_key_exists('verifyMissingTables', $config) ? $config['verifyMissingTables'] : false;
+        if (!is_bool($verify)) {
+            self::invalid('verifyMissingTables', 'Supply true or false.');
+        }
         $this->ownedTables = $prefixes;
         $this->tablePrefix = $tablePrefix;
         $this->stateKey = $stateKey;
@@ -61,22 +67,30 @@ final class DatabaseSection
         $this->safetyNetSeconds = $timeout;
         $this->recover = self::recovery(array_key_exists('recover', $config) ? $config['recover'] : []);
         $this->notices = self::notices($config['notices']);
+        $this->verifyMissingTables = $verify;
     }
 
-    /** Report a malformed string after the render-time callback runs. */
+    /**
+     * Report a malformed string after the render-time callback runs.
+     *
+     * @param string $hint Fixed developer text.
+     */
     public static function invalid(string $key, string $hint): void
     {
-        throw new ConfigError('CONFIG_INVALID_VALUE', \esc_html('database.' . $key), 'Database configuration value is invalid.', \esc_html($hint));
+        $invalid = new ConfigError('CONFIG_INVALID_VALUE', 'database.' . $key, 'Database configuration value is invalid.', $hint);
+        throw $invalid;
     }
 
     private static function keys(array $values, array $required, array $optional, string $path): void
     {
         foreach (array_diff_key($values, array_flip(array_merge($required, $optional))) as $key => $value) {
-            throw new ConfigError('CONFIG_UNKNOWN_KEY', \esc_html($path . '.' . $key), 'Database configuration key is unrecognized.', 'Remove the key.');
+            $unknown = new ConfigError('CONFIG_UNKNOWN_KEY', $path . '.' . $key, 'Database configuration key is unrecognized.', 'Remove the key.');
+            throw $unknown;
         }
         foreach ($required as $key) {
             if (!array_key_exists($key, $values)) {
-                throw new ConfigError('CONFIG_MISSING_KEY', \esc_html($path . '.' . $key), 'Database configuration key is missing.', 'Supply the required key.');
+                $missing = new ConfigError('CONFIG_MISSING_KEY', $path . '.' . $key, 'Database configuration key is missing.', 'Supply the required key.');
+                throw $missing;
             }
         }
     }

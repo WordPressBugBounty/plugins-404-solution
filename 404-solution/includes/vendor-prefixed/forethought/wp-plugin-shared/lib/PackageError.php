@@ -11,7 +11,7 @@ use Throwable;
 /**
  * A failure with a stable string code, context key, hint and optional cause.
  *
- * Throw sites escape their dynamic text so the release gate's EscapeOutput sniff passes: see docs/exception-escaping.md.
+ * The key is escaped here. Any other dynamic text is escaped where it is built: see docs/exception-escaping.md.
  */
 class PackageError extends RuntimeException
 {
@@ -30,7 +30,8 @@ class PackageError extends RuntimeException
     {
         parent::__construct($message, 0, $cause);
         $this->code = $code;
-        $this->key = $key;
+        // Not esc_html(): it can send SQL on the connection whose failure this describes, and it runs plugin filters.
+        $this->key = htmlspecialchars($key, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
         $this->hint = $hint;
     }
 }

@@ -61,7 +61,7 @@ final class MysqliReports
             if (strpos($message, '(' . $state . '/' . $number . '): ') === false) {
                 return null;
             }
-            return ErrorClassifier::classify(\esc_html($name), mysqli_error($pin), $number, $state);
+            return ErrorClassifier::classify($name, mysqli_error($pin), $number, $state);
             // phpcs:enable WordPress.DB.RestrictedFunctions.mysql_mysqli_errno,WordPress.DB.RestrictedFunctions.mysql_mysqli_error,WordPress.DB.RestrictedFunctions.mysql_mysqli_sqlstate
         } catch (\Error $closed) {
             // A closed mysqli object has no driver diagnostics for the warning.

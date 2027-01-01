@@ -67,13 +67,14 @@ final class PiiRedactor {
     public function redact(string $text, bool $redactIps): string {
         $text = $this->stripUrlQueryStrings($text);
         $text = $this->stripPathQueryStrings($text);
+        $text = $this->redactUrlUserInfo($text, '[REDACTED]');
         $text = RequestCredentialRedactor::redact($text);
         $text = $this->redactEmails($text);
 
         return $this->redactIdentifiers($text, $redactIps);
     }
 
-    /** Keep only full URL hosts and mask query values and email addresses in private text. */
+    /** Keep only HTTP(S) hosts and mask URL credentials, query values, and email addresses in private text. */
     public function redactPrivate(string $text, bool $redactIps): string {
         // Older Link Rot Repair builds appended the contents of a stored record to this label.
         $text = RedactionError::checked(preg_replace(
@@ -91,6 +92,7 @@ final class PiiRedactor {
             },
             $text
         ));
+        $text = $this->redactUrlUserInfo($text, SensitiveValueMask::PRIVATE_MARKER);
         $text = RedactionError::checked(preg_replace(
             '#([?&][A-Za-z0-9_.\-%]+)=([^&\s"\'<>]*)#',
             '$1=' . SensitiveValueMask::PRIVATE_MARKER,
@@ -123,8 +125,17 @@ final class PiiRedactor {
     }
 
     // =========================================================================
-    // URL / query-string stripping
+    // URL user info and query strings
     // =========================================================================
+
+    /** Mask URL user info through the last @ in the authority without backtracking. */
+    private function redactUrlUserInfo(string $text, string $marker): string {
+        return RedactionError::checked(preg_replace(
+            '~://(?:[^\s/?#"\'<>@]*+@)++~',
+            '://' . $marker . '@',
+            $text
+        ));
+    }
 
     /**
      * @param string $text @return string
@@ -279,15 +290,25 @@ final class PiiRedactor {
 
         $wpMarkers = 'wp-content|wp-admin|wp-includes|wp-login\\.php|wp-config\\.php|wp-cron\\.php|wp-blog-header\\.php';
 
-        $text = RedactionError::checked(preg_replace(
-            '/(^|[\s\(])(\/[^\s\(]+?)\/(' . $wpMarkers . ')\b/i',
-            '$1/$3',
-            $text
-        ));
+        // What may start a path, and what the path is made of after it. A quoted path ends at its own quote, so
+        // that two JSON values on one line stay two values; an apostrophe before a letter is part of a name.
+        $starts = [
+            '(?:^|[\s\(])' => '[^\s\(]',
+            '"' => '[^\s\("]',
+            '\'' => '(?:[^\s\(\']|\'(?=\w))',
+        ];
+        foreach ($starts as $start => $character) {
+            $text = RedactionError::checked(preg_replace(
+                '/(' . $start . ')\/' . $character . '+?\/(' . $wpMarkers . ')\b/i',
+                '$1/$2',
+                $text
+            ));
+        }
 
+        // A drive path without a marker is skipped whole: reading it again from every "c:/" inside it is quadratic.
         $text = RedactionError::checked(preg_replace(
-            '/\b[a-z]:\\\\[^\s]+\\\\(' . $wpMarkers . ')\b/i',
-            '\\\\$1',
+            '/\b[a-z]:[\\\\\/](?:[^\s"]+([\\\\\/])(' . $wpMarkers . ')\b|[^\s"]*+(*SKIP)(*FAIL))/i',
+            '$1$2',
             $text
         ));
 

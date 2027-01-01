@@ -5,12 +5,15 @@ declare(strict_types=1);
 
 namespace ABJ404_Solution_Vendor\Forethought\WpPluginShared\Log;
 
+use ABJ404_Solution_Vendor\Forethought\WpPluginShared\Database\DroppedHandle;
 use Throwable;
 
 /**
  * Wraps the configured DbFallbackRing, if any, so a ring failure is diagnosed and never reaches the writer or reader.
  *
- * Without a configured ring every method answers as an empty ring would.
+ * Without a configured ring every method answers as an empty ring would. The same holds while WordPress has lost its
+ * database: a statement would then end the request before the line reaches the file, and the ring's lines keep until a
+ * later write drains them.
  *
  * @phpstan-import-type Snapshot from DbFallbackRing
  */
@@ -38,6 +41,9 @@ final class FallbackSink
      */
     public function pending(?string $path): ?array
     {
+        if ($this->ring !== null && DroppedHandle::nextStatementMayEndRequest()) {
+            return null;
+        }
         try {
             $snapshot = $this->ring === null ? null : $this->ring->snapshot();
             if ($snapshot !== null && $path !== null) {
@@ -81,7 +87,7 @@ final class FallbackSink
     /** Put a line the file refused behind the ring's pending lines; false when there is no ring or it refuses. */
     public function store(string $line): bool
     {
-        if ($this->ring === null) {
+        if ($this->ring === null || DroppedHandle::nextStatementMayEndRequest()) {
             return false;
         }
         try {

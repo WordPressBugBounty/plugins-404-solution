@@ -99,6 +99,28 @@ final class AsSentReader
         }
     }
 
+    /** One field of one row of an array-of-arrays field (`rows[$row][$field]`) as literal(), or null as cell() is. */
+    public function literalCell(string $name, string $row, string $field): ?string
+    {
+        switch ($this->source) {
+            case Superglobal::QUERY:
+                return isset($_GET[$name][$row][$field]) && is_array($_GET[$name]) && is_array($_GET[$name][$row]) && is_string($_GET[$name][$row][$field])
+                    ? self::literalOf(filter_var(\wp_unslash($_GET[$name][$row][$field]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
+            case Superglobal::POST:
+                return isset($_POST[$name][$row][$field]) && is_array($_POST[$name]) && is_array($_POST[$name][$row]) && is_string($_POST[$name][$row][$field])
+                    ? self::literalOf(filter_var(\wp_unslash($_POST[$name][$row][$field]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
+            case Superglobal::REQUEST:
+                return isset($_REQUEST[$name][$row][$field]) && is_array($_REQUEST[$name]) && is_array($_REQUEST[$name][$row]) && is_string($_REQUEST[$name][$row][$field])
+                    ? self::literalOf(filter_var(\wp_unslash($_REQUEST[$name][$row][$field]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
+            case Superglobal::COOKIE:
+                return isset($_COOKIE[$name][$row][$field]) && is_array($_COOKIE[$name]) && is_array($_COOKIE[$name][$row]) && is_string($_COOKIE[$name][$row][$field])
+                    ? self::literalOf(filter_var(\wp_unslash($_COOKIE[$name][$row][$field]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
+            default:
+                return isset($_SERVER[$name][$row][$field]) && is_array($_SERVER[$name]) && is_array($_SERVER[$name][$row]) && is_string($_SERVER[$name][$row][$field])
+                    ? self::literalOf(filter_var(\wp_unslash($_SERVER[$name][$row][$field]), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW)) : null;
+        }
+    }
+
     /** filter_var() returns false for input it cannot filter; a string read is always a string or null. */
     private static function literalOf($filtered): ?string
     {

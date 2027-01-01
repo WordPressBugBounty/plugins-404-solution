@@ -27,6 +27,7 @@ final class NoticeBoard
     private TransientState $state;
     private Clock $clock;
     private array $config;
+    private TableNameCase $nameCase;
 
     /** Bind the notice strings without resolving translations at boot time. */
     public function __construct(TransientState $state, Clock $clock, array $config)
@@ -34,6 +35,7 @@ final class NoticeBoard
         $this->state = $state;
         $this->clock = $clock;
         $this->config = $config;
+        $this->nameCase = new TableNameCase();
     }
 
     /** Install both site and network admin notice renderers. */
@@ -79,10 +81,26 @@ final class NoticeBoard
     /** A successful repair clears the notice for the repaired table. */
     public function clearRepair(DatabaseError $error): void
     {
-        $key = 'notice_table_damaged_own';
-        $record = $this->state->read($key);
-        if (is_array($record) && ($record['table'] ?? null) === $error->table) {
-            $this->state->clear($key);
+        $this->clearTable('table_damaged_own', (string) $error->table);
+    }
+
+    /** A recreated table clears the missing-table notice that names it. */
+    public function clearMissingTable(string $table): void
+    {
+        $this->clearTable('missing_table_own', $table);
+    }
+
+    /** Clear one kind's notice only when the server would read both names as this table; an unknown table matches nothing. */
+    private function clearTable(string $kind, string $table): void
+    {
+        $record = $this->state->read('notice_' . $kind);
+        $noticed = is_array($record) ? $record['table'] ?? null : null;
+        if ($table === '' || !is_string($noticed) || strcasecmp($noticed, $table) !== 0) {
+            return;
+        }
+        // The notice holds the server's spelling, and the plugin passes its own.
+        if ($noticed === $table || $this->nameCase->folds(WpdbConnection::current('database.tableRestored'))) {
+            $this->state->clear('notice_' . $kind);
         }
     }
 

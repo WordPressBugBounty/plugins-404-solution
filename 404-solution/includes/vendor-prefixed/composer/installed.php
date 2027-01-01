@@ -18,7 +18,7 @@
     array (
       'pretty_version' => 'dev-main',
       'version' => 'dev-main',
-      'reference' => 'e0fa1f239ad0868ada4415195e63135590fd210a',
+      'reference' => 'c2bc07cbd608b40b7cb9bbe3b3df5896c5353d49',
       'type' => 'library',
       'install_path' => __DIR__ . '/../forethought/wp-plugin-shared',
       'aliases' => 

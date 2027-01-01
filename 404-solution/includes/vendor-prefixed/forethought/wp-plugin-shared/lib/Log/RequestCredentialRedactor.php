@@ -43,6 +43,18 @@ final class RequestCredentialRedactor {
         . '|hmac|(?<![a-z])macs?(?![a-z])';
 
     /**
+     * A double-quoted value, which may contain an escaped quote. One that was cut off before its closing quote
+     * runs to the end of the line, so a truncated log entry does not show the part that is left.
+     */
+    private const DOUBLE_QUOTED = '"(?:(?s:[^"\\\\]++|\\\\.)*+"|[^\r\n]*)';
+
+    /** The same in either kind of quote; the other kind is an ordinary character. */
+    private const QUOTED_VALUE = '(?:' . self::DOUBLE_QUOTED . '|\'(?:(?s:[^\'\\\\]++|\\\\.)*+\'|[^\r\n]*))';
+
+    /** A number as PHP or JSON writes it, a large card number in exponent form included. */
+    private const NUMBER = '-?\d[\d.eE+-]*';
+
+    /**
      * @param string $text
      * @return string the text with every labeled credential value replaced
      */
@@ -82,7 +94,8 @@ final class RequestCredentialRedactor {
             ));
         } else {
             $text = RedactionError::checked(preg_replace(
-                '/\b(Authorization:\s*)(Bearer|Basic|Digest|Token)\s+\S+/i',
+                // Digest carries a list of parameters, so its credentials run to the end of the line.
+                '/\b(Authorization:\s*)(?|(Digest)\s+\S[^\r\n]*|(Bearer|Basic|Token)\s+\S+)/i',
                 '$1$2 ' . $marker,
                 $text
             ));
@@ -108,7 +121,7 @@ final class RequestCredentialRedactor {
         ));
 
         return RedactionError::checked(preg_replace(
-            '/(\$_COOKIE\s*\[\s*[\'"][^\'"]*[\'"]\s*\])\s*=\s*[\'"][^\'"]*[\'"]/i',
+            '/(\$_COOKIE\s*\[\s*[\'"][^\'"]*[\'"]\s*\])\s*=\s*' . self::QUOTED_VALUE . '/i',
             '$1 = \'' . $marker . '\'',
             $text
         ));
@@ -122,19 +135,19 @@ final class RequestCredentialRedactor {
         $unquotedValue = $private ? '[^&\s]+' : '\S+';
 
         $text = RedactionError::checked(preg_replace(
-            '/\b(' . $sensitiveKeys . ')\s*=\s*(?:([\'"])[^\'"]*\2|' . $unquotedValue . ')/i',
+            '/\b(' . $sensitiveKeys . ')\s*=\s*(?:' . self::QUOTED_VALUE . '|' . $unquotedValue . ')/i',
             '$1=' . $marker,
             $text
         ));
 
         $text = RedactionError::checked(preg_replace(
-            '/(\$_(?:POST|GET|REQUEST)\s*\[\s*[\'"](?:' . $sensitiveKeys . ')[\'"]\s*\])\s*(?:=\s*[\'"][^\'"]*[\'"])?/i',
+            '/(\$_(?:POST|GET|REQUEST)\s*\[\s*[\'"](?:' . $sensitiveKeys . ')[\'"]\s*\])\s*(?:=\s*(?:' . self::QUOTED_VALUE . '|' . self::NUMBER . '))?/i',
             '$1=' . $marker,
             $text
         ));
 
         return RedactionError::checked(preg_replace(
-            '/"(' . $sensitiveKeys . ')"\s*:\s*"[^"]*"/i',
+            '/"(' . $sensitiveKeys . ')"\s*:\s*(?:' . self::DOUBLE_QUOTED . '|' . self::NUMBER . ')/i',
             '"$1":"' . $marker . '"',
             $text
         ));

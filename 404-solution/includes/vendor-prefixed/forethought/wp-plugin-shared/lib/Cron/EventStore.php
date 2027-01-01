@@ -93,11 +93,16 @@ final class EventStore
         return null;
     }
 
-    /** Write a recurring occurrence through the plugin's call and confirm its timestamp, argument tuple and recurrence. */
-    public static function scheduleRecurring(int $when, string $schedule, string $hook, array $args, callable $write): bool
+    /**
+     * Write a recurring occurrence through the plugin's call and confirm its timestamp, argument tuple and recurrence.
+     *
+     * Only a request that began before the plugin was updated omits $write: it holds an earlier release's caller, whose
+     * declared hook this method scheduled itself.
+     */
+    public static function scheduleRecurring(int $when, string $schedule, string $hook, array $args, ?callable $write = null): bool
     {
-        // WordPress before 5.7 ignores the plugin's wp_error argument, so the fresh readback still decides success.
-        $result = $write($when, $args, $schedule);
+        // WordPress before 5.7 ignores the wp_error argument, so the fresh readback still decides success.
+        $result = $write === null ? \wp_schedule_event($when, $schedule, $hook, $args, true) : $write($when, $args, $schedule);
         $stored = self::snapshot(true)[$when][$hook][self::argsKey($args)] ?? null;
         if (($stored['schedule'] ?? null) === $schedule) {
             return true;
@@ -105,11 +110,15 @@ final class EventStore
         return self::failedWrite($result, 'wp_schedule_event', $hook);
     }
 
-    /** Write a single wake and confirm a pending occurrence; core can collapse duplicate singles. */
-    public static function scheduleSingle(int $when, string $hook, array $args, callable $write): bool
+    /**
+     * Write a single wake and confirm a pending occurrence; core can collapse duplicate singles.
+     *
+     * Only a request that began before the plugin was updated omits $write, as in scheduleRecurring().
+     */
+    public static function scheduleSingle(int $when, string $hook, array $args = [], ?callable $write = null): bool
     {
         self::refresh();
-        $result = $write($when, $args, null);
+        $result = $write === null ? \wp_schedule_single_event($when, $hook, $args, true) : $write($when, $args, null);
         self::refresh();
         if (self::next($hook, $args) !== null) {
             return true;

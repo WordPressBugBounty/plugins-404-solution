@@ -87,7 +87,8 @@ final class Transactions
     public function control(string $name, string $sql, string $control): ?WriteResult
     {
         if ($this->managed) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_CONTROL', \esc_html($name), 'Transaction control belongs to transaction().');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_CONTROL', $name, 'Transaction control belongs to transaction().');
+            throw $refused;
         }
         if ($control === 'begin') {
             return $this->begin($name, $sql);
@@ -96,7 +97,8 @@ final class Transactions
             return null;
         }
         if (TransactionRules::chainsOrReleases($sql)) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_CONTROL', \esc_html($name), 'End the transaction without chaining or releasing its connection.');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_CONTROL', $name, 'End the transaction without chaining or releasing its connection.');
+            throw $refused;
         }
         return $this->finishExplicit($name, $sql, $control === 'commit');
     }
@@ -109,7 +111,8 @@ final class Transactions
         }
         $this->session->assertUsable(WpdbConnection::current($name), $name);
         if (TransactionRules::endsTransaction($sql, $ddl)) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_IMPLICIT_COMMIT', \esc_html($name), 'Keep transaction-ending statements outside this transaction.');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_IMPLICIT_COMMIT', $name, 'Keep transaction-ending statements outside this transaction.');
+            throw $refused;
         }
     }
 
@@ -124,12 +127,13 @@ final class Transactions
             $this->requireStandalone($name);
         }
         if (($options['ddl'] ?? false) === true) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_IMPLICIT_COMMIT', \esc_html($name), 'Keep transaction-ending statements outside this transaction.');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_IMPLICIT_COMMIT', $name, 'Keep transaction-ending statements outside this transaction.');
+            throw $refused;
         }
         $this->session->assertUsable(WpdbConnection::current($name), $name);
         // The operation can write through wpdb and run hooks; the session commits or rolls back with the scope.
+        // Its result proves no stored row, so it does not mark the scope as one that wrote.
         $value = $this->statements->call($name, $operation, $options, $this->session);
-        $this->session->markWrite();
         $this->session->assertUsable(WpdbConnection::current($name), $name);
         return $value;
     }
@@ -138,7 +142,8 @@ final class Transactions
     public function requireStandalone(string $name): void
     {
         if ($this->session !== null) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_CALL', \esc_html($name), 'Run this operation outside the database transaction.');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_CALL', $name, 'Run this operation outside the database transaction.');
+            throw $refused;
         }
     }
 
@@ -202,7 +207,8 @@ final class Transactions
     private function assertCanBegin(string $name): void
     {
         if ($this->session !== null) {
-            throw TransactionRules::refused('DATABASE_TRANSACTION_NESTED', \esc_html($name), 'Reuse the current transaction instead of starting another one.');
+            $refused = TransactionRules::refused('DATABASE_TRANSACTION_NESTED', $name, 'Reuse the current transaction instead of starting another one.');
+            throw $refused;
         }
     }
 

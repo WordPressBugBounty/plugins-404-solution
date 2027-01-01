@@ -4,7 +4,7 @@
 
 namespace ABJ404_Solution_Vendor\Composer\Autoload;
 
-class ComposerStaticInit79c45545b667eff64abc896b53997816
+class ComposerStaticInit3c62f4e453e6a7c7b097724705717645
 {
     public static $prefixLengthsPsr4 = array (
         'A' =>
@@ -50,6 +50,7 @@ class ComposerStaticInit79c45545b667eff64abc896b53997816
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\Database' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/Database.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\DatabaseError' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/DatabaseError.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\DatabaseSection' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/DatabaseSection.php',
+        'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\DroppedHandle' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/DroppedHandle.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\Engine' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/Engine.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\ErrorClassifier' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/ErrorClassifier.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\MysqliReports' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/MysqliReports.php',
@@ -76,6 +77,7 @@ class ComposerStaticInit79c45545b667eff64abc896b53997816
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\StatementReplay' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/StatementReplay.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\StatementRunner' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/StatementRunner.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\StoredStateNames' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/StoredStateNames.php',
+        'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\TableNameCase' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/TableNameCase.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\TransactionRules' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/TransactionRules.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\Transactions' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/Transactions.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Database\\TransientState' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Database/TransientState.php',
@@ -91,6 +93,7 @@ class ComposerStaticInit79c45545b667eff64abc896b53997816
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Http' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Http.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\ArrayFieldReader' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/ArrayFieldReader.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\AsSentReader' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/AsSentReader.php',
+        'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\FreeText' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/FreeText.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\JsonField' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/JsonField.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\JsonFieldReader' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/JsonFieldReader.php',
         'ABJ404_Solution_Vendor\\Forethought\\WpPluginShared\\Input\\RequestInput' => __DIR__ . '/..' . '/forethought/wp-plugin-shared/lib/Input/RequestInput.php',
@@ -209,9 +212,9 @@ class ComposerStaticInit79c45545b667eff64abc896b53997816
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit79c45545b667eff64abc896b53997816::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit79c45545b667eff64abc896b53997816::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit79c45545b667eff64abc896b53997816::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit3c62f4e453e6a7c7b097724705717645::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit3c62f4e453e6a7c7b097724705717645::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit3c62f4e453e6a7c7b097724705717645::$classMap;
 
         }, null, ClassLoader::class);
     }

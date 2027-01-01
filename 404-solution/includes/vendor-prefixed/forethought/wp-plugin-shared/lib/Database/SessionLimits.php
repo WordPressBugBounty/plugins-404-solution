@@ -58,8 +58,10 @@ final class SessionLimits
     {
         $seconds = StatementLimits::metadataWaitSeconds($verb) ?? $remaining;
         if ($seconds === null) {
-            throw new PackageError('DATABASE_OPTION_INVALID', 'database.ddl',
-                'No metadata lock wait policy for ' . \esc_html($verb) . '.', 'Classify the statement verb in StatementLimits.');
+            // Reporting::verb() returns only letters.
+            $unclassified = new PackageError('DATABASE_OPTION_INVALID', 'database.ddl',
+                'No metadata lock wait policy for ' . $verb . '.', 'Classify the statement verb in StatementLimits.');
+            throw $unclassified;
         }
         return $this->capIntegerWait($db, $session, StatementLimits::METADATA_LIMIT,
             $remaining === null ? $seconds : min($seconds, $remaining), $operation);

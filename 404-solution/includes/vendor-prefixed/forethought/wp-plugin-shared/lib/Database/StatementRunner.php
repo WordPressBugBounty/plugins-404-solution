@@ -63,9 +63,10 @@ final class StatementRunner
         }
         $seconds = $this->replay->configured() ? $options->seconds : null;
         [$wrapped, $mariaDb] = $this->limits->readSql($db, $sql, $seconds, $session, $options->optionLockSeconds === null);
-        $execute = static function (string $statement, ?NativeSession $on) use ($db, $name, $options, $project) {
+        $quiet = $options->expect !== [] || $options->fallback !== null || !$options->logErrors;
+        $execute = static function (string $statement, ?NativeSession $on) use ($db, $name, $quiet, $project) {
             $result = $on === null
-                ? WpdbConnection::query($db, $name, $statement, $options->expect !== [] || $options->fallback !== null)
+                ? WpdbConnection::query($db, $name, $statement, $quiet)
                 : $on->query($name, $statement);
             return $project($result['rows']);
         };
@@ -94,8 +95,8 @@ final class StatementRunner
     ): WriteResult {
         $options->optionLockSeconds = $optionTable !== null ? $this->config->safetyNetSeconds ?? null : null;
         $db = WpdbConnection::current($name);
-        $send = static fn (?NativeSession $on): WriteResult => $on === null
-            ? WpdbConnection::query($db, $name, $sql)['write'] : $on->query($name, $sql)['write'];
+        $send = static fn (?NativeSession $on): array => $on === null
+            ? WpdbConnection::query($db, $name, $sql, !$options->logErrors) : $on->query($name, $sql);
         // A refusal is the attempt's value, not its failure, so recovery, reporting and replay never see it.
         $execute = $optionTable === null ? $send
             : static fn (?NativeSession $on) => OptionPacket::refusal($db, $name, $sql, $optionTable, $on) ?? $send($on);
@@ -103,12 +104,15 @@ final class StatementRunner
         if ($result instanceof DatabaseError) {
             throw $result;
         }
-        if ($session !== null) {
-            $session->markWrite();
-        } elseif ($this->notices !== null) {
-            $this->notices->clearWriteBlocks();
+        // A write that stored nothing says nothing about the storage. A clean schema statement does, and has no row count.
+        if (TransactionRules::changedSchema($sql, $options->ddl, $result['rows']) || ($result['confirmed'] ?? false)) {
+            if ($session !== null) {
+                $session->markWrite();
+            } elseif ($this->notices !== null) {
+                $this->notices->clearWriteBlocks();
+            }
         }
-        return $result;
+        return $result['write'];
     }
 
     /**
@@ -164,6 +168,7 @@ final class StatementRunner
         $budget = $options->optionLockSeconds;
         $operation = $this->attempts->build($db, $name, $session, $verb, $writeSeconds, $execute, $budget);
         $call = new StatementCall($db, $options, $sql, $session, Closure::fromCallable($operation));
+        $call->name = $name;
         if ($unwrapped !== null) {
             $call->unwrapped = Closure::fromCallable($this->attempts->build($db, $name, $session, $verb, null, $unwrapped, $budget));
         }

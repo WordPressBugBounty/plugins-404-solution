@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 	Author:      Aaron J
 	Author URI:  https://www.ajexperience.com/404-solution/
 
-	Version: 4.4.4
+	Version: 4.4.5
 	Requires at least: 5.0
 	Requires PHP: 7.4
 
@@ -75,7 +75,7 @@ if (!defined('ABJ404_TYPE_HOME')) { define('ABJ404_TYPE_HOME', 5); }
 // Content-addressed release marker compiled into the earliest boot file.
 // DiagnosticModuleManifestTest recomputes it from every covered PHP module.
 if (!defined('ABJ404_DIAGNOSTIC_BUILD_ID')) {
- define('ABJ404_DIAGNOSTIC_BUILD_ID', '43faadb69891ec95bcd6a2fdc8d25eb06ae2f8ff');
+ define('ABJ404_DIAGNOSTIC_BUILD_ID', 'b08a6297a98d8fc0e5635fe4877462b3d9c3b888');
 }
 
 // The plugin version is read from this file's own header (single source of
@@ -90,7 +90,7 @@ if (!defined('ABJ404_VERSION') && function_exists('get_file_data')) {
 	define('ABJ404_VERSION', isset($abj404_header['Version']) ? $abj404_header['Version'] : '');
 	// The release number compiled into this bytecode. A PHP opcode cache that kept an older copy of this file reads a
 	// different number from the header on disk. lint-boot-cost.php keeps the literal equal to the header above.
-	$abj404_entry_is_stale = !empty($abj404_header['Version']) && $abj404_header['Version'] !== '4.4.4';
+	$abj404_entry_is_stale = !empty($abj404_header['Version']) && $abj404_header['Version'] !== '4.4.5';
 	// No release number to read: the file on disk is cut short, so no other plugin file can be trusted either.
 	$abj404_entry_is_cut_short = empty($abj404_header['Version']);
 	unset($abj404_header);

@@ -1,5 +1,11 @@
 # Changelog #
 
+## Version 4.4.5 (December 29, 2026) ##
+
+**Bug Fixes**
+
+* Fixed a critical error on Duplicator's screens, which could keep them from opening while 404 Solution 4.4.4 was active.
+
 ## Version 4.4.4 (December 16, 2026) ##
 
 **Bug Fixes**

@@ -18,12 +18,16 @@ final class WordPressScope
     private \Closure $filter;
     private ?\Closure $removeDispatchGuard = null;
 
-    private function __construct(NativeSession $session, string $name)
+    /**
+     * Use transaction() or ddl(). Only the runner of an earlier release, held by a request that began before the plugin
+     * was updated, constructs a scope from outside. $guarded says the caller restores mysqli's report mode afterwards,
+     * so the scope may set it. The earliest runners pass nothing and restore nothing, so theirs stays as it was.
+     */
+    public function __construct(NativeSession $session, string $name, bool $guarded = false)
     {
-        $mysqli = $session->handle() instanceof \mysqli;
-        $this->filter = static function ($query) use ($session, $name, $mysqli) {
+        $this->filter = static function ($query) use ($session, $name, $guarded) {
             $session->probe(WpdbConnection::current($name), $name);
-            if ($mysqli) {
+            if ($guarded) {
                 // A nested checked call can temporarily clear this bit before entering its query filter.
                 // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_report -- re-arms mysqli's error report mode on the connection that runs the query, because a nested checked call clears it and wpdb has no API for report mode
                 mysqli_report(MYSQLI_REPORT_ERROR);
@@ -37,7 +41,7 @@ final class WordPressScope
     public static function transaction(NativeSession $pin, string $name): self
     {
         $db = WpdbConnection::current($name);
-        $scope = new self($pin, $name);
+        $scope = new self($pin, $name, $pin->handle() instanceof \mysqli);
         // Either may be subclassed by a host. Neither class exists on a site without that drop-in.
         if (is_a($db, 'hyperdb')) {
             $scope->removeDispatchGuard = self::guardHyperDb($db, $pin, $name);
@@ -66,7 +70,7 @@ final class WordPressScope
         if (!$pin->handle() instanceof \mysqli || !in_array($dispatch, [\wpdb::class, 'hyperdb', 'LudicrousDB'], true)) {
             return null;
         }
-        $scope = new self($pin, $name);
+        $scope = new self($pin, $name, $pin->handle() instanceof \mysqli);
         if ($dispatch === 'hyperdb') {
             $scope->removeDispatchGuard = self::guardHyperDb($db, $pin, $name);
         } elseif ($dispatch === 'LudicrousDB') {
@@ -97,8 +101,9 @@ final class WordPressScope
     {
         return self::beforeLudicrousDbSends($db, static function (string $query) use ($db, $pin, $name) {
             if (preg_match('/^\s*(create|alter|truncate|drop)\s/i', $query) !== 1) {
-                if (in_array(Reporting::verb($query), StatementLimits::DDL, true)) {
-                    throw self::unsupportedDdl(\esc_html($name));
+                if (in_array(Reporting::verb($query), TransactionRules::DDL, true)) {
+                    $unsupported = self::unsupportedDdl($name);
+                    throw $unsupported;
                 }
                 return null;
             }

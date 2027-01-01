@@ -45,10 +45,15 @@ final class Reporting
             ? strtoupper($match[1]) : '';
     }
 
-    /** Record the outcome with its engine, database code and redacted summary. */
+    /**
+     * Record the outcome with its engine, database code and redacted summary.
+     *
+     * @param string|null $level 'error' captures a failure its kind would only log; any other level is only logged.
+     */
     public function record(DatabaseError $error, array $statement, string $version, int $attempt, bool $recovered, ?string $level = null): void
     {
-        $local = $level !== null || $error->infrastructure || $error->kind === DatabaseError::REDUNDANT_SCHEMA_CHANGE;
+        $local = $level !== 'error'
+            && ($level !== null || $error->infrastructure || $error->kind === DatabaseError::REDUNDANT_SCHEMA_CHANGE);
         $key = $error->kind . ':' . $error->key;
         if ($local && isset($this->logged[$key])) {
             return;

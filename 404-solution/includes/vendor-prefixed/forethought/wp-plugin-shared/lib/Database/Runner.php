@@ -57,7 +57,11 @@ final class Runner implements Database, Job, OptionRowStatements
     {
         $checked = new StatementOptions('write', $options);
         $verb = Reporting::verb($sql);
-        $checked->ddl = $checked->ddl || in_array($verb, StatementLimits::DDL, true);
+        // Options loaded before an update have no such property.
+        if (($checked->replayOutOfSync ?? false) && $verb !== 'INSERT') {
+            StatementOptions::invalid('replayOutOfSync', 'Use this only for an INSERT statement.');
+        }
+        $checked->ddl = $checked->ddl || in_array($verb, TransactionRules::DDL, true);
         if ($checked->ddl && $checked->seconds !== null) {
             StatementOptions::invalid('timeout', 'A diagnostic statement timeout cannot be used for DDL.');
         }
@@ -127,6 +131,14 @@ final class Runner implements Database, Job, OptionRowStatements
         // WordPress's transient API can run its own SQL. Do not run it inside a pinned transaction.
         return $this->transactions->session() === null && $this->statements->notices !== null
             ? $this->statements->notices->writesBlocked() : null;
+    }
+
+    public function tableRestored(string $table): void
+    {
+        $this->requireStandalone('database.tableRestored');
+        if ($this->statements->notices !== null) {
+            $this->statements->notices->clearMissingTable($table);
+        }
     }
 
     /** @internal Report the engine version for jobs that select compatible SQL. */

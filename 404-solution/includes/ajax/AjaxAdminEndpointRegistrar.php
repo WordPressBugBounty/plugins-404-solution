@@ -30,7 +30,7 @@ if (function_exists('abj404_autoloader_classmap_stamp')) {
 class ABJ404_Solution_AjaxAdminEndpointRegistrar {
 
     /** Compiled marker for mixed-generation comparison at AJAX dispatch. */
-    const DIAGNOSTIC_BUILD_ID = '43faadb69891ec95bcd6a2fdc8d25eb06ae2f8ff';
+    const DIAGNOSTIC_BUILD_ID = 'b08a6297a98d8fc0e5635fe4877462b3d9c3b888';
 
     /**
      * Wire each admin-table AJAX action to its handler. Safe to call once

@@ -11,7 +11,15 @@ interface Database
     public const TRANSACTION_INACTIVE = 'inactive';
     public const TRANSACTION_UNKNOWN = 'unknown';
 
-    /** @return list<array<string, mixed>> */
+    /**
+     * Read every row of a statement.
+     *
+     * Every read and write() also takes two independent booleans. `logErrors => false` (default true) reports nothing
+     * about this statement's failure; `skipRepair => true` (default false) leaves a missing or damaged table as it is.
+     * The failure is thrown either way, and every other retry and recovery still runs.
+     *
+     * @return list<array<string, mixed>>
+     */
     public function rows(string $name, string $sql, array $options = []): array;
 
     /** @return array<string, mixed>|null */
@@ -29,6 +37,13 @@ interface Database
      *
      * A MariaDB diagnostic write may use `timeout` with positive integer `seconds` and `purpose => 'diagnostic'`.
      * The write must be safe to replay because MyISAM and Aria keep rows written before the statement is killed.
+     *
+     * A write withdraws the `read_only`, `disk_full` and `quota` blockers only when the driver's answer proves stored rows,
+     * or when a schema statement succeeds. A write that changes no row still succeeds and leaves them.
+     *
+     * `replayOutOfSync => true` (INSERT only, default false) drains the connection and sends the statement once more when
+     * the driver refused it with error 2014, which means it was never sent. It never applies inside a transaction or to a
+     * lost connection; `idempotent` is the separate promise that covers a statement the server may have run.
      *
      * A failed compensating rollback after explicit transaction completion uses the same error contract as transaction().
      *
@@ -79,4 +94,12 @@ interface Database
 
     /** Return the recent write-blocking kind, if any. */
     public function writesBlocked(): ?string;
+
+    /**
+     * Withdraw the missing-table notice for a table the plugin has recreated.
+     *
+     * Call it only after checking that the table exists, outside a transaction and on the site whose request reported the
+     * table missing. `$table` is the full physical name. The notice stays when it names another table or none.
+     */
+    public function tableRestored(string $table): void;
 }

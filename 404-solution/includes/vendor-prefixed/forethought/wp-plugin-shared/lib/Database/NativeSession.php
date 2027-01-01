@@ -22,12 +22,13 @@ final class NativeSession
     {
         $handle = $wpdb->dbh ?? $wpdb->pdo ?? null;
         if (!$handle instanceof mysqli && !($handle instanceof PDO && $handle->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql')) {
-            throw DatabaseError::unclassified(
-                \esc_html($name),
+            $unsupported = DatabaseError::unclassified(
+                $name,
                 'DATABASE_TRANSACTION_UNSUPPORTED',
                 'The database adapter does not expose a native MySQL session.',
                 'Use a MySQL mysqli or PDO connection for this transaction.'
             );
+            throw $unsupported;
         }
         $this->wpdb = $wpdb;
         $this->handle = $handle;
@@ -72,7 +73,7 @@ final class NativeSession
     /** Refuse further statements after a failure that leaves the transaction in an unknown state. */
     public function poison(string $name): void
     {
-        $this->rollbackOnly = $this->rollbackOnly ?? ErrorClassifier::classify(\esc_html($name), 'Lost connection to the original database session.');
+        $this->rollbackOnly = $this->rollbackOnly ?? ErrorClassifier::classify($name, 'Lost connection to the original database session.');
     }
 
     /**
@@ -147,12 +148,13 @@ final class NativeSession
             return $this->start($name, $sql, $isolation);
         }
         $this->release($name, $savepoint);
-        throw DatabaseError::unclassified(
-            \esc_html($name),
+        $nested = DatabaseError::unclassified(
+            $name,
             'DATABASE_TRANSACTION_NESTED',
             'A transaction is already active on this database session.',
             'Use the existing transaction instead of starting another one.'
         );
+        throw $nested;
     }
 
     /** Leave a marker open in an active transaction so a caller can use it for a joined body. */
@@ -179,7 +181,7 @@ final class NativeSession
         return $this->query($name, $sql)['write'];
     }
 
-    /** @return array{rows: list<array<string, mixed>>, write: WriteResult} */
+    /** @return array{rows: list<array<string, mixed>>, write: WriteResult, confirmed: bool} */
     public function query(string $name, string $sql): array
     {
         // prepare() can encode literal percent characters for the WordPress query filter.
@@ -210,7 +212,8 @@ final class NativeSession
             $valid = $check();
         }
         if ($valid === false) {
-            throw ErrorClassifier::classify(\esc_html($name), 'Could not perform query because it contains invalid data.');
+            $refused = ErrorClassifier::classify($name, 'Could not perform query because it contains invalid data.');
+            throw $refused;
         }
         if ($valid === true) {
             // Metadata queries can reconnect. ASCII rollback and restore never go through this path.

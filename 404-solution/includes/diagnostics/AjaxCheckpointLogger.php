@@ -37,7 +37,7 @@ final class ABJ404_Solution_AjaxCheckpointLogger {
      * from canonical source and prevents a covered code change from shipping
      * with an old marker.
      */
-    const DIAGNOSTIC_BUILD_ID = '43faadb69891ec95bcd6a2fdc8d25eb06ae2f8ff';
+    const DIAGNOSTIC_BUILD_ID = 'b08a6297a98d8fc0e5635fe4877462b3d9c3b888';
 
     const CHECKPOINT_FILE = ABJ404_Solution_CheckpointJournalWriter::CHECKPOINT_FILE;
     const ROTATED_FILE = ABJ404_Solution_CheckpointJournalWriter::ROTATED_FILE;

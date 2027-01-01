@@ -56,7 +56,8 @@ final class StatementReplay
         if ($this->reporting === null || in_array($error->kind, $options->expect, true)) {
             throw $error;
         }
-        $statement = Reporting::statement($call->sql);
+        // Without a description to report, every path below still recovers and raises the failure but records nothing.
+        $statement = $options->logErrors ? Reporting::statement($call->sql) : null;
         if ($error->kind === Kind::TIMEOUT && $options->fallback !== null) {
             return $this->fallback($db, $error, $statement, 1, $options->fallback, $call->session);
         }
@@ -113,9 +114,14 @@ final class StatementReplay
                 self::backoff();
                 return true;
             }
-            if ($error->kind === Kind::CONNECTION_LOST || $error->kind === Kind::OUT_OF_SYNC) {
-                return $call->options->idempotent && ($error->kind === Kind::CONNECTION_LOST
-                    ? WpdbConnection::reconnect($call->db, $call->sql) : PendingResults::drain($call->db));
+            if ($error->kind === Kind::CONNECTION_LOST) {
+                return $call->options->idempotent && WpdbConnection::reconnect($call->db, $call->sql);
+            }
+            if ($error->kind === Kind::OUT_OF_SYNC) {
+                return ($call->options->idempotent || self::unsentInsert($call, $error)) && PendingResults::drain($call->db);
+            }
+            if ($call->options->skipRepair && in_array($error->kind, [Kind::MISSING_TABLE, Kind::TABLE_DAMAGED], true)) {
+                return false;
             }
             return $this->recovery->attempt($call->db, $error);
         } catch (Throwable $recoveryFailure) {
@@ -128,11 +134,22 @@ final class StatementReplay
     }
 
     /**
+     * Whether an INSERT that asked for it was refused by the driver before it was sent, so that sending it stores it once.
+     * Driver error 2014 is raised by the client itself. A handle that exposes no number leaves the driver's text as the
+     * evidence. The same kind from another statement that ran inside this one says nothing about this one.
+     */
+    private static function unsentInsert(StatementCall $call, DatabaseError $error): bool
+    {
+        // Options loaded before an update have no such property.
+        return ($call->options->replayOutOfSync ?? false) && $error->key === $call->name && ($error->driverCode ?? 2014) === 2014;
+    }
+
+    /**
      * @param callable(?float=, ?DatabaseError=): mixed $operation
      * @return mixed
      */
     private function replay(
-        StatementCall $call, DatabaseError $first, array $statement, callable $operation, bool $wrapper = false,
+        StatementCall $call, DatabaseError $first, ?array $statement, callable $operation, bool $wrapper = false,
         bool $refreshPrimary = true
     ) {
         $db = $call->db;
@@ -166,7 +183,7 @@ final class StatementReplay
 
     /** @return mixed */
     private function fallback(
-        object $db, DatabaseError $error, array $statement, int $attempt, callable $fallback, ?NativeSession $session
+        object $db, DatabaseError $error, ?array $statement, int $attempt, callable $fallback, ?NativeSession $session
     ) {
         $recovered = false;
         try {
@@ -189,14 +206,28 @@ final class StatementReplay
         }
     }
 
+    /** Show the notice for a failure that stands, then report it unless its statement asked for no report. */
     private function record(
-        object $db, DatabaseError $error, array $statement, int $attempt, bool $recovered, ?string $level = null
+        object $db, DatabaseError $error, ?array $statement, int $attempt, bool $recovered, ?string $level = null
     ): void {
         if (!$recovered) {
             $this->recovery->notice($db, $error);
         }
-        // A report never opens a routing drop-in's connection: with the server away, that connect can end the request.
-        $version = RoutingDropIn::handles($db) && !RoutingDropIn::connected($db) ? '' : $this->version->read($db);
+        if ($statement === null) {
+            return;
+        }
+        if (!$recovered && $error->kind === Kind::COLLATION_MISMATCH && $this->recovery->handles($error->kind)) {
+            // The plugin's own repair answers for its schema; the statement still fails.
+            $level = $level ?? 'warning';
+        }
+        if (!$recovered && $error->kind === Kind::MISSING_TABLE && $error->infrastructure && $this->recovery->unverified($db, $error)) {
+            // The failure itself is unchanged, so a caller that logs only its own faults does not add a second report.
+            $level = 'error';
+        }
+        // A report never opens a connection: with the server away, that connect ends the request in wp_die() or the
+        // site's db-error.php, and the report is lost with it.
+        $away = $error->kind === Kind::CONNECTION_LOST || (RoutingDropIn::handles($db) && !RoutingDropIn::connected($db));
+        $version = $away ? $this->version->known($db) : $this->version->read($db);
         $this->reporting->record($error, $statement, $version, $attempt, $recovered, $level);
     }
 }

@@ -184,7 +184,7 @@ final class ABJ404_Solution_GuardedHooks extends ABJ404_Solution_LeanHookRegistr
      * @param mixed ...$arguments
      */
     public static function registerShutdownFunction($callback, ...$arguments): void {
-        register_shutdown_function(new ABJ404_Solution_GuardedCallback($callback, 'shutdown'), ...$arguments);
+        register_shutdown_function(ABJ404_Solution_GuardedCallback::around($callback, 'shutdown'), ...$arguments);
     }
 
     /**
@@ -192,9 +192,10 @@ final class ABJ404_Solution_GuardedHooks extends ABJ404_Solution_LeanHookRegistr
      * privacy exporter and eraser.
      *
      * @param callable $callback
+     * @return array{ABJ404_Solution_GuardedCallback, 'run'}
      */
-    public static function errorReturning($callback, string $name): ABJ404_Solution_GuardedCallback {
-        return new ABJ404_Solution_GuardedCallback($callback, $name,
+    public static function errorReturning($callback, string $name): array {
+        return ABJ404_Solution_GuardedCallback::around($callback, $name,
             ABJ404_Solution_GuardedCallback::ANSWER_WP_ERROR);
     }
 

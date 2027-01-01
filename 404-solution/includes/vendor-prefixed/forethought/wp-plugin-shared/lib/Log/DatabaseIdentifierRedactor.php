@@ -23,12 +23,16 @@ final class DatabaseIdentifierRedactor {
      * slug, so without the '/' exclusion "/plugins/404-solution/
      * 404-solution.php" was redacted to ".../dbname.php", destroying the
      * actual filename in stack traces and log lines.
+     *
+     * Each name is also matched in lower case, which is how a server that
+     * folds table names reports it. Any other casing is left alone, so a
+     * constant such as SIDDUR_CODE survives the prefix 'Siddur_'.
      */
     public static function redact(string $text): string {
         $dbname = self::actualDatabaseName();
         if ($dbname !== '' && strlen($dbname) >= 3 && $dbname !== 'dbname') {
             $text = RedactionError::checked(preg_replace(
-                '/(?<![A-Za-z0-9_\/-])' . preg_quote($dbname, '/') . '(?=[.`])/',
+                '/(?<![A-Za-z0-9_\/-])' . self::spellings($dbname) . '(?=[.`])/',
                 'dbname',
                 $text
             ));
@@ -37,13 +41,18 @@ final class DatabaseIdentifierRedactor {
         $prefix = self::actualPrefix();
         if ($prefix !== '' && strlen($prefix) >= 3 && $prefix !== 'wp_') {
             $text = RedactionError::checked(preg_replace(
-                '/(?<![A-Za-z0-9_\/-])' . preg_quote($prefix, '/') . '(?=[A-Za-z])/',
+                '/(?<![A-Za-z0-9_\/-])' . self::spellings($prefix) . '(?=[A-Za-z])/',
                 'wp_',
                 $text
             ));
         }
 
         return $text;
+    }
+
+    /** A pattern for the name as configured and as a server that folds names reports it. */
+    private static function spellings(string $name): string {
+        return '(?:' . preg_quote($name, '/') . '|' . preg_quote(strtolower($name), '/') . ')';
     }
 
     /** @return string */

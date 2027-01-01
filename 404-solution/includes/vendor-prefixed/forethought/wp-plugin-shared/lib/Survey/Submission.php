@@ -139,7 +139,7 @@ final class Submission
     {
         $includeTechnical = in_array(self::postedText($post, 'include_technical_details'), ['true', '1'], true);
         $email = $post->email('reply_email') ?? '';
-        $details = $post->textarea('details') ?? '';
+        $details = $post->freeText('details') ?? '';
         $context = [
             'reason' => $reasonId,
             'sub_reasons' => self::subReasons($post, $reason['subReasons']),
@@ -148,7 +148,8 @@ final class Submission
             'include_technical_details' => $includeTechnical,
         ];
         if ($reason['betterPlugin']) {
-            $context['better_plugin'] = self::clip(self::postedText($post, 'better_plugin'), 200);
+            $better = (string) preg_replace('/[\r\n\t ]+/', ' ', $post->freeText('better_plugin') ?? '');
+            $context['better_plugin'] = self::clip($better, 200);
         }
         if ($includeTechnical && !SendingSection::preparesOnDrain($this->config, Report::KIND_SURVEY)) {
             // A store codec that prepares on drain collects the technical details at its first drain instead.

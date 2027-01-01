@@ -71,6 +71,16 @@ final class RestInput
     }
 
     /**
+     * One named parameter that holds a message a person typed, or null when it is absent or not a string: line breaks,
+     * `%xx` octets and a lone `<` survive. The same read RequestSource::freeText() is for the superglobals.
+     */
+    public static function freeText(\WP_REST_Request $request, string $key): ?string
+    {
+        $value = $request->get_param($key);
+        return is_string($value) ? FreeText::clean($value) : null;
+    }
+
+    /**
      * Every parameter of the request, cleaned as param() does.
      *
      * @return array<array-key, mixed>

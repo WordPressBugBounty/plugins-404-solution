@@ -13,10 +13,16 @@ final class StatementOptions
     /** @var list<string> */
     public array $expect;
     public bool $idempotent;
+    /** Whether an INSERT the driver refused as out of sync, and so never sent, is sent once more. */
+    public bool $replayOutOfSync;
     public bool $ddl;
     public bool $primary;
     public bool $join;
     public bool $wordpress;
+    /** Whether this statement's own failure is reported. Off, the failure, its recovery and its notices are unchanged. */
+    public bool $logErrors;
+    /** Whether a missing or damaged table is left as it is; its failure is still reported. */
+    public bool $skipRepair;
     public ?string $isolation = null;
     public ?int $seconds;
     public ?int $optionLockSeconds = null;
@@ -28,8 +34,10 @@ final class StatementOptions
     {
         $keys = ['expect'];
         if ($operation === 'read') {
-            $keys = array_merge($keys, ['timeout', 'primary']);
-        } elseif ($operation === 'write' || $operation === 'call') {
+            $keys = array_merge($keys, ['timeout', 'primary', 'logErrors', 'skipRepair']);
+        } elseif ($operation === 'write') {
+            $keys = array_merge($keys, ['idempotent', 'replayOutOfSync', 'ddl', 'timeout', 'logErrors', 'skipRepair']);
+        } elseif ($operation === 'call') {
             $keys = array_merge($keys, ['idempotent', 'ddl', 'timeout']);
         } elseif ($operation === 'transaction') {
             $keys = array_merge($keys, ['join', 'wordpress', 'isolation']);
@@ -40,10 +48,13 @@ final class StatementOptions
         self::keys($values, $keys, $operation);
         $this->expect = self::kinds(self::default($values, 'expect', []));
         $this->idempotent = $operation === 'read' || self::flag($values, 'idempotent');
+        $this->replayOutOfSync = self::flag($values, 'replayOutOfSync');
         $this->ddl = self::flag($values, 'ddl');
         $this->primary = self::flag($values, 'primary');
         $this->join = self::flag($values, 'join');
         $this->wordpress = self::flag($values, 'wordpress');
+        $this->logErrors = self::flag($values, 'logErrors', true);
+        $this->skipRepair = self::flag($values, 'skipRepair');
         if (array_key_exists('isolation', $values)) {
             if ($values['isolation'] !== 'serializable' || $this->join) {
                 self::invalid('isolation', 'Use serializable only when starting a transaction without join.');
@@ -106,9 +117,9 @@ final class StatementOptions
         return $value;
     }
 
-    private static function flag(array $values, string $key): bool
+    private static function flag(array $values, string $key, bool $default = false): bool
     {
-        $value = self::default($values, $key, false);
+        $value = self::default($values, $key, $default);
         if (!is_bool($value)) {
             self::invalid($key, 'Supply a boolean.');
         }
@@ -124,13 +135,19 @@ final class StatementOptions
     private static function keys(array $values, array $allowed, string $path): void
     {
         foreach (array_diff_key($values, array_flip($allowed)) as $key => $value) {
-            throw new PackageError('DATABASE_OPTION_UNKNOWN', \esc_html($path . '.' . $key), 'Database option is unrecognized.', 'Remove the unknown option.');
+            $unknown = new PackageError('DATABASE_OPTION_UNKNOWN', $path . '.' . $key, 'Database option is unrecognized.', 'Remove the unknown option.');
+            throw $unknown;
         }
     }
 
-    /** Reject an invalid option value or combination. */
+    /**
+     * Reject an invalid option value or combination.
+     *
+     * @param string $hint Fixed developer text.
+     */
     public static function invalid(string $key, string $hint): void
     {
-        throw new PackageError('DATABASE_OPTION_INVALID', \esc_html($key), 'Database option is invalid.', \esc_html($hint));
+        $invalid = new PackageError('DATABASE_OPTION_INVALID', $key, 'Database option is invalid.', $hint);
+        throw $invalid;
     }
 }

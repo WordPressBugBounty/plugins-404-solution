@@ -25,15 +25,26 @@ final class WpdbConnection
     {
         global $wpdb;
         if (!is_object($wpdb)) {
-            throw DatabaseError::unclassified(
-                \esc_html($name),
+            $missing = DatabaseError::unclassified(
+                $name,
                 'DATABASE_NO_CONNECTION',
                 'WordPress has no database connection.',
                 'Run this operation after WordPress has set up its global $wpdb.'
             );
+            throw $missing;
         }
         PendingResults::settle($wpdb, $name);
         return $wpdb;
+    }
+
+    /**
+     * The name a statement runner loaded before an update drains its handle by. That runner stays in memory for the
+     * rest of its request and loads this file from the new release, so removing the name fails its retry and leaves
+     * wpdb::flush() spinning on the results still queued.
+     */
+    public static function drain(object $db): bool
+    {
+        return PendingResults::drain($db);
     }
 
     /** Route this request's reads to the writer when a database drop-in supports it. */
@@ -49,34 +60,54 @@ final class WpdbConnection
     /**
      * Run checked SQL through wpdb and snapshot output before another statement can overwrite it.
      *
-     * @return array{rows: list<array<string, mixed>>, write: WriteResult}
+     * @param bool $quiet Whether to silence the PHP warning for a failure the caller handles or asked not to report.
+     * @return array{rows: list<array<string, mixed>>, write: WriteResult, confirmed: bool} `confirmed` only when the answer proves stored rows.
      */
-    public static function query(object $db, string $name, string $sql, bool $expectFailure = false): array
+    public static function query(object $db, string $name, string $sql, bool $quiet = false): array
     {
         // WordPress 5.0 can emit a native mysqli warning even with its SQL printer suppressed.
-        $accepted = self::scope($db, $name, static fn () => $expectFailure ? @$db->query($sql) : $db->query($sql));
+        $accepted = self::scope($db, $name, static fn () => $quiet ? @$db->query($sql) : $db->query($sql));
         if ($accepted === false) {
             if (RoutingDropIn::handles($db) && !RoutingDropIn::connected($db)) {
                 // The drop-in returns false and records nothing when the link it routed to will not open.
-                throw ErrorClassifier::classify(\esc_html($name), 'Lost connection: the database drop-in could not connect.');
+                $lost = ErrorClassifier::classify($name, 'Lost connection: the database drop-in could not connect.');
+                throw $lost;
             }
             // Core can refuse a statement without updating either error signal.
-            throw DatabaseError::unclassified(
-                \esc_html($name),
+            $refused = DatabaseError::unclassified(
+                $name,
                 'DATABASE_STATEMENT_REFUSED',
                 'WordPress refused the database statement.',
                 'Check the connection, any query filter and the database drop-in (wp-content/db.php).'
             );
+            throw $refused;
         }
         $rows = self::rows($db->last_result ?? [], $name);
+        $affected = self::field($db, 'rows_affected');
         return [
             'rows' => $rows,
             'write' => new WriteResult(
-                (int) ($db->rows_affected ?? 0),
+                is_scalar($affected) ? (int) $affected : 0,
                 preg_match('/^\s*(?:INSERT|REPLACE)\b/i', $sql) === 1 ? (int) ($db->insert_id ?? 0) : 0,
                 $rows
             ),
+            'confirmed' => self::confirmed($accepted, $db, $affected),
         ];
+    }
+
+    /**
+     * Whether wpdb's own answer proves that the statement stored rows: a positive integer, an empty last_error and, on a
+     * handle that has the count, a positive integer rows_affected. A drop-in or a broken driver can return anything else
+     * without a failure being recorded. The statement then still succeeds, and proves nothing about the storage.
+     *
+     * @param mixed $accepted
+     * @param mixed $affected
+     */
+    private static function confirmed($accepted, object $db, $affected): bool
+    {
+        $counted = $affected !== null || array_key_exists('rows_affected', get_object_vars($db));
+        return is_int($accepted) && $accepted > 0 && self::field($db, 'last_error') === ''
+            && (!$counted || (is_int($affected) && $affected > 0));
     }
 
     /**
@@ -93,20 +124,23 @@ final class WpdbConnection
     private static function rows($result, string $name): array
     {
         if (!is_array($result)) {
-            throw self::invalidResult(\esc_html($name), \esc_html('a PHP ' . gettype($result) . ' where the list of rows belongs'));
+            $invalid = self::invalidResult($name, 'a PHP ' . gettype($result) . ' where the list of rows belongs');
+            throw $invalid;
         }
         $rows = [];
         foreach (array_values($result) as $index => $row) {
             if (!is_object($row) && !is_array($row)) {
-                throw self::invalidResult(\esc_html($name), \esc_html('a PHP ' . gettype($row) . ' as row ' . ($index + 1)));
+                $invalid = self::invalidResult($name, 'a PHP ' . gettype($row) . ' as row ' . ($index + 1));
+                throw $invalid;
             }
             $row = (array) $row;
             foreach ($row as $column => $value) {
                 if ($value !== null && !is_scalar($value)) {
-                    throw self::invalidResult(
-                        \esc_html($name),
-                        \esc_html('a PHP ' . gettype($value) . ' in column ' . $column . ' of row ' . ($index + 1))
+                    $invalid = self::invalidResult(
+                        $name,
+                        'a PHP ' . gettype($value) . ' in column ' . $column . ' of row ' . ($index + 1)
                     );
+                    throw $invalid;
                 }
             }
             $rows[] = $row;
@@ -114,13 +148,13 @@ final class WpdbConnection
         return $rows;
     }
 
-    /** Name the refused shape (its PHP type and place, never its contents); the throw site escapes both arguments. */
+    /** Name the refused shape (its PHP type and place, never its contents). */
     private static function invalidResult(string $name, string $shape): DatabaseError
     {
         return DatabaseError::unclassified(
             $name,
             'DATABASE_RESULT_INVALID',
-            'The database answered with ' . $shape . ', which no MySQL driver returns.',
+            'The database answered with ' . htmlspecialchars($shape, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . ', which no MySQL driver returns.',
             'Check the database drop-in (wp-content/db.php) or the driver that answered this statement.'
         );
     }
@@ -153,7 +187,7 @@ final class WpdbConnection
                 if ($error instanceof mysqli_sql_exception) {
                     $text = $error->getMessage();
                     $state = method_exists($error, 'getSqlState') ? $error->getSqlState() : self::driver($db, $text)[1];
-                    $classified = ErrorClassifier::classify(\esc_html($name), $text, (int) $error->getCode(), $state);
+                    $classified = ErrorClassifier::classify($name, $text, (int) $error->getCode(), $state);
                     throw $classified;
                 }
                 throw $error;
@@ -215,7 +249,30 @@ final class WpdbConnection
         if (property_exists($db, 'last_error') || method_exists($db, '__set')) {
             $db->last_error = '';
         }
-        return (string) $db->last_error;
+        return self::lastError($db);
+    }
+
+    /** What the handle reports as its last error, '' on a handle with none. A value that is not text is a failure without its contents. */
+    private static function lastError(object $db): string
+    {
+        $error = self::field($db, 'last_error');
+        return $error === null || is_scalar($error) || (is_object($error) && method_exists($error, '__toString'))
+            ? (string) $error : 'WordPress recorded an unreadable database error.';
+    }
+
+    /**
+     * A wpdb result field as the handle holds it: its own or forwarded through __get, null on a handle with neither.
+     *
+     * @return mixed
+     */
+    private static function field(object $db, string $field)
+    {
+        $own = get_object_vars($db);
+        if (array_key_exists($field, $own)) {
+            return $own[$field];
+        }
+        // Core's __get warns about a field something has unset.
+        return method_exists($db, '__get') ? @$db->$field : null;
     }
 
     /**
@@ -228,7 +285,7 @@ final class WpdbConnection
     private static function failure(object $db, string $name, int $before, string $stale): ?DatabaseError
     {
         $errors = self::errors();
-        $text = (string) $db->last_error;
+        $text = self::lastError($db);
         if ($text !== '' && $text === $stale && count($errors) <= $before) {
             $text = '';
         }

@@ -12,6 +12,8 @@ final class Engine
 {
     /** The server banner the SQLite integration for WordPress answers, for example 8.0.38-mysql-on-sqlite-3.2.1. */
     private const SQLITE_BANNER = '-mysql-on-sqlite-';
+    /** MySQL 5.0 lists this setting in SHOW VARIABLES and rejects SELECT @@lower_case_table_names. */
+    private const NAME_CASE_SQL = "SHOW VARIABLES LIKE 'lower\\_case\\_table\\_names'";
 
     /** Whether the WordPress connection is the SQLite translator. A wpdb that cannot name its server is not one. */
     public static function isSqlite(object $wpdb): bool
@@ -31,13 +33,30 @@ final class Engine
      *
      * @throws PackageError DATABASE_TABLE_NAME_CASE_UNKNOWN when a server that is not SQLite names no valid mode.
      */
-    public static function tableNameCase(Runner $database): string
+    public static function tableNameCase(Database $database): string
     {
         if (self::isSqlite(WpdbConnection::current('database.engine'))) {
             return '1';
         }
-        // MySQL 5.0 lists this setting in SHOW VARIABLES and rejects SELECT @@lower_case_table_names.
-        $row = $database->row('tables.name_case', "SHOW VARIABLES LIKE 'lower\\_case\\_table\\_names'", ['primary' => true]);
+        return self::nameCaseMode($database->row('tables.name_case', self::NAME_CASE_SQL, ['primary' => true]));
+    }
+
+    /**
+     * Whether this connection's server treats table names that differ only by case as one name.
+     *
+     * Failure recovery asks this way: it holds the connection that failed and must not start a recovery of its own.
+     *
+     * @throws PackageError When the server refuses the question or names no valid mode.
+     */
+    public static function foldsTableNames(object $db): bool
+    {
+        return self::isSqlite($db)
+            || self::nameCaseMode(WpdbConnection::query($db, 'tables.name_case', self::NAME_CASE_SQL, true)['rows'][0] ?? null) !== '0';
+    }
+
+    /** @param array<string, mixed>|null $row The server's lower_case_table_names row. */
+    private static function nameCaseMode(?array $row): string
+    {
         $mode = ServerInteger::exact($row['Value'] ?? null);
         if (!in_array($mode, ['0', '1', '2'], true)) {
             throw new PackageError('DATABASE_TABLE_NAME_CASE_UNKNOWN', 'tables.name_case', 'The database did not name its table-name case rule.',

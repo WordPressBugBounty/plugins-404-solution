@@ -10,8 +10,6 @@ final class StatementLimits
 {
     /** @internal The exact transient suffix for the remembered engine capability. */
     public const UNSUPPORTED = 'mariadb_timeout_unsupported';
-    /** @internal DDL also uses the exclusive metadata wait policy. */
-    public const DDL = ['ALTER', 'CREATE', 'DROP', 'RENAME', 'TRUNCATE', 'REPAIR', 'OPTIMIZE', 'ANALYZE'];
 
     /** Admission control: a pending exclusive or write request takes priority over later ordinary reads. */
     private const EXCLUSIVE_WAIT = 5;

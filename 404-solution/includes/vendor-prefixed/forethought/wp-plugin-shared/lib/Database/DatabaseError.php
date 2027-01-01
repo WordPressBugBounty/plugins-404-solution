@@ -13,6 +13,7 @@ final class DatabaseError extends PackageError
     public const OUT_OF_SYNC = 'out_of_sync';
     public const DEADLOCK = 'deadlock';
     public const LOCK_WAIT_TIMEOUT = 'lock_wait_timeout';
+    public const RECORD_CHANGED = 'record_changed';
     public const TIMEOUT = 'timeout';
     public const READ_ONLY = 'read_only';
     public const DISK_FULL = 'disk_full';
@@ -26,6 +27,7 @@ final class DatabaseError extends PackageError
     public const COLLATION_MISMATCH = 'collation_mismatch';
     public const DUPLICATE_KEY = 'duplicate_key';
     public const REDUNDANT_SCHEMA_CHANGE = 'redundant_schema_change';
+    public const TABLE_ALREADY_EXISTS = 'table_already_exists';
     public const INVALID_DATA = 'invalid_data';
     public const SYNTAX = 'syntax';
     public const UNKNOWN = 'unknown';
@@ -83,12 +85,17 @@ final class DatabaseError extends PackageError
         $kind = $native->kind ?? self::UNKNOWN;
         // PHP can record the helper's arguments, including the native error's own trace.
         $native = null;
-        return new self(\esc_html($name), $kind, $details);
+        return new self($name, $kind, $details);
     }
 
-    /** @internal A qualified name from another schema cannot authorize recovery here. */
-    public function belongsToSchema(string $schema): bool
+    /**
+     * @internal A qualified name from another schema cannot authorize recovery here.
+     *
+     * @param bool $foldCase Whether the server treats names that differ only by case as one name.
+     */
+    public function belongsToSchema(string $schema, bool $foldCase = false): bool
     {
-        return $this->schema === null || $this->schema === $schema;
+        return $this->schema === null || $this->schema === $schema
+            || ($foldCase && strcasecmp($this->schema, $schema) === 0);
     }
 }

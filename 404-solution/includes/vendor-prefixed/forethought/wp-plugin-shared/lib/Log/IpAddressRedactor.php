@@ -49,20 +49,17 @@ final class IpAddressRedactor {
     /**
      * @param string $text @return string
      *
-     * The alternation must not accept a bare '::', and the boundary guards
-     * must exclude ordinary identifier characters rather than only hex digits
-     * and colons. Without both, every PHP static-call frame in a stack trace
-     * ('ABJ_404_Solution_ErrorHandler::processFatalError') matched as an IPv6
-     * address and had its method name replaced with a hash on the way into
-     * the debug log and the crash report -- destroying exactly the
-     * identifiers a crash needs to be triaged. A bare '::' is the
-     * unspecified address and identifies nobody, so declining to redact it
-     * costs no privacy; every form that names a host is still matched,
-     * including the loopback '::1'.
+     * A bare '::' is the unspecified address and identifies nobody. The
+     * alternation skips it, and the guards protect identifiers such as
+     * 'ABJ_404_Solution_ErrorHandler::processFatalError' in stack traces.
      *
-     * The guards cannot settle names short enough and spelled from a to f
-     * ('Db::fee()'), which have the characters of a compressed address;
-     * isStaticMemberReference() decides those.
+     * A letters-only label can introduce an address when a letter outside
+     * a-f rules it out as an address group. \K keeps the label and its
+     * colon outside the match. A trailing colon is a delimiter at the
+     * end of the string or before a character other than a colon or hex digit.
+     *
+     * isStaticMemberReference() protects hex-letter PHP names such as
+     * 'Db::fee()', which have the characters of a compressed address.
      */
     private static function redactIpv6(string $text): string {
         $group = '[0-9a-fA-F]{1,4}';
@@ -78,8 +75,12 @@ final class IpAddressRedactor {
             . '|' . $group . ':(?::' . $group . '){1,6}'
             . '|:(?::' . $group . '){1,7}';
 
+        $label = '[a-fA-F]*[g-zG-Z][a-zA-Z]*:';
+        $leftBoundary = '(?<![0-9A-Za-z_])(?:(?<!:)|' . $label . '\K)';
+        $rightBoundary = '(?![0-9A-Za-z_]|:[0-9a-fA-F:])';
+
         return RedactionError::checked(preg_replace_callback(
-            '/(?<![0-9A-Za-z_:])(?:' . $address . ')(?![0-9A-Za-z_:])/',
+            '/' . $leftBoundary . '(?:' . $address . ')' . $rightBoundary . '/',
             static function (array $matches): string {
                 return self::isStaticMemberReference($matches[0])
                     ? $matches[0]

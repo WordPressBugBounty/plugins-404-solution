@@ -121,10 +121,8 @@ abstract class ABJ404_Solution_LeanHookRegistration {
         add_shortcode(ABJ404_SHORTCODE_NAME, self::renderer($callback, 'shortcode ' . ABJ404_SHORTCODE_NAME));
     }
 
-    /**
-     * @param callable $callback The WordPress callback to wrap.
-     * @param int|string $priority
-     */
+    /** @param callable $callback The WordPress callback to wrap.
+     *  @param int|string $priority */
     public static function contain(string $hook, $callback, $priority = 10): void {
         global $wp_filter;
         $registry = is_array($wp_filter) ? ($wp_filter[$hook] ?? null) : null;
@@ -136,15 +134,15 @@ abstract class ABJ404_Solution_LeanHookRegistration {
             ? ABJ404_Solution_GuardedCallback::ANSWER_AJAX : ABJ404_Solution_GuardedCallback::ANSWER_FIRST_ARGUMENT;
         foreach ($registry->callbacks[$priority] as $id => $entry) {
             if ($entry['function'] === $callback) {
-                $registry->callbacks[$priority][$id]['function'] =
-                    new ABJ404_Solution_GuardedCallback($callback, $hook, $answer);
+                $registry->callbacks[$priority][$id]['function'] = ABJ404_Solution_GuardedCallback::around($callback, $hook, $answer);
             }
         }
     }
 
-    /** @param callable $callback A shortcode, block or meta box renderer. */
-    public static function renderer($callback, string $name): ABJ404_Solution_GuardedCallback {
-        return new ABJ404_Solution_GuardedCallback($callback, $name, ABJ404_Solution_GuardedCallback::ANSWER_EMPTY_TEXT);
+    /** @param callable $callback A shortcode, block or meta box renderer.
+     *  @return array{ABJ404_Solution_GuardedCallback, 'run'} */
+    public static function renderer($callback, string $name): array {
+        return ABJ404_Solution_GuardedCallback::around($callback, $name, ABJ404_Solution_GuardedCallback::ANSWER_EMPTY_TEXT);
     }
 }
 
@@ -162,23 +160,28 @@ final class ABJ404_Solution_GuardedCallback {
     private string $answer;
 
     /** @param callable $callback */
-    public function __construct($callback, string $entryPoint, string $answer = self::ANSWER_FIRST_ARGUMENT) {
+    private function __construct($callback, string $entryPoint, string $answer) {
         $this->callback = $callback;
         $this->entryPoint = $entryPoint;
         $this->answer = $answer;
     }
 
-    /**
-     * @param mixed $callback
-     * @return ($callback is callable ? callable : mixed)
-     */
+    /** An ordinary array(object, method): plugins that walk $wp_filter read [0], which is fatal on an invokable object.
+     *  @param callable $callback
+     *  @return array{self, 'run'} */
+    public static function around($callback, string $entryPoint, string $answer = self::ANSWER_FIRST_ARGUMENT): array {
+        return array(new self($callback, $entryPoint, $answer), 'run');
+    }
+
+    /** @param mixed $callback
+     *  @return ($callback is callable ? callable : mixed) */
     public static function unwrap($callback) {
-        return $callback instanceof self ? $callback->callback : $callback;
+        return is_array($callback) && ($callback[0] ?? null) instanceof self ? $callback[0]->callback : $callback;
     }
 
     /** @param mixed ...$arguments
      *  @return mixed The callback's result or the hook's neutral answer. */
-    public function __invoke(...$arguments) {
+    public function run(...$arguments) {
         try {
             return ($this->callback)(...$arguments);
         } catch (Throwable $error) {

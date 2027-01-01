@@ -118,9 +118,11 @@ final class OptionRow
         for ($attempt = 0; $attempt < $attempts; $attempt++) {
             $row = $this->read();
             if ($row !== null && !$row['exact']) {
-                throw new PackageError('DATABASE_OPTION_UNREPRESENTABLE', 'optionRow.update',
-                    'The value of option ' . \esc_html($this->name) . ' cannot be represented in the connection character set.',
+                $option = htmlspecialchars($this->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+                $unrepresentable = new PackageError('DATABASE_OPTION_UNREPRESENTABLE', 'optionRow.update',
+                    'The value of option ' . $option . ' cannot be represented in the connection character set.',
                     'Align the WordPress database connection character set with the options column.');
+                throw $unrepresentable;
             }
             $current = $row['option_value'] ?? null;
             $next = $change($current);
@@ -143,7 +145,6 @@ final class OptionRow
         $db = WpdbConnection::current($name);
         $table = $db->options ?? null;
         if (!is_string($table) || preg_match('~\A[A-Za-z0-9_]+\z~', $table) !== 1) {
-            // The operation key is fixed. esc_html() can read the charset from the options table.
             $error = DatabaseError::unclassified(
                 $name,
                 'DATABASE_OPTIONS_TABLE_INVALID',

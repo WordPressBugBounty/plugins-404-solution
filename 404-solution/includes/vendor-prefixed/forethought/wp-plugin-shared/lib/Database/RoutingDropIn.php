@@ -111,7 +111,7 @@ final class RoutingDropIn
                 return null;
             }
             // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_error,WordPress.DB.RestrictedFunctions.mysql_mysqli_sqlstate -- reads the driver error number, SQLSTATE and message of wpdb's own mysqli handle to classify a lost connection, which wpdb does not expose
-            $error = ErrorClassifier::classify(\esc_html($name), mysqli_error($link), $number, mysqli_sqlstate($link));
+            $error = ErrorClassifier::classify($name, mysqli_error($link), $number, mysqli_sqlstate($link));
         } catch (\Error $closed) {
             // A closed mysqli object has no driver diagnostics, and nothing left to close.
             return null;

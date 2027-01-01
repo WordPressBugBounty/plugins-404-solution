@@ -12,12 +12,15 @@ use PDO;
 use PDOException;
 use PDOStatement;
 
-/** @internal */
+/**
+ * @internal The driver keeps the state of a refusal only until the next statement on the handle, so nothing here calls
+ * WordPress between a refusal and its classification.
+ */
 final class NativeDriver
 {
     /**
      * @param mysqli|PDO $handle
-     * @return array{rows: list<array<string, mixed>>, write: WriteResult}
+     * @return array{rows: list<array<string, mixed>>, write: WriteResult, confirmed: bool}
      */
     public static function run(object $handle, string $name, string $sql): array
     {
@@ -27,14 +30,14 @@ final class NativeDriver
             // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_sqlstate -- reads the driver error number, SQLSTATE and message of wpdb's own mysqli handle to classify a lost connection, which wpdb does not expose
             $state = $handle instanceof mysqli ? mysqli_sqlstate($handle) : null;
             // The classifier reads the driver text and emits a fixed summary.
-            $classified = ErrorClassifier::classify(\esc_html($name), $error->getMessage(), (int) $error->getCode(), $state);
+            $classified = ErrorClassifier::classify($name, $error->getMessage(), (int) $error->getCode(), $state);
             throw $classified;
         } catch (PDOException $error) {
-            $classified = self::pdoError(\esc_html($name), $error->errorInfo ?? [], $error->getMessage());
+            $classified = self::pdoError($name, $error->errorInfo ?? [], $error->getMessage());
             throw $classified;
         } catch (\Error $error) {
             // A closed mysqli object throws an Error instead of providing diagnostics.
-            $classified = self::closedSession(\esc_html($name));
+            $classified = self::closedSession($name);
             throw $classified;
         }
     }
@@ -45,18 +48,18 @@ final class NativeDriver
         return ErrorClassifier::classify($name, 'Lost connection to the native database session.');
     }
 
-    /** @return array{rows: list<array<string, mixed>>, write: WriteResult} */
+    /** @return array{rows: list<array<string, mixed>>, write: WriteResult, confirmed: bool} */
     private static function mysqliQuery(mysqli $handle, string $name, string $sql): array
     {
         $result = MysqliReports::withoutErrorWarnings(static fn () => @$handle->query($sql));
         if ($result === false) {
             // PHP 7.4 answers false for a closed object where PHP 8 throws, and warns on each property read.
             if (@$handle->errno === false) {
-                $classified = self::closedSession(\esc_html($name));
+                $classified = self::closedSession($name);
                 throw $classified;
             }
             // The classifier reads the driver text and emits a fixed summary.
-            $classified = ErrorClassifier::classify(\esc_html($name), $handle->error, $handle->errno ?: null, $handle->sqlstate);
+            $classified = ErrorClassifier::classify($name, $handle->error, $handle->errno ?: null, $handle->sqlstate);
             throw $classified;
         }
         $rows = [];
@@ -66,14 +69,15 @@ final class NativeDriver
             }
             $result->free();
         }
+        $affected = $result instanceof mysqli_result ? 0 : $handle->affected_rows;
         return ['rows' => $rows, 'write' => new WriteResult(
-            $result instanceof mysqli_result ? 0 : $handle->affected_rows,
+            $affected,
             self::inserts($sql) ? (int) $handle->insert_id : 0,
             $rows
-        )];
+        ), 'confirmed' => $affected > 0];
     }
 
-    /** @return array{rows: list<array<string, mixed>>, write: WriteResult} */
+    /** @return array{rows: list<array<string, mixed>>, write: WriteResult, confirmed: bool} */
     private static function pdoQuery(PDO $handle, string $name, string $sql): array
     {
         $warns = $handle->getAttribute(PDO::ATTR_ERRMODE) === PDO::ERRMODE_WARNING;
@@ -83,20 +87,21 @@ final class NativeDriver
         try {
             $result = @$handle->query($sql);
             if (!$result instanceof PDOStatement) {
-                $classified = self::pdoError(\esc_html($name), $handle->errorInfo());
+                $classified = self::pdoError($name, $handle->errorInfo());
                 throw $classified;
             }
             if ($result->columnCount() > 0) {
                 $rows = $result->fetchAll(PDO::FETCH_ASSOC);
                 if (!is_array($rows)) {
-                    $classified = self::pdoError(\esc_html($name), $result->errorInfo());
+                    $classified = self::pdoError($name, $result->errorInfo());
                     throw $classified;
                 }
-                return ['rows' => $rows, 'write' => new WriteResult(0, 0, $rows)];
+                return ['rows' => $rows, 'write' => new WriteResult(0, 0, $rows), 'confirmed' => false];
             }
+            $affected = $result->rowCount();
             return ['rows' => [], 'write' => new WriteResult(
-                $result->rowCount(), self::inserts($sql) ? (int) $handle->lastInsertId() : 0
-            )];
+                $affected, self::inserts($sql) ? (int) $handle->lastInsertId() : 0
+            ), 'confirmed' => $affected > 0];
         } finally {
             if ($warns) {
                 $handle->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);

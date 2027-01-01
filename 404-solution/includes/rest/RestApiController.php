@@ -115,8 +115,10 @@ class ABJ404_Solution_RestApiController {
 
     /**
      * A route callback as WordPress is given it (ABJ404_Solution_GuardedHooks): a [this controller, method name] pair.
+     *
+     * @return array{ABJ404_Solution_GuardedCallback, 'run'}
      */
-    private static function guarded(callable $callback, string $route): ABJ404_Solution_GuardedCallback {
+    private static function guarded(callable $callback, string $route): array {
         return ABJ404_Solution_GuardedHooks::errorReturning($callback, 'REST ' . $route);
     }
 

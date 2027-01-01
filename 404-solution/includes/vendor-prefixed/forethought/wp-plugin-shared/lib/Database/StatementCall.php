@@ -21,6 +21,8 @@ final class StatementCall
     /** The replay of a lock wait inside the remaining lock budget, when the budget applies. */
     public ?Closure $budgeted = null;
     public ?float $deadline = null;
+    /** The statement's name, which its own failure carries. Not a constructor argument: a runner loaded before an update passes five. */
+    public ?string $name = null;
 
     public function __construct(object $db, StatementOptions $options, ?string $sql, ?NativeSession $session, Closure $operation)
     {

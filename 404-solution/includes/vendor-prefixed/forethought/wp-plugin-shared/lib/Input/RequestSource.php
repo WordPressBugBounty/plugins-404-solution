@@ -20,8 +20,8 @@ use InvalidArgumentException;
  * release check sees the real line (see docs/request-input-design.md, section 3.3). The source is a
  * private integer and the same read is written once per superglobal, which is what keeps each line checkable.
  * The scalar sanitizer reads are written here; the reads that return a field as sent (has, names, literal,
- * float), the array-shaped reads (entry, members, cell, lines) and the JSON read are written in AsSentReader,
- * ArrayFieldReader and JsonFieldReader, which this class builds and calls, and which never refer back to it.
+ * float), the array-shaped reads (entry, members, cell, lines), the free-text read and the JSON read are written in
+ * AsSentReader, ArrayFieldReader, FreeText and JsonFieldReader, which this class builds and calls, and which never refer back to it.
  *
  * Every read returns null when the field is absent or has the wrong shape (an array where a string is
  * expected, or the reverse); the caller states its default with `??`. A string check comes first in every
@@ -29,9 +29,10 @@ use InvalidArgumentException;
  *
  * - key():      an identifier; lower-case a-z, 0-9, `_` and `-`.
  * - line():     one line of plain text; markup, line breaks and `%xx` octets removed.
- * - textarea(): several lines of plain text; markup removed, line breaks kept.
- * - text():     a written message or an encoded document; markup removed, line breaks, non-ASCII text and
- *               `%xx` octets kept as typed.
+ * - textarea(): several lines of plain text; markup and `%xx` octets removed, line breaks kept.
+ * - freeText(): a message a person typed; complete tags removed, line breaks, `%xx` octets and a lone `<` kept.
+ * - text():     an encoded document or an address; markup removed, and everything after a lone `<` with it; line
+ *               breaks, non-ASCII text and `%xx` octets kept as typed.
  * - literal(): a value matched against or stored exactly as sent (pattern, request URI, user agent, referrer);
  *               only control characters removed, markup kept, so never printed unescaped.
  * - url():      an address; `%xx` octets kept, a script scheme refused.
@@ -60,6 +61,7 @@ final class RequestSource
     private int $source;
     private AsSentReader $asSent;
     private ArrayFieldReader $arrays;
+    private FreeText $freeText;
     private JsonFieldReader $json;
 
     /**
@@ -78,6 +80,7 @@ final class RequestSource
         $this->source = $source;
         $this->asSent = new AsSentReader($source);
         $this->arrays = new ArrayFieldReader($source);
+        $this->freeText = new FreeText($source);
         $this->json = new JsonFieldReader($source);
     }
 
@@ -152,7 +155,13 @@ final class RequestSource
         }
     }
 
-    /** A written message or an encoded document with markup removed and everything else kept, or null. */
+    /** A message a person typed, with nothing they wrote lost but complete tags, or null. See FreeText for why it is safe. */
+    public function freeText(string $name): ?string
+    {
+        return $this->freeText->read($name);
+    }
+
+    /** An encoded document or an address with markup removed and everything else kept, or null. */
     public function text(string $name): ?string
     {
         switch ($this->source) {
@@ -285,6 +294,12 @@ final class RequestSource
     public function cell(string $name, string $row, string $field): ?string
     {
         return $this->arrays->cell($name, $row, $field);
+    }
+
+    /** The same field as literal(): the read for a pattern or an address in a row, which cell() would alter. */
+    public function literalCell(string $name, string $row, string $field): ?string
+    {
+        return $this->asSent->literalCell($name, $row, $field);
     }
 
     /**

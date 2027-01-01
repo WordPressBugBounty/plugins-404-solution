@@ -37,7 +37,7 @@ final class OptionPacket
         if ($limit === null || $size < $limit) {
             return null;
         }
-        return new DatabaseError(\esc_html($name), DatabaseError::PACKET_TOO_LARGE, [
+        return new DatabaseError($name, DatabaseError::PACKET_TOO_LARGE, [
             'code' => self::REFUSED,
             'summary' => 'The option statement needs ' . $size . ' bytes and the database accepts packets smaller than ' . $limit . ' bytes.',
             'hint' => 'Store less in this option, or raise max_allowed_packet on the database server.',

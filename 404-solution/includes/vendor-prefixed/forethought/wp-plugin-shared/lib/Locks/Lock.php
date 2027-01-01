@@ -28,9 +28,19 @@ final class Lock
         $this->borrowed = $borrowed;
     }
 
-    /** @internal The runner supplies the SQL expression naming a session lock: sqlName() of its own, or `previous`. */
+    /**
+     * The runner supplies the SQL expression naming a session lock: sqlName() of its own, or `previous`.
+     *
+     * A runner that a request loaded before an update passes the bare physical name instead. That is `namespace:hash`,
+     * which is never an SQL expression, so it is quoted here.
+     *
+     * @internal
+     */
     public static function session(Database $database, string $name, string $sqlName, bool $borrowed = false): self
     {
+        if (preg_match('/^[a-z0-9_]{1,15}:[0-9a-f]{48}$/D', $sqlName) === 1) {
+            $sqlName = self::sqlName($sqlName);
+        }
         return new self($database, $name, $sqlName, null, $borrowed);
     }
 
